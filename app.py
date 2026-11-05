@@ -1122,9 +1122,13 @@ class Handler(BaseHTTPRequestHandler):
             k = ""  # too many wrong tries: treat as if no code was offered at all
         if k and hmac.compare_digest(k, ACCESS_CODE):
             gate_note_ok(ip)
+            # keep k in the redirect target: the frontend captures it from the
+            # address bar into localStorage (invite links then carry it) and
+            # immediately scrubs the URL via history.replaceState
+            k_raw = next(p[2:] for p in raw.split("&") if p.startswith("k="))
             loc = path or "/"
-            if rest:
-                loc += "?" + "&".join(rest)
+            params = rest + ["k=" + k_raw]
+            loc += "?" + "&".join(params)
             self.send_response(303)
             self.send_header("Set-Cookie",
                              "gq_gate=" + GATE_SIG + "; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax")
