@@ -36,7 +36,7 @@
 | 状态读写 | `normalize` `load_state` `save_state` | **带并发重试 + 线程唯一 tmp 名**，别改 |
 | 五子棋核心 | `clean_rooms` `new_room` `win_line` `seat_takeable` `room_view` | 五连判定、座位可接盘、统一响应视图 |
 | 多游戏共享 | `game_rooms` `all_taken_codes` `alloc_code` `clean_game_rooms` `find_player` `beat` `prune_members` `load_words` | 跨游戏房号去重、过期清理、心跳 |
-| 积分 / 生涯 / 成就 | `grant_daily` `st_inc` `st_min` `pass_display` `add_report` `check_ach` `gomoku_tier` `duel_tier` | 每日额度、终身统计、17 个成就、段位 |
+| 积分 / 生涯 / 成就 | `grant_daily` `st_inc` `st_min` `pass_display` `add_report` `check_ach` `gomoku_tier` `duel_tier` | 每日额度、终身统计、20 个成就、段位 |
 | 手速对决 | `duel_finalize` `duel_view` | 按到达时间排名、抢跑判定 |
 | 谁是卧底 | `spy_alive` `spy_check_over` `spy_advance` `spy_view` | 放逐结算、平票跳过、轮转 |
 | 你画我猜 | `draw_players` `draw_end_round` `draw_view` | 画师轮换、首中结算、笔画增量 |
