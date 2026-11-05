@@ -479,6 +479,24 @@ def settle_shared_room(data, game, room, code, now=None):
     return changed
 
 
+def tiers_view(st):
+    # 档案页段位总览：旧五件 + 新四件（记忆三件按生涯最高，扫雷按已有最佳难度的那档）
+    msec, mdiff = st.get("mines_best_inter"), "inter"
+    if msec is None and st.get("mines_best_beg") is not None:
+        msec, mdiff = st["mines_best_beg"], "beg"
+    if msec is None and st.get("mines_best_exp") is not None:
+        msec, mdiff = st["mines_best_exp"], "exp"
+    return {"gomoku": gomoku_tier(st.get("gk_w", 0)),
+            "duel": duel_tier(st.get("duel_best")),
+            "spy": spy_tier(st.get("sp_w", 0)),
+            "draw": draw_tier(st.get("dw_g", 0)),
+            "rx": rx_tier(st.get("rx_best")),
+            "chimp": mem.tier("chimp", st.get("chimp_best") or 0),
+            "num": mem.tier("num", st.get("num_best") or 0),
+            "seq": mem.tier("seq", st.get("seq_best") or 0),
+            "mines": mn.tier(msec, mdiff)}
+
+
 def board_view(data, msgs):
     # messages/comments store the author's pass id; the display name is
     # resolved at read time, so registering or renaming updates old entries too
@@ -963,7 +981,10 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "level": best, "tier": mem.tier(board, best)})
                     elif board == "mines" and st.get("mines_best_" + mdiff) is not None:
                         secs = st["mines_best_" + mdiff]
-                        rows.append({"name": nm, "secs": secs, "diff": mdiff, "tier": mn.tier(secs, mdiff)})
+                        mn_, mw = st.get("mines_n", 0), st.get("mines_w", 0)
+                        rows.append({"name": nm, "secs": secs, "diff": mdiff, "tier": mn.tier(secs, mdiff),
+                                     "n": mn_, "w": mw,
+                                     "rate": round(mw * 100.0 / mn_) if mn_ else None})
                     elif board == "luck":
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
@@ -1929,7 +1950,7 @@ class Handler(BaseHTTPRequestHandler):
                 "name": pass_display(data, pid), "pts": rec.get("pts", 0),
                 "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
                 "st": st,
-                "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best")), "spy": spy_tier(st.get("sp_w", 0)), "draw": draw_tier(st.get("dw_g", 0)), "rx": rx_tier(st.get("rx_best"))},
+                "tiers": tiers_view(st),
                 "luck": {"n": n, "ssr": ssr, "index": luck_idx},
                 "ach": achs, "quizCard": quiz_name,
             })
@@ -1958,7 +1979,7 @@ class Handler(BaseHTTPRequestHandler):
                     "name": pass_display(data, qpid), "pts": rec.get("pts", 0),
                     "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
                     "quizCard": quiz_name,
-                    "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best")), "spy": spy_tier(st.get("sp_w", 0)), "draw": draw_tier(st.get("dw_g", 0)), "rx": rx_tier(st.get("rx_best"))},
+                    "tiers": tiers_view(st),
                     "rx_best": st.get("rx_best"),
                     "st": st,
                     "ach": achs,

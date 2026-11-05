@@ -18,7 +18,7 @@ import uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
 from gq.points import (add_report, check_ach, grant_solo, pass_display,
-                       pass_record, st_min)
+                       pass_record, st_inc, st_min)
 from gq.store import LOCK, load_state, save_state
 
 TTL = 1800.0        # 一局扫雷可能挂机想很久，30 分钟
@@ -137,6 +137,7 @@ def click(handler, payload):
             if pid:
                 rec = pass_record(data, pid)
                 gain = grant_solo(data, pid, 1)
+                st_inc(rec, "mines_n")          # 踩雷也计一局（胜率分母）
                 save_state(data)
         log_play("mines", pid, name, "lose-" + s["diff"],
                  int((time.time() - s["start"]) * 1000))
@@ -160,6 +161,8 @@ def click(handler, payload):
             rec = pass_record(data, pid)
             prev_best = rec.get("st", {}).get("mines_best_" + s["diff"])
             st_min(rec, "mines_best_" + s["diff"], secs)
+            st_inc(rec, "mines_n")              # 局数/胜数：胜率用
+            st_inc(rec, "mines_w")
             gain = grant_solo(data, pid, WIN_PTS[s["diff"]])
             if s["diff"] in ("inter", "exp") and (prev_best is None or secs < prev_best):
                 add_report(data, "{} 扫雷{}通关，{}秒".format(
@@ -170,4 +173,4 @@ def click(handler, payload):
     log_play("mines", pid, name, "win-" + s["diff"], int(secs * 1000))
     handler._json({"cells": cells, "mine": False, "over": True, "win": True,
                    "secs": secs, "gain": gain, "pts": pts_total,
-                   "best": prev_best, "tier": tier(secs)})
+                   "best": prev_best, "tier": tier(secs, s["diff"])})
