@@ -1854,14 +1854,13 @@ function seqShow(pads){
 }
 function seqTap(p,el){
   if(p!==SQ.pads[SQ.pos]){
-    el.classList.add('bad'); SQ.busy=true;   // 按错：红闪，和演示灯（黄）区分开
-    setTimeout(function(){ el.classList.remove('bad'); },400);
-    seqClear(); return;
+    el.classList.add('bad'); SQ.busy=true;   // 按错：红色停住 450ms 再交卷，不然重绘太快看不见
+    setTimeout(seqClear,450);
+    return;
   }
   el.classList.add('press');                  // 按对：绿闪确认
-  setTimeout(function(){ el.classList.remove('press'); },240);
   SQ.pos++;
-  if(SQ.pos>=SQ.pads.length){ SQ.busy=true; seqClear(); }
+  if(SQ.pos>=SQ.pads.length){ SQ.busy=true; setTimeout(seqClear,300); }  // 收官绿闪也要停留一下
 }
 function seqClear(){
   // 按对=整条答案；按错=只交对的前缀（长度不够，服务端自然判负）
