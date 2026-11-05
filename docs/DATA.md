@@ -1,0 +1,161 @@
+# 数据层说明
+
+> 只讲结构和字段。**原始聊天数据怎么来的**看 `资料/聊天记录导出-2026-11-05/README.md`（导出方自己写的字段表，权威）。
+
+## 一、`state.json` —— 全部运行时状态
+
+单个 JSON 文件，`app.py` 用全局 `LOCK` 串行读写，`save_state` 用线程唯一 tmp 名 + `os.replace` 原子替换。
+**不进 git**（含密码哈希和座位 token）。删掉它 = 全站恢复到出厂状态，账号和图鉴全没。
+
+### 顶层
+
+| 键 | 类型 | 说明 | 会不会自动出现 |
+|---|---|---|---|
+| `passes` | dict `pass_id -> 通行证记录` | 积分 / 图鉴 / 生涯统计，**登记记账的主体** | 首次 `/api/pass/boot` 时建 |
+| `users` | dict `uid(小写) -> 账号` | 账号体系，绑定 pass | 注册时建 |
+| `messages` | list | 首页留言（`text`/`card`/`comments`） | 启动即存在 |
+| `hidden` | list | 隐藏的首页模块 id（如 `closer`） | 启动即存在 |
+| `scores` | list | 反应力成绩（`name`/`ms`/`ts`…），上限 300 | 启动即存在 |
+| `reports` | list | 全局战报环形缓冲，**只留 40 条**，`{t, txt}` | 第一次有事件时建 |
+| `gomoku.rooms` | dict `房号 -> 房间` | 五子棋房间 | 建房时建 |
+| `draw.rooms` | dict | 你画我猜房间 | 同上 |
+| `spy.rooms` | dict | 谁是卧底房间 | 同上 |
+| `duel.rooms` | dict | 手速对决房间 | 同上 |
+
+### 通行证 `passes[pass_id]`
+
+`pass_id` = uuid hex（32 位），签名 = `HMAC-SHA256(SECRET, pass_id)`，两者配对存在前端 `localStorage.gq-pass`。
+**服务端只信这一对**，伪造需要 `SECRET`。
+
+| 字段 | 含义 |
+|---|---|
+| `pts` | 积分余额 |
+| `owned` | 已拥有的表情包 id 列表（`"01"`~`"38"`） |
+| `day` | 当天日期 `YYYY-MM-DD`，用来判断日额度是否需要重置 |
+| `gk` `rx` `du` `sp` `dw` | **当天已用次数**：五子棋 5 / 反应力 10 / 手速 10 / 卧底 5 / 画猜 15 |
+| `wk` | 周键 `YYYY-Www`，小测加分每周一次 |
+| `lastVisit` | 上次访问日，每日首访 +5 |
+| `migrated` | 老 localStorage 图鉴是否已迁到服务端（一次性） |
+| `name` | 最近一次在房间里用的名字（给战报/排行榜显示用） |
+| `quiz_card` | 最近一次小测结果卡 id，`null` = 没测过 |
+| `ach` | 已解锁成就 id 列表 |
+| `st` | **生涯累计**，见下 |
+
+`st`（只增不减的终身统计，成就和段位都从这里算）：
+
+| 字段 | 含义 |
+|---|---|
+| `gk_w` / `gk_l` / `gk_d` | 五子棋胜 / 负 / 平 |
+| `duel_best` | 手速最快毫秒数（`st_min` 取最小） |
+| `sp_w` / `sp_n` | 卧底胜场 / 总场 |
+| `dw_g` / `dw_p` | 画猜猜中次数 / 当画师被猜中次数 |
+| `gacha_n` / `gacha_ssr` | 累计抽卡次数 / 抽到 SSR 次数 |
+
+### 账号 `users[uid]`
+
+| 字段 | 含义 |
+|---|---|
+| `hash` / `salt` | PBKDF2-SHA256，6 万轮（`PBKDF2_ITERS`），盐 16 字节 hex |
+| `display` | 原始输入的 ID |
+| `name` | 展示名（群里叫的那个） |
+| `pass` | 绑定的 `pass_id`（登录后领回同一份积分和图鉴） |
+| `created` | 注册时间戳 |
+
+> `uid` 规则：`^[A-Za-z0-9_]{3,16}$`，存储时小写化，所以大小写不敏感、不能重名。
+
+### 房间（四个游戏共用骨架）
+
+共用字段：`code`（4 位房号，**跨游戏全局去重**，走 `alloc_code`）、`created`、`activity`（过期判定用）、`host`（房主 token）、`status`、`players[]`。
+
+`players[]` 每项：`token`（32 位，**服务端持有，不下发**）、`name`、`pass`（可空）、各游戏自己的分数/角色字段。
+
+各游戏专属：
+
+- `gomoku`：`black`/`white`/`blackName`/`whiteName`、`turn`、`board`（15×15，0 空 1 黑 2 白）、`last`、`moves`、`winner`、`winline`。3 小时无落子过期，上限 24 间。
+- `draw`：`round`、`phase`、`painterIdx`、`word`、`strokes`（`{seq, color, width, pts[]}`，坐标 0–1000 归一化）、`clearSeq`、`roundEndsAt`、`feed`、`log`、`correctToken`。
+- `spy`：`round`、`words`（词对）、`players[].role/word/alive/desc`、`votes`、`result`。
+- `duel`：`round`、`goAt`（服务器时间戳，客户端倒计时用）、`clicks`（token → 到达毫秒）、`results`。
+
+### 内存态（不落盘）
+
+`PRESENCE`：房号 → 在线心跳、观战名册、弹幕、离开标记。轮询即心跳，`pagehide` 发 `sendBeacon` 标离开。
+`TOKENS` / `AUTH_FAILS`：提交频控、登录失败计数。**重启即清空**，这是有意的（不留垃圾）。
+
+---
+
+## 二、`data/*.json`
+
+### `questions.json`（14 题）
+
+```json
+{"id":"q1","lane":"main","q":"题干","options":[{"text":"选项","dims":["worker"]}, ...]}
+```
+
+- `lane` 目前只有 `"main"`（单轴）。改成多轴要同步改 `validate.py` 的 `LANES`。
+- 每题**必须 4 个选项**，选项里的 `dims` 必须指向 `personalities.json` 里存在的 `id`，且同题内不许重复（`validate.py` 会拦）。
+- 最后一个选项的 `dims[0]` 用作平票兜底。
+
+### `personalities.json`（8 张群友特征卡）
+
+```json
+{"id":"worker","lane":"main","kind":"signature","name":"苦逼上班族",
+ "subtitle":"...","badge":"ON DUTY","flair":"...","color":"#378ADD",
+ "note":"...","claim":"...","fallback":"..."}
+```
+
+必填全字段（`validate.py` 检查）：`name` `subtitle` `badge` `flair` `color` `note` `claim` `fallback`。
+`kind`：`signature`（签名卡，单轴下全部是这种）/ `crowd`（群像卡，需要 `crowd` 字段）。
+8 个 id：`worker` `repeater` `gamer` `maker` `teacher` `tech` `qmark` `passer`。
+
+> **`id` 只描述特征，不写真实人名。** 结果页只出卡片，猜人去留言区。这是用户拍板的边界。
+
+### `trivia.json`（群史认证彩蛋 8 题）
+
+```json
+{"id":"t1","q":"题干","options":["A","B","C","D"],"answer":1,"note":"实录出处说明"}
+```
+
+`answer` 是**下标从 0 开始**。前端静态 `fetch` 这个文件并本地判分，所以答案对前端可见 —— 这是彩蛋不是考试，可以接受。
+
+### `stickers.json`（38 张表情包元数据）
+
+```json
+{"id":"01","file":"stickers/01.webp","src":"说了一堆小璃话.png","label":"发完自己也愣了一下",
+ "alias":"说了一堆小璃话","scene":"...","series":"","fmt":"png","w":480,"h":480,
+ "animated":false,"bytes":42538,"rarity":"SSR","type":"echo"}
+```
+
+| 字段 | 作用 |
+|---|---|
+| `id` | `"01"`~`"38"`，**图鉴和抽卡的唯一键** |
+| `file` | 网页实际加载的 webp 路径 |
+| `src` | **原始表情包文件名（人肉手写的私货）** —— 服务端 `/api/stickers` 下发前剥除，静态直读也已封死。加新卡时可以继续填 |
+| `rarity` | `N` / `R` / `SR` / `SSR`，抽卡概率封在服务端 `RATES`（5% / 18% / 32% / 45%） |
+| `label` `alias` `scene` | 图鉴里展示的文案 |
+
+> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"38"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
+
+### `spy_words.json` / `draw_words.json`
+
+- `spy_words.json`：30 组词对 `["可乐","雪碧"]`，`[0]` 平民词、`[1]` 卧底词。
+- `draw_words.json`：60 个词，纯字符串数组。
+- 两者**每次开局重读文件**，改完立刻生效，不用重启。
+
+---
+
+## 三、`资料/`（不进 git，125MB）
+
+```
+资料/
+├─ 聊天记录导出-2026-11-05/   68MB  21.1 万条群消息 + 分析报告（字段表见该目录 README.md）
+├─ 群友表情包/                39MB  38 张原始表情包（stickers.json 的 src 就是这里的文件名）
+└─ 截图-2026-11-04/           18MB  13 张 QQ 群截图（做题目时的原始素材）
+```
+
+### 用统计数据时的注意事项
+
+- **统计用 `fts_group.jsonl`**（文本最全，2022-12-05 起，21 万行）；要**表情包/图片元素**用 `group_<GROUP_ID>.jsonl`（2024-02-03 起）。
+- 主库 2026-01-24 之后整段损坏，那段只有文本、没有表情包元素。**这是已知缺口，不是数据错误。**
+- `fts_group.jsonl` 里没有 QQ 号，只有 NT 内部 `uid` —— 用 `uid_map.json` 换算。
+- 按 md5 统计表情包**不可靠**：QQ 发送会重编码，桌面手存的图和消息里的 md5 大多对不上。
+- 谁是谁：用户本人 = 群里的**琉璃喵**（QQ 1530483582，画师）。

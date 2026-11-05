@@ -1,0 +1,151 @@
+# 修改规则
+
+> 这份是硬约束，按「改什么 → 必须做什么」写。每条都给理由，因为违反过的坑都踩过。
+> 定版：2026-11-05。改这份文件本身也要在 git 里留痕。
+
+## 0. 一句话版本
+
+改数据 → 重启服务 + 跑 `validate.py`；改前端资源 → 登记静态白名单；动 `SECRET` → 全群积分作废；提交前 → 自测三件套；`资料/` 与 `state.json` 永不入库。
+
+---
+
+## 1. 启动与自测
+
+| 场景 | 命令 |
+|---|---|
+| 本地开发 | `python app.py`（127.0.0.1:8787） |
+| 手机/局域网联调 | `HOST=0.0.0.0 PORT=8787 python app.py` |
+| 题库自检 | `python validate.py` |
+| 语法检查 | `python -m py_compile app.py validate.py` |
+
+**自测三件套**（提交前必做，顺序别换）：
+
+1. `python -m py_compile app.py validate.py` —— 语法
+2. `python validate.py` —— 题库结构 / 自洽性 / 两两区分度 / 可达性全绿
+3. 浏览器点一遍改动涉及的链路（至少：首页 → 小测 → 结果卡 → 对应游戏开局）
+
+**没跑过的别写"已验证"。** 实测通过要在 commit message 或 docs 里写清测了什么。
+
+---
+
+## 2. 改题库 / 数据文件 —— 必须重启
+
+`app.py` 里 `VALID_CARDS`、`TYPES_DATA`、`QUESTIONS_DATA`、`STICKER_DATA`、`STICKER_POOL`、`STICKER_IDS`、`RATES` 都是**模块级缓存，只在进程启动时读一次**。
+
+> **改完 `data/*.json` 不重启，前台行为不变，会误判成"没生效"。** 这是本项目踩得最多的一条。
+
+`data/spy_words.json` 和 `data/draw_words.json` 是例外：每次开局都重读文件，**可以热替换**（改了立刻生效，不用重启）。
+
+改题库后的检查清单：
+
+- [ ] `python validate.py` 全绿（14 题 / 8 卡时：每卡至少出现在 3 题、28 对两两区分度 ≥2 题、2000 次随机抽样每类都测得到）
+- [ ] 重启 `app.py`，浏览器跑一遍完整小测
+- [ ] 新卡的 `id` 不能和表情包 `id` 混用 —— **两套 ID 空间**（详见 `DATA.md`）
+- [ ] 题目里的"群史梗"必须能在 `资料/聊天记录导出-2026-11-05/` 里搜到原文。搜不到的不入题（元宝总结有过转述失真的先例）
+
+---
+
+## 3. 静态资源白名单 —— 别为方便放开
+
+`app.py` 的 `static_allowed()` 是**白名单**，只放行：
+
+```python
+STATIC_EXACT = {"index.html"}
+STATIC_DIRS  = {"vendor", "stickers"}
+STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
+```
+
+新增前端要用的静态文件（新图片目录、新数据文件、新脚本）→ **必须在这三处之一登记**，否则 404。
+
+**反过来，永远不要加 `..`、不要改成 `startswith(ROOT)` 前缀判断、不要把 `data/` 整个目录放行。** 历史原因：早期实现能直读 `/state.json`（全部座位 token + 全部通行证 = 可花别人积分）、`/app.py`（含 SECRET = 可伪造任意通行证）、`/data/spy_words.json`（含卧底答案）。这是 P0 级漏洞，2026-11-05 已修，别再开回去。
+
+需要给前端看的数据 → **走 `/api/*` 接口**，在接口里剥掉敏感字段（参考 `/api/stickers` 剥 `src`）。
+
+---
+
+## 4. 安全红线
+
+| 东西 | 位置 | 规矩 |
+|---|---|---|
+| `SECRET` | `app.py` | 通行的 HMAC 密钥 + 口令 cookie 的签名源。**改它 = 全群通行证失效**（积分、图鉴、账号绑定全断）。非改不可时，同一批提交里写迁移代码，并在 `ROADMAP.md` 留记录 |
+| `ACCESS_CODE` | `app.py` | 进站口令。**部署前必须换掉**，且不要和群里公开过的任何字符串相同 |
+| `GATE_SIG` | `app.py` | 由 `SECRET` 派生，别手写死值 |
+| `state.json` | 根目录 | 含密码哈希 + 盐、座位 token、通行证。**不下发、不入库、不截图外传** |
+| 密码 | `/api/auth/register`、`/login` | PBKDF2-SHA256 6 万轮 + 每用户随机盐。别降轮数、别自己造哈希 |
+| 登录限流 | `AUTH_FAILS`（内存） | 同 ID 连错 8 次锁 5 分钟。别删这个守卫 |
+
+`采信原则`：任何从请求里来的身份（座位 token、通行证、房间号）都在**服务端**校验，前端传什么只是"申请"。
+
+---
+
+## 5. 数据一致性与测试隔离
+
+- **测试别动真 `state.json`。** 正确做法：把 `app.py` + `data/` + `index.html` + `stickers/` 复制到临时目录，起一个独立 `PORT` 的实例，在那里造数据。测完整个目录删掉。
+- 并发写：`save_state` 已用**线程唯一 tmp 名** + `os.replace`，`load_state` 带读取重试。别改成固定 tmp 名、别去掉重试（Windows 上并发读会和 replace 撞共享冲突，静默返回空状态 → 全站白屏）。
+- 改 `state.json` 结构 → 用 `setdefault` 补默认值（老用户的记录不会有新字段），参考 `pass_record()`。
+- 部署前清数据：`gomoku.rooms` / `draw.rooms` / `spy.rooms` / `duel.rooms` 清空，**保留** `passes` 和 `users`。
+
+---
+
+## 6. 前端与服务端的信任关系
+
+> **任何服务端会改的本地状态，客户端只当缓存。**
+
+- 座位颜色以 `/api/gomoku/state` 返回的 `you` 字段为准，本地 `localStorage` 只是缓存，发现不一致立刻纠正。（历史 bug：换先后另一端颜色过期 → 双方都动不了的死锁）
+- 画猜 `stroke` 的 `seq` 以服务端返回的权威 `len` 为准；失步就全量重拉（`drwReconcile`）。`drwPostStroke` 是串行队列，别改成并发 POST（会乱序丢笔画）。
+- 图鉴 / 积分 / 成就在服务端记账，前端只渲染。别在前端算分。
+- 弹幕发图只能发 `owned` 里的（服务端校验）。
+
+---
+
+## 7. 代码约定
+
+- **不引入第三方依赖。** 这是刻意选择：单文件 `app.py` + 标准库，丢到任何一台有 Python 的机器上 `python app.py` 就能跑。要加库先说服自己为什么标准库做不到。
+- 前端不引入构建链。`index.html` 单文件、原生 JS，`vendor/` 只有主题。
+- `vendor/` 是第三方代码，**不改**（要改就在自己的代码里覆盖）。
+- 文案：对群友说话不带 AI 腔，用群里的话说。（例：footer 写"口令进站"而不是"请输入访问凭证"）
+- 中文文件一律 UTF-8 无 BOM。Git Bash 里用 curl 发中文 JSON 会按 GBK 编码发出导致 400 —— **测中文接口用 Python `urllib`**。
+- 新增游戏/页面前先看 `ROADMAP.md` 的"明确不做"一节。已经定调：**不再堆游戏**。
+
+---
+
+## 8. 提交规范
+
+### 入库边界
+
+| 进 git | 不进 git（`.gitignore` 已挡） |
+|---|---|
+| `app.py` `index.html` `validate.py` | `state.json`（线上数据 + 密码哈希） |
+| `data/*.json` `stickers/*.webp` `vendor/` | `资料/`（125MB：聊天记录、原始表情包、截图） |
+| `docs/` `README.md` `PROJECT-BRIEF.md` `.gitignore` | `__pycache__/` `*.log` `_tmp*/` |
+
+判断标准：**丢了这个文件，别人 `git clone` 下来还能跑起来吗？** 能 → 入库。不能但它是运行产物 → 不入库。
+
+### commit message
+
+`类型: 一句话说清改了什么`
+
+类型用：`feat` / `fix` / `docs` / `data` / `refactor` / `chore`。
+
+改题库用 `data:`，并在正文写清"改了哪几题 / 为什么"。
+修 bug 用 `fix:`，正文写"怎么复现的 + 怎么验的"。
+
+不许出现"更新""优化""完善"这种没信息的 message。
+
+### 分支
+
+单人项目，直接在 `main` 上提交。要试验大改（比如换架构）就开 `try/xxx` 分支，合不上就删，别留一堆废分支。
+
+---
+
+## 9. 每次改完要同步的地方
+
+| 改了什么 | 还要改 |
+|---|---|
+| 加了接口 / 改了接口参数 | `docs/API.md` |
+| 改了 `state.json` 或 `data/*.json` 字段 | `docs/DATA.md` |
+| 功能进度有变化 | `docs/ROADMAP.md` |
+| 踩到新坑 / 拿到结论级成果 | `PROJECT-BRIEF.md`（带日期） |
+| 换了路径 / 启动方式 / 依赖 | `README.md` |
+
+这五份是给人（和下一个 AI）看的，不更新等于没做。
