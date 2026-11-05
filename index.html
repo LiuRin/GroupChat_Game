@@ -499,12 +499,12 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
         <span class="module-desc">变绿那刻，谁手快谁上榜</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="chimp" style="--accent:var(--violet)">
-        <span class="module-no">09 / CHIMP</span><span class="module-title">黑猩猩测试</span>
-        <span class="module-desc">点掉 1 全靠记，比比谁更像猩猩</span><span class="module-arrow">→</span>
+        <span class="module-no">09 / CHIMP</span><span class="module-title">数字翻牌记忆</span>
+        <span class="module-desc">点掉 1 全靠记，顺序别乱</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="num" style="--accent:var(--sky)">
-        <span class="module-no">10 / NUMBER</span><span class="module-title">数字记忆</span>
-        <span class="module-desc">一串数字看一眼，背出来</span><span class="module-arrow">→</span>
+        <span class="module-no">10 / NUMBER</span><span class="module-title">验证码记忆</span>
+        <span class="module-desc">像背验证码一样，看一眼背出来</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="seq" style="--accent:var(--rose)">
         <span class="module-no">11 / SEQUENCE</span><span class="module-title">顺序记忆</span>
@@ -1674,10 +1674,10 @@ function soloOver(stageId,game,label,unit,over,gain){
 /* ---- chimp ---- */
 var CH={tok:null,level:0,lives:3,next:1,clicks:[],cells:{},busy:false};
 function renderChimp(){
-  $('chimpPanel').innerHTML='<div class="section-title">黑猩猩测试</div>'
-    +'<p class="section-sub">数字亮出来给你看一眼，点掉 1 之后其余全盖住，凭记忆按顺序点完。点错扣一条命，3 命用完结算。据说黑猩猩能稳到 9——京都大学的猴子测的，不是骂人。</p>'
+  $('chimpPanel').innerHTML='<div class="section-title">数字翻牌记忆</div>'
+    +'<p class="section-sub">数字亮出来给你看一眼，点掉 1 之后其余全盖住，凭记忆按顺序点完。点错扣一条命，3 命用完结算。原型是京都大学的黑猩猩实验，据说猴子能稳到 9——不是骂人。</p>'
     +'<div id="chimpStage"></div>'
-    +'<div class="lb"><div class="lb-head"><b>黑猩猩榜</b><span>生涯最高 · 越大越猩</span></div>'
+    +'<div class="lb"><div class="lb-head"><b>翻牌榜</b><span>生涯最高 · 越大越强</span></div>'
     +'<div id="chimpRows"><div class="empty">加载中…</div></div></div>';
   chimpIdle();
   soloLb('chimp','chimpRows','个');
@@ -1739,7 +1739,7 @@ function chimpClear(){
   soloPost('/api/chimp/clear',{token:CH.tok,answer:CH.clicks},function(err,d){
     if(err){ CH.busy=false; chimpMsg(err,true); return; }
     if(d.ok){ CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('过！下一关 '+d.level+' 个'); }
-    else if(d.over){ soloOver('chimpStage','chimp','黑猩猩测试','个',d,d.gain); }
+    else if(d.over){ soloOver('chimpStage','chimp','数字翻牌记忆','个',d,d.gain); }
     else { CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('同关再来一题 · 剩 '+d.lives+' 命',true); }
   });
 }
@@ -1747,10 +1747,10 @@ function chimpClear(){
 /* ---- num ---- */
 var NM={tok:null,level:0,lives:3};
 function renderNum(){
-  $('numPanel').innerHTML='<div class="section-title">数字记忆</div>'
-    +'<p class="section-sub">一串数字亮几秒，藏起来之后原样输回来。答对加一位，答错扣一条命，3 命用完结算。普通人到 7 位，你肯定不止。</p>'
+  $('numPanel').innerHTML='<div class="section-title">验证码记忆</div>'
+    +'<p class="section-sub">一串数字亮几秒，藏起来之后原样输回来。答对加一位，答错扣一条命，3 命用完结算。跟收不到的那串短信验证码一个待遇——普通人到 7 位，你肯定不止。</p>'
     +'<div id="numStage"></div>'
-    +'<div class="lb"><div class="lb-head"><b>数字榜</b><span>生涯最高位数</span></div>'
+    +'<div class="lb"><div class="lb-head"><b>验证码榜</b><span>生涯最高位数</span></div>'
     +'<div id="numRows"><div class="empty">加载中…</div></div></div>';
   numIdle();
   soloLb('num','numRows','位');
@@ -1796,7 +1796,7 @@ function numSubmit(){
     $('numGo').disabled=false;
     if(err){ numMsg(err,true); return; }
     if(d.ok){ NM.level=d.level; NM.lives=d.lives; numMsg('对！加到 '+d.level+' 位'); numShow(d.view.digits); }
-    else if(d.over){ soloOver('numStage','num','数字记忆','位',d,d.gain); }
+    else if(d.over){ soloOver('numStage','num','验证码记忆','位',d,d.gain); }
     else { NM.level=d.level; NM.lives=d.lives; numMsg('错了，同位数换一串再来 · 剩 '+d.lives+' 命',true); numShow(d.view.digits); }
   });
 }
