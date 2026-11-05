@@ -1161,7 +1161,7 @@ function renderGomoku(){
     +'<div class="g-actions" id="gActions"></div>'
     +'<div class="composer-status" id="gStatus"></div>';
   $('gBoard').addEventListener('click',gTap);
-  $('gChatSend').onclick=gChatSend;
+  $('gChatSend').onclick=function(){ gChatSend(); };
   $('gChatText').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); gChatSend(); } });
   $('gStickerBtn').onclick=gToggleStickers;
   G.key=''; G.chromeKey=''; G.chatKey=''; G.prevStatus='';
@@ -1240,6 +1240,7 @@ function gToggleStickers(){
 }
 function gChatSend(sticker){
   var inp=$('gChatText'); if(!inp) return;
+  if(typeof sticker!=='string') sticker='';  // 防御：事件对象等误传一律当无表情
   var text=inp.value.trim();
   if(!text&&!sticker) return;
   gPost('/api/gomoku/chat',{room:G.room,token:G.token,text:text,sticker:sticker||''},function(err,d){
