@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""gq.games.memory -- 记忆三件共享引擎（chimp 黑猩猩 / num 数字记忆 / seq 顺序记忆）
+"""gq.games.memory -- 记忆三件共享引擎（chimp 数字翻牌记忆（原型黑猩猩测试）/ num 验证码记忆 / seq 顺序记忆）
 
 防伪等级 = 硬：谜面由服务端生成（token 持有），关末/错题由服务端对答案判卷，
 分数按"实际过关数"结算，前端伪造不了名次。谜面内容本身会下发到玩家屏幕
@@ -43,7 +43,7 @@ PTS = {
 }
 START = {"chimp": 4, "num": 4, "seq": 1}
 BEST = {"chimp": "chimp_best", "num": "num_best", "seq": "seq_best"}
-TITLES = {"chimp": "黑猩猩测试", "num": "数字记忆", "seq": "顺序记忆"}
+TITLES = {"chimp": "数字翻牌记忆", "num": "验证码记忆", "seq": "顺序记忆"}
 UNIT = {"chimp": "个", "num": "位", "seq": "步"}
 # 只有打到高分档才进战报 feed，别让日常刷分刷屏
 REPORT_MIN = {"chimp": 10, "num": 9, "seq": 10}
