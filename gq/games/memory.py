@@ -138,10 +138,11 @@ def clear(handler, game, payload):
                        "gain": result["gain"], "pts": result["pts"],
                        "tier": tier(game, result["level"])})
         return
+    truth = s["answer"]
     view, s["answer"] = _gen(game, s["level"])   # 同一难度换一题再试
     s["lv_start"] = time.time()
     handler._json({"ok": False, "over": False, "lives": s["lives"],
-                   "level": s["level"], "view": view})
+                   "level": s["level"], "view": view, "truth": truth})
 
 
 def end(handler, game, payload):
