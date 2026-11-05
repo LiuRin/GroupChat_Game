@@ -2210,7 +2210,7 @@ Promise.all([
 ]).then(function(res){
   QS=res[0]; TYPES=res[1]; FEED=res[2].feed||[]; HIDDEN=res[2].hidden||[]; STICKERS=res[3]; TRIVIA=res[4]||[];
   TYPES.forEach(function(t){ scores[t.id]=0; });
-  loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); showView('home');
+  loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); showView(G.urlCode?'gomoku':'home');
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   STICKERS.forEach(function(s){ STK[s.id]=s; });
   passBoot();
@@ -2231,8 +2231,22 @@ function passBoot(){
       ptsSet(d.pts||0);
       if(d.owned){ owned={}; d.owned.forEach(function(id){ owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();
+      if(view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
     })
     .catch(function(){});
+}
+function gAutoJoin(code){
+  gLoadSession();
+  if(G.room===code){ renderGomoku(); return; }  // 本机会话就是这个房：直接回到对局
+  if(G.room) gClearSession();                   // 在别的房里：退掉再进新房
+  var name=(PASS&&PASS.authed&&PASS.name)?PASS.name:('群友'+(10+Math.floor(Math.random()*90)));
+  gPost('/api/gomoku/join',{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+    if(err){ renderGomoku(); gStatus('自动进房失败：'+err,true); return; }
+    G.room=d.room; G.token=d.spectator?d.spec:d.token; G.color=d.spectator?null:d.color;
+    gSaveSession(); renderGomoku();
+    if(d.spectator) gStatus('座位满了，你在观战位，可以发言和接盘');
+    else if(G.color) gStatus('已进房，你执'+(G.color==='black'?'黑':'白'));
+  });
 }
 function ptsSet(v){
   PTS=v;
