@@ -92,7 +92,7 @@
 | `docs/INDEX.md` | **本文件**，总索引 | 新增文件时 |
 | `docs/RULES.md` | 修改规则（硬约束） | 定新规矩时 |
 | `docs/DATA.md` | 数据字段 | 改数据结构时 |
-| `docs/API.md` | 47 个接口 | 加/改接口时 |
+| `docs/API.md` | 52 个接口 | 加/改接口时 |
 | `docs/DEPLOY.md` | 部署清单 | 换服务器/改部署方式时 |
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |

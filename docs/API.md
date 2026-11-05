@@ -1,4 +1,4 @@
-# API 一览（47 个）
+# API 一览（52 个）
 
 全部 JSON。GET 走 query string，POST 走 JSON body。**没有 PUT/DELETE。**
 服务端 `app.py` 单文件，路由是 if 链，顺序即定义顺序。
@@ -39,6 +39,11 @@
 | GET | `/api/leaderboard?board=gomoku\|duel\|luck` | 段位榜 / 手速榜 / 非欧榜（luck 需 ≥10 抽才上榜） |
 | POST | `/api/message` | 发留言；body 可带 `pass`+`sig` 用于署名（不带=匿名） |
 | POST | `/api/comment` | 评论留言；body 可带 `pass`+`sig` 用于署名（不带=匿名） |
+| POST | `/api/message/edit` | 改自己的留言（pid 属主校验，留 `edited` 标记） |
+| POST | `/api/message/del` | 删自己的留言（连同其回复） |
+| POST | `/api/comment/edit` | 改自己的评论（同上） |
+| POST | `/api/comment/del` | 删自己的评论 |
+| POST | `/api/pass/pub` | 他人公开档案：积分/图鉴/称号/段位/成就，只出展示字段 |
 | POST | `/api/hide` | 隐藏首页模块（站长行为，无鉴权，靠口令 gate 挡） |
 
 ---

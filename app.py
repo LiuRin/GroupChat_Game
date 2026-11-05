@@ -754,9 +754,9 @@ def pass_display(data, pid):
     return "无名氏·" + pid[-4:] if pid else "无名氏"
 
 
-def add_report(data, txt):
+def add_report(data, txt, pid=None):
     reps = data.setdefault("reports", [])
-    reps.append({"t": time.strftime("%m-%d %H:%M"), "txt": txt})
+    reps.append({"t": time.strftime("%m-%d %H:%M"), "txt": txt, "pid": pid})
     del reps[:-40]
 
 
@@ -827,7 +827,7 @@ def check_ach(data, pid, rec):
             news.append(name)
     if news:
         add_report(data, "{} 解锁成就 {}".format(
-            pass_display(data, pid), "".join("「%s」" % n for n in news)))
+            pass_display(data, pid), "".join("「%s」" % n for n in news)), pid)
     return news
 
 
@@ -885,7 +885,8 @@ def duel_finalize(room, data):
             st_min(pass_record(data, e["pass"]), "duel_best", e["ms"])
     champ = next((e for e in entries if e.get("rank") == 1), None)
     if champ:
-        add_report(data, "{} 手速对决登顶（{}ms）".format(champ["name"], champ["ms"]))
+        add_report(data, "{} 手速对决登顶（{}ms）".format(champ["name"], champ["ms"]),
+                   champ.get("pass"))
     for e in entries:
         if e.get("pass"):
             check_ach(data, e["pass"], pass_record(data, e["pass"]))
@@ -1050,7 +1051,8 @@ def draw_end_round(room, data, guessed):
         grant_daily(data, guessed.get("pass"), "dw", 15, 8)
         grant_daily(data, painter.get("pass"), "dw", 15, 6)
         room["log"].append("{}猜对了！+8，画的人 +6".format(guessed["name"]))
-        add_report(data, "{} 猜中了 {} 的画（词：{}）".format(guessed["name"], painter["name"], room["word"]))
+        add_report(data, "{} 猜中了 {} 的画（词：{}）".format(guessed["name"], painter["name"], room["word"]),
+                   guessed.get("pass"))
         for p in (guessed, painter):
             if p.get("pass"):
                 check_ach(data, p["pass"], pass_record(data, p["pass"]))
@@ -1310,7 +1312,8 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = load_state()
                 self._json({"reports": [{"t": r.get("t", ""),
-                                         "txt": report_fix_names(data, r.get("txt", ""))}
+                                         "txt": report_fix_names(data, r.get("txt", "")),
+                                         "pid": r.get("pid")}
                                         for r in data.get("reports", [])[-12:]]})
             return
         if path.startswith("/api/"):
@@ -1400,6 +1403,100 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 target["comments"].append({"id": next_id("c"), "text": text,
                                            "pid": pass_id(payload)})
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/message/edit":
+            # 只能改自己的留言：pid 必须与留言作者一致（服务端校验，前端只是申请）
+            mid = str(payload.get("id", ""))
+            text = str(payload.get("text", "")).strip()
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            if not text or len(text) > MAX_MESSAGE:
+                self._json({"error": "留言为空或超过 140 字"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                target = next((m for m in data["messages"] if m.get("id") == mid), None)
+                if target is None:
+                    self._json({"error": "这条留言不见了"}, 404)
+                    return
+                if target.get("pid") != pid:
+                    self._json({"error": "只能改自己的留言"}, 403)
+                    return
+                target["text"] = text
+                target["edited"] = 1
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/message/del":
+            mid = str(payload.get("id", ""))
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                target = next((m for m in data["messages"] if m.get("id") == mid), None)
+                if target is None:
+                    self._json({"error": "这条留言不见了"}, 404)
+                    return
+                if target.get("pid") != pid:
+                    self._json({"error": "只能删自己的留言"}, 403)
+                    return
+                data["messages"] = [m for m in data["messages"] if m.get("id") != mid]
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/comment/edit":
+            cid = str(payload.get("id", ""))
+            text = str(payload.get("text", "")).strip()
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            if not text or len(text) > MAX_COMMENT:
+                self._json({"error": "评论为空或超过 140 字"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                hit = next(((m, c) for m in data["messages"]
+                            for c in m.get("comments", []) if c.get("id") == cid), None)
+                if hit is None:
+                    self._json({"error": "这条评论不见了"}, 404)
+                    return
+                if hit[1].get("pid") != pid:
+                    self._json({"error": "只能改自己的评论"}, 403)
+                    return
+                hit[1]["text"] = text
+                hit[1]["edited"] = 1
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/comment/del":
+            cid = str(payload.get("id", ""))
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                parent = next((m for m in data["messages"]
+                               if any(c.get("id") == cid for c in m.get("comments", []))), None)
+                if parent is None:
+                    self._json({"error": "这条评论不见了"}, 404)
+                    return
+                target = next(c for c in parent["comments"] if c.get("id") == cid)
+                if target.get("pid") != pid:
+                    self._json({"error": "只能删自己的评论"}, 403)
+                    return
+                parent["comments"] = [c for c in parent["comments"] if c.get("id") != cid]
                 save_state(data)
                 self._json({"messages": board_view(data, data["messages"])})
             return
@@ -1500,6 +1597,9 @@ class Handler(BaseHTTPRequestHandler):
                 users[key] = {"display": uid, "name": name, "salt": salt,
                               "hash": hash_pw(pw, salt), "pass": new_pass,
                               "created": time.time()}
+                rec = pass_record(data, new_pass)
+                rec["pts"] += 180  # 迎新礼包：正好够一发十连
+                add_report(data, "新面孔 {} 报道进站，领了 180 迎新积分".format(name), new_pass)
                 save_state(data)
             self._json({"pass": new_pass, "sig": sign(new_pass), "name": name, "id": uid})
             return
@@ -1579,7 +1679,7 @@ class Handler(BaseHTTPRequestHandler):
                     rec["quiz_card"] = results["main"]
                 if gain:
                     tname = next((x.get("name") for x in TYPES_DATA if x.get("id") == results["main"]), results["main"])
-                    add_report(data, "{} 测出了「{}」".format(pass_display(data, pid), tname))
+                    add_report(data, "{} 测出了「{}」".format(pass_display(data, pid), tname), pid)
                 check_ach(data, pid, rec)
                 save_state(data)
             self._json({"ok": True, "gain": gain, "pts": rec["pts"], "results": results})
@@ -1628,7 +1728,7 @@ class Handler(BaseHTTPRequestHandler):
                     for c in cards:
                         if c["rarity"] == "SSR":
                             lb = STICKER_LABELS.get(c["id"], "No." + c["id"])
-                            add_report(data, "{} 抽到了 SSR「{}」".format(disp, lb))
+                            add_report(data, "{} 抽到了 SSR「{}」".format(disp, lb), pid)
                 check_ach(data, pid, rec)
                 save_state(data)
             self._json({"cards": cards, "pts": rec["pts"], "owned": rec["owned"]})
@@ -1784,7 +1884,7 @@ class Handler(BaseHTTPRequestHandler):
                         if l_pid:
                             st_inc(pass_record(data, l_pid), "gk_l")
                         add_report(data, "{} 五子棋战胜了 {}".format(
-                            pass_display(data, w_pid), pass_display(data, l_pid)))
+                            pass_display(data, w_pid), pass_display(data, l_pid)), w_pid)
                     else:
                         for pid2 in (w_pid, l_pid):
                             if pid2:
@@ -2031,6 +2131,33 @@ class Handler(BaseHTTPRequestHandler):
                 "luck": {"n": n, "ssr": ssr, "index": luck_idx},
                 "ach": achs, "quizCard": quiz_name,
             })
+            return
+
+        if path == "/api/pass/pub":
+            # 他人公开档案：战报/留言板点名字看一眼。只出展示字段，不含任何凭证
+            qpid = str(payload.get("pid", ""))
+            with LOCK:
+                data = load_state()
+                rec = data.get("passes", {}).get(qpid)
+                if rec is None:
+                    self._json({"error": "找不到这位群友"}, 404)
+                    return
+                st = rec.get("st", {})
+                n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
+                quiz_name = None
+                if rec.get("quiz_card"):
+                    t = next((x for x in TYPES_DATA if x.get("id") == rec["quiz_card"]), None)
+                    quiz_name = t.get("name") if t else rec["quiz_card"]
+                have = set(rec.get("ach", []))
+                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": k in have} for k, nm, ds in ACH_DEFS]
+                self._json({
+                    "name": pass_display(data, qpid), "pts": rec.get("pts", 0),
+                    "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
+                    "quizCard": quiz_name,
+                    "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best"))},
+                    "rx_best": st.get("rx_best"),
+                    "ach": achs,
+                })
             return
 
         # ---------- duel (手速对决) ----------
