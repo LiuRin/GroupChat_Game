@@ -41,7 +41,7 @@
 
 - 功能：冻结。**不要再加游戏**（用户拍板）。
 - 下一步：部署腾讯云 → 用真实群友数据决定迭代。清单见 `docs/DEPLOY.md`。
-- 部署前必做：换 `ACCESS_CODE`、清 `state.json` 里的测试房间（gomoku 7 / draw 4 / duel 1），保留 `passes` 与 `users`。
+- 部署前必做：换 `ACCESS_CODE`、确认 `state.json` 里的房间数据是空的（2026-11-05 已清空），保留 `passes` 与 `users`。
 
 ## 踩过的坑（结论级）
 
@@ -53,6 +53,7 @@
 6. **Git Bash 里 curl 发中文 JSON 会按 GBK 编码**，服务端解析 400。测中文接口用 Python `urllib` 发 UTF-8。
 7. **测试别动真 `state.json`。** 复制 `app.py`+`data/`+`index.html`+`stickers/` 到临时目录，起独立 `PORT` 的实例。
 8. **新增前端静态资源必须登记白名单**（`STATIC_EXACT`/`STATIC_DIRS`/`STATIC_DATA`），否则 404。也永远不要为方便放开 `data/` 整目录。
+9. **`/` 和白名单是两套路径口径。** `_safe_path` 把 `/` 映射成 `index.html`，但 `static_allowed()` 吃的是原始路径（`/` → `""`）→ 会判 404。2026-11-05 实测：输完口令跳回 `/` 直接 404（前门是坏的），已修成 `rel = path.lstrip("/") or "index.html"`。**以后改静态服务，`/` 和 `/index.html` 必须都测。**
 
 ## 数据和素材的来源
 

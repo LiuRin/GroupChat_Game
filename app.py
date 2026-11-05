@@ -1027,7 +1027,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
             return
         full = self._safe_path(path)
-        if full is None or not static_allowed(path.lstrip("/")) or not os.path.isfile(full):
+        rel = path.lstrip("/") or "index.html"  # "/" 在 _safe_path 里映射到 index.html
+        if full is None or not static_allowed(rel) or not os.path.isfile(full):
             self._json({"error": "not found"}, 404)
             return
         ext = os.path.splitext(full)[1].lower()
