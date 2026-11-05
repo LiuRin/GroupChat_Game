@@ -978,21 +978,28 @@ function showPub(pid){
   fetch('/api/pass/pub',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pid:pid})})
     .then(function(r){ return r.json(); }).then(function(d){
       if(d.error) return;
-      var unl=d.ach.filter(function(a){ return a.unlocked; });
+      var st=d.st||{}, unl=d.ach.filter(function(a){ return a.unlocked; });
       $('pubModal').innerHTML='<div class="tm-card">'
         +'<button class="tm-close" id="pubClose">×</button>'
         +'<div class="rc-label">群友档案</div>'
         +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
         +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
-        +'<div class="rchips" style="margin:12px 0">'
+        +'<div class="rchips" style="margin:12px 0 6px">'
         +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
         +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'
         +(d.rx_best?'<span class="rchip">反应最快 · '+d.rx_best+' ms</span>':'')
         +'</div>'
+        +'<div class="d-list" style="margin:10px 0">'
+        +'<div class="d-item"><b>五子棋</b> 胜 '+(st.gk_w||0)+' · 负 '+(st.gk_l||0)+' · 平 '+(st.gk_d||0)+'</div>'
+        +'<div class="d-item"><b>手速对决</b> 最快 '+(st.duel_best?st.duel_best+' ms':'还没跑过')+'</div>'
+        +'<div class="d-item"><b>反应测试</b> 最快 '+(st.rx_best?st.rx_best+' ms':'还没测过')+'</div>'
+        +'<div class="d-item"><b>谁是卧底</b> 赢 '+(st.sp_w||0)+' / 玩 '+(st.sp_n||0)+' 局</div>'
+        +'<div class="d-item"><b>你画我猜</b> 猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次</div>'
+        +'</div>'
         +'<div class="rc-label">成就 '+unl.length+' / '+d.ach.length+'</div>'
-        +'<div class="ach-grid">'+d.ach.map(function(a){
-          return '<div class="ach-tile'+(a.unlocked?' on':'')+'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
-        }).join('')+'</div>'
+        +(unl.length?'<div class="ach-grid">'+unl.map(function(a){
+          return '<div class="ach-tile on" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
+        }).join('')+'</div>':'<div class="hint">还没解锁任何成就。</div>')
         +'</div>';
       $('pubModal').hidden=false;
       var c=$('pubClose'); if(c) c.onclick=function(){ $('pubModal').hidden=true; };
