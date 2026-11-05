@@ -319,6 +319,7 @@ def normalize(data):
     data.setdefault("hidden", [])
     data.setdefault("messages", [])
     data.setdefault("scores", [])
+    data.setdefault("scores_avg", [])  # 反应测试平均榜（5 轮取平均，刷不了）
     data.setdefault("gomoku", {"rooms": {}})
     data.setdefault("passes", {})
     data.setdefault("users", {})
@@ -340,6 +341,8 @@ def normalize(data):
         data["hidden"] = []
     if not isinstance(data["scores"], list):
         data["scores"] = []
+    if not isinstance(data["scores_avg"], list):
+        data["scores_avg"] = []
     return data
 
 
@@ -1303,8 +1306,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/scores":
             with LOCK:
-                all_scores = ranked(load_state()["scores"])
-            self._json({"scores": all_scores[:20], "total": len(all_scores)})
+                data = load_state()
+                all_best = ranked(data["scores"])
+                all_avg = ranked(data.get("scores_avg", []))
+            self._json({"scores": all_best[:20], "total": len(all_best),
+                        "scoresAvg": all_avg[:20], "totalAvg": len(all_avg)})
             return
         if path == "/api/stickers":
             # src holds original sticker filenames (authoring metadata): never send it out
@@ -1703,6 +1709,9 @@ class Handler(BaseHTTPRequestHandler):
             token = str(payload.get("token", ""))
             name = str(payload.get("name", "")).strip()[:MAX_NAME]
             ms = payload.get("ms")
+            board = str(payload.get("board", "best"))
+            if board not in ("best", "avg"):
+                board = "best"
             if not name:
                 self._json({"error": "先给这次成绩起个名"}, 400)
                 return
@@ -1710,8 +1719,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "成绩格式不对"}, 400)
                 return
             ms = int(ms)
-            # 下限 20ms：真有人测出 33ms（用户拍板放行上榜），挡的只是 0ms 纯垃圾值
-            if ms < 20 or ms > 3000:
+            # 双榜下限不同：单次榜 20ms（真有人单次 33ms，留着玩梗）；平均榜是
+            # 5 轮取平均，<50ms 只可能是伪造，挡掉保住平均榜含金量
+            floor_ms = 50 if board == "avg" else 20
+            if ms < floor_ms or ms > 3000:
                 self._json({"error": "这个速度不在人类范围，再来一次"}, 400)
                 return
             with LOCK:
@@ -1740,16 +1751,22 @@ class Handler(BaseHTTPRequestHandler):
                         if gain:
                             rec["rx"] += 1
                             rec["pts"] += gain
-                data["scores"].append({"name": name, "ms": ms})
-                if len(data["scores"]) > MAX_SCORES:
-                    data["scores"] = data["scores"][-MAX_SCORES:]
+                target = data["scores_avg"] if board == "avg" else data["scores"]
+                target.append({"name": name, "ms": ms})
+                if len(target) > MAX_SCORES:
+                    del target[:-MAX_SCORES]
                 save_state(data)
-                all_scores = ranked(data["scores"])
-            rank = next((i + 1 for i, s in enumerate(all_scores) if s["name"] == name), None)
-            best = next((s["ms"] for s in all_scores if s["name"] == name), ms)
+                all_best = ranked(data["scores"])
+                all_avg = ranked(data["scores_avg"])
+            mine = all_avg if board == "avg" else all_best
+            rank = next((i + 1 for i, s in enumerate(mine) if s["name"] == name), None)
+            best = next((s["ms"] for s in mine if s["name"] == name), ms)
             self._json({
-                "scores": all_scores[:20],
-                "total": len(all_scores),
+                "board": board,
+                "scores": all_best[:20],
+                "scoresAvg": all_avg[:20],
+                "total": len(all_best),
+                "totalAvg": len(all_avg),
                 "rank": rank,
                 "best": best,
                 "ptsGain": gain,

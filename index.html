@@ -173,10 +173,12 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .rpanel.is-go{background:var(--mint);border-color:var(--mint);color:#06231C}
 .rpanel.is-foul{background:rgba(240,115,111,.09);border-color:rgba(240,115,111,.35)}
 .rpanel.is-result{background:var(--bg2);cursor:default}
+.rpanel.is-round{background:var(--bg2);cursor:pointer}
 .r-kicker{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;opacity:.65}
 .r-big{font-family:var(--mono);font-size:clamp(56px,13vw,96px);line-height:1.15;font-weight:500;letter-spacing:-.04em}
 .r-unit{font-size:22px;margin-left:8px;letter-spacing:0;opacity:.6}
 .r-tip{font-size:12.5px;opacity:.7;margin-top:6px}
+.r-round{position:absolute;top:14px;right:16px;font-family:var(--mono);font-size:11px;opacity:.6;letter-spacing:.1em}
 .r-form{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
 .r-form input{flex:1;min-width:180px}
 .lb{margin-top:32px;border-top:1px solid var(--line);padding-top:24px}
@@ -479,12 +481,16 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">02 / reflex</span></div>
     <div class="panel">
       <div class="section-title">反应速度</div>
-      <p class="section-sub">点一下开始，等面板整个变亮再点。抢跑不算，成绩可以自己命名上榜。</p>
+      <p class="section-sub">连测 5 轮取平均值上榜，单次手抖不算数。等面板整个变亮再点，抢跑该轮重测，成绩可以自己命名。</p>
       <div class="rpanel is-idle" id="rPanel"></div>
       <div id="rForm"></div>
       <div class="lb">
-        <div class="lb-head"><b>群内榜</b><span id="lbTotal">0 人上榜</span></div>
+        <div class="lb-head"><b>单次榜</b><span id="lbTotal">0 人上榜 · 随便刷</span></div>
         <div id="lbRows"><div class="empty">还没有人上榜，来当第一个。</div></div>
+      </div>
+      <div class="lb">
+        <div class="lb-head"><b>平均榜</b><span id="lbAvgTotal">0 人上榜 · 5 轮取平均，刷不动</span></div>
+        <div id="lbAvgRows"><div class="empty">还没有人上榜，来当第一个。</div></div>
       </div>
       <div class="lb">
         <div class="lb-head"><b>生涯段位榜</b><span>个人历史最快</span></div>
@@ -590,7 +596,9 @@ var view='home', idx=0, scores={}, results={}, claimCard=null, owned={}, msgStk=
 var lastByLane={main:null,hook:null}, openReplies={};
 var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
 var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> sticker id）
-var R={state:'idle',token:null,t0:0,ms:0,timer:null};
+var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0};
+var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
+function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
 var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','profile'];
 var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
 // invite code travels with the link (?k=); remembered so copied invites carry it
@@ -2275,11 +2283,13 @@ function renderProfile(){
 /* ---------- reaction ---------- */
 function renderR(){
   var p=$('rPanel'), h='';
-  if(R.state==='idle') h='<div class="r-kicker">click to start</div><div class="r-big">—</div><div class="r-tip">点一下开始，变亮了再点</div>';
-  else if(R.state==='wait') h='<div class="r-kicker">hold</div><div class="r-big">···</div><div class="r-tip">等绿灯，别急</div>';
-  else if(R.state==='go') h='<div class="r-kicker">now</div><div class="r-big">点！</div><div class="r-tip">就是现在</div>';
-  else if(R.state==='foul') h='<div class="r-kicker">foul</div><div class="r-big">抢跑</div><div class="r-tip">点一下重新来</div>';
-  else h='<div class="r-kicker">your time</div><div class="r-big">'+R.ms+'<span class="r-unit">ms</span></div><div class="r-tip">给自己起个名，上榜</div>';
+  var prog=R.round?'<span class="r-round">'+R.round+' / '+R_ROUNDS+'</span>':'';
+  if(R.state==='idle') h='<div class="r-kicker">click to start</div><div class="r-big">—</div><div class="r-tip">连测 '+R_ROUNDS+' 轮取平均，变亮了再点</div>';
+  else if(R.state==='wait') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">···</div><div class="r-tip">等绿灯，别急</div>';
+  else if(R.state==='go') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">点！</div><div class="r-tip">就是现在</div>';
+  else if(R.state==='foul') h=prog+'<div class="r-kicker">foul</div><div class="r-big">抢跑</div><div class="r-tip">点一下重测这一轮</div>';
+  else if(R.state==='round') h=prog+'<div class="r-kicker">round done</div><div class="r-big">'+R.last+'<span class="r-unit">ms</span></div><div class="r-tip">点一下开始第 '+(R.round+1)+' 轮</div>';
+  else h='<div class="r-kicker">your average · '+R_ROUNDS+' rounds</div><div class="r-big">'+R.ms+'<span class="r-unit">ms</span></div><div class="r-tip">'+R.times.join(' · ')+' ms<br>给自己起个名，上榜</div>';
   p.innerHTML=h; p.className='rpanel is-'+R.state;
 }
 function rStart(){
@@ -2291,50 +2301,66 @@ function rStart(){
     }).catch(function(){ R.state='idle'; renderR(); });
 }
 function renderRForm(){
+  var avg=rAvg(), best=R.times.length?Math.min.apply(null,R.times):0;
   $('rForm').innerHTML='<div class="r-form"><input id="rName" maxlength="12" placeholder="给这次成绩起个名（最多 12 字）">'
-    +'<button class="btn primary" id="rSubmit">上榜 →</button><button class="btn" id="rAgain">重测</button></div>'
+    +'<button class="btn primary" id="rSubmitAvg">平均 '+avg+' ms 上平均榜 →</button>'
+    +'<button class="btn" id="rSubmitBest">最快单次 '+best+' ms 上单次榜 →</button>'
+    +'<button class="btn" id="rAgain">重测</button></div>'
     +'<div class="composer-status" id="rStatus"></div>';
-  $('rSubmit').onclick=submitScore;
-  $('rAgain').onclick=function(){ $('rForm').innerHTML=''; rStart(); };
+  $('rSubmitAvg').onclick=function(){ submitScore('avg'); };
+  $('rSubmitBest').onclick=function(){ submitScore('best'); };
+  $('rAgain').onclick=function(){ $('rForm').innerHTML=''; R.round=0; R.times=[]; R.round=1; rStart(); };
   if(PASS&&PASS.authed&&PASS.name) $('rName').value=PASS.name;
 }
-function submitScore(){
+function submitScore(kind){
   var name=$('rName').value.trim();
   if(!name){ setStatus('rStatus','先起个名。','err'); return; }
+  var ms=kind==='avg'?rAvg():Math.min.apply(null,R.times);
   fetch('/api/reaction',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({token:R.token,name:name,ms:R.ms,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
+    body:JSON.stringify({token:R.token,name:name,ms:ms,board:kind,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ setStatus('rStatus',res.d.error||'没上成榜','err'); return; }
-      SCORES=res.d.scores||[]; renderScores(res.d.total);
+      renderBoards(res.d);
       var gain=res.d.ptsGain||0;
       if(gain){ ptsSet(res.d.pts); toastPts(gain,'反应测试'); }
-      setStatus('rStatus','已上榜 · 第 '+res.d.rank+' 名 · 你的最快 '+res.d.best+' ms'+(gain?' · <b>+'+gain+' 分</b>':''),'ok');
-      $('rSubmit').disabled=true; R.token=null;
+      setStatus('rStatus','已上'+(kind==='avg'?'平均':'单次')+'榜 · 第 '+res.d.rank+' 名 · 该榜你的最快 '+res.d.best+' ms'+(gain?' · <b>+'+gain+' 分</b>':''),'ok');
+      ['rSubmitAvg','rSubmitBest'].forEach(function(id){ var b=$(id); if(b) b.disabled=true; });
+      R.token=null;
     });
 }
 $('rPanel').onclick=function(){
-  if(R.state==='idle'||R.state==='foul') rStart();
+  if(R.state==='idle'){ R.round=0; R.times=[]; R.round=1; rStart(); }
+  else if(R.state==='foul') rStart();              // 抢跑：重测本轮，轮数不进
+  else if(R.state==='round'){ R.round++; rStart(); } // 完成一轮，进下一轮
   else if(R.state==='wait'){ clearTimeout(R.timer); R.state='foul'; renderR(); }
-  else if(R.state==='go'){ R.ms=Math.round(performance.now()-R.t0); R.state='result'; renderR(); renderRForm(); }
+  else if(R.state==='go'){
+    R.last=Math.round(performance.now()-R.t0);
+    R.times.push(R.last);
+    if(R.round>=R_ROUNDS){ R.ms=rAvg(); R.state='result'; renderR(); renderRForm(); }
+    else { R.state='round'; renderR(); }
+  }
 };
 function loadScores(){
-  fetch('/api/scores').then(function(r){ return r.json(); }).then(function(d){
-    SCORES=d.scores||[]; renderScores(d.total);
-  });
+  fetch('/api/scores').then(function(r){ return r.json(); }).then(renderBoards);
 }
-function renderScores(total){
-  $('lbTotal').textContent=(total||0)+' 人上榜';
-  var box=$('lbRows');
-  if(!SCORES.length){ box.innerHTML='<div class="empty">还没有人上榜，来当第一个。</div>'; return; }
-  var best=SCORES[0].ms;
-  box.innerHTML=SCORES.map(function(s,i){
+function renderLb(rows,totalEl,boxEl,emptyTxt){
+  var box=$(boxEl); if(!box) return;
+  $(totalEl).textContent=(rows.length||0)+' 人上榜';
+  if(!rows.length){ box.innerHTML='<div class="empty">'+emptyTxt+'</div>'; return; }
+  var best=rows[0].ms;
+  box.innerHTML=rows.map(function(s,i){
     var w=Math.max(12,Math.round(best/s.ms*100));
     return '<div class="lb-row"><span class="lb-rank">'+pad(i+1,2)+'</span>'
       +'<span class="lb-name">'+esc(s.name)+'</span>'
       +'<span class="lb-track"><span class="lb-bar" style="width:'+w+'%"></span></span>'
       +'<span class="lb-ms">'+s.ms+'<small>ms</small></span></div>';
   }).join('');
+}
+function renderBoards(d){
+  d=d||{};
+  renderLb(d.scores||[],'lbTotal','lbRows','还没有人上榜，来当第一个。');
+  renderLb(d.scoresAvg||[],'lbAvgTotal','lbAvgRows','平均榜还没有人，测满 5 轮来当第一个。');
 }
 
 /* ---------- boot ---------- */
