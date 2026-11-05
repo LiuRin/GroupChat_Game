@@ -714,6 +714,9 @@ ACH_DEFS = [
     ("duel_200", "电竞选手", "手速对决跑进 200ms"),
     ("duel_150", "闪电本闪", "手速对决跑进 150ms"),
     ("duel_100", "你开挂了？", "手速对决跑进 100ms"),
+    ("rx_300", "正常人类", "反应测试跑进 300ms"),
+    ("rx_250", "满分档", "反应测试跑进 250ms"),
+    ("rx_200", "脊髓反射", "反应测试跑进 200ms"),
     ("spy_first", "火眼金睛", "第一次赢下卧底局"),
     ("spy_five", "卧底克星", "赢下 5 局卧底"),
     ("dw_first", "灵魂画手", "第一次有人猜中你的画"),
@@ -803,6 +806,9 @@ def check_ach(data, pid, rec):
         "duel_200": st.get("duel_best") is not None and st["duel_best"] <= 200,
         "duel_150": st.get("duel_best") is not None and st["duel_best"] <= 150,
         "duel_100": st.get("duel_best") is not None and st["duel_best"] <= 100,
+        "rx_300": st.get("rx_best") is not None and st["rx_best"] <= 300,
+        "rx_250": st.get("rx_best") is not None and st["rx_best"] <= 250,
+        "rx_200": st.get("rx_best") is not None and st["rx_best"] <= 200,
         "spy_first": st.get("sp_w", 0) >= 1,
         "spy_five": st.get("sp_w", 0) >= 5,
         "dw_first": st.get("dw_p", 0) >= 1,
@@ -820,7 +826,8 @@ def check_ach(data, pid, rec):
             rec.setdefault("ach", []).append(key)
             news.append(name)
     if news:
-        add_report(data, "{} 解锁成就「{}」".format(pass_display(data, pid), news[0]))
+        add_report(data, "{} 解锁成就 {}".format(
+            pass_display(data, pid), "".join("「%s」" % n for n in news)))
     return news
 
 
@@ -1438,6 +1445,8 @@ class Handler(BaseHTTPRequestHandler):
                 if pid:
                     rec = pass_record(data, pid)
                     rec["name"] = name
+                    st_min(rec, "rx_best", ms)  # 个人最快，成就和战绩页用
+                    check_ach(data, pid, rec)   # 反应测试此前不评估成就，漏了这声
                     if rec["rx"] < RX_DAILY:
                         for ceiling, pts in RX_TIERS:
                             if ms <= ceiling:
