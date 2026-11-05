@@ -15,8 +15,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SIG,
                      PBKDF2_ITERS, SECRET, gate_cookie_ok, gate_note_fail,
                      gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
+from gq.games import (PRESENCE, beat, find_player, is_gone, prune_members)
 from gq.games import memory as mem
 from gq.games import mines as mn
+from gq.games.draw import (draw_begin_picking, draw_end_round, draw_next_painter,
+                           draw_on_guess, draw_pick_word, draw_tick, draw_view)
 from gq.playlog import log_play
 from gq.points import (ACH_DEFS, DRAW_TIERS, DUEL_TIERS, GK_TIERS, RXR_TIERS,
                        SPY_TIERS, add_report, check_ach, draw_tier, duel_tier,
@@ -25,8 +28,8 @@ from gq.points import (ACH_DEFS, DRAW_TIERS, DUEL_TIERS, GK_TIERS, RXR_TIERS,
                        st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
-                      TYPES_DATA, VALID_CARDS, load_state, next_id, normalize,
-                      save_state, today)
+                      TYPES_DATA, VALID_CARDS, load_state, load_words, next_id,
+                      normalize, save_state, today)
 
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8787"))
@@ -47,9 +50,6 @@ PRESENCE_TTL = 20       # heartbeat freshness for "someone is still here"
 MAX_ROOMS = 24
 # presence & chat are ephemeral: polls double as heartbeats, page-close flips a left flag.
 # kept in memory only -- no reason to hit state.json every 1.5s per player
-PRESENCE = {}  # room code -> {"black"/"white": last poll ts, "leftB"/"leftW": left ts (0 = here),
-               #                 "specs": {token: {"name": str, "seen": ts, "chatAt": ts}},
-               #                 "chatB"/"chatW": last chat ts, "chat": [{"n": name, "t": text}]}
 SPEC_TTL = 20        # spectator dropped from the list after this long without a poll
 TAKEOVER_STALE = 60  # a seat this quiet (or left-flagged) can be taken over
 PASSIVE_GRACE = 60   # an accidental disconnect keeps its seat/host for a minute
@@ -430,10 +430,6 @@ def live_shared_room(data, game, code):
     return room
 
 
-def find_player(room, token):
-    return next((p for p in room["players"] if p["token"] == token), None)
-
-
 def last_active_token(room, code):
     # host handover: prefer someone still polling, then the most recently seen
     # non-left player; never hand the room to a ghost
@@ -445,14 +441,6 @@ def last_active_token(room, code):
         return None
     online = [p for p in cands if now - (members.get(p["token"]) or 0) <= PRESENCE_TTL]
     return max(online or cands, key=lambda p: members.get(p["token"], 0))["token"]
-
-
-def is_gone(p, now=None):
-    # a player is truly gone once they left with no grace (active exit) or with
-    # an expired one (passive disconnect); inside the grace they still count
-    if not p or not p.get("left"):
-        return False
-    return (now or time.time()) >= (p.get("grace_until") or 0)
 
 
 def resume_player(p, room, now=None):
@@ -489,28 +477,6 @@ def settle_shared_room(data, game, room, code, now=None):
             room["host"] = nxt
             changed = True
     return changed
-
-
-def beat(pres, code, token):
-    pres.setdefault("members", {})[token] = time.time()
-
-
-def prune_members(pres):
-    members = pres.get("members", {})
-    now = time.time()
-    for k in [k for k, v in members.items() if now - v > 20]:
-        del members[k]
-
-
-def load_words(game):
-    # re-read on every deal so the word files can be hot-swapped without a restart
-    path = os.path.join(ROOT, "data", ("spy_words.json" if game == "spy" else "draw_words.json"))
-    try:
-        with open(path, encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, list) and d else []
-    except (ValueError, OSError):
-        return []
 
 
 def board_view(data, msgs):
@@ -757,89 +723,9 @@ def spy_view(r, code, token):
 
 
 # ---------- draw (你画我猜) ----------
-DRAW_ROUND_SECS = 90
+# 2026-11-05 晚整模块迁到 gq/games/draw.py：选词制 + 猜对后继续 + feed 隐藏答案。
+# 这里只留 HTTP 转发，规则见模块 docstring。
 
-
-def draw_players(room):
-    return room["players"]
-
-
-def draw_next_painter(room):
-    # rotate past players who left; everyone gone -> None
-    players = room["players"]
-    n = len(players)
-    for step in range(1, n + 1):
-        idx = (room["painterIdx"] + step) % n
-        if not players[idx].get("left"):
-            return idx
-    return None
-
-
-def draw_end_round(room, data, guessed):
-    painter = room["players"][room["painterIdx"] % len(room["players"])]
-    room["phase"] = "reveal"
-    room["revealWord"] = room["word"]
-    if guessed:
-        guessed["score"] = guessed.get("score", 0) + 8
-        painter["score"] = painter.get("score", 0) + 6
-        if guessed.get("pass"):
-            st_inc(pass_record(data, guessed["pass"]), "dw_g")
-        if painter.get("pass"):
-            st_inc(pass_record(data, painter["pass"]), "dw_p")
-        gains = {}
-        if guessed.get("token"):
-            g1 = grant_daily(data, guessed.get("pass"), "dw", 15, 8)
-            if g1:
-                gains[guessed["token"]] = g1
-        if painter.get("token"):
-            g2 = grant_daily(data, painter.get("pass"), "dw", 15, 6)
-            if g2:
-                gains[painter["token"]] = g2
-        if gains:
-            room["_gains"] = gains
-        room["log"].append("{}猜对了！+8，画的人 +6".format(guessed["name"]))
-        add_report(data, "{} 猜中了 {} 的画（词：{}）".format(guessed["name"], painter["name"], room["word"]),
-                   guessed.get("pass"))
-        for p in (guessed, painter):
-            if p.get("pass"):
-                check_ach(data, p["pass"], pass_record(data, p["pass"]))
-                log_play("draw", p["pass"], p["name"], "hit", 8 if p is guessed else 6)
-    else:
-        room["_gains"] = {}  # 没人猜中：清掉上一轮的入账，别让 view 读到旧账
-        room["log"].append("时间到，没人猜出来。词是「{}」".format(room["word"]))
-
-
-def draw_view(r, code, token, since):
-    pres = PRESENCE.setdefault(code, {})
-    if token:
-        beat(pres, code, token)
-    prune_members(pres)
-    members = pres.get("members", {})
-    me = find_player(r, token) if token else None
-    pi = r["painterIdx"] % len(r["players"]) if r["players"] else None
-    is_painter = bool(me and pi is not None and r["players"][pi]["token"] == token)
-    over_round = r["phase"] == "reveal"
-    strokes = r.get("strokes", [])
-    st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
-          "host": token == r["host"],
-          "players": [{"name": p["name"], "here": p["token"] in members,
-                       "left": bool(p.get("left")), "score": p.get("score", 0)} for p in r["players"]],
-          "painterName": r["players"][pi]["name"] if pi is not None else "",
-          "roundEndsAt": int(r["roundEndsAt"] * 1000) if r.get("roundEndsAt") and r["phase"] == "draw" else None,
-          "serverNow": int(time.time() * 1000),
-          "feed": r.get("feed", [])[-30:],
-          "log": r["log"][-6:],
-          "word": r.get("word") if (is_painter or over_round or r["status"] != "playing") else None,
-          "correctName": r.get("correctName"),
-          "strokes": strokes[since:] if since <= len(strokes) else [],
-          "strokesLen": len(strokes),
-          "clearSeq": r.get("clearSeq", 0)}
-    if me:
-        st["you"] = {"name": me["name"], "isPainter": is_painter,
-                     "done": token == r.get("correctToken")}
-    if over_round:
-        st["myGain"] = (r.get("_gains") or {}).get(token, 0)
-    return st
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1039,11 +925,8 @@ class Handler(BaseHTTPRequestHandler):
                 settled = settle_shared_room(data, "draw", room, code, now)
                 resumed = bool(me and resume_player(me, room, now))
                 before = room["phase"]
-                if room["status"] == "playing" and room["phase"] == "draw" and room["players"]:
-                    painter = room["players"][room["painterIdx"] % len(room["players"])]
-                    if is_gone(painter, now) or now > room["roundEndsAt"]:
-                        draw_end_round(room, data, None)
-                if room["phase"] != before or resumed or settled:
+                ticked = draw_tick(room, data, now)
+                if room["phase"] != before or ticked or resumed or settled:
                     save_state(data)
                 self._json({"state": draw_view(room, code, token, since)})
             return
@@ -2526,26 +2409,35 @@ class Handler(BaseHTTPRequestHandler):
                 elif room["phase"] != "reveal":
                     self._json({"error": "这轮还没结束"}, 400)
                     return
-                words = [w.strip() for w in load_words("draw") if isinstance(w, str) and w.strip()]
-                if not words:
-                    self._json({"error": "词库空了，往 data/draw_words.json 加几个词"}, 400)
-                    return
                 idx = draw_next_painter(room)
                 if idx is None:
                     self._json({"error": "房间里没人了"}, 400)
                     return
                 room["round"] += 1
                 room["painterIdx"] = idx
-                painter = room["players"][idx]
-                room["phase"] = "draw"
-                room["word"] = random.choice(words)
-                room["strokes"] = []
-                room["clearSeq"] += 1
-                room["roundEndsAt"] = time.time() + DRAW_ROUND_SECS
-                room["feed"] = []
-                room["correctToken"] = None
-                room["correctName"] = None
-                room["log"] = ["第 {} 轮：{} 来画（{} 秒）".format(room["round"], painter["name"], DRAW_ROUND_SECS)]
+                draw_begin_picking(room)
+                room["activity"] = time.time()
+                save_state(data)
+                self._json({"state": draw_view(room, code, token, 0)})
+            return
+        if path == "/api/draw/word":
+            # 画师定词：词库三选一，或自定义 ≤16 字
+            code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+            with LOCK:
+                data = load_state()
+                room = live_shared_room(data, "draw", code)
+                me = find_player(room, token) if room else None
+                if room is None or me is None:
+                    self._json({"error": "房间不存在，或你不在座位上"}, 404)
+                    return
+                painter = room["players"][room["painterIdx"] % len(room["players"])] if room["players"] else None
+                if room["status"] != "playing" or room["phase"] != "picking" or not painter or painter["token"] != token:
+                    self._json({"error": "现在不是你选词"}, 403)
+                    return
+                err = draw_pick_word(room, payload.get("word"))
+                if err:
+                    self._json({"error": err}, 400)
+                    return
                 room["activity"] = time.time()
                 save_state(data)
                 self._json({"state": draw_view(room, code, token, 0)})
@@ -2613,7 +2505,7 @@ class Handler(BaseHTTPRequestHandler):
                 if painter and painter["token"] == token:
                     self._json({"error": "画画的人不能猜"}, 403)
                     return
-                if token == room.get("correctToken"):
+                if any(h["token"] == token for h in room.get("hits", [])):
                     self._json({"error": "你已经猜对了，等下一轮"}, 400)
                     return
                 text = str(payload.get("text", "")).strip()[:30]
@@ -2622,10 +2514,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 feed = room.setdefault("feed", [])
                 if text.replace(" ", "").lower() == str(room.get("word", "")).replace(" ", "").lower():
-                    room["correctToken"] = token
-                    room["correctName"] = me["name"]
-                    feed.append({"n": me["name"], "t": "猜对了！", "ok": True})
-                    draw_end_round(room, data, me)
+                    # 猜对：记名次分，本轮继续；答案只藏在服务端，feed 不剧透
+                    draw_on_guess(room, data, me)
                 else:
                     feed.append({"n": me["name"], "t": text})
                     del feed[:-40]

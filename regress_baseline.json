@@ -632,6 +632,14 @@
  },
  {
   "m": "GET",
+  "p": "/api/draw/word",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/leaderboard?board=gomoku",
   "status": 200,
   "body": {
@@ -896,6 +904,7 @@
      "list": null,
      "len": 0
     },
+    "hitCount": "num",
     "host": "bool",
     "log": {
      "list": null,
@@ -903,6 +912,7 @@
     },
     "painterName": "回归房",
     "phase": "null",
+    "pickingEndsAt": "null",
     "players": {
      "list": {
       "here": "bool",
@@ -1136,6 +1146,14 @@
   "status": 404,
   "body": {
    "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/draw/word",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
   }
  },
  {

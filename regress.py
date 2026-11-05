@@ -55,6 +55,7 @@ API_PATHS = [
     "/api/num/start", "/api/num/clear", "/api/num/end",
     "/api/seq/start", "/api/seq/clear", "/api/seq/end",
     "/api/mines/new", "/api/mines/click",
+    "/api/draw/word",
 ]
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "rx", "pts", "luck",
                       "chimp", "num", "seq", "mines"]
@@ -246,6 +247,7 @@ def run_suite():
         ("/api/spy/vote", {"code": rcode("spy"), "to": "x"}),
         ("/api/spy/skip", {"code": rcode("spy")}),
         ("/api/draw/join", {"code": rcode("draw"), "name": "回归机器人"}),
+        ("/api/draw/word", {"code": rcode("draw"), "word": ""}),
         ("/api/draw/stroke", {"code": rcode("draw"), "seq": 1, "points": [[1, 1], [2, 2]]}),
         ("/api/draw/guess", {"code": rcode("draw"), "text": "回归猜词"}),
         ("/api/room/leave", {"code": rcode("draw")}),
