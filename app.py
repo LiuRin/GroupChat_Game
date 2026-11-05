@@ -1286,7 +1286,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "这个速度不在人类范围，再来一次"}, 400)
                 return
             with LOCK:
-                rec = TOKENS.pop(token, None)
+                rec = TOKENS.get(token)
             if rec is None:
                 self._json({"error": "这次没有计时凭证，重新测一次"}, 400)
                 return
@@ -1294,6 +1294,14 @@ class Handler(BaseHTTPRequestHandler):
             if time.time() - rec["start"] < rec["wait"] / 1000.0 - 0.35:
                 self._json({"error": "还没等绿灯呢，重新测一次"}, 400)
                 return
+            # 一轮成绩允许双榜各上一次（平均/单次是两个指标）；同一榜只收一次防刷屏。
+            # token 不再即时消费：90s 后由 start 端的 stale 清理回收
+            with LOCK:
+                used = rec.setdefault("used", set())
+                if board in used:
+                    self._json({"error": "这个榜你已经上过了，另一个榜还能上"}, 400)
+                    return
+                used.add(board)
             with LOCK:
                 data = load_state()
                 pid = pass_id(payload)
