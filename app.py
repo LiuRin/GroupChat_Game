@@ -705,6 +705,9 @@ def grant_daily(data, pid, key, cap, pts):
 # ---------- career stats / tiers / achievements ----------
 GK_TIERS = ((30, "老登棋圣"), (15, "棋魂附体"), (8, "棋盘钉子户"), (3, "小区棋王"), (0, "刚学落子"))
 DUEL_TIERS = ((150, "闪电附体"), (200, "手速惊人"), (250, "人类标准"), (350, "反射弧偏长"), (420, "慢羊羊本人"))
+SPY_TIERS = ((10, "卧底之王"), (6, "影子老手"), (3, "面具客"), (1, "见习卧底"), (0, "吃瓜群众"))
+DRAW_TIERS = ((15, "读心大师"), (8, "眼力惊人"), (3, "有点眼力"), (1, "初窥门径"), (0, "看个热闹"))
+RXR_TIERS = ((200, "脊髓反射"), (250, "满分档"), (300, "正常人类"), (400, "反射弧偏长"), (10 ** 9, "还在加载"))
 
 ACH_DEFS = [
     ("gk_first", "落子无悔", "赢下第一局五子棋"),
@@ -719,8 +722,10 @@ ACH_DEFS = [
     ("rx_200", "脊髓反射", "反应测试跑进 200ms"),
     ("spy_first", "火眼金睛", "第一次赢下卧底局"),
     ("spy_five", "卧底克星", "赢下 5 局卧底"),
+    ("spy_ten", "卧底影帝", "赢下 10 局卧底"),
     ("dw_first", "灵魂画手", "第一次有人猜中你的画"),
     ("dw_ten", "人体打印机", "你的画被猜中 10 次"),
+    ("dg_first", "读心初现", "第一次猜中别人的画"),
     ("dg_ten", "读心术士", "猜中别人的画 10 次"),
     ("gacha_ssr", "初尝欧气", "抽到第一张 SSR"),
     ("gacha_3", "欧皇血脉", "累计抽到 3 张 SSR"),
@@ -811,8 +816,10 @@ def check_ach(data, pid, rec):
         "rx_200": st.get("rx_best") is not None and st["rx_best"] <= 200,
         "spy_first": st.get("sp_w", 0) >= 1,
         "spy_five": st.get("sp_w", 0) >= 5,
+        "spy_ten": st.get("sp_w", 0) >= 10,
         "dw_first": st.get("dw_p", 0) >= 1,
         "dw_ten": st.get("dw_p", 0) >= 10,
+        "dg_first": st.get("dw_g", 0) >= 1,
         "dg_ten": st.get("dw_g", 0) >= 10,
         "gacha_ssr": st.get("gacha_ssr", 0) >= 1,
         "gacha_3": st.get("gacha_ssr", 0) >= 3,
@@ -845,6 +852,29 @@ def duel_tier(best):
         if best <= th:
             return name
     return "肉眼可见的慢"
+
+
+def spy_tier(wins):
+    for th, name in SPY_TIERS:
+        if wins >= th:
+            return name
+    return "吃瓜群众"
+
+
+def draw_tier(guesses):
+    for th, name in DRAW_TIERS:
+        if guesses >= th:
+            return name
+    return "看个热闹"
+
+
+def rx_tier(best):
+    if best is None:
+        return "还没测过"
+    for th, name in RXR_TIERS:
+        if best <= th:
+            return name
+    return "还在加载"
 
 
 # ---------- duel (手速对决) ----------
@@ -1304,15 +1334,23 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "wins": st["gk_w"], "tier": gomoku_tier(st["gk_w"])})
                     elif board == "duel" and st.get("duel_best") is not None:
                         rows.append({"name": nm, "ms": st["duel_best"], "tier": duel_tier(st["duel_best"])})
+                    elif board == "spy" and st.get("sp_w", 0) > 0:
+                        rows.append({"name": nm, "wins": st["sp_w"], "tier": spy_tier(st["sp_w"])})
+                    elif board == "draw" and st.get("dw_g", 0) > 0:
+                        rows.append({"name": nm, "guesses": st["dw_g"], "tier": draw_tier(st["dw_g"])})
+                    elif board == "rx" and st.get("rx_best") is not None:
+                        rows.append({"name": nm, "ms": st["rx_best"], "tier": rx_tier(st["rx_best"])})
                     elif board == "luck":
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
                             rows.append({"name": nm, "n": n, "ssr": ssr,
                                          "idx": round((ssr / n) / 0.05, 2)})
-                if board == "duel":
+                if board in ("duel", "rx"):
                     rows.sort(key=lambda x: x["ms"])
                 elif board == "luck":
                     rows.sort(key=lambda x: -x["idx"])
+                elif board == "draw":
+                    rows.sort(key=lambda x: -x["guesses"])
                 else:
                     rows.sort(key=lambda x: -x["wins"])
             self._json({"rows": rows[:8]})
@@ -1369,25 +1407,41 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/message":
             text = str(payload.get("text", "")).strip()
-            if not text or len(text) > MAX_MESSAGE:
-                self._json({"error": "留言为空或超过 140 字"}, 400)
+            sticker = str(payload.get("sticker", "")).strip()
+            if not text and not sticker:
+                self._json({"error": "写点文字或选张表情再发"}, 400)
                 return
-            if too_soon(text):
+            if len(text) > MAX_MESSAGE:
+                self._json({"error": "留言超过 140 字"}, 400)
+                return
+            if sticker and sticker not in STICKER_IDS:
+                self._json({"error": "没这张图"}, 400)
+                return
+            if text and too_soon(text):
                 self._json({"error": "刚刚发过同样的内容，稍等一下"}, 429)
                 return
             raw_card = payload.get("card")
             card = str(raw_card) if raw_card is not None else None
             if card not in VALID_CARDS:
                 card = None
+            pid = pass_id(payload)
             with LOCK:
                 data = load_state()
-                data["messages"].append({
+                if sticker:
+                    rec = data.get("passes", {}).get(pid) if pid else None
+                    if not rec or sticker not in rec.get("owned", []):
+                        self._json({"error": "这张图不在你的图鉴里，先去抽一张"}, 403)
+                        return
+                msg = {
                     "id": next_id("m"),
                     "text": text,
                     "card": card,
-                    "pid": pass_id(payload),
+                    "pid": pid,
                     "comments": [],
-                })
+                }
+                if sticker:
+                    msg["sticker"] = sticker
+                data["messages"].append(msg)
                 if len(data["messages"]) > MAX_BOARD:
                     data["messages"] = data["messages"][-MAX_BOARD:]
                 save_state(data)
@@ -2140,7 +2194,7 @@ class Handler(BaseHTTPRequestHandler):
                 "name": pass_display(data, pid), "pts": rec.get("pts", 0),
                 "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
                 "st": st,
-                "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best"))},
+                "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best")), "spy": spy_tier(st.get("sp_w", 0)), "draw": draw_tier(st.get("dw_g", 0)), "rx": rx_tier(st.get("rx_best"))},
                 "luck": {"n": n, "ssr": ssr, "index": luck_idx},
                 "ach": achs, "quizCard": quiz_name,
             })
@@ -2169,7 +2223,7 @@ class Handler(BaseHTTPRequestHandler):
                     "name": pass_display(data, qpid), "pts": rec.get("pts", 0),
                     "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
                     "quizCard": quiz_name,
-                    "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best"))},
+                    "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best")), "spy": spy_tier(st.get("sp_w", 0)), "draw": draw_tier(st.get("dw_g", 0)), "rx": rx_tier(st.get("rx_best"))},
                     "rx_best": st.get("rx_best"),
                     "st": st,
                     "ach": achs,

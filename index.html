@@ -207,6 +207,10 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .msg-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .msg-no{font-family:var(--mono);font-size:10.5px;color:var(--hint);letter-spacing:.08em}
 .msg-by{font-size:11px;color:var(--hint);margin-left:auto}
+.msg-stk{width:72px;display:inline-block;vertical-align:middle;margin-left:8px;border-radius:6px}
+.msg-stk.sm{width:44px;margin-left:4px;margin-right:6px}
+.stk-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin:8px 0}
+.stk-pick img{width:100%;border-radius:6px;cursor:pointer;background:rgba(255,255,255,.04)}
 .msg-by.pub{cursor:pointer;border-bottom:1px dotted var(--hint)}
 .feed-text.pub{cursor:pointer;border-bottom:1px dotted var(--hint)}
 .mtag{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:4px;
@@ -475,6 +479,10 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
         <div class="lb-head"><b>群内榜</b><span id="lbTotal">0 人上榜</span></div>
         <div id="lbRows"><div class="empty">还没有人上榜，来当第一个。</div></div>
       </div>
+      <div class="lb">
+        <div class="lb-head"><b>生涯段位榜</b><span>个人历史最快</span></div>
+        <div id="rxCareerRows"><div class="empty">加载中…</div></div>
+      </div>
     </div>
   </section>
 
@@ -554,10 +562,13 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 <div class="composer" id="composer" hidden>
   <div class="composer-head"><span class="tag">留一句就走</span><span class="composer-note" id="composerNote"></span></div>
   <div id="claimchip"></div>
+  <div id="stkchip"></div>
   <div class="composer-row">
     <textarea id="composerText" maxlength="140" placeholder="写点什么，不用留名字"></textarea>
+    <button class="btn" id="composerStk" title="从你的图鉴里选一张">表情</button>
     <button class="btn primary" id="composerSend">送达 →</button>
   </div>
+  <div class="stk-pick" id="stkPick" hidden></div>
   <div class="composer-status" id="composerStatus"></div>
 </div>
 
@@ -568,7 +579,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 <script>
 var QS=[], TYPES=[], HIDDEN=[], FEED=[], MESSAGES=[], SCORES=[], STICKERS=[], TRIVIA=[];
 var PASS=null, PTS=0, quizAnswers=[], STK={};
-var view='home', idx=0, scores={}, results={}, claimCard=null, owned={};
+var view='home', idx=0, scores={}, results={}, claimCard=null, owned={}, msgStk='';
 var lastByLane={main:null,hook:null}, openReplies={};
 var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
 var R={state:'idle',token:null,t0:0,ms:0,timer:null};
@@ -619,7 +630,9 @@ function showView(v){
   });
   if(v==='home'){ mountComposer('home'); renderFeed(); fetchReports(); }
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
-  else if(v==='reaction') loadScores();
+  else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
+    return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
+  }); }
   else if(v==='gacha'){ renderDex(); loadLeaderboard('luck','luckRows',function(x){
     return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+'</div>';
   }); }
@@ -701,27 +714,56 @@ function renderClaimChip(){
   if(c) c.onclick=function(){ claimCard=null; renderClaimChip(); };
 }
 function goClaim(t){ claimCard=t; showView('board'); setTimeout(function(){ $('composerText').focus(); },420); }
+function toggleStkPick(){
+  var p=$('stkPick'); if(!p) return;
+  if(!p.hidden){ p.hidden=true; return; }
+  var ids=Object.keys(owned||{}).filter(function(id){ return STK[id]; });
+  if(!ids.length){ setStatus('composerStatus','图鉴还是空的，先去抽一张','err'); return; }
+  p.innerHTML=ids.map(function(id){
+    return '<img src="'+STK[id].file+'" data-stk="'+id+'" title="'+esc(STK[id].name||('No.'+id))+'">';
+  }).join('');
+  Array.prototype.forEach.call(p.querySelectorAll('img'),function(img){
+    img.onclick=function(){
+      var id=img.getAttribute('data-stk');
+      msgStk=(msgStk===id)?'':id;
+      renderStkChip();
+    };
+  });
+  p.hidden=false;
+}
+function renderStkChip(){
+  var p=$('stkPick');
+  if(p) Array.prototype.forEach.call(p.querySelectorAll('img'),function(img){
+    img.style.outline=(img.getAttribute('data-stk')===msgStk)?'2px solid var(--text, #fff)':'';
+  });
+  var chip=$('stkchip');
+  if(chip) chip.innerHTML=msgStk
+    ?'<span class="chip">表情：'+esc(STK[msgStk].name||('No.'+msgStk))+'<button type="button" id="stkClear">×</button></span>'
+    :'';
+  var c=$('stkClear'); if(c) c.onclick=function(){ msgStk=''; renderStkChip(); };
+}
 function setStatus(id,msg,kind){
   var el=$(id); el.textContent=msg; el.className='composer-status'+(kind?' '+kind:'');
 }
 $('composerSend').onclick=function(){
   var box=$('composerText'), text=box.value.trim();
   setStatus('composerStatus','');
-  if(!text){ setStatus('composerStatus','写点什么再发。','err'); return; }
+  if(!text && !msgStk){ setStatus('composerStatus','写点文字或选张表情再发。','err'); return; }
   var btn=this; btn.disabled=true;
   fetch('/api/message',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({text:text,card:claimCard?claimCard.id:null,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
+    body:JSON.stringify({text:text,sticker:msgStk,card:claimCard?claimCard.id:null,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       btn.disabled=false;
       if(!res.ok){ setStatus('composerStatus',res.d.error||'发送失败','err'); return; }
-      box.value=''; claimCard=null; renderClaimChip();
+      box.value=''; claimCard=null; renderClaimChip(); msgStk=''; renderStkChip();
       FEED=res.d.feed||[]; renderFeed();
       setStatus('composerStatus',view==='home'?'已送达 · 闲聊会直接出现在下面':'已送达','ok');
       if(view==='board') loadBoard();
     })
     .catch(function(){ btn.disabled=false; setStatus('composerStatus','发送失败，稍后再试','err'); });
 };
+$('composerStk').onclick=toggleStkPick;
 function nameHtml(x, cls){
   // 署名：带 pid 的可点开公开档案，匿名/无主的是死文本
   cls = cls || 'msg-by';
@@ -735,8 +777,9 @@ function renderFeed(){
   if(!FEED.length){ box.innerHTML=head+'<div class="feed-empty">还没有人闲聊，来写第一句吧。</div>'; return; }
   box.innerHTML=head+FEED.slice().reverse().map(function(m,i){
     var n=(m.comments||[]).length;
+    var fimg=(m.sticker&&STK[m.sticker])?'<img class="msg-stk sm" src="'+STK[m.sticker].file+'" alt="表情">':'';
     return '<div class="feed-item"><span class="msg-no">#'+pad(FEED.length-i,3)+'</span>'
-      +'<span class="feed-text">'+esc(m.text)+'</span>'
+      +'<span class="feed-text">'+esc(m.text)+'</span>'+fimg
       +nameHtml(m)
       +'<button class="linkbtn" data-open-reply="'+esc(m.id)+'">回复 ('+n+')</button></div>';
   }).join('');
@@ -920,11 +963,12 @@ function msgCardHtml(m){
       }).join(''):'<div class="hint">还没有回复</div>')
     +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，名字自动带上"><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
     +'<div class="reply-err" id="re-'+esc(m.id)+'"></div></div>':'';
+  var mstk=(m.sticker&&STK[m.sticker])?'<img class="msg-stk" src="'+STK[m.sticker].file+'" alt="表情">':'';
   var mbody=(editingMsg===m.id)
     ?'<div class="msg-text"><input class="reply-input" id="me-'+esc(m.id)+'" maxlength="140" value="'+esc(m.text)+'">'
      +'<button class="btn small" data-save-msg="'+esc(m.id)+'">保存</button>'
      +'<button class="linkbtn" data-cancel-edit="1">取消</button></div>'
-    :'<div class="msg-text">'+esc(m.text)+(m.edited?'<span class="hint">（已编辑）</span>':'')+'</div>';
+    :'<div class="msg-text">'+esc(m.text)+(m.edited?'<span class="hint">（已编辑）</span>':'')+mstk+'</div>';
   var acts='<div class="msg-actions"><button class="linkbtn" data-reply="'+esc(m.id)+'">'+(open?'收起回复':'回复 ('+cs.length+')')+'</button>'
     +(mine?'<button class="linkbtn" data-edit-msg="'+esc(m.id)+'">编辑</button>'
           +'<button class="linkbtn" data-del-msg="'+esc(m.id)+'">删除</button>':'')
@@ -996,6 +1040,9 @@ function showPub(pid){
         +'<div class="rchips" style="margin:12px 0 6px">'
         +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
         +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'
+        +'<span class="rchip">卧底段位 · '+esc(d.tiers.spy)+'</span>'
+        +'<span class="rchip">画猜段位 · '+esc(d.tiers.draw)+'</span>'
+        +'<span class="rchip">反应段位 · '+esc(d.tiers.rx)+'</span>'
         +(d.rx_best?'<span class="rchip">反应最快 · '+d.rx_best+' ms</span>':'')
         +'</div>'
         +'<div class="d-list" style="margin:10px 0">'
@@ -1481,6 +1528,8 @@ function copyInvite(code,game){
   else fb();
 }
 function roomLobbyHtml(o){
+  var lb=o.lb?'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>'+o.lb.title+'</b><span>'+o.lb.sub+'</span></div>'
+    +'<div id="'+o.lb.rows+'"><div class="empty">加载中…</div></div></div>':'';
   return '<div class="section-title">'+o.title+'</div>'
     +'<p class="section-sub">'+o.sub+'</p>'
     +'<div class="g-lobby">'
@@ -1490,7 +1539,7 @@ function roomLobbyHtml(o){
     +'<button class="btn" id="'+o.pfx+'Join">进房 →</button></div>'
     +'<div class="composer-status" id="'+o.pfx+'Status"></div>'
     +(o.urlCode?'<div class="hint">链接里带了房间号 <b class="mono">'+esc(o.urlCode)+'</b>，填个名就能进。</div>':'')
-    +'</div>';
+    +'</div>'+lb;
 }
 function roomUrlCode(game){
   var m=location.search.match(new RegExp('[?&]'+game+'=(\\d{4})'));
@@ -1637,10 +1686,13 @@ function renderSpy(){
   if(!SPY.room){
     p.innerHTML=roomLobbyHtml({title:'谁是卧底',pfx:'spy',
       sub:'3-8 人。每人领一个词，只有卧底的词不一样：一句话描述它，然后投票揪人。平民揪对卧底获胜，卧底活到最后获胜。',
-      urlCode:q});
+      urlCode:q, lb:{rows:'spyRows',title:'卧底段位榜',sub:'生涯胜场'}});
     $('spyCreate').onclick=spyCreate; $('spyJoin').onclick=spyJoin;
     if(q) $('spyCode').value=q;
     if(presetName()) $('spyName').value=presetName();
+    loadLeaderboard('spy','spyRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.wins+' 胜 · '+esc(x.tier)+'</div>';
+    });
     return;
   }
   p.innerHTML='<div id="spyGame"></div><div class="composer-status" id="spyStatus"></div>';
@@ -2046,10 +2098,13 @@ function renderDraw(){
   if(!DRW.room){
     p.innerHTML=roomLobbyHtml({title:'你画我猜',pfx:'draw',
       sub:'2-8 人。每轮一人画（90 秒），其他人弹幕抢答：第一个猜中的和画的人都加分。词库在 data/draw_words.json，随时可以换成群里的梗。',
-      urlCode:q});
+      urlCode:q, lb:{rows:'drawRows',title:'画猜段位榜',sub:'生涯猜中'}});
     $('drawCreate').onclick=drwCreate; $('drawJoin').onclick=drwJoin;
     if(q) $('drawCode').value=q;
     if(presetName()) $('drawName').value=presetName();
+    loadLeaderboard('draw','drawRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>猜中 '+x.guesses+' 次 · '+esc(x.tier)+'</div>';
+    });
     return;
   }
   p.innerHTML='<div id="drawGame"></div><div class="composer-status" id="drawStatus"></div>';
@@ -2114,6 +2169,9 @@ function renderProfile(){
       +'<div class="rchips" style="margin:12px 0 16px">'
       +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
       +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'
+      +'<span class="rchip">卧底段位 · '+esc(d.tiers.spy)+'</span>'
+      +'<span class="rchip">画猜段位 · '+esc(d.tiers.draw)+'</span>'
+      +'<span class="rchip">反应段位 · '+esc(d.tiers.rx)+'</span>'
       +'<span class="rchip">'+esc(luckTxt)+'</span>'
       +'</div>'
       +'<div class="d-list">'

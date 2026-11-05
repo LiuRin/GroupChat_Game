@@ -36,8 +36,8 @@
 | GET | `/api/scores` | 反应力榜（上限 300 条） |
 | GET | `/api/stickers` | 表情包图鉴数据，**下发前剥除 `src`** |
 | GET | `/api/reports` | 全局战报环形缓冲（40 条）；历史条目里的 `无名氏·pid尾4` 用当前名字重渲染 |
-| GET | `/api/leaderboard?board=gomoku\|duel\|luck` | 段位榜 / 手速榜 / 非欧榜（luck 需 ≥10 抽才上榜） |
-| POST | `/api/message` | 发留言；body 可带 `pass`+`sig` 用于署名（不带=匿名） |
+| GET | `/api/leaderboard?board=gomoku\|duel\|spy\|draw\|rx\|luck` | 五段位榜（gomoku/spy 按胜场、draw 按猜中、duel/rx 按最快）+ 非欧榜（luck 需 ≥10 抽） |
+| POST | `/api/message` | 发留言，文字和表情至少一项；`sticker` 可选（必须是自己图鉴里的），body 可带 `pass`+`sig` 用于署名（不带=匿名） |
 | POST | `/api/comment` | 评论留言；body 可带 `pass`+`sig` 用于署名（不带=匿名） |
 | POST | `/api/message/edit` | 改自己的留言（pid 属主校验，留 `edited` 标记） |
 | POST | `/api/message/del` | 删自己的留言（连同其回复） |
