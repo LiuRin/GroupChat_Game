@@ -18,8 +18,10 @@ from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SI
 from gq.games import (PRESENCE, beat, find_player, is_gone, prune_members)
 from gq.games import memory as mem
 from gq.games import mines as mn
-from gq.games.draw import (draw_begin_picking, draw_end_round, draw_next_painter,
-                           draw_on_guess, draw_pick_word, draw_tick, draw_view)
+from gq.games import hongbao as hb
+from gq.games.draw import (draw_advance, draw_begin_picking, draw_end_round,
+                           draw_next_painter, draw_on_guess, draw_pick_word,
+                           draw_setup_game, draw_tick, draw_view)
 from gq.playlog import log_play
 from gq.points import (ACH_DEFS, DRAW_TIERS, DUEL_TIERS, GK_TIERS, RXR_TIERS,
                        SPY_TIERS, add_report, check_ach, draw_tier, duel_tier,
@@ -842,9 +844,46 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"code": ACCESS_CODE})
             return
         if path == "/api/state":
+            qs0 = parse_qs(urlparse(self.path).query)
+            hb_pid = pass_id({"pass": qs0.get("pass", [""])[0], "sig": qs0.get("sig", [""])[0]})
             with LOCK:
                 data = load_state()
-                self._json({"hidden": data["hidden"], "feed": board_view(data, public_feed(data))})
+                if hb_pid:
+                    hb.note_online(hb_pid)      # state 轮询捎带在线心跳（红包触发用）
+                hb_changed = hb.hb_tick(data)
+                out = {"hidden": data["hidden"], "feed": board_view(data, public_feed(data)),
+                       "hb": hb.public(data)}
+                if hb_changed:
+                    save_state(data)
+                self._json(out)
+            return
+        if path == "/api/hb/status":
+            qs0 = parse_qs(urlparse(self.path).query)
+            hb_pid = pass_id({"pass": qs0.get("pass", [""])[0], "sig": qs0.get("sig", [""])[0]})
+            with LOCK:
+                data = load_state()
+                self._json(hb.my_status(data, hb_pid))
+            return
+        if path == "/api/rooms":
+            # 活跃房间大厅：四个多人房 + 官方红包位。点进去直接 join，告别房间号
+            with LOCK:
+                data = load_state()
+                now = time.time()
+                out = []
+                caps = {"gomoku": 2, "duel": 2, "spy": 9, "draw": 8}
+                for game in ("gomoku", "spy", "draw", "duel"):
+                    rooms = game_rooms(data, game)
+                    clean_game_rooms(rooms, game)
+                    for code, room in rooms.items():
+                        players = room.get("players") or []
+                        here = [p for p in players if not is_gone(p, now)]
+                        out.append({"game": game, "code": code,
+                                    "n": len(here), "cap": caps[game],
+                                    "status": room.get("status"), "phase": room.get("phase"),
+                                    "names": [p.get("name", "?") for p in here]})
+                out.append({"game": "hb", "code": "", "n": hb.online_count(), "cap": 0,
+                            "status": "official", "phase": None, "names": []})
+                self._json({"rooms": out})
             return
         if path == "/api/board":
             with LOCK:
@@ -1346,6 +1385,9 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         # ---------- P2 单人游戏：记忆三件 + 扫雷（服务端出题判卷，见 gq/games/）----------
+        if path == "/api/hb/grab":
+            hb.grab(self, payload)
+            return
         if path == "/api/chimp/start":
             mem.start(self, "chimp", payload)
             return
@@ -2428,24 +2470,40 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"error": "房间不存在，或你不在座位上"}, 404)
                     return
                 if path == "/api/draw/start":
-                    if room["status"] != "lobby":
+                    if room["status"] != "lobby" and room.get("phase") != "over":
                         self._json({"error": "对局已经开始了"}, 400)
                         return
                     if token != room["host"]:
                         self._json({"error": "等房主开局"}, 403)
                         return
-                    if len(room["players"]) < 2:
+                    alive = [p for p in room["players"] if not p.get("left")]
+                    if len(alive) < 2:
                         self._json({"error": "人不够，至少 2 人"}, 400)
                         return
+                    if room.get("phase") == "over":
+                        for p in room["players"]:   # 再来一局：清分重开
+                            p["score"] = 0
+                        room["standings"] = []
+                        room["log"] = []
                     room["round"] = 0
                     room["painterIdx"] = -1
                     room["status"] = "playing"
+                    draw_setup_game(room)
                 elif room["phase"] != "reveal":
                     self._json({"error": "这轮还没结束"}, 400)
                     return
+                if room.get("totalRounds") and room["round"] >= room["totalRounds"]:
+                    draw_advance(room, data)        # 打满轮数 → 收官而不是再开一轮
+                    room["activity"] = time.time()
+                    save_state(data)
+                    self._json({"state": draw_view(room, code, token, 0)})
+                    return
                 idx = draw_next_painter(room)
                 if idx is None:
-                    self._json({"error": "房间里没人了"}, 400)
+                    draw_advance(room, data)
+                    room["activity"] = time.time()
+                    save_state(data)
+                    self._json({"state": draw_view(room, code, token, 0)})
                     return
                 room["round"] += 1
                 room["painterIdx"] = idx

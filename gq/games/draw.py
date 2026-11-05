@@ -19,11 +19,17 @@ from gq.store import load_words
 
 DRAW_ROUND_SECS = 90
 DRAW_PICK_SECS = 60
+DRAW_REVEAL_SECS = 8      # 揭底停留：看完词就自动轮到下一位，不用干等房主点按钮
 HIT_SCORES = (8, 6, 4)     # 局内积分：第 1/2/3 个猜对，之后都 +2
 
 
 def hit_score(n):
     return HIT_SCORES[n - 1] if n <= len(HIT_SCORES) else 2
+
+
+def draw_setup_game(room):
+    """开局定总轮数 = 开局时在场人数（每人画一轮）。中途进来的人只能猜。"""
+    room["totalRounds"] = max(1, len([p for p in room["players"] if not p.get("left")]))
 
 
 def draw_players(room):
@@ -143,6 +149,7 @@ def draw_end_round(room, data):
     painter = room["players"][room["painterIdx"] % len(room["players"])]
     room["phase"] = "reveal"
     room["revealWord"] = room.get("word")
+    room["revealEndsAt"] = time.time() + DRAW_REVEAL_SECS
     hits = room.get("hits", [])
     if hits:
         names = "、".join(h["name"] for h in hits)
@@ -153,9 +160,44 @@ def draw_end_round(room, data):
         room["log"].append("时间到，没人猜出来。词是「{}」".format(room.get("word")))
 
 
-def draw_tick(room, data, now):
-    """state 轮询的惰性推进：选词超时自动定词、作画超时/画师走光自动收轮。
+def draw_finish(room, data):
+    """总轮数打满（或人都走光）：出排名、上战报、记游玩日志。"""
+    room["phase"] = "over"
+    room["revealEndsAt"] = None
+    standings = sorted(room["players"], key=lambda p: -p.get("score", 0))
+    room["standings"] = [{"name": p["name"], "score": p.get("score", 0)} for p in standings]
+    if standings and standings[0].get("score", 0) > 0:
+        add_report(data, "{} 拿下你画我猜（{} 分）".format(
+            standings[0]["name"], standings[0]["score"]), standings[0].get("pass"))
+        room["log"].append("对局结束！{} 第一（{} 分）".format(standings[0]["name"], standings[0]["score"]))
+    else:
+        room["log"].append("对局结束，全员白板。")
+    for p in room["players"]:
+        if p.get("pass"):
+            log_play("draw", p["pass"], p["name"], "finish", p.get("score", 0))
+
+
+def draw_advance(room, data):
+    """reveal 之后的推进：打满总轮数（或人走光）就收官，否则轮到下一位画师。
     返回是否有变更（调用方决定是否 save）。"""
+    if room["phase"] != "reveal":
+        return False
+    if room.get("totalRounds") and room["round"] >= room["totalRounds"]:
+        draw_finish(room, data)
+        return True
+    idx = draw_next_painter(room)
+    if idx is None:
+        draw_finish(room, data)
+        return True
+    room["round"] += 1
+    room["painterIdx"] = idx
+    draw_begin_picking(room)
+    return True
+
+
+def draw_tick(room, data, now):
+    """state 轮询的惰性推进：选词超时自动定词、作画超时/画师走光自动收轮、
+    揭底停留够 8 秒自动轮转。返回是否有变更（调用方决定是否 save）。"""
     if room["status"] != "playing" or not room["players"]:
         return False
     painter = room["players"][room["painterIdx"] % len(room["players"])]
@@ -172,6 +214,9 @@ def draw_tick(room, data, now):
         if is_gone(painter, now) or now > room["roundEndsAt"]:
             draw_end_round(room, data)
             return True
+    if room["phase"] == "reveal":
+        if now > room.get("revealEndsAt", 0):
+            return draw_advance(room, data)
     return False
 
 
@@ -191,11 +236,13 @@ def draw_view(r, code, token, since):
     hits = r.get("hits", [])
     st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
           "host": token == r["host"],
+          "totalRounds": r.get("totalRounds"),
           "players": [{"name": p["name"], "here": p["token"] in members,
                        "left": bool(p.get("left")), "score": p.get("score", 0)} for p in r["players"]],
           "painterName": r["players"][pi]["name"] if pi is not None else "",
           "roundEndsAt": int(r["roundEndsAt"] * 1000) if r.get("roundEndsAt") and r["phase"] == "draw" else None,
           "pickingEndsAt": int(r["pickingEndsAt"] * 1000) if r.get("pickingEndsAt") and r["phase"] == "picking" else None,
+          "revealEndsAt": int(r["revealEndsAt"] * 1000) if r.get("revealEndsAt") and r["phase"] == "reveal" else None,
           "serverNow": int(time.time() * 1000),
           "feed": r.get("feed", [])[-30:],
           "log": r["log"][-6:],
@@ -207,6 +254,8 @@ def draw_view(r, code, token, since):
           "clearSeq": r.get("clearSeq", 0)}
     if is_painter and r["phase"] == "picking":
         st["candidates"] = r.get("candidates") or []
+    if r["phase"] == "over":
+        st["standings"] = r.get("standings") or []
     if me:
         st["you"] = {"name": me["name"], "isPainter": is_painter,
                      "done": any(h["token"] == token for h in hits)}

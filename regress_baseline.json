@@ -119,6 +119,10 @@
     "list": null,
     "len": 0
    },
+   "hb": {
+    "online": "num",
+    "poolLeft": "num"
+   },
    "hidden": {
     "list": null,
     "len": 0
@@ -244,6 +248,37 @@
   "status": 404,
   "body": {
    "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rooms",
+  "status": 200,
+  "body": {
+   "rooms": {
+    "list": {
+     "cap": "num",
+     "code": "",
+     "game": "hb",
+     "n": "num",
+     "names": {
+      "list": null,
+      "len": 0
+     },
+     "phase": "null",
+     "status": "official"
+    },
+    "len": 1
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/hb/status",
+  "status": 200,
+  "body": {
+   "online": "num",
+   "poolLeft": "num"
   }
  },
  {
@@ -944,6 +979,7 @@
      },
      "len": 1
     },
+    "revealEndsAt": "null",
     "round": "num",
     "roundEndsAt": "null",
     "serverNow": "num",
@@ -953,6 +989,7 @@
      "len": 0
     },
     "strokesLen": "num",
+    "totalRounds": "null",
     "word": "null",
     "you": {
      "done": "bool",
@@ -1040,6 +1077,14 @@
   "body": {
    "token": "ID",
    "wait": "num"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/hb/grab",
+  "status": 410,
+  "body": {
+   "error": "红包已经派完了，等下一轮"
   }
  },
  {
@@ -1388,6 +1433,10 @@
      "text": "回归测试留言"
     },
     "len": 1
+   },
+   "hb": {
+    "online": "num",
+    "poolLeft": "num"
    },
    "hidden": {
     "list": null,
