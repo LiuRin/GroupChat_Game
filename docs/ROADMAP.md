@@ -83,7 +83,7 @@
 
 ### P2 六个单人游戏
 
-> **进度（2026-11-05 晚）**：硬防伪四件（chimp/num/seq/mines）**已完成入库**（94129b3 + f25f96e）：服务端出题判卷、3 命、grant_solo 分档计分、st_max 生涯 best、6 新成就、4 个排行榜分支（board=chimp/num/seq 升序 level，board=mines 按中级最快秒数）、离开视图自动 end 收工结算；白盒全流程测试通过（含 3 命终局/踩雷/合理性 400 不扣命/成就触发/solo_pts 累计 28/100）；回归基线扩到 136 条全绿。**剩给 ZCode**：贪吃蛇 + 俄罗斯方块（软防伪，最轻）+ 反应测试切入 grant_solo + profile 页补 4 个新段位显示。
+> **进度（2026-11-05 晚）**：硬防伪四件（chimp/num/seq/mines）**已完成入库**（94129b3 + f25f96e）：服务端出题判卷、3 命、grant_solo 分档计分、st_max 生涯 best、6 新成就、4 个排行榜分支（board=chimp/num/seq 升序 level，board=mines 按中级最快秒数）、离开视图自动 end 收工结算；白盒全流程测试通过（含 3 命终局/踩雷/合理性 400 不扣命/成就触发/solo_pts 累计 28/100）；回归基线扩到 136 条全绿。**P0 步骤 4 实质推进**：你画我猜已整模块迁入 `gq/games/draw.py`（725a148，顺带改规则：画师选词/猜对后继续/feed 隐藏答案/局内名次分 8/6/4 首猜最多；通用心跳助手 PRESENCE/beat/find_player/is_gone/prune_members 下沉 `gq.games`）。**剩给 ZCode**：贪吃蛇 + 俄罗斯方块（软防伪，最轻）+ 反应测试切入 grant_solo + profile 页补 4 个新段位显示。回归基线现 138 条。
 
 | 游戏 | 状态 | 防伪 | 后端接口 | 榜 | 积分 |
 |---|---|---|---|---|---|
