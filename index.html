@@ -945,7 +945,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 <div id="hbAlert" hidden role="group" aria-label="官方红包开抢提示">
   <span class="hb-packet" aria-hidden="true"></span>
   <span class="hb-alert-txt"><b>官方红包开抢！</b><span><b id="hbAlertAmt">-- 分</b> 拆 <b id="hbAlertPieces">-</b> 份 · <span id="hbAlertSec">--</span> 秒内先到先得</span></span>
-  <button class="btn small primary" id="hbAlertGo">去抢 →</button>
+  <button class="btn small primary" id="hbAlertGo">直接抢 →</button>
   <button class="hb-alert-x" id="hbAlertClose" aria-label="关掉这个提示">×</button>
 </div>
 <div id="hbFloat" hidden role="button" tabindex="0" aria-label="官方红包正在进行，点开去抢"></div>
@@ -2374,13 +2374,13 @@ function hbBindOnce(){
   var f=$('hbFloat'), a=$('hbAlert');
   if(f&&!f.dataset.bound){
     f.dataset.bound='1';
-    f.addEventListener('click',function(){ if(HB.info&&HB.info.active){ showView('hb'); hbAlertHide(); } });
+    f.addEventListener('click',function(){ if(HB.info&&HB.info.active){ hbGrabDirect(); hbAlertHide(); } });
     f.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); f.click(); } });
   }
   if(a&&!a.dataset.bound){
     a.dataset.bound='1';
     var go=$('hbAlertGo'), x=$('hbAlertClose');
-    if(go) go.addEventListener('click',function(){ showView('hb'); hbAlertHide(); });
+    if(go) go.addEventListener('click',function(){ hbGrabDirect(); hbAlertHide(); });
     if(x) x.addEventListener('click',hbAlertHide);
   }
 }
@@ -2417,11 +2417,11 @@ function hbApply(info){
       if(mine!=null){
         f.classList.add('mine'); f.classList.remove('burst');
         f.innerHTML='已抢<br>'+mine+' 分';
-        f.setAttribute('aria-label','这轮红包你抢到 '+mine+' 分，点开看详情');
+        f.setAttribute('aria-label','这轮红包你抢到 '+mine+' 分，再点可查看提示');
       } else {
         f.classList.remove('mine');
         f.innerHTML='红包<br>开抢<span class="hb-float-sec" id="hbFloatSec">--s</span>';
-        f.setAttribute('aria-label','官方红包开抢中，点开去抢');
+        f.setAttribute('aria-label','官方红包开抢中，点一下直接抢');
       }
       hbAnnounce(info.active);
       hbTick();
@@ -2453,10 +2453,13 @@ function hbTick(){
   }
 }
 setInterval(hbTick,500);
-function hbGrab(){
-  if(!PASS||!PASS.id){ roomStatus('hbStatus','带通行证才能抢，登录一下',true); return; }
+function hbGrabDirect(){
+  // 任意视图一键抢：单人游戏玩到一半点悬浮球/播报条，绝不跳页打断
+  if(!HB.info||!HB.info.active) return;
+  if(!PASS||!PASS.id){ toast('登录通行证才能抢红包'); return; }
+  if(HB.grabbed[HB.info.active.id]!=null){ toast('这轮已经抢过了 · +'+HB.grabbed[HB.info.active.id]+' 分'); return; }
   roomPost('/api/hb/grab',{pass:PASS.id,sig:PASS.sig},function(err,d){
-    if(err){ roomStatus('hbStatus',err,true); return; }
+    if(err){ toast(err); return; }
     if(HB.info&&HB.info.active){ HB.grabbed[HB.info.active.id]=d.amt; hbSaveGrabbed(); }
     toastPts(d.amt,'抢红包');
     ptsSet(d.pts);
@@ -2464,6 +2467,9 @@ function hbGrab(){
     HB.lastList=d.list||[];
     hbApply(HB.info);
   });
+}
+function hbGrab(){
+  hbGrabDirect();  // hb 页内的大按钮同款逻辑，结果都走 toast，hbApply 会刷新页面
 }
 function renderHb(){
   var p=$('hbPanel'); if(!p) return;
