@@ -2806,7 +2806,7 @@ function submitScore(kind){
       if(gain){ ptsSet(res.d.pts); toastPts(gain,'反应测试'); }
       setStatus('rStatus','已上'+(kind==='avg'?'平均':'单次')+'榜 · 第 '+res.d.rank+' 名 · 该榜你的最快 '+res.d.best+' ms'+(gain?' · <b>+'+gain+' 分</b>':'')+(R.done.avg&&R.done.best?'':' · 另一个榜还能上'),'ok');
       var b=$(kind==='avg'?'rSubmitAvg':'rSubmitBest'); if(b) b.disabled=true;  // 只锁已上的榜，另一个保持可点
-      R.token=null;
+      // token 故意不清：同一轮成绩还要给另一个榜用，双榜都交完或重测时自然作废
     });
 }
 $('rPanel').onclick=function(){
