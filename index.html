@@ -584,6 +584,10 @@ try{ KINV=localStorage.getItem('gq-k')||''; }catch(e){}
     try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^k=/.test(x); });
       history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
   } })();
+// 自愈：localStorage 里没有口令时，向服务端要一份（有 gate cookie = 已有权知道）
+if(!KINV){ fetch('/api/gate/code').then(function(r){ return r.ok?r.json():null; })
+  .then(function(d){ if(d&&d.code){ KINV=d.code; try{ localStorage.setItem('gq-k',KINV); }catch(e){} } })
+  .catch(function(){}); }
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){

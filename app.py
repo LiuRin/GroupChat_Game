@@ -1181,6 +1181,11 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if not self._gate():
             return
+        if path == "/api/gate/code":
+            # invite-link self-heal: anyone past the gate is authorized to know
+            # the code, so let the frontend refill KINV when localStorage is empty
+            self._json({"code": ACCESS_CODE})
+            return
         if path == "/api/state":
             with LOCK:
                 data = load_state()
