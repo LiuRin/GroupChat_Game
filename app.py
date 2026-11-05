@@ -2149,13 +2149,16 @@ class Handler(BaseHTTPRequestHandler):
                     t = next((x for x in TYPES_DATA if x.get("id") == rec["quiz_card"]), None)
                     quiz_name = t.get("name") if t else rec["quiz_card"]
                 have = set(rec.get("ach", []))
-                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": k in have} for k, nm, ds in ACH_DEFS]
+                # 公开档案只出已解锁的成就：未解锁的名字不剧透，也省字节
+                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": True}
+                        for k, nm, ds in ACH_DEFS if k in have]
                 self._json({
                     "name": pass_display(data, qpid), "pts": rec.get("pts", 0),
                     "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
                     "quizCard": quiz_name,
                     "tiers": {"gomoku": gomoku_tier(st.get("gk_w", 0)), "duel": duel_tier(st.get("duel_best"))},
                     "rx_best": st.get("rx_best"),
+                    "st": st,
                     "ach": achs,
                 })
             return
