@@ -533,7 +533,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">02 / reflex</span></div>
     <div class="panel">
       <div class="section-title">反应速度</div>
-      <p class="section-sub">连测 5 轮取平均值上榜，单次手抖不算数。等面板整个变亮再点，抢跑该轮重测，成绩可以自己命名。</p>
+      <p class="section-sub">连测 5 轮取平均值上榜，单次手抖不算数。等面板整个变亮再点，抢跑 5 次以内只重测该轮，超过 5 次本次作废，成绩可以自己命名。</p>
       <div class="rpanel is-idle" id="rPanel"></div>
       <div id="rForm"></div>
       <div class="lb">
@@ -672,7 +672,7 @@ var view='home', idx=0, scores={}, results={}, claimCard=null, owned={}, msgStk=
 var lastByLane={main:null,hook:null}, openReplies={};
 var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
 var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> sticker id）
-var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0};
+var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
 var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','profile'];
@@ -2466,11 +2466,13 @@ function drwRenderShell(){
       +'<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
   } else {
     var reveal=st.phase==='reveal';
+    var picking=st.phase==='picking';
     var isPainter=st.you&&st.you.isPainter;
+    var iDone=st.you&&st.you.done;
     html+='<div class="wcard" id="dWordCard"></div>';
     if(reveal) html+='<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
     html+='<div class="dcanvas-wrap"><canvas id="dCanvas" class="dcanvas"></canvas></div>';
-    if(isPainter&&!reveal){
+    if(isPainter&&st.phase==='draw'){
       html+='<div class="dtools">'
         +['#1F2933','#C0392B','#2E86D1','#27AE60','#F2B544'].map(function(c){
           return '<button class="dcolor'+(c===DRW.color?' on':'')+'" data-dcolor="'+c+'" style="background:'+c+'"></button>';
@@ -2482,7 +2484,7 @@ function drwRenderShell(){
         +'</div>';
     }
     html+='<div class="dfeed g-chat" id="dFeed"></div>'
-      +(!isPainter&&!reveal?'<div class="g-form-row" style="max-width:430px;margin-bottom:12px"><input id="dGuess" maxlength="30" placeholder="猜猜这是什么（30 字内）"><button class="btn primary" data-dract="guess">答</button></div>':'');
+      +(!isPainter&&st.phase==='draw'&&!iDone?'<div class="g-form-row" style="max-width:430px;margin-bottom:12px"><input id="dGuess" maxlength="30" placeholder="猜猜这是什么（30 字内）"><button class="btn primary" data-dract="guess">答</button></div>':'');
   }
   html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-dract="exit">退出房间</button></div>';
   host.innerHTML=html;
@@ -2498,12 +2500,20 @@ function drwRenderShell(){
     }
     var card=$('dWordCard');
     if(card){
-      if(st.phase==='reveal'){
-        card.innerHTML='<b>词是「'+esc(st.word||'?')+'」</b><span class="wrole">'+(st.correctName?('被 '+esc(st.correctName)+' 猜中'):'这轮没人猜中')+'</span>';
+      if(st.phase==='picking'){
+        if(isPainter){
+          card.innerHTML='<b>选个词来画</b><span class="wrole">词库三选一，或者自己输一个（16 字内）；60 秒不选就随机</span>'
+            +'<div class="solo-diff" id="dCands">'+(st.candidates||[]).map(function(w){ return '<button class="btn" data-dword="'+esc(w)+'">'+esc(w)+'</button>'; }).join('')+'</div>'
+            +'<div class="g-form-row" style="max-width:430px"><input id="dWordIn" maxlength="16" placeholder="或者自定义一个词（16 字内）"><button class="btn primary" id="dWordGo">就画这个 →</button></div>';
+        } else {
+          card.innerHTML='<b>你猜我画</b><span class="wrole">画师正在选词，稍等…</span>';
+        }
+      } else if(st.phase==='reveal'){
+        card.innerHTML='<b>词是「'+esc(st.word||'?')+'」</b><span class="wrole">'+(st.correctName?('被 '+esc(st.correctName)+' 率先猜中'+(st.hitCount>1?(' · 本轮 '+st.hitCount+' 人猜对'):'')):'这轮没人猜中')+'</span>';
       } else if(st.you&&st.you.isPainter){
         card.innerHTML='<b>'+esc(st.word||'?')+'</b><span class="wrole">画出来，别写字母</span>';
       } else {
-        card.innerHTML='<b>你猜我画</b><span class="wrole">'+(st.you&&st.you.done?'你已猜对，等本轮结束':'答案在下面输入，抢第一个')+'</span>';
+        card.innerHTML='<b>你猜我画</b><span class="wrole">'+(iDone?'你已猜对（局内 +'+(st.hitCount<=3?[8,6,4][st.hitCount-1]:4)+'），等其他群友或等计时':'答案在下面输入，抢第一个（局内 +8）')+'</span>';
       }
     }
   }
@@ -2532,6 +2542,23 @@ function drwBindShell(){
   });
   var g=$('dGuess');
   if(g) g.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); drwGuess(); } });
+  var cands=$('dCands');
+  if(cands) cands.onclick=function(e){
+    var b=e.target.closest('[data-dword]');
+    if(b) drwPick(b.getAttribute('data-dword'));
+  };
+  var wi=$('dWordIn');
+  if(wi){
+    $('dWordGo').onclick=function(){ drwPick(wi.value); };
+    wi.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); drwPick(wi.value); } });
+  }
+}
+function drwPick(word){
+  if(!word||!word.trim()){ roomStatus('drawStatus','词不能为空',true); return; }
+  roomPost('/api/draw/word',{room:DRW.room,token:DRW.token,word:word},function(err,d){
+    if(err){ roomStatus('drawStatus',err,true); return; }
+    if(d.state) drwApply(d.state);
+  });
 }
 function drwDown(e){
   if(!DRW.view||!DRW.view.you||!DRW.view.you.isPainter||DRW.cur) return;
@@ -2701,10 +2728,10 @@ function renderProfile(){
 function renderR(){
   var p=$('rPanel'), h='';
   var prog=R.round?'<span class="r-round">'+R.round+' / '+R_ROUNDS+'</span>':'';
-  if(R.state==='idle') h='<div class="r-kicker">click to start</div><div class="r-big">—</div><div class="r-tip">连测 '+R_ROUNDS+' 轮取平均，变亮了再点</div>';
+  if(R.state==='idle') h='<div class="r-kicker">click to start</div><div class="r-big">'+(R.void?'作废':'—')+'</div><div class="r-tip">'+(R.void?'抢跑超过 5 次，这次成绩作废，点一下从头再来':'连测 '+R_ROUNDS+' 轮取平均，变亮了再点 · 抢跑 '+R.fouls+' 次内不罚')+'</div>';
   else if(R.state==='wait') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">···</div><div class="r-tip">等绿灯，别急</div>';
   else if(R.state==='go') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">点！</div><div class="r-tip">就是现在</div>';
-  else if(R.state==='foul') h=prog+'<div class="r-kicker">foul</div><div class="r-big">抢跑</div><div class="r-tip">点一下重测这一轮</div>';
+  else if(R.state==='foul') h=prog+'<div class="r-kicker">foul '+R.fouls+'/5</div><div class="r-big">抢跑</div><div class="r-tip">点一下重测这一轮（累计 5 次后本次作废）</div>';
   else if(R.state==='round') h=prog+'<div class="r-kicker">round done</div><div class="r-big">'+R.last+'<span class="r-unit">ms</span></div><div class="r-tip">点一下开始第 '+(R.round+1)+' 轮</div>';
   else h='<div class="r-kicker">your average · '+R_ROUNDS+' rounds</div><div class="r-big">'+R.ms+'<span class="r-unit">ms</span></div><div class="r-tip">'+R.times.join(' · ')+' ms<br>给自己起个名，上榜</div>';
   p.innerHTML=h; p.className='rpanel is-'+R.state;
@@ -2726,7 +2753,7 @@ function renderRForm(){
     +'<div class="composer-status" id="rStatus"></div>';
   $('rSubmitAvg').onclick=function(){ submitScore('avg'); };
   $('rSubmitBest').onclick=function(){ submitScore('best'); };
-  $('rAgain').onclick=function(){ $('rForm').innerHTML=''; R.round=0; R.times=[]; R.round=1; rStart(); };
+  $('rAgain').onclick=function(){ $('rForm').innerHTML=''; R.round=0; R.times=[]; R.fouls=0; R.void=false; R.round=1; rStart(); };
   if(PASS&&PASS.authed&&PASS.name) $('rName').value=PASS.name;
 }
 function submitScore(kind){
@@ -2747,10 +2774,17 @@ function submitScore(kind){
     });
 }
 $('rPanel').onclick=function(){
-  if(R.state==='idle'){ R.round=0; R.times=[]; R.round=1; rStart(); }
-  else if(R.state==='foul') rStart();              // 抢跑：重测本轮，轮数不进
+  if(R.state==='idle'){ R.void=false; R.fouls=0; R.times=[]; R.round=1; rStart(); }
+  else if(R.state==='foul') rStart();              // 抢跑：重测本轮，轮数不进（5 次内不罚）
   else if(R.state==='round'){ R.round++; rStart(); } // 完成一轮，进下一轮
-  else if(R.state==='wait'){ clearTimeout(R.timer); R.state='foul'; renderR(); }
+  else if(R.state==='wait'){
+    clearTimeout(R.timer);
+    R.fouls++;
+    if(R.fouls>5){                                  // 超过 5 次：本次成绩作废，从头再来
+      R.state='idle'; R.void=true; R.times=[]; R.round=0; R.token=null;
+    } else { R.state='foul'; }
+    renderR();
+  }
   else if(R.state==='go'){
     R.last=Math.round(performance.now()-R.t0);
     R.times.push(R.last);

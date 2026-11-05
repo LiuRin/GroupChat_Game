@@ -55,6 +55,17 @@ def next_id(prefix):
     return prefix + uuid.uuid4().hex[:10]
 
 
+def load_words(game):
+    # re-read on every call so spy/draw word files can be hot-swapped without a restart
+    path = os.path.join(ROOT, "data", ("spy_words.json" if game == "spy" else "draw_words.json"))
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, list) and d else []
+    except (ValueError, OSError):
+        return []
+
+
 def today():
     return time.strftime("%Y-%m-%d")
 
