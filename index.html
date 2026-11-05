@@ -678,7 +678,7 @@ var view='home', idx=0, scores={}, results={}, claimCard=null, owned={}, msgStk=
 var lastByLane={main:null,hook:null}, openReplies={};
 var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
 var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> sticker id）
-var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false};
+var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false,done:{}};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
 var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','profile'];
@@ -2788,7 +2788,7 @@ function renderRForm(){
     +'<div class="composer-status" id="rStatus"></div>';
   $('rSubmitAvg').onclick=function(){ submitScore('avg'); };
   $('rSubmitBest').onclick=function(){ submitScore('best'); };
-  $('rAgain').onclick=function(){ $('rForm').innerHTML=''; R.round=0; R.times=[]; R.fouls=0; R.void=false; R.round=1; rStart(); };
+  $('rAgain').onclick=function(){ $('rForm').innerHTML=''; R.round=0; R.times=[]; R.fouls=0; R.void=false; R.done={}; R.round=1; rStart(); };
   if(PASS&&PASS.authed&&PASS.name) $('rName').value=PASS.name;
 }
 function submitScore(kind){
@@ -2801,10 +2801,11 @@ function submitScore(kind){
     .then(function(res){
       if(!res.ok){ setStatus('rStatus',res.d.error||'没上成榜','err'); return; }
       renderBoards(res.d);
+      R.done[kind]=true;
       var gain=res.d.ptsGain||0;
       if(gain){ ptsSet(res.d.pts); toastPts(gain,'反应测试'); }
-      setStatus('rStatus','已上'+(kind==='avg'?'平均':'单次')+'榜 · 第 '+res.d.rank+' 名 · 该榜你的最快 '+res.d.best+' ms'+(gain?' · <b>+'+gain+' 分</b>':''),'ok');
-      ['rSubmitAvg','rSubmitBest'].forEach(function(id){ var b=$(id); if(b) b.disabled=true; });
+      setStatus('rStatus','已上'+(kind==='avg'?'平均':'单次')+'榜 · 第 '+res.d.rank+' 名 · 该榜你的最快 '+res.d.best+' ms'+(gain?' · <b>+'+gain+' 分</b>':'')+(R.done.avg&&R.done.best?'':' · 另一个榜还能上'),'ok');
+      var b=$(kind==='avg'?'rSubmitAvg':'rSubmitBest'); if(b) b.disabled=true;  // 只锁已上的榜，另一个保持可点
       R.token=null;
     });
 }
