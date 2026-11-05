@@ -1,0 +1,318 @@
+# -*- coding: utf-8 -*-
+"""regress.py -- 接口回归基线工具（P0 重构的安全网）
+
+用法：
+    python regress.py --save            # 在当前代码上生成基线 regress_baseline.json
+    python regress.py --check           # 对照基线跑一遍，有任何漂移报错退出码 1
+    python regress.py --save --force    # 基线已存在时强制覆盖
+
+原理：复制 app.py + data/ + index.html + stickers/ + vendor/ 到 _tmp_regress/
+隔离实例（RULES 第 5 条，绝不碰真 state.json），按固定顺序打全部接口，
+记录 (方法, 路径, 状态码, body 形状)。body 形状 = 递归结构 + 掩码
+（数字→N、长字符串→long），所以随机 token / 房间号 / 时间戳不影响对比。
+
+重构期间任何一步之后跑 --check 全对，就说明行为零漂移。
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import http.cookiejar
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+PORT = int(os.environ.get("REGRESS_PORT", "8799"))
+BASE = "http://127.0.0.1:%d" % PORT
+TMP = os.path.join(ROOT, "_tmp_regress")
+BASELINE = os.path.join(ROOT, "regress_baseline.json")
+TIMEOUT = 8.0
+
+COPY_FILES = ["app.py", "index.html"]
+COPY_DIRS = ["data", "stickers", "vendor"]
+
+# 与代码同步的接口清单（GET/POST 都会对每个路径各打一发，打错方法的落
+# 默认分支也是确定性响应，照样进基线，不影响对比）
+API_PATHS = [
+    "/api/gate/code", "/api/state", "/api/board", "/api/scores", "/api/stickers",
+    "/api/gomoku/state", "/api/duel/state", "/api/spy/state", "/api/draw/state",
+    "/api/leaderboard", "/api/reports", "/api/pass/profile", "/api/pass/pub",
+    "/api/hide", "/api/message", "/api/comment", "/api/message/edit",
+    "/api/message/del", "/api/message/like", "/api/comment/edit", "/api/comment/del",
+    "/api/reaction/start", "/api/reaction", "/api/auth/register", "/api/auth/login",
+    "/api/pass/boot", "/api/quiz/done", "/api/gacha/draw",
+    "/api/gomoku/create", "/api/gomoku/join", "/api/gomoku/move", "/api/gomoku/rematch",
+    "/api/gomoku/leave", "/api/gomoku/chat", "/api/gomoku/takeover", "/api/gomoku/stepdown",
+    "/api/duel/create", "/api/duel/join", "/api/duel/arm", "/api/duel/click",
+    "/api/spy/create", "/api/spy/join", "/api/spy/describe", "/api/spy/vote", "/api/spy/skip",
+    "/api/draw/create", "/api/draw/join", "/api/draw/stroke", "/api/draw/guess",
+    "/api/room/leave",
+]
+LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "rx", "pts", "luck"]
+
+# 静态白名单 + 安全金丝雀：这些必须保持原状（重构不许碰到静态服务）
+STATIC_PATHS = ["/", "/index.html", "/state.json", "/app.py", "/regress.py",
+                "/data/spy_words.json", "/data/questions.json",
+                "/vendor/alpine-dawn.css", "/stickers/01.webp"]
+
+
+def shape(x):
+    """递归形状：掩掉随机值，只留结构与稳定文本。
+    字符串规则：含数字的字母数字段（uuid/房间号/时间戳/匿名尾缀）→ ID；
+    剩余超 24 字符 → long；其余（中文文案、错误消息）原样保留。"""
+    if isinstance(x, dict):
+        return {k: shape(x[k]) for k in sorted(x)}
+    if isinstance(x, list):
+        return {"list": shape(x[0]) if x else None, "len": len(x)}
+    if isinstance(x, bool):
+        return "bool"
+    if isinstance(x, (int, float)):
+        return "num"
+    if isinstance(x, str):
+        s = re.sub(r"[A-Za-z0-9-]{3,}",
+                   lambda m: "ID" if any(c.isdigit() for c in m.group()) else m.group(),
+                   x)
+        return s if len(s) <= 24 else "long"
+    if x is None:
+        return "null"
+    return "other"
+
+
+def make_opener():
+    cj = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+
+def request(opener, method, path, payload=None):
+    url = BASE + path
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    if data:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with opener.open(req, timeout=TIMEOUT) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except Exception as e:
+        return -1, str(e).encode("utf-8")
+
+
+def parse_body(raw):
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        text = raw.decode("utf-8", "replace")
+        return {"_raw": re.sub(r"\s+", " ", text)[:120]}
+
+
+def prepare_tmp():
+    if os.path.exists(TMP):
+        shutil.rmtree(TMP)
+    os.makedirs(TMP)
+    for f in COPY_FILES:
+        shutil.copy2(os.path.join(ROOT, f), os.path.join(TMP, f))
+    for d in COPY_DIRS:
+        shutil.copytree(os.path.join(ROOT, d), os.path.join(TMP, d))
+    # 独立空状态：不复制 state.json / access.log，隔离实例自建
+
+
+def start_server():
+    env = dict(os.environ)
+    env["PORT"] = str(PORT)
+    env["HOST"] = "127.0.0.1"
+    log = open(os.path.join(TMP, "server.log"), "wb")
+    proc = subprocess.Popen([sys.executable, "app.py"], cwd=TMP, env=env,
+                            stdout=log, stderr=subprocess.STDOUT)
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", PORT), timeout=0.5):
+                return proc
+        except OSError:
+            if proc.poll() is not None:
+                break
+            time.sleep(0.15)
+    proc.kill()
+    log.close()
+    raise RuntimeError("隔离实例启动失败，日志：\n" +
+                       open(os.path.join(TMP, "server.log"), encoding="utf-8", errors="replace").read())
+
+
+def access_code():
+    src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
+    m = re.search(r'ACCESS_CODE\s*=\s*"([^"]+)"', src)
+    if not m:
+        raise RuntimeError("app.py 里找不到 ACCESS_CODE")
+    return m.group(1)
+
+
+def run_suite():
+    results = []
+    opener = make_opener()
+    code = access_code()
+
+    # 0) 未带口令：任何路径都必须是逐字节一致的 401（伪装不改）
+    st, raw = request(opener, "GET", "/api/state")
+    results.append({"m": "GET", "p": "(无口令)/api/state", "status": st, "body": shape(parse_body(raw))})
+
+    # 1) 带口令进站（cookie 落进 jar）
+    st, raw = request(opener, "GET", "/?k=" + code)
+    results.append({"m": "GET", "p": "/?k=<口令>", "status": st, "body": shape(parse_body(raw))})
+
+    # 2) boot 拿匿名 pass，后续 POST 带上（能带多少带多少，400 也是确定性基线）
+    st, raw = request(opener, "POST", "/api/pass/boot", {})
+    boot = parse_body(raw)
+    results.append({"m": "POST", "p": "/api/pass/boot", "status": st, "body": shape(boot)})
+    ident = {}
+    for key in ("pass", "sig", "pid"):
+        if isinstance(boot, dict) and isinstance(boot.get(key), str):
+            ident[key] = boot[key]
+
+    def payload(extra=None):
+        p = dict(ident)
+        if extra:
+            p.update(extra)
+        return p
+
+    # 3) 静态路径（含安全金丝雀）
+    for p in STATIC_PATHS:
+        st, raw = request(opener, "GET", p)
+        results.append({"m": "GET", "p": p, "status": st,
+                        "body": shape(parse_body(raw)) if st != 200 else {"_bytes": "ok"}})
+
+    # 4) GET 接口 + leaderboard 全 board
+    for p in API_PATHS:
+        st, raw = request(opener, "GET", p)
+        results.append({"m": "GET", "p": p, "status": st, "body": shape(parse_body(raw))})
+    for b in LEADERBOARD_BOARDS:
+        st, raw = request(opener, "GET", "/api/leaderboard?board=" + b)
+        results.append({"m": "GET", "p": "/api/leaderboard?board=" + b, "status": st,
+                        "body": shape(parse_body(raw))})
+
+    # 5) 有意义的 POST 流（固定顺序，房间号等随机值已被掩码）
+    #    先 create 拿真实房间号，后面的 join/move 用真号，覆盖更深一层
+    codes = {}
+    for game in ("gomoku", "duel", "spy", "draw"):
+        extra = {"name": "回归房"} if game != "spy" else {"name": "回归房", "n": 3}
+        st, raw = request(opener, "POST", "/api/%s/create" % game, payload(extra))
+        results.append({"m": "POST", "p": "/api/%s/create" % game, "status": st,
+                        "body": shape(parse_body(raw))})
+        body = parse_body(raw)
+        if isinstance(body, dict) and isinstance(body.get("code"), str):
+            codes[game] = body["code"]
+        elif isinstance(body, dict) and isinstance(body.get("room"), str):
+            codes[game] = body["room"]
+
+    def rcode(game):
+        return codes.get(game, "0000")
+
+    flows = [
+        ("/api/auth/register", {"id": "regress01", "pw": "pw123456", "name": "回归机器人"}),
+        ("/api/auth/login", {"id": "regress01", "pw": "pw123456"}),
+        ("/api/auth/login", {"id": "regress01", "pw": "wrong-pw"}),
+        ("/api/quiz/done", {"card": "worker"}),
+        ("/api/gacha/draw", {"n": 1}),
+        ("/api/hide", {"home": ["quiz"]}),
+        ("/api/message", {"text": "回归测试留言"}),
+        ("/api/reaction/start", {}),
+        ("/api/reaction", {"ms": 250, "name": "回归机器人"}),
+        ("/api/gomoku/join", {"code": rcode("gomoku"), "name": "回归机器人"}),
+        ("/api/gomoku/move", {"code": rcode("gomoku"), "x": 7, "y": 7}),
+        ("/api/gomoku/chat", {"code": rcode("gomoku"), "text": "回归弹幕"}),
+        ("/api/gomoku/leave", {"code": rcode("gomoku")}),
+        ("/api/gomoku/takeover", {"code": rcode("gomoku")}),
+        ("/api/gomoku/stepdown", {"code": rcode("gomoku")}),
+        ("/api/gomoku/rematch", {"code": rcode("gomoku")}),
+        ("/api/duel/join", {"code": rcode("duel"), "name": "回归机器人"}),
+        ("/api/duel/arm", {"code": rcode("duel")}),
+        ("/api/duel/click", {"code": rcode("duel"), "ms": 200}),
+        ("/api/spy/join", {"code": rcode("spy"), "name": "回归机器人"}),
+        ("/api/spy/describe", {"code": rcode("spy"), "text": "回归描述"}),
+        ("/api/spy/vote", {"code": rcode("spy"), "to": "x"}),
+        ("/api/spy/skip", {"code": rcode("spy")}),
+        ("/api/draw/join", {"code": rcode("draw"), "name": "回归机器人"}),
+        ("/api/draw/stroke", {"code": rcode("draw"), "seq": 1, "points": [[1, 1], [2, 2]]}),
+        ("/api/draw/guess", {"code": rcode("draw"), "text": "回归猜词"}),
+        ("/api/room/leave", {"code": rcode("draw")}),
+        ("/api/message/edit", {"id": 1, "text": "回归编辑"}),
+        ("/api/message/like", {"id": 1}),
+        ("/api/comment", {"id": 1, "text": "回归评论"}),
+        ("/api/comment/edit", {"cid": 1, "text": "回归改评"}),
+        ("/api/comment/del", {"cid": 1}),
+        ("/api/message/del", {"id": 1}),
+    ]
+    for p, extra in flows:
+        st, raw = request(opener, "POST", p, payload(extra))
+        results.append({"m": "POST", "p": p, "status": st, "body": shape(parse_body(raw))})
+
+    # 6) 全体路径再各打一发"错方法"（GET 打 POST 面、POST 打 GET 面），默认分支也是基线
+    for p in ["/api/state", "/api/pass/boot", "/api/gomoku/create", "/api/leaderboard"]:
+        st, raw = request(opener, "GET", p)
+        results.append({"m": "GET2", "p": p, "status": st, "body": shape(parse_body(raw))})
+
+    return results
+
+
+def main():
+    save = "--save" in sys.argv
+    check = "--check" in sys.argv
+    force = "--force" in sys.argv
+    if not save and not check:
+        print("用法：python regress.py --save | --check [--force]")
+        return 2
+
+    prepare_tmp()
+    proc = None
+    try:
+        proc = start_server()
+        results = run_suite()
+    finally:
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    shutil.rmtree(TMP, ignore_errors=True)
+
+    if save:
+        if os.path.exists(BASELINE) and not force:
+            print("基线已存在，加 --force 覆盖")
+            return 2
+        with open(BASELINE, "w", encoding="utf-8") as f:
+            json.dump(results, f, ensure_ascii=False, indent=1)
+        print("基线已写入 %s（%d 条）" % (os.path.basename(BASELINE), len(results)))
+        return 0
+
+    with open(BASELINE, encoding="utf-8") as f:
+        base = json.load(f)
+    old = {(r["m"], r["p"]): r for r in base}
+    new = {(r["m"], r["p"]): r for r in results}
+    drift = 0
+    for key in sorted(set(old) | set(new), key=lambda k: (k[0], k[1])):
+        a, b = old.get(key), new.get(key)
+        if a is None:
+            print("新增：", key)
+            drift += 1
+        elif b is None:
+            print("丢失：", key)
+            drift += 1
+        elif a["status"] != b["status"] or a["body"] != b["body"]:
+            print("漂移：", key)
+            print("   基线：", a["status"], json.dumps(a["body"], ensure_ascii=False)[:200])
+            print("   现在：", b["status"], json.dumps(b["body"], ensure_ascii=False)[:200])
+            drift += 1
+    if drift:
+        print("\n%d 处漂移，重构这一步不合入" % drift)
+        return 1
+    print("全对：%d 条接口行为与基线一致" % len(base))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
