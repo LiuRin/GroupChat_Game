@@ -262,6 +262,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .bulk-note{margin:0 0 14px;padding:9px 12px;border:1px solid rgba(242,181,68,.3);border-radius:6px;
   background:rgba(242,181,68,.06);font-family:var(--mono);font-size:11px;color:var(--amber);line-height:1.7}
 .dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px}
+.ach-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .dex-cell{aspect-ratio:1;background:var(--surface);border:1px solid var(--line);border-radius:6px;display:flex;
   align-items:center;justify-content:center;overflow:hidden;position:relative;cursor:default;padding:0}
 .dex-cell.got{cursor:pointer;border-color:var(--line2)}
@@ -2007,7 +2008,7 @@ function renderProfile(){
       +'<div class="d-item"><b>你画我猜</b> 猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次</div>'
       +'</div>'
       +'<div class="rc-label" style="margin:18px 0 10px">成就 / '+unlocked+' / '+d.ach.length+'</div>'
-      +'<div class="dex">'+d.ach.map(function(a){
+      +'<div class="ach-grid">'+d.ach.map(function(a){
         return '<div class="ach-tile'+(a.unlocked?' on':'')+'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
       }).join('')+'</div>'
       +'<div class="hint" style="margin-top:14px;display:block">统计从 2026-11-05 开始攒，之前的战绩不追溯。</div>';
