@@ -257,8 +257,10 @@
   "body": {
    "rooms": {
     "list": {
+     "alive": "bool",
      "cap": "num",
      "code": "",
+     "ended": "bool",
      "game": "hb",
      "n": "num",
      "names": {
@@ -266,7 +268,8 @@
       "len": 0
      },
      "phase": "null",
-     "status": "official"
+     "status": "official",
+     "wait": "num"
     },
     "len": 1
    }
