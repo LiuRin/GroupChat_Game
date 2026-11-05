@@ -57,23 +57,29 @@
 
 ### P0 模块化重构（先做，游戏的骨架）
 
+> **进度（2026-11-05 晚）**：步骤 0–3 已完成并入库（9851140 / bcded23 / 7c519c2 / 6a649d7 / 25bfc2a），每步回归 110 条全对。
+> 步骤 0 的回归网当场立功：store 拆出时漏导 `STICKERS` 常量，`/api/stickers` 运行时 NameError 被 regress 抓住——py_compile 抓不到这种。
+> 步骤 4（搬旧游戏进模块）可以后置：旧游戏代码稳定且不影响"新游戏进 `gq/games/`"，等碰到再搬；步骤 5（路由表化）同理，新游戏接口先走"app.py if 链一行转发到模块函数"的过渡模式。
+
 | 步骤 | 内容 | 验收 |
 |---|---|---|
-| 0. 回归基线 | 写 `regress.py`：隔离实例上打全部接口，把 (路径, 状态码, body 形状) 存 JSON 基线，重构前后对比 | 基线在当前代码上生成并入库 |
-| 1. 状态层拆出 | `gq/store.py`：ROOT/路径常量、LOCK、数据文件缓存（VALID_CARDS/QUESTIONS_DATA/STICKER_*）、normalize、load_state/save_state | regress 全对 + `python -m py_compile` + validate.py |
-| 2. 鉴权层拆出 | `gq/auth.py`：SECRET/sign/pass_id/gate 全家（含限流）/hash_pw/PBKDF2 | 同上 |
-| 3. 经济层拆出 | `gq/points.py`：grant_daily/st_inc/st_min/check_ach/段位表/ACH_DEFS/add_report/pass_display | 同上 |
-| 4. 游戏逐个搬 | 五子棋→卧底→画猜→手速→反应，各自进 `gq/games/*.py`，每搬一个跑一次回归 | 同上 |
-| 5. 路由表化 | do_GET/do_POST 的 if 链改为 ROUTES 字典分发 | 同上 + 浏览器全链路 |
+| 0. 回归基线 ✅ | 写 `regress.py`：隔离实例上打全部接口，把 (路径, 状态码, body 形状) 存 JSON 基线，重构前后对比（`python regress.py --check`，110 条） | 基线在当前代码上生成并入库 |
+| 1. 状态层拆出 ✅ | `gq/store.py`：ROOT/路径常量、LOCK、数据文件缓存（VALID_CARDS/QUESTIONS_DATA/STICKER_*）、normalize、load_state/save_state | regress 全对 + `python -m py_compile` + validate.py |
+| 2. 鉴权层拆出 ✅ | `gq/auth.py`：SECRET/sign/pass_id/gate 全家（含限流）/hash_pw/PBKDF2 | 同上 |
+| 3. 经济层拆出 ✅ | `gq/points.py`：pass_record/grant_daily/grant_solo/st_inc/st_min/st_max/check_ach/段位表/ACH_DEFS/add_report/pass_display | 同上 + ops.py import app 兼容验证 |
+| 4. 游戏逐个搬（可后置） | 五子棋→卧底→画猜→手速→反应，各自进 `gq/games/*.py`，每搬一个跑一次回归 | 同上 |
+| 5. 路由表化（可后置） | do_GET/do_POST 的 if 链改为 ROUTES 字典分发 | 同上 + 浏览器全链路 |
 
 兼容红线：`ops.py` 的 `import app` 不能断（app.py re-export 同名函数）；SECRET/口令/state.json 结构/静态白名单/端口环境变量/systemd 启动命令全不动；`资料/`、`state.json` 依旧不进 git。
 
 ### P1 基建（重构时顺手，都是拍板过的）
 
-1. **游玩日志 `plays.db`（SQLite，标准库）**：每局结束在全局 LOCK 内追加一行 `(ts, game, pid, name, result, score, extra)`，只写不改；`ops.py` 加 `plays` 命令出统计（按游戏/按人/按天汇总）——关服时就是一份全量战报。`.gitignore` 加 `plays.db`。多人游戏在各结算点埋、单人游戏在提交接口埋。
-2. **`st_max` 助手**：span/分数类"越大越好"的 best 记录（现只有 st_min），约 4 行。
-3. **共享积分预算 `grant_solo`**：全部单人游戏（含反应测试）共享每日 100 分预算，按分记账 + 日期戳，替代 RX_DAILY 按次机制；预算尽仍可玩可上榜，只是不计分。
-4. **邀请链接统一**：`?gomoku=` 的自动进房+消费 URL 模式推广到 `?spy= / ?draw= / ?duel=`（现在只有五子棋生效，其他仨只是预填号码），统一行为：进房→`history.replaceState` 清地址栏（刷新不重进）→房满降级观战。修"地址栏残留房间号、刷新又跳回房"的 bug。
+> **进度（2026-11-05 晚）**：1–4 全部完成入库（25bfc2a / 9010a*）。注意：反应测试并入共享池这件事**留给 P2 一起做**（改结算逻辑=行为变化，要和新游戏同批上线回归），现在 reaction 仍走旧 RX_DAILY 机制，`grant_solo` 供新游戏用。
+
+1. **游玩日志 `plays.db`（SQLite，标准库）✅**：`gq/playlog.py`——每局结束在全局 LOCK 内追加一行 `(ts, game, pid, name, result, score, extra)`，只写不改、写失败静默吞掉（日志绝不拖垮游戏）；已埋反应提交/五子棋终局/手速结算/卧底终局/画猜命中 5 处，P2 单人游戏在各自提交接口再埋；`ops.py plays [天数]` 出统计（只读 WAL，服务运行中随时看）。`.gitignore` 已挡 `plays.db*`。
+2. **`st_max` 助手 ✅**：span/分数类"越大越好"的 best 记录（st_min 的镜像），约 4 行。
+3. **共享积分预算 `grant_solo` ✅**：`gq/points.py`——SOLO_DAILY_PTS=100，按分记账 + 日期戳隔天清零；预算尽返回 0（仍可玩可上榜）。全部单人游戏（含反应测试）共用；**反应测试现仍走旧 RX_DAILY，切换留给 P2 同批**。
+4. **邀请链接统一 ✅**：`?spy= / ?draw= / ?duel=` 升级到五子棋同款——gInit 一次性消费房间号（`history.replaceState` 清地址栏，刷新不重进），boot 完成后 `autoRoomJoin` 自动进房（匿名自动起名"群友XX"，房满自动落观战位），修掉"地址栏残留房间号"的 bug。gomoku 原路径未动。JS `node --check` 过、浏览器链路建议开服后真人点一遍。
 
 ### P2 六个单人游戏（今晚 ZCode）
 
