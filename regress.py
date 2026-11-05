@@ -58,7 +58,7 @@ API_PATHS = [
     "/api/draw/word",
 ]
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "rx", "pts", "luck",
-                      "chimp", "num", "seq", "mines"]
+                      "chimp", "num", "seq", "mines", "mines&diff=beg", "mines&diff=exp"]
 
 # 静态白名单 + 安全金丝雀：这些必须保持原状（重构不许碰到静态服务）
 STATIC_PATHS = ["/", "/index.html", "/state.json", "/app.py", "/regress.py",

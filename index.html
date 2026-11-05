@@ -68,6 +68,7 @@ h1 em{font-style:normal;color:var(--amber)}
   padding:17px 15px 20px;cursor:pointer;color:var(--ink);overflow:hidden;transition:transform .22s ease,border-color .22s ease,background .22s ease}
 .module::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--accent);opacity:.85}
 .module:hover{transform:translateY(-3px);border-color:var(--line2);background:var(--surface2)}
+.module:active{transform:translateY(-1px) scale(.985)}
 .module:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .module-no{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--accent);margin-bottom:12px}
 .module-title{display:block;font-size:15.5px;font-weight:500;letter-spacing:-.01em;margin-bottom:5px}
@@ -103,6 +104,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   border:1px solid var(--line2);background:transparent;color:var(--ink);font-size:13px;cursor:pointer;
   transition:border-color .18s ease,color .18s ease,background .18s ease;white-space:nowrap}
 .btn:hover{border-color:var(--amber);color:var(--amber)}
+.btn:active{transform:translateY(1px) scale(.97)}
 .btn.primary{background:var(--amber);border-color:var(--amber);color:#141009;font-weight:500}
 .btn.primary:hover{background:#FFC961;color:#141009}
 .btn:disabled{opacity:.45;cursor:not-allowed}
@@ -416,10 +418,14 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .seq-pads{display:grid;grid-template-columns:repeat(3,72px);gap:10px;justify-content:center;margin:20px 0}
 .seq-pad{height:72px;border-radius:12px;border:1px solid var(--line2);background:var(--surface);cursor:pointer;transition:background .1s;padding:0}
 .seq-pad.lit{background:var(--amber);border-color:var(--amber);box-shadow:0 0 18px rgba(242,181,68,.35)}
+.seq-pad.press{background:var(--mint);border-color:var(--mint);box-shadow:0 0 14px rgba(70,214,176,.35)}
+.seq-pad.bad{background:rgba(240,115,111,.28);border-color:var(--red)}
+.seq-pad:active{transform:scale(.93)}
 .mn-grid{display:grid;gap:2px;margin:14px auto;width:max-content;--mncell:34px}
 .mn-cell{width:var(--mncell);height:var(--mncell);border:1px solid var(--line);background:var(--surface2);
   border-radius:3px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:var(--mono);
   font-size:13px;font-weight:500;color:var(--ink);user-select:none;padding:0}
+.mn-cell:active{transform:scale(.86);background:var(--surface)}
 .mn-cell.open{background:var(--bg2);cursor:default}
 .mn-cell.boom{background:rgba(240,115,111,.3);border-color:var(--red);color:var(--red)}
 .mn-cell.flag::after{content:"";display:block;width:0;height:0;border-left:9px solid var(--amber);
@@ -1847,7 +1853,13 @@ function seqShow(pads){
   };
 }
 function seqTap(p,el){
-  if(p!==SQ.pads[SQ.pos]){ el.classList.add('lit'); SQ.busy=true; setTimeout(function(){ el.classList.remove('lit'); },260); seqClear(); return; }
+  if(p!==SQ.pads[SQ.pos]){
+    el.classList.add('bad'); SQ.busy=true;   // 按错：红闪，和演示灯（黄）区分开
+    setTimeout(function(){ el.classList.remove('bad'); },400);
+    seqClear(); return;
+  }
+  el.classList.add('press');                  // 按对：绿闪确认
+  setTimeout(function(){ el.classList.remove('press'); },240);
   SQ.pos++;
   if(SQ.pos>=SQ.pads.length){ SQ.busy=true; seqClear(); }
 }
@@ -1872,15 +1884,24 @@ function renderMines(){
     +'<button class="btn" data-d="exp">高级 30×16 · 99 雷</button>'
     +'</div>'
     +'<div id="minesStage"></div>'
-    +'<div class="lb"><div class="lb-head"><b>扫雷榜</b><span>中级最快通关 · 越短越狠</span></div>'
-    +'<div id="minesRows"><div class="empty">加载中…</div></div></div>';
+    +'<div class="lb"><div class="lb-head"><b>初级榜</b><span>9×9 · 10 雷最快通关</span></div>'
+    +'<div id="minesRowsBeg"><div class="empty">加载中…</div></div></div>'
+    +'<div class="lb"><div class="lb-head"><b>中级榜</b><span>16×16 · 40 雷最快通关</span></div>'
+    +'<div id="minesRowsInter"><div class="empty">加载中…</div></div></div>'
+    +'<div class="lb"><div class="lb-head"><b>高级榜</b><span>30×16 · 99 雷最快通关</span></div>'
+    +'<div id="minesRowsExp"><div class="empty">加载中…</div></div></div>';
   $('mnDiff').onclick=function(e){
     var b=e.target.closest('[data-d]');
     if(b) minesNew(b.getAttribute('data-d'));
   };
   minesNew('beg');
-  loadLeaderboard('mines','minesRows',function(x){
-    return '<div class="d-item"><b>'+esc(x.name)+'</b>中级最快 '+x.secs+'s · '+esc(x.tier)+'</div>';
+  minesLb();
+}
+function minesLb(){
+  [["beg","minesRowsBeg"],["inter","minesRowsInter"],["exp","minesRowsExp"]].forEach(function(p){
+    loadLeaderboard('mines&diff='+p[0],p[1],function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.secs+'s · '+esc(x.tier)+'</div>';
+    });
   });
 }
 function minesMsg(msg,isErr){ roomStatus('minesStatus',msg,isErr); }
@@ -1957,9 +1978,7 @@ function mnTap(el,flagToggle){
       s2.appendChild(box2);
       $('mnAgain').onclick=function(){ minesNew(MN.diff); };
       if(d.pts!=null) ptsSet(d.pts);
-      loadLeaderboard('mines','minesRows',function(x){
-        return '<div class="d-item"><b>'+esc(x.name)+'</b>中级最快 '+x.secs+'s · '+esc(x.tier)+'</div>';
-      });
+      minesLb();
     }
   });
 }

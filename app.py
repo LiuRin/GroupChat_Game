@@ -933,6 +933,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/leaderboard":
             qs = parse_qs(urlparse(self.path).query)
             board = qs.get("board", ["gomoku"])[0]
+            mdiff = qs.get("diff", ["inter"])[0]      # 扫雷三难度独立榜
+            if mdiff not in ("beg", "inter", "exp"):
+                mdiff = "inter"
             with LOCK:
                 data = load_state()
                 rows = []
@@ -958,9 +961,9 @@ class Handler(BaseHTTPRequestHandler):
                     elif board in ("chimp", "num", "seq") and st.get(mem.BEST[board]) is not None:
                         best = st[mem.BEST[board]]
                         rows.append({"name": nm, "level": best, "tier": mem.tier(board, best)})
-                    elif board == "mines" and st.get("mines_best_inter") is not None:
-                        secs = st["mines_best_inter"]
-                        rows.append({"name": nm, "secs": secs, "tier": mn.tier(secs)})
+                    elif board == "mines" and st.get("mines_best_" + mdiff) is not None:
+                        secs = st["mines_best_" + mdiff]
+                        rows.append({"name": nm, "secs": secs, "diff": mdiff, "tier": mn.tier(secs, mdiff)})
                     elif board == "luck":
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
