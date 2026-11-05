@@ -724,6 +724,9 @@ ACH_DEFS = [
     ("rx_300", "正常人类", "反应测试跑进 300ms"),
     ("rx_250", "满分档", "反应测试跑进 250ms"),
     ("rx_200", "脊髓反射", "反应测试跑进 200ms"),
+    ("rx_150", "迅雷不及掩耳", "反应测试跑进 150ms"),
+    ("rx_100", "人体外挂", "反应测试跑进 100ms"),
+    ("rx_50", "物理学不存在了", "反应测试跑进 50ms"),
     ("spy_first", "火眼金睛", "第一次赢下卧底局"),
     ("spy_five", "卧底克星", "赢下 5 局卧底"),
     ("spy_ten", "卧底影帝", "赢下 10 局卧底"),
@@ -818,6 +821,9 @@ def check_ach(data, pid, rec):
         "rx_300": st.get("rx_best") is not None and st["rx_best"] <= 300,
         "rx_250": st.get("rx_best") is not None and st["rx_best"] <= 250,
         "rx_200": st.get("rx_best") is not None and st["rx_best"] <= 200,
+        "rx_150": st.get("rx_best") is not None and st["rx_best"] <= 150,
+        "rx_100": st.get("rx_best") is not None and st["rx_best"] <= 100,
+        "rx_50": st.get("rx_best") is not None and st["rx_best"] <= 50,
         "spy_first": st.get("sp_w", 0) >= 1,
         "spy_five": st.get("sp_w", 0) >= 5,
         "spy_ten": st.get("sp_w", 0) >= 10,
@@ -891,9 +897,10 @@ def duel_finalize(room, data):
     if not all_in and now < room["goAt"] + 6:
         return
     entries = []
+    gains = {}  # token -> 本局实际入账（grant_daily 可能被每日上限砍掉）
     for p in room["players"]:
         c = room["clicks"].get(p["token"])
-        entries.append({"name": p["name"], "pass": p.get("pass"),
+        entries.append({"name": p["name"], "pass": p.get("pass"), "token": p["token"],
                         "ms": int((c["t"] - room["goAt"]) * 1000) if c else None,
                         "foul": bool(c and c["t"] - room["goAt"] < 0.05)})
     fair = sorted((e for e in entries if e["ms"] is not None and not e["foul"]),
@@ -913,7 +920,10 @@ def duel_finalize(room, data):
         elif rank:
             pts = 2
         if pts:
-            grant_daily(data, e["pass"], "du", 10, pts)
+            granted = grant_daily(data, e["pass"], "du", 10, pts)
+            if granted:
+                gains[e["token"]] = gains.get(e["token"], 0) + granted
+    room["_gains"] = gains  # 结算入账，view 按 token 下发 myGain，前端只在状态转换时弹一次
     for e in entries:
         if e.get("pass") and e.get("rank") and not e["foul"]:
             st_min(pass_record(data, e["pass"]), "duel_best", e["ms"])
@@ -946,6 +956,8 @@ def duel_view(r, code, token):
     if me:
         clicked = token in r.get("clicks", {})
         st["you"] = {"name": me["name"], "clicked": clicked}
+    if r["status"] == "results":
+        st["myGain"] = (r.get("_gains") or {}).get(token, 0)
     return st
 
 
@@ -976,7 +988,9 @@ def spy_check_over(room, data):
             pts = 8 if room["winner"] == "civilian" else (12 if room["winner"] == "spy" else 0)
             if not win:
                 pts = 2
-            grant_daily(data, p.get("pass"), "sp", 5, pts)
+            granted = grant_daily(data, p.get("pass"), "sp", 5, pts)
+            if granted and p.get("token"):
+                room.setdefault("_gains", {})[p["token"]] = granted
             if p.get("pass"):
                 rec = pass_record(data, p["pass"])
                 st_inc(rec, "sp_n")
@@ -1092,6 +1106,8 @@ def spy_view(r, code, token):
         st["desc"] = [{"name": p["name"], "text": r.get("desc", {}).get(p["token"], ""),
                        "alive": p["alive"], "mine": p["token"] == token}
                       for p in r["players"] if p["token"] in r.get("desc", {})]
+    if over:
+        st["myGain"] = (r.get("_gains") or {}).get(token, 0)
     return st
 
 
@@ -1125,8 +1141,17 @@ def draw_end_round(room, data, guessed):
             st_inc(pass_record(data, guessed["pass"]), "dw_g")
         if painter.get("pass"):
             st_inc(pass_record(data, painter["pass"]), "dw_p")
-        grant_daily(data, guessed.get("pass"), "dw", 15, 8)
-        grant_daily(data, painter.get("pass"), "dw", 15, 6)
+        gains = {}
+        if guessed.get("token"):
+            g1 = grant_daily(data, guessed.get("pass"), "dw", 15, 8)
+            if g1:
+                gains[guessed["token"]] = g1
+        if painter.get("token"):
+            g2 = grant_daily(data, painter.get("pass"), "dw", 15, 6)
+            if g2:
+                gains[painter["token"]] = g2
+        if gains:
+            room["_gains"] = gains
         room["log"].append("{}猜对了！+8，画的人 +6".format(guessed["name"]))
         add_report(data, "{} 猜中了 {} 的画（词：{}）".format(guessed["name"], painter["name"], room["word"]),
                    guessed.get("pass"))
@@ -1134,6 +1159,7 @@ def draw_end_round(room, data, guessed):
             if p.get("pass"):
                 check_ach(data, p["pass"], pass_record(data, p["pass"]))
     else:
+        room["_gains"] = {}  # 没人猜中：清掉上一轮的入账，别让 view 读到旧账
         room["log"].append("时间到，没人猜出来。词是「{}」".format(room["word"]))
 
 
@@ -1165,6 +1191,8 @@ def draw_view(r, code, token, since):
     if me:
         st["you"] = {"name": me["name"], "isPainter": is_painter,
                      "done": token == r.get("correctToken")}
+    if over_round:
+        st["myGain"] = (r.get("_gains") or {}).get(token, 0)
     return st
 
 
@@ -1379,7 +1407,13 @@ class Handler(BaseHTTPRequestHandler):
                 for pid, rec in data.get("passes", {}).items():
                     st = rec.get("st", {})
                     nm = pass_display(data, pid)
-                    if board == "gomoku" and st.get("gk_w", 0) > 0:
+                    if board == "pts":
+                        # 积分总榜：签到/游戏/留言的通货，0 分的不占位
+                        if rec.get("pts", 0) > 0:
+                            rows.append({"name": nm, "pid": pid,
+                                         "pts": rec.get("pts", 0),
+                                         "cards": len(rec.get("owned", []))})
+                    elif board == "gomoku" and st.get("gk_w", 0) > 0:
                         rows.append({"name": nm, "wins": st["gk_w"], "tier": gomoku_tier(st["gk_w"])})
                     elif board == "duel" and st.get("duel_best") is not None:
                         rows.append({"name": nm, "ms": st["duel_best"], "tier": duel_tier(st["duel_best"])})
@@ -1394,7 +1428,9 @@ class Handler(BaseHTTPRequestHandler):
                         if n >= 10:
                             rows.append({"name": nm, "n": n, "ssr": ssr,
                                          "idx": round((ssr / n) / 0.05, 2)})
-                if board in ("duel", "rx"):
+                if board == "pts":
+                    rows.sort(key=lambda x: -x["pts"])
+                elif board in ("duel", "rx"):
                     rows.sort(key=lambda x: x["ms"])
                 elif board == "luck":
                     rows.sort(key=lambda x: -x["idx"])
@@ -1402,7 +1438,7 @@ class Handler(BaseHTTPRequestHandler):
                     rows.sort(key=lambda x: -x["guesses"])
                 else:
                     rows.sort(key=lambda x: -x["wins"])
-            self._json({"rows": rows[:8]})
+            self._json({"rows": rows[:10] if board == "pts" else rows[:8]})
             return
         if path == "/api/reports":
             with LOCK:
@@ -1501,20 +1537,36 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/comment":
             mid = str(payload.get("id", ""))
             text = str(payload.get("text", "")).strip()
-            if not text or len(text) > MAX_COMMENT:
-                self._json({"error": "评论为空或超过 140 字"}, 400)
+            sticker = str(payload.get("sticker", "")).strip()
+            # 回复跟留言同规矩：文字或表情至少有一样，表情必须在回复者图鉴里
+            if not text and not sticker:
+                self._json({"error": "写点文字或选张表情再发"}, 400)
                 return
-            if too_soon(text):
+            if len(text) > MAX_COMMENT:
+                self._json({"error": "评论超过 140 字"}, 400)
+                return
+            if sticker and sticker not in STICKER_IDS:
+                self._json({"error": "没这张图"}, 400)
+                return
+            if text and too_soon(text):
                 self._json({"error": "刚刚发过同样的内容，稍等一下"}, 429)
                 return
+            pid = pass_id(payload)
             with LOCK:
                 data = load_state()
+                if sticker:
+                    rec = data.get("passes", {}).get(pid) if pid else None
+                    if not rec or sticker not in rec.get("owned", []):
+                        self._json({"error": "这张图不在你的图鉴里，先去抽一张"}, 403)
+                        return
                 target = next((m for m in data["messages"] if m.get("id") == mid), None)
                 if target is None:
                     self._json({"error": "这条留言不见了"}, 404)
                     return
-                target["comments"].append({"id": next_id("c"), "text": text,
-                                           "pid": pass_id(payload)})
+                cmt = {"id": next_id("c"), "text": text, "pid": pid}
+                if sticker:
+                    cmt["sticker"] = sticker
+                target["comments"].append(cmt)
                 save_state(data)
                 self._json({"messages": board_view(data, data["messages"])})
             return
@@ -1563,6 +1615,29 @@ class Handler(BaseHTTPRequestHandler):
                 data["messages"] = [m for m in data["messages"] if m.get("id") != mid]
                 save_state(data)
                 self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/message/like":
+            # 一人一赞可取消：likes 存 pid 列表，再点=取消；匿名没有身份，点不了
+            mid = str(payload.get("id", ""))
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "登录通行证才能点赞"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                target = next((m for m in data["messages"] if m.get("id") == mid), None)
+                if target is None:
+                    self._json({"error": "这条留言不见了"}, 404)
+                    return
+                likes = target.setdefault("likes", [])
+                if pid in likes:
+                    likes.remove(pid)
+                else:
+                    likes.append(pid)
+                save_state(data)
+                self._json({"ok": True, "liked": pid in likes, "likes": len(likes),
+                            "messages": board_view(data, data["messages"])})
             return
 
         if path == "/api/comment/edit":
@@ -1635,7 +1710,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "成绩格式不对"}, 400)
                 return
             ms = int(ms)
-            if ms < 80 or ms > 3000:
+            # 下限 50ms：rx_50 成就的门槛就在这，卡太松成就就没含金量了
+            if ms < 50 or ms > 3000:
                 self._json({"error": "这个速度不在人类范围，再来一次"}, 400)
                 return
             with LOCK:
