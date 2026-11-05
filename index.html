@@ -578,7 +578,12 @@ var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
 var KINV='';
 try{ KINV=localStorage.getItem('gq-k')||''; }catch(e){}
 (function(){ var m=location.search.match(/[?&]k=([^&]+)/);
-  if(m){ try{ KINV=decodeURIComponent(m[1]); localStorage.setItem('gq-k',KINV); }catch(e){} } })();
+  if(m){ try{ KINV=decodeURIComponent(m[1]); localStorage.setItem('gq-k',KINV); }catch(e){} }
+  if(/[?&]k=/.test(location.search)){
+    // 口令已进 localStorage，把地址栏清干净（服务端 303 现在会保留 k 到落地页）
+    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^k=/.test(x); });
+      history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
+  } })();
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
