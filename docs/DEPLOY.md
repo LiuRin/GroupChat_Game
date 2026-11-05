@@ -101,11 +101,13 @@ journalctl -u group-quiz -f        # 看日志确认起来了，Ctrl+C 退出
 
 ## 七、备份
 
+**2026-11-05 实际部署用的是 systemd timer**（TAT 连接器策略禁止写 cron，且 timer 比 cron 可控）：
+
 ```bash
-# 服务器上：目录要先建好，cron 不会自己建（历史上 cron 因目录缺失静默失败过）
-mkdir -p /opt/group_quiz/backup
-crontab -e   # 加一行，每天凌晨 4 点备份，保留约 14 天
-0 4 * * * cp /opt/group_quiz/state.json /opt/group_quiz/backup/state-$(date +\%F).json
+# /etc/systemd/system/gq-backup.service （oneshot，User=www-data，cp state.json → backup/state-$(date +%F).json）
+# /etc/systemd/system/gq-backup.timer  （OnCalendar=*-*-* 04:30:00，Persistent=true）
+systemctl list-timers gq-backup.timer   # 查看下次执行时间
+ls /opt/group_quiz/backup/              # 查看已有备份（目录已建好）
 ```
 
 30 天玩具，**拉回本机才算备份**（下架前必做）：
