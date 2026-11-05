@@ -991,6 +991,7 @@
     "strokesLen": "num",
     "totalRounds": "null",
     "word": "null",
+    "wordLen": "null",
     "you": {
      "done": "bool",
      "isPainter": "bool",
