@@ -1207,6 +1207,10 @@ function showPub(pid){
         +'<span class="rchip">卧底段位 · '+esc(d.tiers.spy)+'</span>'
         +'<span class="rchip">画猜段位 · '+esc(d.tiers.draw)+'</span>'
         +'<span class="rchip">反应段位 · '+esc(d.tiers.rx)+'</span>'
+        +'<span class="rchip">翻牌段位 · '+esc(d.tiers.chimp)+'</span>'
+        +'<span class="rchip">验证码段位 · '+esc(d.tiers.num)+'</span>'
+        +'<span class="rchip">顺序段位 · '+esc(d.tiers.seq)+'</span>'
+        +'<span class="rchip">扫雷段位 · '+esc(d.tiers.mines)+'</span>'
         +(d.rx_best?'<span class="rchip">反应最快 · '+d.rx_best+' ms</span>':'')
         +'</div>'
         +'<div class="d-list" style="margin:10px 0">'
@@ -1215,6 +1219,10 @@ function showPub(pid){
         +'<div class="d-item"><b>反应测试</b> 最快 '+(st.rx_best?st.rx_best+' ms':'还没测过')+'</div>'
         +'<div class="d-item"><b>谁是卧底</b> 赢 '+(st.sp_w||0)+' / 玩 '+(st.sp_n||0)+' 局</div>'
         +'<div class="d-item"><b>你画我猜</b> 猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次</div>'
+        +'<div class="d-item"><b>数字翻牌记忆</b> 最高 '+(st.chimp_best!=null?st.chimp_best+' 个':'还没玩过')+'</div>'
+        +'<div class="d-item"><b>验证码记忆</b> 最高 '+(st.num_best!=null?st.num_best+' 位':'还没玩过')+'</div>'
+        +'<div class="d-item"><b>顺序记忆</b> 最高 '+(st.seq_best!=null?st.seq_best+' 步':'还没玩过')+'</div>'
+        +'<div class="d-item"><b>扫雷</b> 初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')+' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')+' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+(st.mines_n?' · 胜率 '+Math.round((st.mines_w||0)*100/st.mines_n)+'%（'+(st.mines_w||0)+'/'+st.mines_n+'）':' 还没排过')+'</div>'
         +'</div>'
         +'<div class="rc-label">成就 '+unl.length+' / '+d.ach.length+'</div>'
         +(unl.length?'<div class="ach-grid">'+unl.map(function(a){
@@ -1899,7 +1907,8 @@ function renderMines(){
 function minesLb(){
   [["beg","minesRowsBeg"],["inter","minesRowsInter"],["exp","minesRowsExp"]].forEach(function(p){
     loadLeaderboard('mines&diff='+p[0],p[1],function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.secs+'s · '+esc(x.tier)+'</div>';
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.secs+'s · 胜率 '
+        +(x.rate!=null?x.rate+'%（'+x.w+'/'+x.n+'）':'—')+' · '+esc(x.tier)+'</div>';
     });
   });
 }
@@ -2725,6 +2734,10 @@ function renderProfile(){
       +'<span class="rchip">卧底段位 · '+esc(d.tiers.spy)+'</span>'
       +'<span class="rchip">画猜段位 · '+esc(d.tiers.draw)+'</span>'
       +'<span class="rchip">反应段位 · '+esc(d.tiers.rx)+'</span>'
+      +'<span class="rchip">翻牌段位 · '+esc(d.tiers.chimp)+'</span>'
+      +'<span class="rchip">验证码段位 · '+esc(d.tiers.num)+'</span>'
+      +'<span class="rchip">顺序段位 · '+esc(d.tiers.seq)+'</span>'
+      +'<span class="rchip">扫雷段位 · '+esc(d.tiers.mines)+'</span>'
       +'<span class="rchip">'+esc(luckTxt)+'</span>'
       +'</div>'
       +'<div class="d-list">'
@@ -2733,6 +2746,10 @@ function renderProfile(){
       +'<div class="d-item"><b>反应测试</b> 最快 '+(st.rx_best?st.rx_best+' ms':'还没测过')+'</div>'
       +'<div class="d-item"><b>谁是卧底</b> 赢 '+(st.sp_w||0)+' / 玩 '+(st.sp_n||0)+' 局</div>'
       +'<div class="d-item"><b>你画我猜</b> 猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次</div>'
+      +'<div class="d-item"><b>数字翻牌记忆</b> 最高 '+(st.chimp_best!=null?st.chimp_best+' 个':'还没玩过')+'</div>'
+      +'<div class="d-item"><b>验证码记忆</b> 最高 '+(st.num_best!=null?st.num_best+' 位':'还没玩过')+'</div>'
+      +'<div class="d-item"><b>顺序记忆</b> 最高 '+(st.seq_best!=null?st.seq_best+' 步':'还没玩过')+'</div>'
+      +'<div class="d-item"><b>扫雷</b> 初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')+' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')+' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+(st.mines_n?' · 胜率 '+Math.round((st.mines_w||0)*100/st.mines_n)+'%（'+(st.mines_w||0)+'/'+st.mines_n+'）':' 还没排过')+'</div>'
       +'</div>'
       +'<div class="rc-label" style="margin:18px 0 10px">成就 / '+unlocked+' / '+d.ach.length+'</div>'
       +'<div class="ach-grid">'+d.ach.map(function(a){
