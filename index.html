@@ -1598,14 +1598,16 @@ function spyRender(){
   var phaseTxt=over?'对局结束':(st.phase==='describe'?'第 '+st.round+' 轮 · 各写一句描述':'第 '+st.round+' 轮 · 投票中');
   var html=roomTopHtml('spy',st)
     +'<div class="g-turn">'+esc(phaseTxt)+'</div>'
-    +roomPlayersHtml(st.players,function(x){
-      var c=x.here?'':'off';
-      if(!x.alive) c+=' dead';
-      return c;
-    });
+    +st.players.map(function(x){
+      var c=(x.here?'':'off')+(x.alive?'':' dead');
+      var mark='';
+      if(playing&&st.phase==='describe'&&x.alive) mark=x.submitted?'（已交）':'（未交）';
+      else if(playing&&st.phase==='vote'&&x.alive) mark=x.missed?'（上轮未提交）':(x.voted?'（已投）':'');
+      return '<span class="rchip '+c+'">'+esc(x.name)+mark+'</span>';
+    }).join('');
   if(!playing){
     if(over){
-      html+='<div class="wcard"><b>'+(st.winner==='spy'?'卧底获胜':'平民获胜')+'</b>'
+      html+='<div class="wcard"><b>'+(st.winner==='spy'?'卧底获胜':(st.winner==='civilian'?'平民获胜':'人数不足，本局解散（不计积分）'))+'</b>'
         +'<span class="wrole">'+st.players.map(function(x){ return esc(x.name)+(x.role==='spy'?'（卧底）':'（平民）'); }).join(' · ')+'</span></div>';
       if(st.host) html+='<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-sact="again">再来一局（重新发词）→</button></div>';
     } else {
@@ -1614,13 +1616,15 @@ function spyRender(){
     }
   } else {
     if(st.you&&!st.you.alive) html+='<div class="wcard"><b>你出局了</b><span class="wrole">你的词是「'+esc(st.you.word||'?')+'」· 现在看戏，别剧透</span></div>';
-    else if(st.you) html+='<div class="wcard"><b>'+esc(st.you.word||'?')+'</b><span class="wrole">'+(st.you.role==='spy'?'你是卧底：词和平民不一样，混进去别露馅':'你是平民：好好描述，别让卧底摸到节奏')+'</span></div>';
+    else if(st.you) html+='<div class="wcard"><b>'+esc(st.you.word||'?')+'</b><span class="wrole">照着这个词描述，别写出来；说辞不能和任何人之前说过的重复。你自己也不知道是不是卧底——大家都在猜。</span></div>';
     if(st.phase==='describe'){
       var mineSubmitted=st.you&&st.players.filter(function(x){ return x.mine; })[0];
       if(!st.you||!st.you.alive){ /* spectating */ }
       else if(mineSubmitted&&mineSubmitted.submitted){ html+='<div class="hint" style="margin-bottom:14px">已提交，等其他人交齐就一起亮。</div>'; }
       else html+='<div class="g-form-row" style="max-width:430px;margin-bottom:14px"><input id="spyText" maxlength="40" placeholder="一句话描述你的词（40 字内）"><button class="btn primary" data-sact="describe">交</button></div>';
-      html+='<div class="hint" style="margin-bottom:10px">交齐 '+descCount(st)+'/全员 后同时亮出。</div>';
+      var cd=st.deadline?Math.max(0,Math.ceil((st.deadline-st.serverNow)/1000)):0;
+      html+='<div class="hint" style="margin-bottom:10px">交齐 '+descCount(st)+'/全员 后同时亮出。'
+        +(cd?('⏱ '+cd+'s 后没交的标「未提交」并直接开投。'):'')+'</div>';
     }
     if(st.desc&&st.desc.length&&(st.revealed||st.phase==='vote'||over)){
       html+='<div class="d-list">'+st.desc.map(function(d){
