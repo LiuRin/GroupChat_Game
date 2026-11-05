@@ -1259,7 +1259,9 @@ class Handler(BaseHTTPRequestHandler):
             token = uuid.uuid4().hex
             now = time.time()
             with LOCK:
-                for stale in [k for k, v in TOKENS.items() if now - v["start"] > 90]:
+                # 凭证给足 10 分钟：一轮 5 测可能拖很久（走神/回消息），90s 会把
+                # 还没交卷的人的凭证扫掉——交卷时"没有计时凭证"就是这么来的
+                for stale in [k for k, v in TOKENS.items() if now - v["start"] > 600]:
                     del TOKENS[stale]
                 TOKENS[token] = {"start": now, "wait": wait_ms}
             self._json({"token": token, "wait": wait_ms})
