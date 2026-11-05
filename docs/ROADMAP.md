@@ -81,18 +81,20 @@
 3. **共享积分预算 `grant_solo` ✅**：`gq/points.py`——SOLO_DAILY_PTS=100，按分记账 + 日期戳隔天清零；预算尽返回 0（仍可玩可上榜）。全部单人游戏（含反应测试）共用；**反应测试现仍走旧 RX_DAILY，切换留给 P2 同批**。
 4. **邀请链接统一 ✅**：`?spy= / ?draw= / ?duel=` 升级到五子棋同款——gInit 一次性消费房间号（`history.replaceState` 清地址栏，刷新不重进），boot 完成后 `autoRoomJoin` 自动进房（匿名自动起名"群友XX"，房满自动落观战位），修掉"地址栏残留房间号"的 bug。gomoku 原路径未动。JS `node --check` 过、浏览器链路建议开服后真人点一遍。
 
-### P2 六个单人游戏（今晚 ZCode）
+### P2 六个单人游戏
 
-| 游戏 | 防伪 | 后端接口 | 榜 | 积分 |
-|---|---|---|---|---|
-| Chimp Test | **硬**：服务端出题，每关取题/交卷对答案 | `/api/chimp/level` `/api/chimp/submit` | `board=chimp`（span 降序） | ≥10→12；8–9→8；6–7→5；低→2 |
-| Number Memory（3 命） | 硬：服务端发数字串 | `/api/num/level` `/api/num/submit` | `board=num` | ≥9→12；7–8→8；5–6→5；低→2 |
-| Sequence Memory | 硬：服务端发亮灯序列 | `/api/seq/level` `/api/seq/submit` | `board=seq` | ≥10→12；8–9→8；6–7→5；低→2 |
-| 扫雷 | **硬**：服务端埋雷（首击安全），逐击 flood fill，服务端计时 | `/api/mines/new` `/api/mines/click` `/api/mines/state` | `board=mines`（时长升序） | 赢：初 5/中 10/高 15；输 1 |
-| 贪吃蛇 | 软：开局 token+合理性（≥0.4s/食物） | `/api/snake/start` `/api/snake/submit` | `board=snake` | 1 分/5 食物，**不封顶** |
-| 俄罗斯方块 | 软：同上（≥1.5s/行） | `/api/tetris/start` `/api/tetris/submit` | `board=tetris` | 1 分/4 行，**不封顶** |
+> **进度（2026-11-05 晚）**：硬防伪四件（chimp/num/seq/mines）**已完成入库**（94129b3 + f25f96e）：服务端出题判卷、3 命、grant_solo 分档计分、st_max 生涯 best、6 新成就、4 个排行榜分支（board=chimp/num/seq 升序 level，board=mines 按中级最快秒数）、离开视图自动 end 收工结算；白盒全流程测试通过（含 3 命终局/踩雷/合理性 400 不扣命/成就触发/solo_pts 累计 28/100）；回归基线扩到 136 条全绿。**剩给 ZCode**：贪吃蛇 + 俄罗斯方块（软防伪，最轻）+ 反应测试切入 grant_solo + profile 页补 4 个新段位显示。
 
-统一骨架：所有单人游戏共享 `grant_solo` 日预算 100 分；每游戏一个 `*_tier` 段位表 + 若干成就 + `st_max` 记 best；leaderboard 加对应 board 分支（span 类降序、时长类升序）。硬防伪的三个记忆游戏 + 扫雷共用"服务端持题（TOKENS 内存 + 90s 过期清理）"模式。前端各自一个 view 塞进 `index.html`，手机优先（chimp 网格自适应、snake 滑动手势、tetris 屏幕按钮、num 输入框 `inputmode=numeric`）。
+| 游戏 | 状态 | 防伪 | 后端接口 | 榜 | 积分 |
+|---|---|---|---|---|---|
+| Chimp Test | ✅ 94129b3 | 硬 | `/api/chimp/start·clear·end` | `board=chimp` | ≥10→12；8–9→8；6–7→5；低→2 |
+| Number Memory（3 命） | ✅ 94129b3 | 硬 | `/api/num/start·clear·end` | `board=num` | ≥9→12；7–8→8；5–6→5；低→2（保底 2） |
+| Sequence Memory | ✅ 94129b3 | 硬 | `/api/seq/start·clear·end` | `board=seq` | ≥10→12；8–9→8；6–7→5；低→2 |
+| 扫雷 | ✅ 94129b3 | 硬 | `/api/mines/new·click` | `board=mines`（中级最快升序） | 赢：初 5/中 10/高 15；踩雷 1 |
+| 贪吃蛇 | ⬜ ZCode | 软 | `/api/snake/start·submit` | `board=snake` | 1 分/5 食物，不封顶 |
+| 俄罗斯方块 | ⬜ ZCode | 软 | `/api/tetris/start·submit` | `board=tetris` | 1 分/4 行，不封顶 |
+
+统一骨架（已建好）：所有单人游戏走 `grant_solo`（共享 100 分/天预算）；best 记 `st`（span 类 `st_max`，扫雷时长 `st_min`，键名 chimp_best / num_best / seq_best / mines_best_{beg,inter,exp}）；硬防伪共用 `gq/games/` 的"服务端持题（SESSIONS 内存 + TTL 清扫）"模式；合理性校验阈值：memory 每关 0.25s/题（mem.MIN_SEC_PER）。
 
 ### 部署
 
