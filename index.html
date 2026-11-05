@@ -1083,7 +1083,7 @@ $('draw1').onclick=function(){ doDraw(1); };
 $('draw10').onclick=function(){ doDraw(10); };
 
 /* ---------- gomoku ---------- */
-var G={room:null,token:null,color:null,view:null,urlCode:'',pollTimer:null,key:'',chromeKey:'',prevStatus:''};
+var G={room:null,token:null,color:null,name:null,view:null,urlCode:'',pollTimer:null,key:'',chromeKey:'',prevStatus:''};
 var GSIZE=15;
 
 function gLoadSession(){
@@ -1092,12 +1092,13 @@ function gLoadSession(){
   G.room=(s&&s.room)?String(s.room):null;
   G.token=(s&&s.token)?String(s.token):null;
   G.color=(s&&(s.color==='black'||s.color==='white'))?s.color:null;
+  G.name=(s&&s.name)?String(s.name):null;
 }
 function gSaveSession(){
-  try{ localStorage.setItem('gq-gomoku',JSON.stringify({room:G.room,token:G.token,color:G.color})); }catch(e){}
+  try{ localStorage.setItem('gq-gomoku',JSON.stringify({room:G.room,token:G.token,color:G.color,name:G.name})); }catch(e){}
 }
 function gClearSession(){
-  G.room=null; G.token=null; G.color=null;
+  G.room=null; G.token=null; G.color=null; G.name=null;
   try{ localStorage.removeItem('gq-gomoku'); }catch(e){}
 }
 function gPost(url,body,cb){
@@ -1193,6 +1194,7 @@ function gJoin(){
   if(!/^\d{4}$/.test(code)){ gStatus('房间号是 4 位数字',true); return; }
   gPost('/api/gomoku/join',{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
     if(err){ gStatus(err,true); return; }
+    G.name=name;
     G.room=d.room; G.token=d.spectator?d.spec:d.token; G.color=d.spectator?null:d.color;
     gSaveSession(); renderGomoku();
     if(d.spectator) gStatus('座位满了，你现在是观战位，可以发言和接盘');
@@ -1427,6 +1429,8 @@ function gFetchState(quiet){
         G.color=null; gSaveSession(); G.chromeKey=''; G.key='';
         gStatus('你的座位被接管了，现在观战中，随时可以再接盘',true);
       }
+      // spectator tag expired (SPEC_TTL / server restart): silently re-join
+      if(G.room&&G.token&&!G.color&&!d.state.you){ gReSpec(); return; }
       gApply(d.state);
     })
     .catch(function(e){
@@ -1437,6 +1441,11 @@ function gFetchState(quiet){
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
+  if(G.urlCode){
+    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房
+    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^gomoku=/.test(x); });
+      history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
+  }
   window.addEventListener('pagehide',function(){ gBeaconLeave('passive'); });
   window.addEventListener('resize',function(){
     if(view==='gomoku'&&G.view) gSetupCanvas();
@@ -2242,10 +2251,23 @@ function gAutoJoin(code){
   var name=(PASS&&PASS.authed&&PASS.name)?PASS.name:('群友'+(10+Math.floor(Math.random()*90)));
   gPost('/api/gomoku/join',{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
     if(err){ renderGomoku(); gStatus('自动进房失败：'+err,true); return; }
+    G.name=name;
     G.room=d.room; G.token=d.spectator?d.spec:d.token; G.color=d.spectator?null:d.color;
     gSaveSession(); renderGomoku();
     if(d.spectator) gStatus('座位满了，你在观战位，可以发言和接盘');
     else if(G.color) gStatus('已进房，你执'+(G.color==='black'?'黑':'白'));
+  });
+}
+function gReSpec(){
+  // 观战身份是 20 秒 TTL 的内存标签：去别的页/切后台/服务重启都会弄丢它。
+  // 轮询发现 token 查无此人就静默重进（spec:1 保证只落观战位，不误占座位）。
+  var name=G.name||('群友'+(10+Math.floor(Math.random()*90)));
+  gPost('/api/gomoku/join',{room:G.room,name:name,spec:1,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+    if(err) return;  // 房间可能整个没了：留给下一轮 404 清理
+    G.name=name;
+    G.token=d.spectator?d.spec:d.token;
+    G.color=d.spectator?null:d.color;
+    gSaveSession(); G.chromeKey='';
   });
 }
 function ptsSet(v){

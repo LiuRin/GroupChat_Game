@@ -1795,7 +1795,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"room": code, "token": token, "color": color,
                                 "state": room_view(room, code, token)})
                     return
-                if room["white"] is None:
+                # spec:1 = spectator-only join: never claim a vacant seat
+                if room["white"] is None and not payload.get("spec"):
                     room["white"] = uuid.uuid4().hex
                     room["whiteName"] = name
                     pid0 = pass_id(payload)
