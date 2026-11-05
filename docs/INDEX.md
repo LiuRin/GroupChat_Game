@@ -7,13 +7,15 @@
 
 | 我想…… | 去哪 |
 |---|---|
-| 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=<OLD_ACCESS_CODE> |
+| 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=<OLD_ACCESS_CODE>；Windows 也可以直接双击 `start.cmd` |
 | 改一道题 / 换一张卡 | `data/questions.json` / `data/personalities.json` → 跑 `validate.py` → **重启服务** |
 | 加一张表情包 | `data/stickers.json` 加一条 + 放一张 webp 到 `stickers/` → **重启服务** |
 | 调抽卡概率 / 积分奖励 | `app.py` 顶部常量区（`RATES` `DUPE_REFUND` `GK_AWARD` 等） |
 | 改进站口令 | `app.py` 的 `ACCESS_CODE` |
 | 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
 | 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（`do_GET` 在 903 行起，`do_POST` 在 1037 行起） |
+| 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
+| 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
 | 查某个字段什么含义 | `docs/DATA.md` |
 | 查聊天记录原文 / 统计素材 | `资料/聊天记录导出-2026-11-05/`（`fts_group.jsonl` 全文搜索） |
 | 找原始表情包原图 | `资料/群友表情包/`（文件名 = `stickers.json` 的 `src`） |
@@ -92,6 +94,8 @@
 | `docs/DATA.md` | 数据字段 | 改数据结构时 |
 | `docs/API.md` | 47 个接口 | 加/改接口时 |
 | `docs/DEPLOY.md` | 部署清单 | 换服务器/改部署方式时 |
+| `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
+| `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |
 | `docs/ROADMAP.md` | 进度与下一步 | 做完一件事时 |
 | `PROJECT-BRIEF.md` | 跨工具共享的项目结论层 | 得出结论级成果时（带日期） |
 

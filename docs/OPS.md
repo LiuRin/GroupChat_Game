@@ -1,0 +1,60 @@
+# 管理手册（OPS）
+
+> 2026-11-05 建立。管理员（小凜）日常怎么管这个站：发积分、重置密码、查数据、改口令。
+> 原则一句话：**不建 web 管理后台**——功能冻结的规矩 + 网站上少一个攻击面 + 30 天玩具不值得。
+
+## 一、标准操作流程（所有写操作通用）
+
+```bash
+systemctl stop group-quiz       # 1. 停服（必须！运行时改 state.json 会被 save_state 覆盖）
+cd /opt/group_quiz
+python3 ops.py <命令>           # 2. 改数据
+systemctl start group-quiz      # 3. 起服
+```
+
+停服几秒钟而已，群友最多看到一次刷新失败。
+
+## 二、ops.py 命令
+
+| 命令 | 干什么 | 例 |
+|---|---|---|
+| `python3 ops.py show <uid\|pid\|名字>` | 查某人积分/图鉴/绑定 | `python3 ops.py show 测试君` |
+| `python3 ops.py grant <uid\|pid\|名字> <±分>` | 发积分 / 扣积分 | `python3 ops.py grant xiaolin +100` |
+| `python3 ops.py resetpw <uid> <新密码>` | 重置登录密码（同 PBKDF2 方案，≥6 位） | `python3 ops.py resetpw xiaolin newpw123` |
+| `python3 ops.py top [N]` | 积分榜前 N | `python3 ops.py top 20` |
+| `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
+
+uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂在账号上）。
+实现上它直接 `import app` 复用 `load_state` / `save_state` / `hash_pw`——数据格式和哈希方案永远跟主程序一致。
+
+## 二点五、访问记录（access.log）
+
+- **只记没进门的人**：401（扫端口/乱路径/试口令）、303（试对口令换到 cookie 的），每条 JSONL 记时间/IP/方法/路径(含试的 k)/状态/UA。进门的正常流量只在内存计数，不逐条记——群友浏览器每秒轮询，记了全是垃圾。
+- 位置：项目根 `access.log`，**不进 git**；超 5MB 自动轮转成 `access.log.1`（只留一代）。
+- 看：`python3 ops.py scan`（汇总：Top IP / Top UA / 被探路径 / 最近 N 条，试对过口令的 IP 打 `*` 警示）；或 `tail -f access.log` 实时盯。
+- 用途：30 天里谁在爆破一眼可见；若有 IP 打过 `*`（试对口令）说明口令可能泄露，立刻换 `ACCESS_CODE`。
+- 注意：记录含试出来的口令明文（进站成功的也记），**这个文件别外传**，跟 state.json 一个待遇。
+
+## 三、日常谁来执行
+
+两条路，效果一样：
+
+1. **叫砚（AI）执行**：通过腾讯云远程命令（TAT）在实例上跑上面的流程，不需要你 SSH。适合"给某某补 50 分"这种一句话的事。
+2. **自己 SSH**：`ssh root@<SERVER_IP>`，跑同样的命令。适合你在手机旁边不方便喊 AI 的时候。
+
+## 四、其他常用操作
+
+| 要干什么 | 怎么做 |
+|---|---|
+| 换进站口令 | 改 `app.py` 的 `ACCESS_CODE` → `systemctl restart group-quiz`。**口令给 16 位以上随机串**。gate 的伪装策略：无 cookie 时全站统一 nginx 风格 401（没有输口令的页面，进站只能靠带 `?k=` 的链接）；再加防爆破限流——同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，错误响应与"没带口令"逐字节一致（2026-11-05 增，隔离实例实测） |
+| 看服务日志 | `journalctl -u group-quiz -n 100`（服务本身不记请求日志，只看崩溃/启动） |
+| 手动备份 | `cp state.json backup/state-$(date +%F-%H%M).json`（先停服或接受原子读） |
+| 恢复备份 | 停服 → `cp backup/xxx.json state.json` → 起服 |
+| 改题库/词库 | 见 `docs/RULES.md` 第 2 节（重启生效；卧底/画猜词库可热替换） |
+| 下架 | 见 `docs/DEPLOY.md` 第八节 |
+
+## 五、为什么不用更"正规"的方案（决策记录）
+
+- **web 管理页**：要加管理员鉴权、新接口、新前端 = 违背功能冻结，且多一个可被扫到的攻击面。不做。
+- **直接 SQL/手工改 JSON**：state.json 格式有 `normalize` 兜底但手改容易漏字段；ops.py 走主程序同一套读写函数，零漂移。
+- **在线热改**：服务每请求读-改-写 state.json，外部同时改必被覆盖。所以"停服 → 改 → 起服"是唯一正确姿势。

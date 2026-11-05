@@ -29,3 +29,6 @@ desktop.ini
 _tmp*/
 tmp/
 *.log
+
+# ── 旧 AI 工作区 会话本地数据 ───────────────────
+.workbuddy/

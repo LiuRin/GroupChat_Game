@@ -1,46 +1,66 @@
-# 部署清单（腾讯云）
+# 部署清单（腾讯云 Lighthouse · 落地版）
 
-> 状态：**未部署**。目标是一台腾讯云服务器。下面的服务器参数（CVM / Lighthouse、系统版本、是否已有 nginx）**还没确认**，落地前先问清再动。
+> 2026-11-05 定稿。目标实例已确认：**广州 `<CLOUD_INSTANCE_ID>`（Ubuntu-fqqI）**，2C2G / 50G SSD / 4Mbps，公网 `<SERVER_IP>`，**2026-12-04 包月到期**——玩 30 天，到期不续费自动释放。
 
-## 一、上线前必须改的三件事
+## 〇、已拍板的决策（别再反复讨论）
+
+| 决策 | 内容 | 拍板时间 |
+|---|---|---|
+| 无域名 | 不备案、不买证书、不上 nginx | 2026-11-05 用户拍板 |
+| HTTP 裸连 | 注册/登录密码明文过公网，已知并接受；出问题兜底 = 积分补偿 | 2026-11-05 用户拍板 |
+| 30 天下架 | 2026-12-04 实例到期释放，备份提前拉回本机 | 2026-11-05 用户拍板 |
+
+明文 HTTP 的已知边界（详见第八节）：传输无加密、无 DDoS 防护，4Mbps 被打满等于临时下线。
+
+## 一、上线前必改的两件事
 
 | # | 做什么 | 在哪 | 不改的后果 |
 |---|---|---|---|
-| 1 | **换 `ACCESS_CODE`** | `app.py` 常量区 | 群里公开过的口令等于没锁 |
-| 2 | **确认房间数据是空的** | `state.json` 的 `gomoku/draw/spy/duel` 的 `rooms` | 带着测试房间上线，房号被占、过期状态残留。**保留** `passes` 和 `users`。2026-11-05 已清空为 0，上线前再确认一次 |
-| 3 | 确认静态白名单没被放开 | `app.py` 的 `static_allowed` | `state.json` / `app.py` 可被直读 = P0 泄露 |
+| 1 | **换 `ACCESS_CODE`**——给 16 位以上随机串（如 `<EXAMPLE_ACCESS_CODE>` 量级），别和群里公开过的任何字符串相同 | `app.py` 常量区 | 口令在群里传开，路过的陌生人直接进站。**和 HTTP/HTTPS 无关，照样必须换**。gate 自带防爆破：同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，且错误响应与"没带口令"逐字节一致，枚举者看不出这是个口（2026-11-05 增，隔离实例实测） |
+| 2 | 确认静态白名单没被放开 | `app.py` 的 `static_allowed`（`STATIC_EXACT/DIRS/DATA` 三组） | `state.json` / `app.py` 可被直读 = P0 泄露 |
 
-改完重启，再跑一遍冒烟：
+**`state.json` 不上传。** `load_state` 在文件缺失时自建空状态（`app.py:286-287`），全新开服最干净——本地测试账号、测试房间零残留。早期文档里"清 rooms 保留 passes/users"是针对带数据上线的场景，全新开服不需要。
+
+改完 `ACCESS_CODE` 跑自检：
 
 ```bash
-python validate.py
-curl -s http://127.0.0.1:8787/api/state | head -c 200
-curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8787/state.json   # 必须 404
-curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8787/app.py       # 必须 404
+python -m py_compile app.py validate.py && python validate.py
 ```
 
-## 二、代码侧准备
+## 二、打包上传
 
-- **只传代码，不传 `资料/`。** 代码总共约 3MB（含 38 张 webp）。聊天记录 125MB 留在本机。
-- 上传清单：`app.py` `index.html` `validate.py` `data/` `stickers/` `vendor/` `docs/` `README.md` `PROJECT-BRIEF.md`
-- 服务器上不需要 git（要也可以，仓库里本来就没有 `资料/` 和 `state.json`）。
-- 依赖：**只要 Python 3.8+，没有 pip install。** 用系统自带 `python3` 即可。
+只传代码，不含 `资料/`（125MB）、`state.json`、`PROJECT-BRIEF.md`（内含口令历史，不上服务器）：
+
+```bash
+# 本机 Git Bash，项目根执行
+tar czf gq.tgz app.py ops.py index.html validate.py data/ stickers/ vendor/ docs/ README.md
+scp gq.tgz root@<SERVER_IP>:/opt/
+```
+
+服务器依赖：只要系统自带 `python3`，没有 pip install。
 
 ## 三、服务器侧
 
 ```bash
-# 1. 目录（别放 /root 下，用独立用户或 /opt）
 mkdir -p /opt/group_quiz
-# 2. 上传解压后
+tar xzf /opt/gq.tgz -C /opt/group_quiz
 cd /opt/group_quiz && python3 -m py_compile app.py && python3 validate.py
-# 3. 先前台跑一遍确认能起
-HOST=127.0.0.1 PORT=8787 python3 app.py
+# 先前台试跑，确认能起
+HOST=0.0.0.0 PORT=8787 python3 app.py
 ```
 
-**`HOST=127.0.0.1`**：让 nginx 反代，服务本身不直接对公网。
-（如果不用 nginx、直接对外开放，才用 `HOST=0.0.0.0`，同时安全组只开那一个端口。）
+浏览器开 `http://<SERVER_IP>:8787/?k=<新口令>` 确认能进（此时需先完成第四节防火墙放行）。
 
-### systemd
+## 四、防火墙（腾讯云控制台操作，不是服务器命令）
+
+控制台 → 轻量应用服务器 → 该实例 → **防火墙**（Lighthouse 的叫法，不叫安全组）→ 添加规则：
+
+- 应用类型：自定义，协议 `TCP`，端口 `8787`，来源 `0.0.0.0/0`
+- 22 端口（SSH）默认已有，别删
+
+## 五、systemd 常驻
+
+`/etc/systemd/system/group-quiz.service`：
 
 ```ini
 [Unit]
@@ -50,7 +70,7 @@ After=network.target
 [Service]
 User=www-data
 WorkingDirectory=/opt/group_quiz
-Environment=HOST=127.0.0.1
+Environment=HOST=0.0.0.0
 Environment=PORT=8787
 ExecStart=/usr/bin/python3 /opt/group_quiz/app.py
 Restart=always
@@ -60,60 +80,46 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
-```bash
-systemctl daemon-reload && systemctl enable --now group-quiz && journalctl -u group-quiz -f
-```
-
-### nginx
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name your.domain;
-    # ssl_certificate / ssl_certificate_key ...
-    client_max_body_size 2m;
-
-    location / {
-        proxy_pass http://127.0.0.1:8787;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-    }
-}
-server { listen 80; server_name your.domain; return 301 https://$host$request_uri; }
-```
-
-## 四、必须走 HTTPS 的原因
-
-注册和登录是**明文 POST 密码**（服务端只保证存储是 PBKDF2 哈希，传输层没加密）。裸 HTTP 上线等于让同网段的人抓包。
-**没有 HTTPS 就别开放注册**，先只让游客玩。
-
-## 五、数据备份
-
-唯一的持久状态就是 `state.json`（积分、图鉴、账号、房间）。
+**权限这步不能省**：目录和文件是 root 建的，`www-data` 写不了 `state.json` = 积分/账号全落不了盘：
 
 ```bash
-# 每天一次，保留 14 天；cp 而不是 mv，锁在进程里，文件是原子替换出来的
-0 4 * * * cp /opt/group_quiz/state.json /opt/group_quiz/backup/state-$(date +\%F).json
+chown -R www-data:www-data /opt/group_quiz
+systemctl daemon-reload && systemctl enable --now group-quiz
+journalctl -u group-quiz -f        # 看日志确认起来了，Ctrl+C 退出
 ```
 
-备份目录放在 `资料` 之外、不进 git。**别在服务运行时直接编辑 `state.json`** —— 下次 `save_state` 会把它覆盖掉；要改就停服务改。
+## 六、冒烟（上线后按顺序点）
 
-## 六、冒烟清单（上线后按顺序点）
-
-- [ ] 无 `?k=` 访问 → 出拦截页；输对口令 → 进首页
-- [ ] 首页积分牌有数；刷新不重复发每日首访 +5
+- [ ] 无 `?k=` 访问 → 任意路径（页面/接口/POST）统一 nginx 风格 401，无 cookie 无提示
+- [ ] 带 `?k=` 的正确链接 → 直接进首页；`curl -s -c /tmp/gq.ck "http://127.0.0.1:8787/?k=<新口令>"` 后带 cookie 访问 `/api/state` 返回 200（口令正确时服务端回 303 + Set-Cookie，curl 不跟随但 cookie 照存）
 - [ ] 小测 14 题走完 → 出卡 → 群史彩蛋能答
 - [ ] 抽一次卡扣 20 分，图鉴多一张
 - [ ] 五子棋：手机 A 建房 → 手机 B 进房 → 各下一子 → 五连判胜
 - [ ] 手速 / 卧底 / 画猜 各开一局
 - [ ] 注册一个账号 → 退出 → 登录 → 积分和图鉴还在
-- [ ] `/state.json`、`/app.py`、`/data/spy_words.json` 全 404
+- [ ] `/state.json`、`/app.py`、`/data/spy_words.json` 全 404；无 cookie 直接打 `/api/state`（GET/POST 都试）→ 401 且响应体与首页 401 一致
 
-## 七、还没定的
+## 七、备份
 
-- 域名 / 是否已有备案（腾讯云国内节点要求 ICP 备案）
-- CVM 还是 Lighthouse、系统版本
-- 是否已有 nginx（有的话并入现有 server 块）
-- 端口（默认 8787，安全组只开 443）
+```bash
+# 服务器上：目录要先建好，cron 不会自己建（历史上 cron 因目录缺失静默失败过）
+mkdir -p /opt/group_quiz/backup
+crontab -e   # 加一行，每天凌晨 4 点备份，保留约 14 天
+0 4 * * * cp /opt/group_quiz/state.json /opt/group_quiz/backup/state-$(date +\%F).json
+```
 
-这几条确认后，把答案补进本节，别留在对话里。
+30 天玩具，**拉回本机才算备份**（下架前必做）：
+
+```bash
+# 本机 Git Bash
+scp root@<SERVER_IP>:/opt/group_quiz/state.json "<项目本地路径>/_backup/state-$(date +%F).json"
+```
+
+别在服务运行时直接编辑 `state.json`——下次 `save_state` 会覆盖掉；要改就停服务改。
+
+## 八、明文 HTTP 的已知边界（拍板记录，2026-11-05）
+
+1. **传输无加密**：密码、通行证 cookie 明文过公网。用户已知情并接受。
+2. **建议在群里提醒一句**（可直接贴）：注册别用你常用的密码。
+3. 无 DDoS 防护，4Mbps 小水管被打满 = 临时下线，重启服务/等攻击停即可。
+4. 下架流程：`systemctl disable --now group-quiz` → 控制台删 8787 防火墙规则 → **备份拉回本机** → 2026-12-04 到期不续费，自动释放。
