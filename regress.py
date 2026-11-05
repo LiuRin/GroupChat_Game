@@ -33,7 +33,7 @@ BASELINE = os.path.join(ROOT, "regress_baseline.json")
 TIMEOUT = 8.0
 
 COPY_FILES = ["app.py", "index.html"]
-COPY_DIRS = ["data", "stickers", "vendor"]
+COPY_DIRS = ["data", "stickers", "vendor", "gq"]
 
 # 与代码同步的接口清单（GET/POST 都会对每个路径各打一发，打错方法的落
 # 默认分支也是确定性响应，照样进基线，不影响对比）

@@ -12,11 +12,11 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-STATE = os.path.join(ROOT, "state.json")
-PERSONALITIES = os.path.join(ROOT, "data", "personalities.json")
-STICKERS = os.path.join(ROOT, "data", "stickers.json")
-LOCK = threading.RLock()
+from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
+                      STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
+                      TYPES_DATA, VALID_CARDS, load_state, next_id, normalize,
+                      save_state, today)
+
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8787"))
 MAX_MESSAGE = 140
@@ -78,39 +78,9 @@ LAST_SUBMIT = [0.0]
 LAST_TEXT = [""]
 
 
-def load_card_ids():
-    try:
-        with open(PERSONALITIES, encoding="utf-8") as f:
-            return {str(t["id"]) for t in json.load(f)}
-    except (ValueError, OSError, KeyError):
-        return set()
-
-
-def load_master(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (ValueError, OSError):
-        return []
-
-
-VALID_CARDS = load_card_ids()
-
 # pass: uuid + server HMAC signature; points/gacha/ownership all key off it.
 # anonymous by default, optionally bound to an account (login) -- forging the pair requires this secret
 SECRET = "<SECRET>"
-TYPES_DATA = load_master(PERSONALITIES)
-QUESTIONS_DATA = load_master(os.path.join(ROOT, "data", "questions.json"))
-STICKER_DATA = load_master(STICKERS)
-STICKER_IDS = set()
-STICKER_POOL = {}
-STICKER_LABELS = {}
-for c in STICKER_DATA:
-    if isinstance(c, dict) and c.get("id") and c.get("rarity"):
-        cid = str(c["id"])
-        STICKER_IDS.add(cid)
-        STICKER_POOL.setdefault(str(c["rarity"]), []).append(cid)
-        STICKER_LABELS[cid] = str(c.get("label") or ("No." + cid))
 RATES = (("SSR", .05), ("SR", .18), ("R", .32), ("N", .45))
 DUPE_REFUND = {"N": 2, "R": 5, "SR": 10, "SSR": 20}
 GACHA_COST = {1: 20, 10: 180}
@@ -252,10 +222,6 @@ def pass_id(payload):
     return pid
 
 
-def today():
-    return time.strftime("%Y-%m-%d")
-
-
 def week_key():
     y, w, _ = date.today().isocalendar()
     return "%04d-W%02d" % (y, w)
@@ -308,66 +274,6 @@ def grade_quiz(answers):
         lid = last.get(lane)
         out[lane] = lid if len(winners) > 1 and lid in winners else winners[0]
     return out
-
-
-def next_id(prefix):
-    # random short code: survives restarts without colliding with stored ids
-    return prefix + uuid.uuid4().hex[:10]
-
-
-def normalize(data):
-    data.setdefault("hidden", [])
-    data.setdefault("messages", [])
-    data.setdefault("scores", [])
-    data.setdefault("scores_avg", [])  # 反应测试平均榜（5 轮取平均，刷不了）
-    data.setdefault("gomoku", {"rooms": {}})
-    data.setdefault("passes", {})
-    data.setdefault("users", {})
-    for i, m in enumerate(data["messages"]):
-        if not isinstance(m, dict):
-            continue
-        m.setdefault("id", "m%04d" % (i + 1))
-        m.setdefault("card", None)
-        if m.get("card") not in VALID_CARDS:
-            m["card"] = None  # 历史脏数据自愈：旧测试留过非法卡 id，会让前端认领墙渲染崩溃
-        m.setdefault("comments", [])
-        if not isinstance(m["comments"], list):
-            m["comments"] = []
-        for c in m["comments"]:
-            if isinstance(c, dict):
-                c.setdefault("id", next_id("c"))
-                c.setdefault("text", "")
-    if not isinstance(data["hidden"], list):
-        data["hidden"] = []
-    if not isinstance(data["scores"], list):
-        data["scores"] = []
-    if not isinstance(data["scores_avg"], list):
-        data["scores_avg"] = []
-    return data
-
-
-def load_state():
-    # browsers poll this file every second or two; on Windows a read can collide
-    # with os.replace (sharing violation) -- retry briefly instead of "losing" everything
-    last_err = None
-    for attempt in range(3):
-        try:
-            if not os.path.exists(STATE):
-                return normalize({"hidden": [], "messages": [], "scores": []})
-            with open(STATE, encoding="utf-8") as f:
-                return normalize(json.load(f))
-        except (ValueError, OSError) as e:
-            last_err = e
-            time.sleep(0.01 * (attempt + 1))
-    return normalize({"hidden": [], "messages": [], "scores": []})
-
-
-def save_state(data):
-    # per-thread tmp name: two writers must never share one tmp file
-    tmp = "%s.%d.tmp" % (STATE, threading.get_ident())
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, STATE)
 
 
 def public_feed(data):
