@@ -404,7 +404,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .mem-cell{aspect-ratio:1;border:1px solid var(--line);border-radius:7px;background:var(--surface);cursor:pointer;
   display:flex;align-items:center;justify-content:center;font-weight:500;user-select:none;transition:background .12s}
 .mem-cell:active{transform:scale(.96)}
-.mem-cell.shown{background:var(--surface2);color:var(--amber);border-color:var(--line2);font-size:clamp(13px,3.4vw,19px)}
+.mem-cell.shown{background:var(--surface2);color:var(--amber);border-color:var(--line2);font-size:clamp(17px,4.6vw,28px)}
 .mem-cell.done{background:rgba(70,214,176,.08);color:var(--mint);border-color:rgba(70,214,176,.3);cursor:default}
 .mem-cell.bad{background:rgba(240,115,111,.16);color:var(--red);border-color:var(--red)}
 .mem-cell.dim{color:transparent}
@@ -1842,10 +1842,25 @@ function numSubmit(){
   soloPost('/api/num/clear',{token:NM.tok,answer:v},function(err,d){
     $('numGo').disabled=false;
     if(err){ numMsg(err,true); return; }
-    if(d.ok){ NM.level=d.level; NM.lives=d.lives; numMsg('对！加到 '+d.level+' 位'); numShow(d.view.digits); }
-    else if(d.over){ soloOver('numStage','num','验证码记忆','位',d,d.gain); }
-    else { NM.level=d.level; NM.lives=d.lives; numMsg('错了，同位数换一串再来 · 剩 '+d.lives+' 命',true); numShow(d.view.digits); }
+    var wait=900;
+    if(d.ok){
+      NM.level=d.level; NM.lives=d.lives;
+      numMsg('对！加到 '+d.level+' 位');
+      numFlash('✓ 对！升到 '+d.level+' 位','var(--mint)',wait);
+    }
+    else if(d.over){ soloOver('numStage','num','验证码记忆','位',d,d.gain); return; }
+    else {
+      NM.level=d.level; NM.lives=d.lives;
+      numMsg('错了，同位数换一串再来 · 剩 '+d.lives+' 命',true);
+      numFlash('✗ 错了 · 正确答案 '+esc(d.truth||'?'),'var(--red)',1400);
+      wait=1400;
+    }
+    setTimeout(function(){ if(view==='num') numShow(d.view.digits); },wait);
   });
+}
+function numFlash(msg,color,ms){
+  $('numStage').innerHTML='<div class="solo-result"><div class="solo-big" style="color:'+color+'">'+msg+'</div>'
+    +'<div class="hint">马上来下一串…</div></div>';
 }
 
 /* ---- seq ---- */
@@ -1899,7 +1914,8 @@ function seqTap(p,el){
     setTimeout(seqClear,450);
     return;
   }
-  el.classList.add('press');                  // 按对：绿闪确认
+  el.classList.add('press');                  // 按对：绿闪确认，240ms 后熄掉（不熄会一直亮着）
+  setTimeout(function(){ el.classList.remove('press'); },240);
   SQ.pos++;
   if(SQ.pos>=SQ.pads.length){ SQ.busy=true; setTimeout(seqClear,300); }  // 收官绿闪也要停留一下
 }
@@ -2696,7 +2712,8 @@ function drwRenderShell(){
       } else if(st.you&&st.you.isPainter){
         card.innerHTML='<b>'+esc(st.word||'?')+'</b><span class="wrole">'+(roundTag?roundTag+' · ':'')+'画出来，别写字母</span>';
       } else {
-        card.innerHTML='<b>'+(roundTag?roundTag+' · ':'')+'你猜我画</b><span class="wrole">'+(iDone?'你已猜对（局内 +'+(st.hitCount<=3?[8,6,4][st.hitCount-1]:4)+'），等其他群友或等计时':'答案在下面输入，抢第一个（局内 +8）')+'</span>';
+        card.innerHTML='<b>'+(roundTag?roundTag+' · ':'')+'你猜我画</b><span class="wrole">'+(st.wordLen?('这个词共 <b>'+st.wordLen+'</b> 个字 · '):'')+(iDone?'你已猜对（局内 +'+(st.hitCount<=3?[8,6,4][st.hitCount-1]:4)+'），等其他群友或等计时':'答案在下面输入，抢第一个（局内 +8）')+'</span>';
+        if(!iDone&&st.wordLen){ var gi=$('dGuess'); if(gi) gi.placeholder='共 '+st.wordLen+' 个字，直接输'; }
       }
     }
   }

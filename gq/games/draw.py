@@ -249,6 +249,7 @@ def draw_view(r, code, token, since):
           "word": r.get("word") if (is_painter or over_round or r["status"] != "playing") else None,
           "correctName": r.get("correctName"),
           "hitCount": len(hits),
+          "wordLen": (len(r.get("word") or "") if r["phase"] == "draw" else None),
           "strokes": strokes[since:] if since <= len(strokes) else [],
           "strokesLen": len(strokes),
           "clearSeq": r.get("clearSeq", 0)}
