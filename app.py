@@ -1802,7 +1802,10 @@ class Handler(BaseHTTPRequestHandler):
                     room.setdefault("seatPass", {})["white"] = pid0
                     if pid0:
                         pass_record(data, pid0)["name"] = name
-                    room["status"] = "playing"
+                    # a finished game stays finished: flipping an "over" room back
+                    # to playing would strand a full board with no rematch button
+                    if room["status"] != "over":
+                        room["status"] = "playing"
                     room["activity"] = time.time()
                     save_state(data)
                     self._json({"room": code, "token": room["white"], "color": "white",
