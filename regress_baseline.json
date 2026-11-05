@@ -765,6 +765,28 @@
   }
  },
  {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mines&diff=beg",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mines&diff=exp",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
   "m": "POST",
   "p": "/api/gomoku/create",
   "status": 200,
