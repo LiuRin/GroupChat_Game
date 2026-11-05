@@ -6,6 +6,11 @@ state.json.tmp*
 state.*.tmp
 state.json.bak*
 
+# 游玩日志（运行时数据，统计用 ops.py plays）
+plays.db
+plays.db-wal
+plays.db-shm
+
 # ── 资料库不进库 ─────────────────────────────
 # 125MB 原始素材：聊天记录导出（含全群 21 万条消息）、原始表情包、截图。
 # 体积大 + 含群友真实聊天内容，不做版本管理。
