@@ -35,6 +35,7 @@
 - [x] **手速对决**：服务端随机 1.5–4 秒开火，按到达时间排名，<50ms 判抢跑
 - [x] **谁是卧底**：3–8 人、全员交齐同时亮、隐藏投票、放逐亮身份、平票跳过
 - [x] **你画我猜**：画师轮换、90 秒、笔画增量同步 + 失步全量重拉、首中结算
+- [x] **斗地主**（2026-11-06，牌桌批一作）：3 人局、叫分抢地主、流叫重发、底牌明示、14 种牌型服务端判、炸弹/春天反春翻倍、断线规则代打、`board=ddz` 胜场榜 + 段位 + 5 新成就、CSS 纯牌面零素材。验收：白盒 81 项全过（含视图隐私/代打/春天）+ regress 151 条全绿 + 隔离实例 3 人真打一局（HTTP 全流程含春天局）+ 浏览器实测（建房/叫分禁用/点牌/出牌/代打触发）
 
 ### 经济与沉淀
 
@@ -105,17 +106,18 @@
 ## 牌桌批：斗地主 → 雀魂麻将（2026-11-05 第二拍，未开工）
 
 2026-11-05 用户三连拍板：**先斗地主后麻将**（纸牌模板做完，麻将复用房间/轮转/私有手牌骨架）；**断线走规则代打不做 AI**；**麻将役种/点数计算用开源 mahjong 库**（vendor 源码方式，见「明确不做」破例条）。
+**第三拍（同日）**：贪吃蛇 + 俄罗斯方块（原 P2 剩余两件）**改挂牌桌批之后**做；**四个游戏全部先定积分获取规则再写码**（见各表）。
 
 ### 牌桌基建（先于两个游戏）
 
-- **资产**：麻将牌面 = [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles)（CC0，Regular 套 SVG）→ `vendor/mahjong/`；斗地主卡牌**纯 CSS 渲染**（圆角白卡 + rank + ♠♥♦♣，零素材），不引任何图。
-- **静态白名单**：`static_allowed` 目前只认两层（app.py:76-83），`vendor/mahjong/1m.svg` 是三层 → 放宽为 `vendor` 允许一层子目录（仍禁 `..`）。
-- **Python 依赖**：[MahjongRepository/mahjong](https://github.com/MahjongRepository/mahjong)（MIT，491★，活跃维护）→ 步骤 0 先拉源码确认**纯 Python 零依赖**，vendor 进 `gq/mjlib/`（连 LICENSE），import 路径改本地，部署照旧不 pip。
+- [x] **Python 依赖**：[MahjongRepository/mahjong](https://github.com/MahjongRepository/mahjong)（MIT，491★，活跃维护）已 vendor 进**根级 `mahjong/`**（v2.1.0 + LICENSE + VENDORED.md 出处档）。原计划 `gq/mjlib/` 更正为根级——库内部全用绝对 import（`from mahjong.xxx`），根级放包才能零改动；冒烟通过（役/符/点数=满贯 8000 计算正确）。`regress.py` COPY_DIRS 已加 `mahjong`。
+- [x] **静态白名单**：`static_allowed` 放宽为 `vendor/<子目录>/<文件>` 三层（显式拒 `..`，防 `vendor/../state.json` 穿越漏 state.json）；`.svg` MIME 原本就有。
+- **资产**：麻将牌面 = [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles)（CC0，Regular 套 SVG）→ `vendor/mahjong/`（**麻将阶段开工时下载**）；斗地主卡牌**纯 CSS 渲染**（圆角白卡 + rank + ♠♥♦♣，零素材），不引任何图。
 - **房间**：完全复用 `game_rooms` / PRESENCE / grace+resume / host 移交 / TTL 回收，新增 game 名 `ddz`、`mj`，房号沿用共享分配。
 - **回合计时**：沿用轮询惰性 tick 模式（`draw_tick` 先例），不建后台线程。
 - **防伪等级：两个都是硬防伪**——发牌/牌山全在服务端，手牌只进各自 view（draw 藏词同款），前端只有贴图权没有数据权。
 
-### 斗地主 ddz（一作）
+### 斗地主 ddz（一作）✅ 2026-11-06 完成，验收见「已完成·游戏」
 
 | 项 | 规格 |
 |---|---|
@@ -124,9 +126,10 @@
 | 倍数/结算 | 炸弹/王炸 ×2，春天/反春 ×2；地主 1v2；积分档与 grant_daily 日上限接入 |
 | 断线政策 | grace 内回来续坐；超宽限**规则代打**：能不出就不出，必须出时打最小单张（确定性规则，非 AI）；玩家回来即接管；对局照常打完 |
 | 计时 | 出牌 30s 超时按代打规则出；叫分 15s 超时算不叫 |
-| 接口草案 | `/api/ddz/room·join·bid·play·view·chat·leave`，app.py 一行转发进 `gq/games/ddz.py`（draw.py 同款拆法） |
+| 接口草案 | `/api/ddz/create·join·start·bid·play·state` + 通用 `/api/room/leave`，逻辑全在 `gq/games/ddz.py`（draw.py 同款拆法）；v1 无房内聊天（弹幕看牌桌实际需求后随麻将批定） |
 | 前端 | index.html 新增 DDZ 命名空间；手牌扇形 + 出牌区 + 叫分按钮，CSS 卡牌 |
-| 榜 | `board=ddz`（日/总胜场或积分，另定） |
+| **积分获取** | **`grant_daily(key="dz", cap=10 局/天)`：地主胜 +8、农民胜 +4、败方 0**；炸弹/春天只翻局内倍数展示（战报），**不翻站内分**（防连刷）；st 记 `dz_w`/`dz_f` |
+| 榜 | `board=ddz` 按总胜场（dz_w+dz_f）+ 段位（DDZ_TIERS）；成就：dz_first 首胜、dz_spring 春天制造机 |
 | 回归 | regress 全流程：建房→叫分→出牌→炸倍→春天→结算→断线代打→回接 |
 
 ### 雀魂麻将 mj（二作，斗地主骨架复用后开工）
@@ -139,12 +142,20 @@
 | 计时 | 思考 20s/手，超时自动摸切；鸣牌窗口 8s 无动作视为过 |
 | 接口草案 | `/api/mj/room·join·draw·discard·call·riichi·view·chat·leave` |
 | 前端 | MJ 命名空间；`vendor/mahjong/*.svg` img 贴图（手牌立排 + 牌河 6 列 + 副露横排 + 鸣牌按钮条），立体感用 CSS drop-shadow |
-| 榜 | `board=mj`（顺位分 6/3/1/0 + 点数加成，另定） |
+| 榜 | `board=mj` 按头名场次（st `mj_1`）+ 段位（MJ_TIERS） |
+| **积分获取** | **`grant_daily(key="mj", cap=6 局/天)`：顺位 1st +10 / 2nd +6 / 3rd +3 / 4th +1**（半庄局长，人人有安慰分，不做点数换算站内分——防「大赚一局刷爆」） |
 | 回归 | 全流程 + **点数对拍**（库算的点数 vs 手算样例若干组）；役种判定不重写、不自己造判和 |
 
 ### 工作量预估（比之前"暂缓记档"更准）
 
 斗地主 ≈ 卧底 2 倍（维持原评估）：后端 ~700 行 + 前端 ~800 行。麻将是大头：自研部分 ~1200 行 + 前端 ~1500 行，但役种/点数这最险的几千行由库兜底。两单做完 regress 基线预计 138 → 190+ 条。
+
+### 排队其后的两件单人游戏（原 P2 剩余，第三拍改挂这里）
+
+| 游戏 | 防伪 | 后端接口 | 榜 | 积分获取 |
+|---|---|---|---|---|
+| 贪吃蛇 | 软 | `/api/snake/start·submit` | `board=snake`（最高分） | `grant_solo`（共享 100/天池）：**1 分/5 食物**，合理性阈值 **≥0.3 秒/食物**，st_max `snake_best` |
+| 俄罗斯方块 | 软 | `/api/tetris/start·submit` | `board=tetris`（最高分） | `grant_solo`：**1 分/4 行**，合理性阈值 **≥2 秒/行**，st_max `tetris_best` |
 
 ---
 
@@ -160,6 +171,7 @@
 ## 已知遗留（不影响上线）
 
 这些是 2026-11-05 审查里记下、**没有全部回头复核**的小项。真要动，先复现再改：
+> **2026-11-05 23:36 起，问题 / 需求的唯一跟踪表是 [`docs/ISSUES.md`](ISSUES.md)**（下面三条已并入为 L-01～L-03）。此处保留原文作历史快照，**状态以 ISSUES.md 为准**；新报障 / 新需求一律记那边，别再往这里加。
 
 - 你画我猜：对局中进房的人拿不到 token → 只能观战不能猜（可能是设计边界，不是 bug）
 - 手速对决：挂机玩家会把一轮拖满超时
