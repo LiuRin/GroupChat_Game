@@ -15,6 +15,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SIG,
                      PBKDF2_ITERS, SECRET, gate_cookie_ok, gate_note_fail,
                      gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
+from gq.points import (ACH_DEFS, DRAW_TIERS, DUEL_TIERS, GK_TIERS, RXR_TIERS,
+                       SPY_TIERS, add_report, check_ach, draw_tier, duel_tier,
+                       gomoku_tier, grant_daily, pass_display, pass_record,
+                       report_fix_names, rx_tier, spy_tier, st_inc, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
                       TYPES_DATA, VALID_CARDS, load_state, next_id, normalize,
@@ -145,15 +149,6 @@ def scan_count_ok():
 def week_key():
     y, w, _ = date.today().isocalendar()
     return "%04d-W%02d" % (y, w)
-
-
-def pass_record(data, pid):
-    passes = data.setdefault("passes", {})
-    rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
-                                  "du": 0, "sp": 0, "dw": 0, "name": "", "ach": [], "st": {}})
-    if rec.get("day") != today():
-        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0})
-    return rec
 
 
 def pick_rarity():
@@ -514,104 +509,6 @@ def load_words(game):
         return []
 
 
-def grant_daily(data, pid, key, cap, pts):
-    # points with a per-day counter; returns what was actually granted
-    if not pid:
-        return 0
-    rec = pass_record(data, pid)
-    if rec.get(key, 0) >= cap:
-        return 0
-    rec[key] = rec.get(key, 0) + 1
-    rec["pts"] += pts
-    return pts
-
-
-# ---------- career stats / tiers / achievements ----------
-GK_TIERS = ((30, "老登棋圣"), (15, "棋魂附体"), (8, "棋盘钉子户"), (3, "小区棋王"), (0, "刚学落子"))
-DUEL_TIERS = ((150, "闪电附体"), (200, "手速惊人"), (250, "人类标准"), (350, "反射弧偏长"), (420, "慢羊羊本人"))
-SPY_TIERS = ((10, "卧底之王"), (6, "影子老手"), (3, "面具客"), (1, "见习卧底"), (0, "吃瓜群众"))
-DRAW_TIERS = ((15, "读心大师"), (8, "眼力惊人"), (3, "有点眼力"), (1, "初窥门径"), (0, "看个热闹"))
-RXR_TIERS = ((200, "脊髓反射"), (250, "满分档"), (300, "正常人类"), (400, "反射弧偏长"), (10 ** 9, "还在加载"))
-
-ACH_DEFS = [
-    ("gk_first", "落子无悔", "赢下第一局五子棋"),
-    ("gk_ten", "棋盘钉子户", "五子棋生涯 10 胜"),
-    ("gk_thirty", "老登棋圣", "五子棋生涯 30 胜"),
-    ("duel_300", "300ms 俱乐部", "手速对决跑进 300ms"),
-    ("duel_200", "电竞选手", "手速对决跑进 200ms"),
-    ("duel_150", "闪电本闪", "手速对决跑进 150ms"),
-    ("duel_100", "你开挂了？", "手速对决跑进 100ms"),
-    ("rx_300", "正常人类", "反应测试跑进 300ms"),
-    ("rx_250", "满分档", "反应测试跑进 250ms"),
-    ("rx_200", "脊髓反射", "反应测试跑进 200ms"),
-    ("rx_150", "迅雷不及掩耳", "反应测试跑进 150ms"),
-    ("rx_100", "人体外挂", "反应测试跑进 100ms"),
-    ("rx_50", "物理学不存在了", "反应测试跑进 50ms"),
-    ("spy_first", "火眼金睛", "第一次赢下卧底局"),
-    ("spy_five", "卧底克星", "赢下 5 局卧底"),
-    ("spy_ten", "卧底影帝", "赢下 10 局卧底"),
-    ("dw_first", "灵魂画手", "第一次有人猜中你的画"),
-    ("dw_ten", "人体打印机", "你的画被猜中 10 次"),
-    ("dg_first", "读心初现", "第一次猜中别人的画"),
-    ("dg_ten", "读心术士", "猜中别人的画 10 次"),
-    ("gacha_ssr", "初尝欧气", "抽到第一张 SSR"),
-    ("gacha_3", "欧皇血脉", "累计抽到 3 张 SSR"),
-    ("gacha_full", "图鉴收藏家", "集齐全部表情包"),
-    ("quiz_done", "群内人形自走卡", "完成一次群内小测"),
-    ("rich", "小有积蓄", "积分攒到 200"),
-]
-
-
-def st_inc(rec, key, n=1):
-    st = rec.setdefault("st", {})
-    st[key] = st.get(key, 0) + n
-    return st[key]
-
-
-def st_min(rec, key, val):
-    st = rec.setdefault("st", {})
-    if st.get(key) is None or val < st[key]:
-        st[key] = val
-
-
-def pass_display(data, pid):
-    if not pid:
-        return "无名氏"
-    rec = data.get("passes", {}).get(pid, {})
-    if rec.get("name"):
-        return rec["name"]
-    for u in data.get("users", {}).values():
-        if u.get("pass") == pid and u.get("name"):
-            return u["name"]
-    return "无名氏·" + pid[-4:] if pid else "无名氏"
-
-
-def add_report(data, txt, pid=None):
-    reps = data.setdefault("reports", [])
-    reps.append({"t": time.strftime("%m-%d %H:%M"), "txt": txt, "pid": pid})
-    del reps[:-40]
-
-
-_ANON_TAG = re.compile(r"无名氏·([0-9a-f]{4})")
-
-
-def report_fix_names(data, txt):
-    # reports bake the display name in at event time; anonymous shows as
-    # 无名氏·<pid[-4:]>. re-render those to the CURRENT name so "played
-    # anonymous, registered later" reads right. last-4 collisions stay as-is.
-    def sub(m):
-        suf = m.group(1)
-        hits = [p for p in data.get("passes", {}) if p.endswith(suf)]
-        if len(hits) != 1:
-            return m.group(0)
-        disp = pass_display(data, hits[0])
-        # only swap when the pass has a real name now (account binding counts)
-        if disp == "无名氏" or disp == "无名氏·" + suf:
-            return m.group(0)
-        return disp
-    return _ANON_TAG.sub(sub, txt)
-
-
 def board_view(data, msgs):
     # messages/comments store the author's pass id; the display name is
     # resolved at read time, so registering or renaming updates old entries too
@@ -624,87 +521,6 @@ def board_view(data, msgs):
             m["comments"] = [dict(c, name=pass_display(data, c.get("pid"))) for c in cs]
         out.append(m)
     return out
-
-
-def check_ach(data, pid, rec):
-    # achievements are pure functions over the stats block; new ones hit the report feed
-    have = set(rec.get("ach", []))
-    st = rec.get("st", {})
-    conds = {
-        "gk_first": st.get("gk_w", 0) >= 1,
-        "gk_ten": st.get("gk_w", 0) >= 10,
-        "gk_thirty": st.get("gk_w", 0) >= 30,
-        "duel_300": st.get("duel_best") is not None and st["duel_best"] <= 300,
-        "duel_200": st.get("duel_best") is not None and st["duel_best"] <= 200,
-        "duel_150": st.get("duel_best") is not None and st["duel_best"] <= 150,
-        "duel_100": st.get("duel_best") is not None and st["duel_best"] <= 100,
-        "rx_300": st.get("rx_best") is not None and st["rx_best"] <= 300,
-        "rx_250": st.get("rx_best") is not None and st["rx_best"] <= 250,
-        "rx_200": st.get("rx_best") is not None and st["rx_best"] <= 200,
-        "rx_150": st.get("rx_best") is not None and st["rx_best"] <= 150,
-        "rx_100": st.get("rx_best") is not None and st["rx_best"] <= 100,
-        "rx_50": st.get("rx_best") is not None and st["rx_best"] <= 50,
-        "spy_first": st.get("sp_w", 0) >= 1,
-        "spy_five": st.get("sp_w", 0) >= 5,
-        "spy_ten": st.get("sp_w", 0) >= 10,
-        "dw_first": st.get("dw_p", 0) >= 1,
-        "dw_ten": st.get("dw_p", 0) >= 10,
-        "dg_first": st.get("dw_g", 0) >= 1,
-        "dg_ten": st.get("dw_g", 0) >= 10,
-        "gacha_ssr": st.get("gacha_ssr", 0) >= 1,
-        "gacha_3": st.get("gacha_ssr", 0) >= 3,
-        "gacha_full": len(rec.get("owned", [])) >= len(STICKER_IDS) and STICKER_IDS,
-        "quiz_done": bool(rec.get("quiz_card")),
-        "rich": rec.get("pts", 0) >= 200,
-    }
-    news = []
-    for key, name, desc in ACH_DEFS:
-        if key not in have and conds.get(key):
-            rec.setdefault("ach", []).append(key)
-            news.append(name)
-    if news:
-        add_report(data, "{} 解锁成就 {}".format(
-            pass_display(data, pid), "".join("「%s」" % n for n in news)), pid)
-    return news
-
-
-def gomoku_tier(wins):
-    for th, name in GK_TIERS:
-        if wins >= th:
-            return name
-    return GK_TIERS[-1][1]
-
-
-def duel_tier(best):
-    if best is None:
-        return "还没开过手"
-    for th, name in DUEL_TIERS:
-        if best <= th:
-            return name
-    return "肉眼可见的慢"
-
-
-def spy_tier(wins):
-    for th, name in SPY_TIERS:
-        if wins >= th:
-            return name
-    return "吃瓜群众"
-
-
-def draw_tier(guesses):
-    for th, name in DRAW_TIERS:
-        if guesses >= th:
-            return name
-    return "看个热闹"
-
-
-def rx_tier(best):
-    if best is None:
-        return "还没测过"
-    for th, name in RXR_TIERS:
-        if best <= th:
-            return name
-    return "还在加载"
 
 
 # ---------- duel (手速对决) ----------
