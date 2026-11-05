@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""group-quiz 管理小工具（服务器上跑，改 state.json 用）。
+
+用法（项目根目录）:
+  python3 ops.py show <uid|pid|名字>     查某人：积分 / 图鉴数 / 绑定关系
+  python3 ops.py grant <uid|pid|名字> <分>  发积分（负数 = 扣）
+  python3 ops.py resetpw <uid> <新密码>  重置登录密码（PBKDF2 同方案）
+  python3 ops.py top [N]                 积分榜前 N（默认 10）
+  python3 ops.py scan [N]                扫描者/爆破统计（读 access.log，默认近 15 条）
+
+铁律：show/grant/resetpw/top 必须先 systemctl stop group-quiz，跑完再 start。
+服务运行时改 state.json 会被下次 save_state 覆盖（docs/RULES.md 第 5 节）。
+scan 只读 access.log，服务运行中随时可看。
+
+设计说明：直接 import app 复用 load_state / save_state / hash_pw，
+哈希方案和数据格式永远跟主程序一致，不会造出第二种格式。
+"""
+import json
+import os
+import sys
+from collections import Counter
+
+import app
+
+
+def find_pass(data, key):
+    """按 uid（大小写不敏感）/ pass id / 展示名 找 (pid, rec)，找不到返回 (None, None)。"""
+    passes = data.get("passes", {})
+    if key in passes:
+        return key, passes[key]
+    user = data.get("users", {}).get(key.lower())
+    if user and user.get("pass") in passes:
+        return user["pass"], passes[user["pass"]]
+    for pid, rec in passes.items():
+        if rec.get("name") == key:
+            return pid, rec
+    return None, None
+
+
+def find_user(data, key):
+    """按 uid（大小写不敏感）找用户记录。"""
+    return data.get("users", {}).get(key.lower())
+
+
+def cmd_show(data, args):
+    (key,) = args
+    pid, rec = find_pass(data, key)
+    if not rec:
+        print("没找到：%s（试 uid / pass id / 展示名）" % key)
+        return 1
+    linked = [u for u, v in data.get("users", {}).items() if v.get("pass") == pid]
+    print("pass id : %s" % pid)
+    print("名字    : %s" % (rec.get("name") or "(空)"))
+    print("积分    : %s" % rec.get("pts", 0))
+    print("图鉴    : %s 张" % len(rec.get("owned", [])))
+    print("成就    : %s 个" % len(rec.get("ach", [])))
+    print("绑定账号: %s" % (", ".join(linked) if linked else "(未注册)"))
+    return 0
+
+
+def cmd_grant(data, args):
+    key, pts = args
+    n = int(pts)
+    pid, rec = find_pass(data, key)
+    if not rec:
+        print("没找到：%s" % key)
+        return 1
+    before = rec.get("pts", 0)
+    rec["pts"] = before + n
+    app.save_state(data)
+    print("%s（%s）积分 %d -> %d（%+d）" % (rec.get("name") or pid, pid, before, rec["pts"], n))
+    return 0
+
+
+def cmd_resetpw(data, args):
+    uid, pw = args
+    user = find_user(data, uid)
+    if not user:
+        print("没找到账号：%s" % uid)
+        return 1
+    if len(pw) < 6:
+        print("密码至少 6 位（跟注册接口同一规矩）")
+        return 1
+    salt = os.urandom(16).hex()
+    user["salt"] = salt
+    user["hash"] = app.hash_pw(pw, salt)
+    app.save_state(data)
+    print("账号 %s 密码已重置（新盐 + PBKDF2 重哈希）" % user.get("display", uid))
+    return 0
+
+
+def cmd_top(data, args):
+    n = int(args[0]) if args else 10
+    recs = sorted(data.get("passes", {}).items(),
+                  key=lambda kv: kv[1].get("pts", 0), reverse=True)[:n]
+    if not recs:
+        print("还没有任何通行证")
+        return 0
+    for i, (pid, rec) in enumerate(recs, 1):
+        linked = [u for u, v in data.get("users", {}).items() if v.get("pass") == pid]
+        tag = ("@" + linked[0]) if linked else "(游客)"
+        print("%2d. %-14s %5d 分  %2d 卡  %s" % (
+            i, rec.get("name") or "(空)", rec.get("pts", 0),
+            len(rec.get("owned", [])), tag))
+    return 0
+
+
+def cmd_scan(data, args):
+    """只读 access.log（JSONL）：谁在扫端口、试了什么、用什么 UA。"""
+    n = int(args[0]) if args else 15
+    files = [app.SCAN_LOG_OLD, app.SCAN_LOG]  # .1 是轮转出来的旧文件，更早
+    rows = []
+    for path in files:
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    continue  # 半行/坏行直接跳过，别让统计挂掉
+    if not rows:
+        print("access.log 还没有内容——要么没人来扫，要么服务刚起")
+        return 0
+    c_ip = Counter(r["ip"] for r in rows)
+    ok_ips = {r["ip"] for r in rows if r.get("st") == 303}
+    print("共 %d 条记录（%s ~ %s），%d 个不同 IP，其中 %d 个 IP 拿到过进站 cookie" % (
+        len(rows), rows[0].get("t", "?"), rows[-1].get("t", "?"),
+        len(c_ip), len(ok_ips)))
+    print()
+    print("== 来得最勤的 IP（* = 试对过口令，需警惕）==")
+    for ip, cnt in c_ip.most_common(10):
+        mark = " *" if ip in ok_ips else ""
+        last = max(r["t"] for r in rows if r["ip"] == ip)
+        print("  %-22s %5d 次  最后 %s%s" % (ip, cnt, last, mark))
+    print()
+    print("== UA 前 6 ==")
+    for ua, cnt in Counter(r.get("ua", "-") for r in rows).most_common(6):
+        print("  %5d 次  %s" % (cnt, ua[:90]))
+    print()
+    print("== 被探的路径前 8 ==")
+    for p, cnt in Counter(r["path"].split("?")[0] for r in rows).most_common(8):
+        print("  %5d 次  %s" % (cnt, p))
+    print()
+    print("== 最近 %d 条 ==" % n)
+    for r in rows[-n:]:
+        extra = (" k=%s" % r["k"]) if r.get("k") else ""
+        print("  %s  %-4s %-16s %d%s  %s" % (
+            r.get("t", "?"), r.get("m", "?"), r.get("ip", "?"),
+            r.get("st", 0), extra[:40], r.get("ua", "-")[:60]))
+    return 0
+
+
+COMMANDS = {
+    "show": (cmd_show, 1),
+    "grant": (cmd_grant, 2),
+    "resetpw": (cmd_resetpw, 2),
+    "top": (cmd_top, 0),
+    "scan": (cmd_scan, 0),
+}
+
+
+def main(argv):
+    if len(argv) < 1 or argv[0] not in COMMANDS:
+        print(__doc__)
+        return 2
+    fn, nargs = COMMANDS[argv[0]]
+    args = argv[1:]
+    if len(args) < nargs or (argv[0] in ("top", "scan") and args and not args[0].isdigit()):
+        print("参数不对，看上面的用法")
+        return 2
+    data = app.load_state()
+    return fn(data, args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

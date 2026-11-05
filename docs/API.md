@@ -7,11 +7,11 @@
 
 | 层 | 机制 | 缺了会怎样 |
 |---|---|---|
-| ① 进站口令 | cookie `gq_gate`（`HMAC(SECRET,"gate-v1")[:32]`，30 天 HttpOnly SameSite=Lax），用 `?k=<ACCESS_CODE>` 换取 | 页面 GET → 返回拦截页；`/api/*` → 403 |
-| ② 匿名通行证 | body/query 带 `pass`（uuid hex）+ `sig`（`HMAC(SECRET, pass)[:32]`） | 返回 403「通行证无效」 |
+| ① 进站口令 | cookie `gq_gate`（`HMAC(SECRET,"gate-v1")[:32]`，30 天 HttpOnly SameSite=Lax），用 `?k=<ACCESS_CODE>` 换取 | 全站任何路径（GET/POST、页面/接口）→ 统一 nginx 风格 **401**，逐字节一致，无任何指纹（2026-11-05 改：原为拦截页/403） |
+| ② 通行证 | body/query 带 `pass`（uuid hex）+ `sig`（`HMAC(SECRET, pass)[:32]`）。默认匿名，登录后由账号绑定 | 返回 403「通行证无效」 |
 | ③ 房间座位 | body 带 `token`（32 位），**服务端创建并持有，不下发** | 视为观战/无座 |
 
-口令换 cookie 后保留其余 query（`?k=xx&gomoku=1234` → 302 到 `?gomoku=1234`）。前端把 `k` 记在 `localStorage.gq-k`，复制分享链接时自动带上。
+口令换 cookie 后保留其余 query（`?k=xx&gomoku=1234` → 303 到 `?gomoku=1234`）。前端把 `k` 记在 `localStorage.gq-k`，复制分享链接时自动带上。**没有手动输口令的页面**——进站只能靠带 `?k=` 的链接。gate 另有防爆破限流：同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，错误响应与"没带口令"逐字节一致。
 
 ---
 
@@ -32,13 +32,13 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/state` | 首页快照：留言、隐藏模块、反馈列表 |
-| GET | `/api/board` | 留言板 |
+| GET | `/api/board` | 留言板；每条留言/评论带 `name`（按 `pid` **读时渲染当前名字**，注册改名后历史条目自动更新） |
 | GET | `/api/scores` | 反应力榜（上限 300 条） |
 | GET | `/api/stickers` | 表情包图鉴数据，**下发前剥除 `src`** |
-| GET | `/api/reports` | 全局战报环形缓冲（40 条） |
+| GET | `/api/reports` | 全局战报环形缓冲（40 条）；历史条目里的 `无名氏·pid尾4` 用当前名字重渲染 |
 | GET | `/api/leaderboard?board=gomoku\|duel\|luck` | 段位榜 / 手速榜 / 非欧榜（luck 需 ≥10 抽才上榜） |
-| POST | `/api/message` | 发留言 |
-| POST | `/api/comment` | 评论留言 |
+| POST | `/api/message` | 发留言；body 可带 `pass`+`sig` 用于署名（不带=匿名） |
+| POST | `/api/comment` | 评论留言；body 可带 `pass`+`sig` 用于署名（不带=匿名） |
 | POST | `/api/hide` | 隐藏首页模块（站长行为，无鉴权，靠口令 gate 挡） |
 
 ---
@@ -77,11 +77,11 @@
 | POST | `.../move` | 落子。服务端判五连 |
 | POST | `.../rematch` | 再来一局，自动换先（**对局未结束禁止**） |
 | POST | `.../chat` | 弹幕，50 字、每人 2 秒一条、服务端落款防冒名，可带自己抽到的 `sticker` |
-| POST | `.../takeover` | 观战接盘被顶座位（对方跑了或 30 秒没动静） |
+| POST | `.../takeover` | 观战接盘被顶座位（对方跑了或 60 秒没动静） |
 | POST | `.../stepdown` | 退位留观战，棋盘保留 |
-| POST | `.../leave` | 离开（`sendBeacon` 用，标记 `left`） |
+| POST | `.../leave` | 离开。`mode=active`（缺省，退出按钮）= 座位立即可顶；`mode=passive`（`pagehide` beacon）= 保留座位 60 秒，期间原 token 轮询即复原 |
 
-座位规则：跑了立即可顶 / 30 秒没动静可顶；被顶者降级为观战名牌，可再接回。3 小时无落子过期，上限 24 间。**`seatPass` 经 `specs` 透传，退位接回不断绑定。**
+座位规则：主动退位/离开立即释放；被动离开（关页、断网）保留 60 秒，超时或 60 秒没动静可顶；被顶者降级为观战名牌，可再接回。房间按 `max(最后动作, 双方座位最后轮询)` 计时，双方都静默 3 小时才回收；上限 24 间。**`seatPass` 经 `specs` 透传，退位接回不断绑定。**
 
 ---
 
@@ -133,7 +133,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/room/leave` | 退出房间：房主转移、空房删除；**对局中不动**（防 num/painterIdx 位移） |
+| POST | `/api/room/leave` | 退出房间，返回 `{ok,removed,left}`。`mode=active`（缺省，退出按钮/去观战）立即生效：大厅/结算房直接删人（`removed:true`）；卧底/画猜对局中只标 `left`（防止 num/painterIdx 位移）；手速对局中直接删人；房主立即转给最后活跃的非 left 玩家。`mode=passive`（`pagehide` beacon/断网）：标 `left` 并落盘 `left_at`/`grace_until`/`was_host`，60 秒内原 token 回来即撤销 `left`、归还房主；超时才坐实上面的转移与删人。 |
 
-`gomoku` / `draw` / `spy` / `duel` 四个房间共用 `alloc_code`（跨游戏房号去重）、`clean_game_rooms`（过期清理）、`PRESENCE`（在线心跳）。
+`gomoku` / `draw` / `spy` / `duel` 四个房间共用 `alloc_code`（跨游戏房号去重）、`clean_game_rooms`（过期清理）、`PRESENCE`（在线心跳）。被动离开的 60 秒宽限（`PASSIVE_GRACE`）由 state 轮询结算：到期才转移房主/删人。TTL：五子棋 3 小时；大厅/结算 10 分钟；卧底/画猜对局 5 分钟；手速对局 2 分钟；均从“最后动作或最后心跳”起算，观战轮询不计。
 所有状态型响应统一走 `room_view()`：public 视图 + 心跳 + 观战名册 + 可接盘标记 + 弹幕。

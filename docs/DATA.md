@@ -13,10 +13,10 @@
 |---|---|---|---|
 | `passes` | dict `pass_id -> 通行证记录` | 积分 / 图鉴 / 生涯统计，**登记记账的主体** | 首次 `/api/pass/boot` 时建 |
 | `users` | dict `uid(小写) -> 账号` | 账号体系，绑定 pass | 注册时建 |
-| `messages` | list | 首页留言（`text`/`card`/`comments`） | 启动即存在 |
+| `messages` | list | 首页留言（`text`/`card`/`comments`，2026-11-05 起另存 `pid` 作者通行证） | 启动即存在 |
 | `hidden` | list | 隐藏的首页模块 id（如 `closer`） | 启动即存在 |
 | `scores` | list | 反应力成绩（`name`/`ms`/`ts`…），上限 300 | 启动即存在 |
-| `reports` | list | 全局战报环形缓冲，**只留 40 条**，`{t, txt}` | 第一次有事件时建 |
+| `reports` | list | 全局战报环形缓冲，**只留 40 条**，`{t, txt}`（txt 是事件时的名字快照；匿名显示 `无名氏·pid尾4`，读取时由 `/api/reports` 用当前名字重渲染） | 第一次有事件时建 |
 | `gomoku.rooms` | dict `房号 -> 房间` | 五子棋房间 | 建房时建 |
 | `draw.rooms` | dict | 你画我猜房间 | 同上 |
 | `spy.rooms` | dict | 谁是卧底房间 | 同上 |
@@ -67,18 +67,18 @@
 
 共用字段：`code`（4 位房号，**跨游戏全局去重**，走 `alloc_code`）、`created`、`activity`（过期判定用）、`host`（房主 token）、`status`、`players[]`。
 
-`players[]` 每项：`token`（32 位，**服务端持有，不下发**）、`name`、`pass`（可空）、各游戏自己的分数/角色字段。
+`players[]` 每项：`token`（32 位，**服务端持有，不下发**）、`name`、`pass`（可空）、各游戏自己的分数/角色字段。共享游戏另有 `left`/`left_at`/`grace_until`/`was_host`：主动离开零宽限，被动离开（`pagehide` beacon）留 60 秒宽限，随玩家行落盘。
 
 各游戏专属：
 
-- `gomoku`：`black`/`white`/`blackName`/`whiteName`、`turn`、`board`（15×15，0 空 1 黑 2 白）、`last`、`moves`、`winner`、`winline`。3 小时无落子过期，上限 24 间。
+- `gomoku`：`black`/`white`/`blackName`/`whiteName`、`turn`、`board`（15×15，0 空 1 黑 2 白）、`last`、`moves`、`winner`、`winline`。按 `max(最后动作, 双方座位最后轮询)` 计时，双方静默 3 小时回收；上限 24 间。
 - `draw`：`round`、`phase`、`painterIdx`、`word`、`strokes`（`{seq, color, width, pts[]}`，坐标 0–1000 归一化）、`clearSeq`、`roundEndsAt`、`feed`、`log`、`correctToken`。
 - `spy`：`round`、`words`（词对）、`players[].role/word/alive/desc`、`votes`、`result`。
 - `duel`：`round`、`goAt`（服务器时间戳，客户端倒计时用）、`clicks`（token → 到达毫秒）、`results`。
 
 ### 内存态（不落盘）
 
-`PRESENCE`：房号 → 在线心跳、观战名册、弹幕、离开标记。轮询即心跳，`pagehide` 发 `sendBeacon` 标离开。
+`PRESENCE`：房号 → 在线心跳、观战名册、弹幕、五子棋离开标记。轮询即心跳；五子棋主动退出标离开，被动关页只把关闭时刻写进房间 `activity`（落盘，重启后仍按 60 秒宽限）。
 `TOKENS` / `AUTH_FAILS`：提交频控、登录失败计数。**重启即清空**，这是有意的（不留垃圾）。
 
 ---

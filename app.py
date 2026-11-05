@@ -25,7 +25,14 @@ MAX_NAME = 12
 MAX_BOARD = 200
 MAX_SCORES = 300
 GOMOKU_N = 15
-GOMOKU_TTL = 3 * 3600  # rooms die after 3h without a move
+# lifecycle: polls are heartbeats, so a room only dies after everyone has been
+# away for the TTL. gomoku keeps its board longer (turn-based, worth resuming);
+# the synchronous games reclaim a dead match instead of reviving ghosts.
+GOMOKU_TTL = 3 * 3600
+SHARED_LOBBY_TTL = 10 * 60
+SHARED_PLAYING_TTL = 5 * 60
+DUEL_PLAYING_TTL = 2 * 60
+PRESENCE_TTL = 20       # heartbeat freshness for "someone is still here"
 MAX_ROOMS = 24
 # presence & chat are ephemeral: polls double as heartbeats, page-close flips a left flag.
 # kept in memory only -- no reason to hit state.json every 1.5s per player
@@ -33,7 +40,8 @@ PRESENCE = {}  # room code -> {"black"/"white": last poll ts, "leftB"/"leftW": l
                #                 "specs": {token: {"name": str, "seen": ts, "chatAt": ts}},
                #                 "chatB"/"chatW": last chat ts, "chat": [{"n": name, "t": text}]}
 SPEC_TTL = 20        # spectator dropped from the list after this long without a poll
-TAKEOVER_STALE = 30  # a seat this quiet (or left-flagged) can be taken over
+TAKEOVER_STALE = 60  # a seat this quiet (or left-flagged) can be taken over
+PASSIVE_GRACE = 60   # an accidental disconnect keeps its seat/host for a minute
 CHAT_MAX = 30
 CHAT_COOLDOWN = 2.0
 CHAT_MAXLEN = 50
@@ -88,8 +96,8 @@ def load_master(path):
 
 VALID_CARDS = load_card_ids()
 
-# anonymous pass: uuid + server HMAC signature; points/gacha/ownership all key off it.
-# no account, no password -- forging the pair requires this secret
+# pass: uuid + server HMAC signature; points/gacha/ownership all key off it.
+# anonymous by default, optionally bound to an account (login) -- forging the pair requires this secret
 SECRET = "gq-30d-20261104"
 TYPES_DATA = load_master(PERSONALITIES)
 QUESTIONS_DATA = load_master(os.path.join(ROOT, "data", "questions.json"))
@@ -120,51 +128,107 @@ AUTH_FAILS = {}  # id_lower -> [fail count, locked-until ts]
 
 # ---------- access gate ----------
 # the link goes out as ip:port in a group chat; port scanners WILL find it within
-# days. one shared invite code keeps randoms out: no cookie -> gate page,
-# correct ?k=CODE swaps in a signed 30-day cookie, /api without it -> 403.
-# change ACCESS_CODE (and restart) before deploying.
+# days. one shared invite code keeps randoms out: no cookie -> a stock-looking
+# 401 on EVERY path (page or api), correct ?k=CODE in the link -> signed 30-day
+# cookie. there is no "enter passcode" page on purpose: it would advertise that
+# a secret exists and invite guessing. brute-force throttling: see GATE_FAIL_*
+# below. change ACCESS_CODE (and restart) before deploying.
 ACCESS_CODE = "shangban-2026"
 GATE_SIG = hmac.new(SECRET.encode(), b"gate-v1", hashlib.sha256).hexdigest()[:32]
 
-GATE_HTML = """<!doctype html>
-<html lang="zh"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>口令进站</title>
-<style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-  background:#0F1520;color:#E9EFF6;font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
-.card{width:min(340px,88vw);background:#151C2A;border:1px solid #232D40;border-radius:14px;padding:28px 24px;text-align:center}
-.tag{font-size:11px;letter-spacing:.2em;color:#F2B544}
-h1{font-size:19px;font-weight:500;margin:10px 0 4px}
-p{font-size:12px;color:#8A97AB;margin:0 0 18px}
-.row{display:flex;gap:8px}
-input{flex:1;min-width:0;background:#0F1520;border:1px solid #232D40;border-radius:8px;
-  padding:10px 12px;color:#E9EFF6;font-size:14px;outline:none}
-input:focus{border-color:#F2B544}
-button{background:#F2B544;border:0;border-radius:8px;padding:10px 16px;color:#06231C;
-  font-size:14px;font-weight:600;cursor:pointer}
-.hint{margin-top:14px;font-size:11px;color:#5C6778}
-</style></head><body>
-<div class="card">
-  <div class="tag">30 DAYS ONLY</div>
-  <h1>群内限定小站</h1>
-  <p>凭口令进站，口令在群里问一声就有</p>
-  <div class="row">
-    <input id="k" placeholder="访问口令" autofocus>
-    <button id="go">进入 →</button>
-  </div>
-  <div class="hint" id="msg"></div>
-</div>
-<script>
-function gateGo(){
-  var k=document.getElementById('k').value.trim();
-  if(!k){ document.getElementById('msg').textContent='先填口令'; return; }
-  var u=new URL(location.href); u.searchParams.set('k',k); location.href=u.toString();
-}
-document.getElementById('go').onclick=gateGo;
-document.getElementById('k').addEventListener('keydown',function(e){ if(e.key==='Enter') gateGo(); });
-</script>
-</body></html>"""
+# anything unauthenticated gets this, byte-identical on every path: a generic
+# nginx-style 401 with zero fingerprint of what is behind the door.
+DENIED_HTML = (
+    "<html>\r\n"
+    "<head><title>401 Authorization Required</title></head>\r\n"
+    "<body>\r\n"
+    "<center><h1>401 Authorization Required</h1></center>\r\n"
+    "<hr><center>nginx</center>\r\n"
+    "</body>\r\n"
+    "</html>\r\n"
+)
+
+# brute-force throttle for ?k= guessing: per-IP counter of wrong codes. after
+# GATE_FAIL_LIMIT wrong tries within GATE_FAIL_WINDOW seconds, the k parameter
+# is ignored entirely for the rest of the window. responses stay byte-identical
+# to "no code at all", so a prober cannot tell a wrong guess from a throttled
+# one from "there is no k here". legit users get the code from the group chat
+# and will not come near the limit; the lockout also swallows the CORRECT code
+# until the window resets (cost of keeping the responses indistinguishable).
+GATE_FAIL_LIMIT = 30
+GATE_FAIL_WINDOW = 600.0
+_GATE_FAILS = {}  # ip -> [wrong_count, window_start (time.monotonic)]
+_GATE_FAILS_LOCK = threading.Lock()
+
+
+def gate_throttled(ip):
+    now = time.monotonic()
+    with _GATE_FAILS_LOCK:
+        rec = _GATE_FAILS.get(ip)
+        if not rec:
+            return False
+        if now - rec[1] >= GATE_FAIL_WINDOW:
+            _GATE_FAILS.pop(ip, None)
+            return False
+        return rec[0] >= GATE_FAIL_LIMIT
+
+
+def gate_note_fail(ip):
+    now = time.monotonic()
+    with _GATE_FAILS_LOCK:
+        rec = _GATE_FAILS.get(ip)
+        if rec and now - rec[1] < GATE_FAIL_WINDOW:
+            rec[0] += 1
+        else:
+            _GATE_FAILS[ip] = [1, now]
+        if len(_GATE_FAILS) > 4096:  # opportunistic sweep: scanner IPs must not grow this forever
+            for key, (_, t0) in list(_GATE_FAILS.items()):
+                if now - t0 >= GATE_FAIL_WINDOW:
+                    _GATE_FAILS.pop(key, None)
+
+
+def gate_note_ok(ip):
+    with _GATE_FAILS_LOCK:
+        _GATE_FAILS.pop(ip, None)
+
+
+# ---------- scanner log ----------
+# unauthenticated hits (401 / correct ?k= / throttled) go to access.log as JSONL,
+# one line each: bots and port scanners show up with ip / ua / what they probed.
+# authenticated requests are only counted in memory -- browsers poll the state
+# api every second, per-request lines would drown the interesting stuff.
+# rotates to access.log.1 at SCAN_LOG_MAX; never enters git (*.log ignored).
+SCAN_LOG = os.path.join(ROOT, "access.log")
+SCAN_LOG_OLD = os.path.join(ROOT, "access.log.1")
+SCAN_LOG_MAX = 5 * 1024 * 1024
+_scan_lock = threading.Lock()
+_scan_seen = {"ok": 0}  # authenticated request counter (since process start)
+
+
+def scan_note(ip, method, raw_path, status, k="", ua=""):
+    rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "ip": ip, "m": method,
+           "path": raw_path[:160], "st": status}
+    if k:
+        rec["k"] = k[:32]
+    if ua:
+        rec["ua"] = ua[:160]
+    line = json.dumps(rec, ensure_ascii=False) + "\n"
+    with _scan_lock:
+        try:
+            if os.path.exists(SCAN_LOG) and os.path.getsize(SCAN_LOG) > SCAN_LOG_MAX:
+                os.replace(SCAN_LOG, SCAN_LOG_OLD)
+        except OSError:
+            pass
+        try:
+            with open(SCAN_LOG, "a", encoding="utf-8") as f:
+                f.write(line)
+        except OSError:
+            pass  # logging must never take the site down
+
+
+def scan_count_ok():
+    with _scan_lock:
+        _scan_seen["ok"] += 1
 
 
 def gate_cookie_ok(header_value):
@@ -263,6 +327,8 @@ def normalize(data):
             continue
         m.setdefault("id", "m%04d" % (i + 1))
         m.setdefault("card", None)
+        if m.get("card") not in VALID_CARDS:
+            m["card"] = None  # 历史脏数据自愈：旧测试留过非法卡 id，会让前端认领墙渲染崩溃
         m.setdefault("comments", [])
         if not isinstance(m["comments"], list):
             m["comments"] = []
@@ -345,12 +411,43 @@ def gomoku_rooms(data):
     return rooms
 
 
+def room_last_seen(room, code):
+    # action time plus player heartbeats. Spectator polls do NOT keep a room
+    # alive: if both seats are gone, the room should eventually be reclaimed.
+    pres = PRESENCE.get(code) or {}
+    last = room.get("activity", 0) or 0
+    for key in ("black", "white"):
+        last = max(last, pres.get(key) or 0)
+    for ts in (pres.get("members") or {}).values():
+        last = max(last, ts or 0)
+    return last
+
+
+def gomoku_expired(room, code, now=None):
+    return (now or time.time()) - room_last_seen(room, code) > GOMOKU_TTL
+
+
 def clean_rooms(rooms):
     now = time.time()
-    for code in [k for k, r in rooms.items() if now - r.get("activity", 0) > GOMOKU_TTL]:
+    for code in [k for k, r in rooms.items() if gomoku_expired(r, k, now)]:
         del rooms[code]
+        PRESENCE.pop(code, None)
     while len(rooms) > MAX_ROOMS:
-        del rooms[min(rooms, key=lambda k: rooms[k].get("activity", 0))]
+        oldest = min(rooms, key=lambda k: rooms[k].get("activity", 0))
+        del rooms[oldest]
+        PRESENCE.pop(oldest, None)
+
+
+def live_gomoku_room(data, code):
+    # lazy sweep: join/state/actions can't resurrect a room that outlived its TTL
+    rooms = gomoku_rooms(data)
+    room = rooms.get(code)
+    if room is not None and gomoku_expired(room, code):
+        del rooms[code]
+        PRESENCE.pop(code, None)
+        save_state(data)
+        return None
+    return room
 
 
 def new_room(name):
@@ -404,7 +501,12 @@ def seat_takeable(room, pres, color, now):
     if pres.get("leftB" if color == "black" else "leftW"):
         return True
     seen = pres.get(color)
-    return bool(seen and now - seen >= TAKEOVER_STALE)
+    if seen is not None:
+        return now - seen >= TAKEOVER_STALE
+    # PRESENCE is empty after a restart: fall back to the persisted last action,
+    # but never hand a fresh room's seat away in its first minute
+    last = max(room.get("activity") or 0, room.get("created") or 0)
+    return now - last >= TAKEOVER_STALE
 
 
 def room_view(r, code, token=""):
@@ -471,9 +573,21 @@ def alloc_code(data):
     return None
 
 
-def clean_game_rooms(rooms):
+def shared_ttl(game, room):
+    # lobby / finished rooms linger so people can regroup; a live synchronous
+    # match is reclaimed quickly once everyone has gone offline.
+    if room.get("status") in ("lobby", "over", "results"):
+        return SHARED_LOBBY_TTL
+    return DUEL_PLAYING_TTL if game == "duel" else SHARED_PLAYING_TTL
+
+
+def shared_expired(game, room, code, now=None):
+    return (now or time.time()) - room_last_seen(room, code) > shared_ttl(game, room)
+
+
+def clean_game_rooms(rooms, game):
     now = time.time()
-    for code in [k for k, r in rooms.items() if now - r.get("activity", 0) > GOMOKU_TTL]:
+    for code in [k for k, r in rooms.items() if shared_expired(game, r, code, now)]:
         del rooms[code]
         PRESENCE.pop(code, None)
     while len(rooms) > GAME_CAP:
@@ -482,8 +596,76 @@ def clean_game_rooms(rooms):
         PRESENCE.pop(oldest, None)
 
 
+def live_shared_room(data, game, code):
+    rooms = game_rooms(data, game)
+    room = rooms.get(code)
+    if room is not None and shared_expired(game, room, code):
+        del rooms[code]
+        PRESENCE.pop(code, None)
+        save_state(data)
+        return None
+    return room
+
+
 def find_player(room, token):
     return next((p for p in room["players"] if p["token"] == token), None)
+
+
+def last_active_token(room, code):
+    # host handover: prefer someone still polling, then the most recently seen
+    # non-left player; never hand the room to a ghost
+    pres = PRESENCE.get(code) or {}
+    members = pres.get("members") or {}
+    now = time.time()
+    cands = [p for p in room["players"] if not p.get("left")]
+    if not cands:
+        return None
+    online = [p for p in cands if now - (members.get(p["token"]) or 0) <= PRESENCE_TTL]
+    return max(online or cands, key=lambda p: members.get(p["token"], 0))["token"]
+
+
+def is_gone(p, now=None):
+    # a player is truly gone once they left with no grace (active exit) or with
+    # an expired one (passive disconnect); inside the grace they still count
+    if not p or not p.get("left"):
+        return False
+    return (now or time.time()) >= (p.get("grace_until") or 0)
+
+
+def resume_player(p, room, now=None):
+    # a token coming back inside the grace undoes a passive leave, host included.
+    # active exits carry no grace, so they never resume
+    now = now or time.time()
+    if not p or not p.get("left") or is_gone(p, now):
+        return False
+    p.pop("left", None)
+    p.pop("left_at", None)
+    p.pop("grace_until", None)
+    if p.pop("was_host", False):
+        room["host"] = p["token"]
+    return True
+
+
+def settle_shared_room(data, game, room, code, now=None):
+    # walk-audit hook: expired passive leaves become final here. live spy/draw
+    # rows stay so vote/painter indices never shift; lobby/finished/duel rows drop
+    now = now or time.time()
+    gone = [p for p in room["players"] if is_gone(p, now)]
+    if not gone:
+        return False
+    gone_tokens = {p["token"] for p in gone}
+    changed = False
+    hard = room["status"] in ("lobby", "over", "results") or (
+        game == "duel" and room["status"] in ("armed", "playing"))
+    if hard:
+        room["players"] = [p for p in room["players"] if p["token"] not in gone_tokens]
+        changed = True
+    if room.get("host") in gone_tokens:
+        nxt = last_active_token(room, code)
+        if nxt and nxt != room["host"]:
+            room["host"] = nxt
+            changed = True
+    return changed
 
 
 def beat(pres, code, token):
@@ -574,6 +756,40 @@ def add_report(data, txt):
     del reps[:-40]
 
 
+_ANON_TAG = re.compile(r"无名氏·([0-9a-f]{4})")
+
+
+def report_fix_names(data, txt):
+    # reports bake the display name in at event time; anonymous shows as
+    # 无名氏·<pid[-4:]>. re-render those to the CURRENT name so "played
+    # anonymous, registered later" reads right. last-4 collisions stay as-is.
+    def sub(m):
+        suf = m.group(1)
+        hits = [p for p in data.get("passes", {}) if p.endswith(suf)]
+        if len(hits) != 1:
+            return m.group(0)
+        disp = pass_display(data, hits[0])
+        # only swap when the pass has a real name now (account binding counts)
+        if disp == "无名氏" or disp == "无名氏·" + suf:
+            return m.group(0)
+        return disp
+    return _ANON_TAG.sub(sub, txt)
+
+
+def board_view(data, msgs):
+    # messages/comments store the author's pass id; the display name is
+    # resolved at read time, so registering or renaming updates old entries too
+    out = []
+    for m in msgs:
+        m = dict(m)
+        m["name"] = pass_display(data, m.get("pid"))
+        cs = m.get("comments")
+        if cs:
+            m["comments"] = [dict(c, name=pass_display(data, c.get("pid"))) for c in cs]
+        out.append(m)
+    return out
+
+
 def check_ach(data, pid, rec):
     # achievements are pure functions over the stats block; new ones hit the report feed
     have = set(rec.get("ach", []))
@@ -627,7 +843,8 @@ def duel_finalize(room, data):
     now = time.time()
     if room["status"] != "armed":
         return
-    all_in = all(p["token"] in room["clicks"] for p in room["players"])
+    active = [p for p in room["players"] if not is_gone(p)]
+    all_in = bool(active) and all(p["token"] in room["clicks"] for p in active)
     if not all_in and now < room["goAt"] + 6:
         return
     entries = []
@@ -677,7 +894,8 @@ def duel_view(r, code, token):
     members = pres.get("members", {})
     st = {"code": r["code"], "status": r["status"], "round": r["round"],
           "results": r.get("results"),
-          "players": [{"name": p["name"], "here": p["token"] in members} for p in r["players"]],
+          "players": [{"name": p["name"], "here": p["token"] in members,
+                       "left": bool(p.get("left"))} for p in r["players"]],
           "serverNow": int(now * 1000),
           "goAt": int(r["goAt"] * 1000) if r["status"] == "armed" else None}
     me = find_player(r, token) if token else None
@@ -690,6 +908,11 @@ def duel_view(r, code, token):
 # ---------- spy (谁是卧底) ----------
 def spy_alive(room):
     return [p for p in room["players"] if p["alive"]]
+
+
+def spy_active(room):
+    # players who are still in the round: alive AND not explicitly left
+    return [p for p in spy_alive(room) if not p.get("left")]
 
 
 def spy_check_over(room, data):
@@ -727,13 +950,14 @@ def spy_check_over(room, data):
 
 
 def spy_advance(room, data):
-    # one funnel for "everyone described" / "everyone voted" transitions
-    alive = spy_alive(room)
-    if room["phase"] == "describe" and alive and all(p["token"] in room["desc"] for p in alive):
+    # one funnel for "everyone described" / "everyone voted" transitions;
+    # players who left mid-match must not hold the round hostage
+    active = spy_active(room)
+    if room["phase"] == "describe" and active and all(p["token"] in room["desc"] for p in active):
         room["revealed"] = True
         room["phase"] = "vote"
         room["votes"] = {}
-    if room["phase"] == "vote" and alive and all(p["token"] in room["votes"] for p in alive):
+    if room["phase"] == "vote" and active and all(p["token"] in room["votes"] for p in active):
         tally = {}
         for t in room["votes"].values():
             if t != "abstain":
@@ -769,6 +993,7 @@ def spy_view(r, code, token):
           "players": [], "desc": [], "serverNow": int(time.time() * 1000)}
     for i, p in enumerate(r["players"]):
         row = {"num": i, "name": p["name"], "alive": p["alive"], "here": p["token"] in members,
+               "left": bool(p.get("left")),
                "submitted": (p["token"] in r.get("desc", {})) if r.get("phase") == "describe" else None,
                "voted": (p["token"] in r.get("votes", {})) if r.get("phase") == "vote" else None,
                "role": p["role"] if over else None, "word": p["word"] if over else None}
@@ -789,6 +1014,17 @@ DRAW_ROUND_SECS = 90
 
 def draw_players(room):
     return room["players"]
+
+
+def draw_next_painter(room):
+    # rotate past players who left; everyone gone -> None
+    players = room["players"]
+    n = len(players)
+    for step in range(1, n + 1):
+        idx = (room["painterIdx"] + step) % n
+        if not players[idx].get("left"):
+            return idx
+    return None
 
 
 def draw_end_round(room, data, guessed):
@@ -820,14 +1056,15 @@ def draw_view(r, code, token, since):
     prune_members(pres)
     members = pres.get("members", {})
     me = find_player(r, token) if token else None
-    is_painter = bool(me and r["players"][r["painterIdx"] % len(r["players"])]["token"] == token)
+    pi = r["painterIdx"] % len(r["players"]) if r["players"] else None
+    is_painter = bool(me and pi is not None and r["players"][pi]["token"] == token)
     over_round = r["phase"] == "reveal"
     strokes = r.get("strokes", [])
     st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
           "host": token == r["host"],
           "players": [{"name": p["name"], "here": p["token"] in members,
-                       "score": p.get("score", 0)} for p in r["players"]],
-          "painterName": r["players"][r["painterIdx"] % len(r["players"])]["name"],
+                       "left": bool(p.get("left")), "score": p.get("score", 0)} for p in r["players"]],
+          "painterName": r["players"][pi]["name"] if pi is not None else "",
           "roundEndsAt": int(r["roundEndsAt"] * 1000) if r.get("roundEndsAt") and r["phase"] == "draw" else None,
           "serverNow": int(time.time() * 1000),
           "feed": r.get("feed", [])[-30:],
@@ -844,15 +1081,22 @@ def draw_view(r, code, token, since):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def version_string(self):
+        # Server header must not announce BaseHTTP/Python -- the whole gate
+        # disguise (stock 401 everywhere) depends on looking generic
+        return "nginx"
+
     def log_message(self, fmt, *args):
         pass
 
     def _gate(self):
         # True = may proceed; False = a response was already written
-        # (gate page / 403 / 303 redirect after a correct ?k=CODE)
+        # (stock 401 / 303 redirect + cookie after a correct ?k=CODE)
         if gate_cookie_ok(self.headers.get("Cookie", "")):
+            scan_count_ok()
             return True
         path, _, raw = self.path.partition("?")
+        ip = self.client_address[0]
         k = ""
         rest = []
         for p in raw.split("&"):
@@ -862,7 +1106,11 @@ class Handler(BaseHTTPRequestHandler):
                 k = unquote(p[2:])
             else:
                 rest.append(p)
+        k_try = k  # keep the guess for the log even when throttling swallows it
+        if k and gate_throttled(ip):
+            k = ""  # too many wrong tries: treat as if no code was offered at all
         if k and hmac.compare_digest(k, ACCESS_CODE):
+            gate_note_ok(ip)
             loc = path or "/"
             if rest:
                 loc += "?" + "&".join(rest)
@@ -872,11 +1120,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", loc)
             self.send_header("Content-Length", "0")
             self.end_headers()
+            scan_note(ip, self.command, self.path, 303, k=k_try,
+                      ua=self.headers.get("User-Agent", ""))
             return False
-        if path.startswith("/api/"):
-            self._json({"error": "先输入访问口令"}, 403)
-        else:
-            self._send(200, GATE_HTML, "text/html; charset=utf-8")
+        if k:
+            gate_note_fail(ip)
+        # every unauthenticated request gets the same stock 401: pages and api
+        # alike, no fingerprint, no hint that a passcode exists
+        self._send(401, DENIED_HTML, "text/html")
+        scan_note(ip, self.command, self.path, 401, k=k_try,
+                  ua=self.headers.get("User-Agent", ""))
         return False
 
     def _send(self, code, body, ctype="application/json; charset=utf-8"):
@@ -886,7 +1139,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(raw)
+        if not getattr(self, "_head_only", False):
+            self.wfile.write(raw)
 
     def _json(self, obj, code=200):
         self._send(code, json.dumps(obj, ensure_ascii=False))
@@ -900,6 +1154,14 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return full
 
+    def do_HEAD(self):
+        # HEAD must look like GET (same stock 401 etc.) minus the body: the
+        # default 501 error page would fingerprint the server as http.server
+        self._head_only = True
+        self.do_GET()
+
+    do_OPTIONS = do_HEAD  # same disguise; nobody here needs real OPTIONS
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if not self._gate():
@@ -907,11 +1169,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             with LOCK:
                 data = load_state()
-                self._json({"hidden": data["hidden"], "feed": public_feed(data)})
+                self._json({"hidden": data["hidden"], "feed": board_view(data, public_feed(data))})
             return
         if path == "/api/board":
             with LOCK:
-                self._json({"messages": load_state()["messages"]})
+                data = load_state()
+                self._json({"messages": board_view(data, data["messages"])})
             return
         if path == "/api/scores":
             with LOCK:
@@ -936,7 +1199,8 @@ class Handler(BaseHTTPRequestHandler):
             code = qs.get("room", [""])[0]
             token = qs.get("token", [""])[0]
             with LOCK:
-                room = gomoku_rooms(load_state()).get(code)
+                data = load_state()
+                room = live_gomoku_room(data, code)
                 if room is None:
                     PRESENCE.pop(code, None)
                     self._json({"error": "房间不存在，或已经过期"}, 404)
@@ -948,14 +1212,18 @@ class Handler(BaseHTTPRequestHandler):
             code, token = qs.get("room", [""])[0], qs.get("token", [""])[0]
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "duel").get(code)
+                room = live_shared_room(data, "duel", code)
                 if room is None:
                     PRESENCE.pop(code, None)
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
+                me = find_player(room, token) if token else None
+                now = time.time()
+                settled = settle_shared_room(data, "duel", room, code, now)
+                resumed = bool(me and resume_player(me, room, now))
                 before = room["status"]
                 duel_finalize(room, data)
-                if room["status"] != before:
+                if room["status"] != before or resumed or settled:
                     save_state(data)
                 self._json({"state": duel_view(room, code, token)})
             return
@@ -964,11 +1232,16 @@ class Handler(BaseHTTPRequestHandler):
             code, token = qs.get("room", [""])[0], qs.get("token", [""])[0]
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "spy").get(code)
+                room = live_shared_room(data, "spy", code)
                 if room is None:
                     PRESENCE.pop(code, None)
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
+                me = find_player(room, token) if token else None
+                now = time.time()
+                settled = settle_shared_room(data, "spy", room, code, now)
+                if settled or (me and resume_player(me, room, now)):
+                    save_state(data)
                 self._json({"state": spy_view(room, code, token)})
             return
         if path == "/api/draw/state":
@@ -980,15 +1253,21 @@ class Handler(BaseHTTPRequestHandler):
                 since = 0
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "draw").get(code)
+                room = live_shared_room(data, "draw", code)
                 if room is None:
                     PRESENCE.pop(code, None)
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
+                me = find_player(room, token) if token else None
+                now = time.time()
+                settled = settle_shared_room(data, "draw", room, code, now)
+                resumed = bool(me and resume_player(me, room, now))
                 before = room["phase"]
-                if room["status"] == "playing" and room["phase"] == "draw" and time.time() > room["roundEndsAt"]:
-                    draw_end_round(room, data, None)
-                if room["phase"] != before:
+                if room["status"] == "playing" and room["phase"] == "draw" and room["players"]:
+                    painter = room["players"][room["painterIdx"] % len(room["players"])]
+                    if is_gone(painter, now) or now > room["roundEndsAt"]:
+                        draw_end_round(room, data, None)
+                if room["phase"] != before or resumed or settled:
                     save_state(data)
                 self._json({"state": draw_view(room, code, token, since)})
             return
@@ -1021,7 +1300,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/reports":
             with LOCK:
                 data = load_state()
-                self._json({"reports": data.get("reports", [])[-12:]})
+                self._json({"reports": [{"t": r.get("t", ""),
+                                         "txt": report_fix_names(data, r.get("txt", ""))}
+                                        for r in data.get("reports", [])[-12:]]})
             return
         if path.startswith("/api/"):
             self._json({"error": "not found"}, 404)
@@ -1044,8 +1325,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "bad request"}, 400)
             return
         if not gate_cookie_ok(self.headers.get("Cookie", "")):
-            self._json({"error": "先输入访问口令"}, 403)
+            # same stock 401 as _gate: unauthenticated POSTs must be
+            # indistinguishable from any other locked path
+            self._send(401, DENIED_HTML, "text/html")
+            scan_note(self.client_address[0], "POST", path, 401,
+                      ua=self.headers.get("User-Agent", ""))
             return
+        scan_count_ok()
 
         if path == "/api/hide":
             tid = str(payload.get("id", ""))
@@ -1078,13 +1364,14 @@ class Handler(BaseHTTPRequestHandler):
                     "id": next_id("m"),
                     "text": text,
                     "card": card,
+                    "pid": pass_id(payload),
                     "comments": [],
                 })
                 if len(data["messages"]) > MAX_BOARD:
                     data["messages"] = data["messages"][-MAX_BOARD:]
                 save_state(data)
             # Home gets only chit-chat; claimed messages stay in the board.
-            self._json({"ok": True, "feed": public_feed(data)})
+            self._json({"ok": True, "feed": board_view(data, public_feed(data))})
             return
 
         if path == "/api/comment":
@@ -1102,9 +1389,10 @@ class Handler(BaseHTTPRequestHandler):
                 if target is None:
                     self._json({"error": "这条留言不见了"}, 404)
                     return
-                target["comments"].append({"id": next_id("c"), "text": text})
+                target["comments"].append({"id": next_id("c"), "text": text,
+                                           "pid": pass_id(payload)})
                 save_state(data)
-                self._json({"messages": data["messages"]})
+                self._json({"messages": board_view(data, data["messages"])})
             return
 
         if path == "/api/reaction/start":
@@ -1377,7 +1665,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
-                room = gomoku_rooms(data).get(code)
+                room = live_gomoku_room(data, code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
@@ -1420,7 +1708,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
-                room = gomoku_rooms(data).get(code)
+                room = live_gomoku_room(data, code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
@@ -1503,7 +1791,7 @@ class Handler(BaseHTTPRequestHandler):
             token = str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = gomoku_rooms(data).get(code)
+                room = live_gomoku_room(data, code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
@@ -1534,18 +1822,33 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/gomoku/leave":
-            # sent via sendBeacon on tab close, or by the exit button; seat stays
-            # claimed so a mere reload never drops anyone back to the lobby
+            # active (exit button) yields the seat at once; passive (pagehide
+            # beacon) only stamps the heartbeat, so seat_takeable keeps the seat
+            # for TAKEOVER_STALE. the stamp is persisted via activity so a restart
+            # cannot hand the seat over before the grace has run
             code = str(payload.get("room", ""))
             token = str(payload.get("token", ""))
+            mode = str(payload.get("mode", "active")).strip().lower()
+            if mode not in ("active", "passive"):
+                mode = "active"
             with LOCK:
-                room = gomoku_rooms(load_state()).get(code)
+                data = load_state()
+                room = live_gomoku_room(data, code)
                 if room is not None:
+                    now = time.time()
                     pres = PRESENCE.setdefault(code, {})
                     if token == room["black"]:
-                        pres["leftB"] = time.time()
+                        color = "black"
                     elif token == room["white"]:
-                        pres["leftW"] = time.time()
+                        color = "white"
+                    else:
+                        color = None
+                    if color and mode == "active":
+                        pres["leftB" if color == "black" else "leftW"] = now
+                    elif color:
+                        pres[color] = now
+                        room["activity"] = now
+                        save_state(data)
             self._json({"ok": True})
             return
 
@@ -1564,7 +1867,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
-                room = gomoku_rooms(data).get(code)
+                room = live_gomoku_room(data, code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
@@ -1616,7 +1919,7 @@ class Handler(BaseHTTPRequestHandler):
             want = str(payload.get("seat", ""))
             with LOCK:
                 data = load_state()
-                room = gomoku_rooms(data).get(code)
+                room = live_gomoku_room(data, code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
@@ -1663,7 +1966,7 @@ class Handler(BaseHTTPRequestHandler):
             token = str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = gomoku_rooms(data).get(code)
+                room = live_gomoku_room(data, code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
@@ -1728,7 +2031,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = load_state()
                 rooms = game_rooms(data, "duel")
-                clean_game_rooms(rooms)
+                clean_game_rooms(rooms, "duel")
                 code = alloc_code(data)
                 if not code:
                     self._json({"error": "房间号抽不出来了，再试一次"}, 400)
@@ -1753,14 +2056,25 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "duel").get(code)
+                room = live_shared_room(data, "duel", code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
                 me = find_player(room, tok) if tok else None
                 if me:
-                    self._json({"room": code, "token": tok, "state": duel_view(room, code, tok)})
-                    return
+                    now = time.time()
+                    if not is_gone(me, now):
+                        if resume_player(me, room, now):
+                            room["activity"] = now
+                            save_state(data)
+                        self._json({"room": code, "token": tok, "state": duel_view(room, code, tok)})
+                        return
+                    if room["status"] == "lobby":
+                        room["players"] = [p for p in room["players"] if p is not me]
+                        save_state(data)
+                    else:
+                        self._json({"spectator": True, "room": code, "state": duel_view(room, code, None)})
+                        return
                 if room["status"] != "lobby":
                     self._json({"spectator": True, "room": code, "state": duel_view(room, code, None)})
                     return
@@ -1780,14 +2094,24 @@ class Handler(BaseHTTPRequestHandler):
             code, token = str(payload.get("room", "")), str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "duel").get(code)
+                room = live_shared_room(data, "duel", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在座位上"}, 404)
                     return
+                if is_gone(me):
+                    self._json({"error": "你已经离开这局了"}, 403)
+                    return
                 if room["status"] == "armed":
                     self._json({"error": "这轮已经在跑了"}, 400)
                     return
+                # a new round is the safe point to drop players who left
+                room["players"] = [p for p in room["players"] if not is_gone(p)]
+                if not room["players"]:
+                    self._json({"error": "房间里没人了"}, 400)
+                    return
+                if room["host"] not in [p["token"] for p in room["players"]]:
+                    room["host"] = room["players"][0]["token"]
                 room["round"] += 1
                 room["status"] = "armed"
                 room["goAt"] = time.time() + random.uniform(1.5, 4.0)
@@ -1802,10 +2126,13 @@ class Handler(BaseHTTPRequestHandler):
             rnd = payload.get("round")
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "duel").get(code)
+                room = live_shared_room(data, "duel", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在座位上"}, 404)
+                    return
+                if is_gone(me):
+                    self._json({"error": "你已经离开这局了"}, 403)
                     return
                 if room["status"] != "armed" or rnd != room["round"]:
                     self._json({"error": "这一轮已经结束了"}, 400)
@@ -1828,7 +2155,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = load_state()
                 rooms = game_rooms(data, "spy")
-                clean_game_rooms(rooms)
+                clean_game_rooms(rooms, "spy")
                 code = alloc_code(data)
                 if not code:
                     self._json({"error": "房间号抽不出来了，再试一次"}, 400)
@@ -1855,14 +2182,25 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "spy").get(code)
+                room = live_shared_room(data, "spy", code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
                 me = find_player(room, tok) if tok else None
                 if me:
-                    self._json({"room": code, "token": tok, "state": spy_view(room, code, tok)})
-                    return
+                    now = time.time()
+                    if not is_gone(me, now):
+                        if resume_player(me, room, now):
+                            room["activity"] = now
+                            save_state(data)
+                        self._json({"room": code, "token": tok, "state": spy_view(room, code, tok)})
+                        return
+                    if room["status"] == "lobby":
+                        room["players"] = [p for p in room["players"] if p is not me]
+                        save_state(data)
+                    else:
+                        self._json({"spectator": True, "room": code, "state": spy_view(room, code, None)})
+                        return
                 if room["status"] != "lobby" or len(room["players"]) >= 8:
                     self._json({"spectator": True, "room": code, "state": spy_view(room, code, None)})
                     return
@@ -1880,14 +2218,24 @@ class Handler(BaseHTTPRequestHandler):
             code, token = str(payload.get("room", "")), str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "spy").get(code)
+                room = live_shared_room(data, "spy", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在座位上"}, 404)
                     return
+                if is_gone(me):
+                    self._json({"error": "你已经离开这局了"}, 403)
+                    return
                 if token != room["host"]:
                     self._json({"error": "等房主发牌"}, 403)
                     return
+                # a fresh deal drops players who left the previous match
+                room["players"] = [p for p in room["players"] if not is_gone(p)]
+                if not room["players"]:
+                    self._json({"error": "房间里没人了"}, 400)
+                    return
+                if room["host"] not in [p["token"] for p in room["players"]]:
+                    room["host"] = room["players"][0]["token"]
                 # start = deal from the lobby; again = re-deal only after a finished
                 # game -- without this guard a stale tab re-deals mid-game
                 if path == "/api/spy/start" and room["status"] != "lobby":
@@ -1928,10 +2276,13 @@ class Handler(BaseHTTPRequestHandler):
             code, token = str(payload.get("room", "")), str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "spy").get(code)
+                room = live_shared_room(data, "spy", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在局里"}, 404)
+                    return
+                if is_gone(me):
+                    self._json({"error": "你已经离开这局了"}, 403)
                     return
                 if room["status"] != "playing" or room["phase"] != "describe":
                     self._json({"error": "现在不是描述环节"}, 400)
@@ -1953,10 +2304,13 @@ class Handler(BaseHTTPRequestHandler):
             code, token = str(payload.get("room", "")), str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "spy").get(code)
+                room = live_shared_room(data, "spy", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在局里"}, 404)
+                    return
+                if is_gone(me):
+                    self._json({"error": "你已经离开这局了"}, 403)
                     return
                 if room["status"] != "playing" or room["phase"] != "vote":
                     self._json({"error": "现在不是投票环节"}, 400)
@@ -1986,10 +2340,13 @@ class Handler(BaseHTTPRequestHandler):
             target = payload.get("target")
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "spy").get(code)
+                room = live_shared_room(data, "spy", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在局里"}, 404)
+                    return
+                if is_gone(me):
+                    self._json({"error": "你已经离开这局了"}, 403)
                     return
                 if token != room["host"]:
                     self._json({"error": "只有房主能跳过"}, 403)
@@ -2019,7 +2376,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = load_state()
                 rooms = game_rooms(data, "draw")
-                clean_game_rooms(rooms)
+                clean_game_rooms(rooms, "draw")
                 code = alloc_code(data)
                 if not code:
                     self._json({"error": "房间号抽不出来了，再试一次"}, 400)
@@ -2046,14 +2403,25 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "draw").get(code)
+                room = live_shared_room(data, "draw", code)
                 if room is None:
                     self._json({"error": "房间不存在，或已经过期"}, 404)
                     return
                 me = find_player(room, tok) if tok else None
                 if me:
-                    self._json({"room": code, "token": tok, "state": draw_view(room, code, tok, 0)})
-                    return
+                    now = time.time()
+                    if not is_gone(me, now):
+                        if resume_player(me, room, now):
+                            room["activity"] = now
+                            save_state(data)
+                        self._json({"room": code, "token": tok, "state": draw_view(room, code, tok, 0)})
+                        return
+                    if room["status"] == "lobby":
+                        room["players"] = [p for p in room["players"] if p is not me]
+                        save_state(data)
+                    else:
+                        self._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0)})
+                        return
                 if room["status"] != "lobby" or len(room["players"]) >= 8:
                     self._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0)})
                     return
@@ -2070,7 +2438,7 @@ class Handler(BaseHTTPRequestHandler):
             code, token = str(payload.get("room", "")), str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "draw").get(code)
+                room = live_shared_room(data, "draw", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在座位上"}, 404)
@@ -2095,9 +2463,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not words:
                     self._json({"error": "词库空了，往 data/draw_words.json 加几个词"}, 400)
                     return
+                idx = draw_next_painter(room)
+                if idx is None:
+                    self._json({"error": "房间里没人了"}, 400)
+                    return
                 room["round"] += 1
-                room["painterIdx"] += 1
-                painter = room["players"][room["painterIdx"] % len(room["players"])]
+                room["painterIdx"] = idx
+                painter = room["players"][idx]
                 room["phase"] = "draw"
                 room["word"] = random.choice(words)
                 room["strokes"] = []
@@ -2115,7 +2487,7 @@ class Handler(BaseHTTPRequestHandler):
             code, token = str(payload.get("room", "")), str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "draw").get(code)
+                room = live_shared_room(data, "draw", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在座位上"}, 404)
@@ -2162,7 +2534,7 @@ class Handler(BaseHTTPRequestHandler):
             code, token = str(payload.get("room", "")), str(payload.get("token", ""))
             with LOCK:
                 data = load_state()
-                room = game_rooms(data, "draw").get(code)
+                room = live_shared_room(data, "draw", code)
                 me = find_player(room, token) if room else None
                 if room is None or me is None:
                     self._json({"error": "房间不存在，或你不在座位上"}, 404)
@@ -2197,28 +2569,54 @@ class Handler(BaseHTTPRequestHandler):
 
         # ---------- shared: leave a spy/draw/duel room ----------
         if path == "/api/room/leave":
-            # these games have no seat handover, and mid-game removal would shift
-            # vote/painter indices -- so only truly remove players while it is safe
+            # "active" (exit button / go spectate) is final and instant; "passive"
+            # (pagehide beacon, network loss) buys PASSIVE_GRACE so a returning tab
+            # gets its seat and host back. default active keeps old buttons as-is.
+            # lobby/finished rows drop outright; a live spy/draw row stays (vote/
+            # painter indices must not shift) and is marked left; duel live rows
+            # drop too, since results are token/name based.
             game = str(payload.get("game", ""))
             code = str(payload.get("room", ""))
             token = str(payload.get("token", ""))
+            mode = str(payload.get("mode", "active")).strip().lower()
+            if mode not in ("active", "passive"):
+                mode = "active"
+            result = {"ok": True, "removed": False, "left": False}
             if game in ("spy", "draw", "duel"):
                 with LOCK:
                     data = load_state()
                     room = game_rooms(data, game).get(code)
-                    if room is not None and find_player(room, token):
-                        removable = (room["status"] == "lobby"
-                                     or (game == "duel" and room["status"] == "results"))
-                        if removable:
+                    me = find_player(room, token) if room else None
+                    if room is not None and me is not None:
+                        now = time.time()
+                        finished = room["status"] in ("lobby", "over", "results")
+                        hard = finished or (game == "duel" and room["status"] in ("armed", "playing"))
+                        if hard and mode == "active":
                             room["players"] = [p for p in room["players"] if p["token"] != token]
-                            if room["host"] == token:
-                                if room["players"]:
-                                    room["host"] = room["players"][0]["token"]
-                                else:
-                                    del game_rooms(data, game)[code]
-                                    PRESENCE.pop(code, None)
-                            save_state(data)
-            self._json({"ok": True})
+                            result["removed"] = True
+                        else:
+                            me["left"] = True
+                            me["left_at"] = now
+                            result["left"] = True
+                            if mode == "passive":
+                                me["grace_until"] = now + PASSIVE_GRACE
+                                me["was_host"] = room["host"] == token
+                            else:
+                                me.pop("grace_until", None)
+                                me.pop("was_host", None)
+                        # host handover is part of the "final" side only; a passive
+                        # leave keeps the host seat reserved until the grace runs out
+                        if room["host"] == token and mode == "active":
+                            nxt = last_active_token(room, code)
+                            if nxt:
+                                room["host"] = nxt
+                        if result["removed"] and not room["players"]:
+                            del game_rooms(data, game)[code]
+                            PRESENCE.pop(code, None)
+                        else:
+                            room["activity"] = now
+                        save_state(data)
+            self._json(result)
             return
 
         self._json({"error": "not found"}, 404)

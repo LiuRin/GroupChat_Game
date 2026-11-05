@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0B0F17">
 <link rel="icon" href="data:,">
-<title>测测你是群里的哪种人 · 30 天装置</title>
+<title>上班之后记得来聊天 · 群友小站</title>
 <style>
 :root{
   --bg:#0B0F17; --bg2:#0F1520; --surface:#141C28; --surface2:#1A2432;
@@ -206,6 +206,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .msg-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:17px 19px;margin-bottom:11px}
 .msg-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .msg-no{font-family:var(--mono);font-size:10.5px;color:var(--hint);letter-spacing:.08em}
+.msg-by{font-size:11px;color:var(--hint);margin-left:auto}
 .mtag{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:4px;
   color:var(--tag,var(--amber));border:1px solid currentColor;background:transparent;cursor:pointer;opacity:.9}
 .mtag:hover{background:rgba(255,255,255,.07);opacity:1}
@@ -386,11 +387,11 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 <header>
   <button class="brand" data-go="home">
     <span class="brand-mark">30 D</span>
-    <span class="brand-name">群内小测 · 限时装置</span>
+    <span class="brand-name">上班之后记得来聊天</span>
   </button>
   <div class="hdr-right">
     <span class="live"><i></i> ONLINE</span>
-    <button class="days auth-chip" id="authChip" hidden>游客 · 登记</button>
+    <button class="days auth-chip" id="authChip" hidden>游客 · 登录</button>
     <span class="days" id="ptsPill" hidden>积分 <b id="ptsVal" class="mono">0</b></span>
     <span class="days">D - <b id="daysLeft" class="mono">30</b></span>
   </div>
@@ -406,10 +407,10 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
       </div>
       <button id="dawnToggle" class="dawn-toggle" type="button">暂停画面</button>
       <div class="hero-inner">
-        <div class="eyebrow"><i></i> 30 days only · anonymous</div>
-        <h1>测测你是<br><em>群里的哪种人</em></h1>
-        <p class="lede">十四道题，一张特征卡。系统不写名字，认人交给你们自己。</p>
-        <div class="hero-meta"><span>14 QUESTIONS</span><span>1 CARD</span><span>NO NAMES</span><span>30 DAYS</span></div>
+        <div class="eyebrow"><i></i> 30 days only · members only</div>
+        <h1>上班之后，<br><em>记得来玩</em></h1>
+        <p class="lede">小测、五子棋、卧底、画猜、手速、表情包——群里玩过的，都搬来了。</p>
+        <div class="hero-meta"><span>8 MODULES</span><span>14 QUESTIONS</span><span>38 STICKERS</span><span>NO REAL NAMES</span><span>30 DAYS</span></div>
       </div>
     </div>
 
@@ -479,7 +480,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">03 / gacha</span></div>
     <div class="panel">
       <div class="section-title">表情包抽卡</div>
-      <p class="section-sub">群里常用的 38 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着匿名通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
+      <p class="section-sub">群里常用的 38 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
       <div class="gacha-actions">
         <button class="btn primary big" id="draw1">抽一张 · 20 分 →</button>
         <button class="btn big" id="draw10">十连 · 180 分 · 保底 SR</button>
@@ -540,7 +541,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 </main>
 
 <footer class="foot">
-  <div>纯匿名 · 无账号 · 不落盘任何身份信息 · 口令进站（一个 30 天的访问 cookie）<br>站点不写任何人的名字 · 本站剩余约 <b id="daysLeft2">30</b> 天，到期关站</div>
+  <div>不用注册也能玩 · 登录后积分图鉴跨设备 · 小测结果不点真名<br>榜单和房间只显示你自己起的名字 · 口令进站 · 本站剩余约 <b id="daysLeft2">30</b> 天，到期关站</div>
   <div>背景字符画 <a href="https://ascii.rest/alpine-dawn/" target="_blank" rel="noopener">alpine dawn</a><br>
     by <a href="https://github.com/bas3line" target="_blank" rel="noopener">@bas3line</a> · MIT · 本地托管，零外部请求</div>
 </footer>
@@ -661,7 +662,7 @@ function renderClaimChip(){
   el.innerHTML = claimCard
     ? '<span class="chip">认领：'+esc(claimCard.name)+'<button type="button" id="claimClear">×</button></span>' : '';
   $('composerText').placeholder = claimCard
-    ? '关于「'+claimCard.name+'」，你想说点什么？' : '写点什么，不用留名字';
+    ? '关于「'+claimCard.name+'」，你想说点什么？（名字自动带上）' : '写点什么，名字自动带上';
   var c=$('claimClear');
   if(c) c.onclick=function(){ claimCard=null; renderClaimChip(); };
 }
@@ -675,7 +676,7 @@ $('composerSend').onclick=function(){
   if(!text){ setStatus('composerStatus','写点什么再发。','err'); return; }
   var btn=this; btn.disabled=true;
   fetch('/api/message',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({text:text,card:claimCard?claimCard.id:null})})
+    body:JSON.stringify({text:text,card:claimCard?claimCard.id:null,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       btn.disabled=false;
@@ -696,6 +697,7 @@ function renderFeed(){
     var n=(m.comments||[]).length;
     return '<div class="feed-item"><span class="msg-no">#'+pad(FEED.length-i,3)+'</span>'
       +'<span class="feed-text">'+esc(m.text)+'</span>'
+      +'<span class="msg-by">'+esc(m.name||'无名氏')+'</span>'
       +'<button class="linkbtn" data-open-reply="'+esc(m.id)+'">回复 ('+n+')</button></div>';
   }).join('');
 }
@@ -703,8 +705,8 @@ function renderFeed(){
 /* ---------- quiz ---------- */
 function quizHome(){
   $('quizMain').innerHTML='<div class="section-title">十四道题，凭本能选</div>'
-    +'<p class="section-sub">全是群里真发生过的事。凭第一反应选，测完出一张「群友特征卡」——只描述特征，不写名字。</p>'
-    +'<div class="rules"><span>不登录</span><span>不记名字</span><span>不留身份信息</span><span>可以重测</span></div>'
+    +'<p class="section-sub">全是群里真发生过的事。凭第一反应选，测完出一张「群友特征卡」——只描述特征，不点真名；想跨设备带着战绩就登录，不登录也能测。</p>'
+    +'<div class="rules"><span>不登录也能测</span><span>不点真名</span><span>结果存在通行证</span><span>可以重测</span></div>'
     +'<button class="btn primary big" id="quizStart">开始 →</button>';
   $('quizStart').onclick=function(){
     idx=0; results={}; quizAnswers=[]; TYPES.forEach(function(t){ scores[t.id]=0; });
@@ -745,7 +747,7 @@ function grade(lane){
 function renderCard(t,lane){
   var hidden=HIDDEN.indexOf(t.id)>=0;
   return '<div class="result-card" style="--accent:'+t.color+'">'
-    +'<div class="rc-label">群友特征卡 · 只描述特征，不写名字</div>'
+    +'<div class="rc-label">群友特征卡 · 只描述特征，不点真名</div>'
     +'<div class="rc-head"><span class="rc-dot"></span><span class="rc-name">'+esc(t.name)+'</span></div>'
     +'<div class="rc-sub">'+esc(t.subtitle)+'</div>'
     +'<div class="rc-label">群里才看得懂</div>'
@@ -766,7 +768,7 @@ function renderResult(){
     +'<button class="btn" id="copyResult">复制结果文案</button>'
     +'<button class="btn" id="triviaGo">彩蛋：群史认证 · 八题 →</button></div>'
     +'<div id="triviaMount"></div>'
-    +'<div class="q-foot">卡只描述特征，不写名字。「收起」只作用于这一张，不需要说明理由。</div>';
+    +'<div class="q-foot">卡只描述特征，不点真名。「收起」只作用于这一张，不需要说明理由。</div>';
   $('again').onclick=quizHome;
   if(PASS&&quizAnswers.length===QS.length){
     fetch('/api/quiz/done',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -781,7 +783,7 @@ function renderResult(){
       }).catch(function(){});
   }
   $('copyResult').onclick=function(){
-    var txt='【群内小测】'+a.name+'\n'+a.flair+'\n30 天限定 · 匿名 · 不写名字';
+    var txt='【群内小测】'+a.name+'\n'+a.flair+'\n30 天限定 · 不点真名';
     var btn=this;
     if(navigator.clipboard&&navigator.clipboard.writeText){
       navigator.clipboard.writeText(txt).then(function(){ btn.textContent='已复制 ✓'; },function(){ btn.textContent='复制失败，截图吧'; });
@@ -864,17 +866,18 @@ function msgCardHtml(m){
   var tag=t?'<button class="mtag" data-type="'+t.id+'" style="--tag:'+t.color+'">'+esc(t.name)+' ?</button>':'';
   var cs=m.comments||[], open=!!openReplies[m.id];
   var replies=open?'<div class="replies">'
-    +(cs.length?cs.map(function(c,j){ return '<div class="reply"><span class="reply-no">'+pad(j+1,2)+'</span><span>'+esc(c.text)+'</span></div>'; }).join(''):'<div class="hint">还没有回复</div>')
-    +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，也不用留名字"><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
+    +(cs.length?cs.map(function(c,j){ return '<div class="reply"><span class="reply-no">'+pad(j+1,2)+'</span><span>'+esc(c.text)+'</span><span class="msg-by">'+esc(c.name||'无名氏')+'</span></div>'; }).join(''):'<div class="hint">还没有回复</div>')
+    +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，名字自动带上"><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
     +'<div class="reply-err" id="re-'+esc(m.id)+'"></div></div>':'';
-  return '<div class="msg-card"><div class="msg-top"><span class="msg-no">#'+pad(num,3)+'</span>'+tag+'</div>'
+  return '<div class="msg-card"><div class="msg-top"><span class="msg-no">#'+pad(num,3)+'</span>'+tag+'<span class="msg-by">'+esc(m.name||'无名氏')+'</span></div>'
     +'<div class="msg-text">'+esc(m.text)+'</div>'
     +'<div class="msg-actions"><button class="linkbtn" data-reply="'+esc(m.id)+'">'+(open?'收起回复':'回复 ('+cs.length+')')+'</button></div>'
     +replies+'</div>';
 }
 function renderBoard(){
-  var claimed=MESSAGES.filter(function(m){ return m.card; });
-  var casual=MESSAGES.filter(function(m){ return !m.card; });
+  // 未知卡 id 的留言降级进闲聊区，绝不让认领墙整墙崩掉（历史脏数据防御）
+  var claimed=MESSAGES.filter(function(m){ return m.card && byId(m.card); });
+  var casual=MESSAGES.filter(function(m){ return !claimed.includes(m); });
   var groups={};
   claimed.forEach(function(m){ (groups[m.card]=groups[m.card]||[]).push(m); });
   var order=Object.keys(groups).sort(function(a,b){
@@ -898,7 +901,7 @@ function submitReply(id){
   var input=$('ri-'+id), err=$('re-'+id), text=input?input.value.trim():'';
   if(err) err.textContent='';
   if(!text){ if(err) err.textContent='写点什么再发。'; return; }
-  fetch('/api/comment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,text:text})})
+  fetch('/api/comment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ if(err) err.textContent=res.d.error||'发送失败'; return; }
@@ -1090,13 +1093,13 @@ function gJoin(){
     if(d.spectator) gStatus('座位满了，你现在是观战位，可以发言和接盘');
   });
 }
-function gBeaconLeave(){
+function gBeaconLeave(mode){
   if(G.room&&G.token&&navigator.sendBeacon){
     navigator.sendBeacon('/api/gomoku/leave',
-      new Blob([JSON.stringify({room:G.room,token:G.token})],{type:'application/json'}));
+      new Blob([JSON.stringify({room:G.room,token:G.token,mode:mode||'passive'})],{type:'application/json'}));
   }
 }
-function gExit(){ gBeaconLeave(); gClearSession(); renderGomoku(); }
+function gExit(){ gBeaconLeave('active'); gClearSession(); renderGomoku(); }
 function gRematch(){
   gPost('/api/gomoku/rematch',{room:G.room,token:G.token},function(err,d){
     if(err){ gStatus(err,true); return; }
@@ -1328,7 +1331,7 @@ function gFetchState(quiet){
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
-  window.addEventListener('pagehide',gBeaconLeave);
+  window.addEventListener('pagehide',function(){ gBeaconLeave('passive'); });
   window.addEventListener('resize',function(){
     if(view==='gomoku'&&G.view) gSetupCanvas();
   });
@@ -1989,7 +1992,7 @@ function renderProfile(){
     var st=d.st||{};
     var luckTxt=(d.luck&&d.luck.n>=10)?('欧气指数 '+d.luck.index+'（'+d.luck.n+' 抽 '+d.luck.ssr+' SSR）'):'抽满 10 次解锁非欧鉴定';
     var unlocked=d.ach.filter(function(a){ return a.unlocked; }).length;
-    p.innerHTML='<div class="rc-label">个人战绩 / 匿名通行证</div>'
+    p.innerHTML='<div class="rc-label">个人战绩 / 通行证</div>'
       +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
       +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
       +'<div class="rchips" style="margin:12px 0 16px">'
@@ -2082,12 +2085,20 @@ function renderFoot(){
   var left=Math.max(0,30-Math.floor((Date.now()-start.getTime())/86400000));
   $('daysLeft').textContent=left; $('daysLeft2').textContent=left;
 }
+function gjson(r){
+  // gate-aware json: 进站 cookie 丢了（换浏览器/清 cookie）时，用记住的口令自动重新进站
+  if(r.status===401 && KINV){
+    location.replace(location.pathname+'?k='+encodeURIComponent(KINV));
+    throw new Error('gate');
+  }
+  return r.json();
+}
 Promise.all([
-  fetch('data/questions.json').then(function(r){ return r.json(); }),
-  fetch('data/personalities.json').then(function(r){ return r.json(); }),
-  fetch('/api/state').then(function(r){ return r.json(); }),
-  fetch('/api/stickers').then(function(r){ return r.json(); }),
-  fetch('data/trivia.json').then(function(r){ return r.json(); }).catch(function(){ return []; })
+  fetch('data/questions.json').then(gjson),
+  fetch('data/personalities.json').then(gjson),
+  fetch('/api/state').then(gjson),
+  fetch('/api/stickers').then(gjson),
+  fetch('data/trivia.json').then(gjson).catch(function(){ return []; })
 ]).then(function(res){
   QS=res[0]; TYPES=res[1]; FEED=res[2].feed||[]; HIDDEN=res[2].hidden||[]; STICKERS=res[3]; TRIVIA=res[4]||[];
   TYPES.forEach(function(t){ scores[t.id]=0; });
@@ -2123,7 +2134,7 @@ function ptsSet(v){
 function authChip(){
   var el=$('authChip'); if(!el) return;
   el.hidden=false;
-  el.textContent=(PASS&&PASS.authed)?PASS.name:'游客 · 登记';
+  el.textContent=(PASS&&PASS.authed)?PASS.name:'游客 · 登录';
 }
 $('authChip').onclick=openPassModal;
 function passSave(){ try{ localStorage.setItem('gq-pass',JSON.stringify(PASS)); }catch(e){} }
@@ -2131,7 +2142,7 @@ function openPassModal(){
   var m=$('typeModal');
   if(PASS&&PASS.authed){
     m.innerHTML='<div class="tm-card"><button class="tm-close" id="pmClose">×</button>'
-      +'<div class="rc-label">通行证 / 已登记</div>'
+      +'<div class="rc-label">通行证 / 已登录</div>'
       +'<div class="tm-title"><span class="rc-dot"></span>'+esc(PASS.name||'')+'</div>'
       +'<div class="tm-sub">ID：'+esc(PASS.uid||'')+' · 积分 '+PTS+' · 图鉴 '+Object.keys(owned).length+' / '+STICKERS.length+' 张</div>'
       +'<div class="tm-foot">同一 ID 在别的浏览器登录，积分和图鉴都会跟过去。</div>'
@@ -2146,9 +2157,9 @@ function openPassModal(){
     return;
   }
   m.innerHTML='<div class="tm-card"><button class="tm-close" id="pmClose">×</button>'
-    +'<div class="rc-label">通行证 / 登记</div>'
+    +'<div class="rc-label">通行证 / 登录</div>'
     +'<div class="tm-title">登录或注册</div>'
-    +'<div class="tm-sub">不登记也能玩，积分锁在这台浏览器上；登记后跨浏览器跟着你。现有积分和图鉴会自动绑进账号，一点不丢。</div>'
+    +'<div class="tm-sub">不登录也能玩，积分锁在这台浏览器上；登录后跨浏览器跟着你。现有积分和图鉴会自动绑进账号，一点不丢。</div>'
       +'<div class="pm-form">'
       +'<input id="pmId" maxlength="16" placeholder="ID（英文/数字/下划线，3-16 位）" autocomplete="username">'
       +'<input id="pmPw" type="password" maxlength="64" placeholder="密码（至少 6 位）" autocomplete="current-password">'
@@ -2187,6 +2198,17 @@ function openPassModal(){
       .catch(function(){ setStatus('pmStatus','连不上了，稍后再试','err'); });
   };
 }
+
+function roomBeaconLeave(game,room,token){
+  if(!room||!token||!navigator.sendBeacon) return;
+  navigator.sendBeacon('/api/room/leave',
+    new Blob([JSON.stringify({game:game,room:room,token:token,mode:'passive'})],{type:'application/json'}));
+}
+window.addEventListener('pagehide',function(){
+  roomBeaconLeave('spy',SPY.room,SPY.token);
+  roomBeaconLeave('duel',DUL.room,DUL.token);
+  roomBeaconLeave('draw',DRW.room,DRW.token);
+});
 </script>
 </body>
 </html>
