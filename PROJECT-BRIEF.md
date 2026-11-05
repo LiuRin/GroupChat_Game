@@ -21,6 +21,7 @@
 | 运行时状态 | `state.json`（不进 git，含密码哈希与座位 token） |
 | 题库 / 词库 | `data/*.json` |
 | 文档 | `docs/`，入口 `docs/INDEX.md`，规矩 `docs/RULES.md` |
+| 问题 / 需求跟踪 | `docs/ISSUES.md`（2026-11-05 23:36 建，唯一权威待办池；ROADMAP「已知遗留」已并入） |
 | 原始资料 | `资料/`（125MB，不进 git）：聊天记录导出、38 张原始表情包、13 张截图 |
 
 启动：`python app.py`（默认 `127.0.0.1:8787`）；进站口令 `?k=<ACCESS_CODE>`，当前 `<OLD_ACCESS_CODE>`（**部署前必须换**）。
