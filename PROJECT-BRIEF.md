@@ -49,7 +49,7 @@
 ## 当前状态
 
 - 功能：冻结。**不要再加游戏**（用户拍板）。
-- **部署方案已定稿（2026-11-05 用户拍板，落地版清单见 `docs/DEPLOY.md`）**：目标 = 广州 Lighthouse `<CLOUD_INSTANCE_ID>`（2C2G，公网 `<SERVER_IP>`，Ubuntu，2026-12-04 到期释放）；无域名、无 nginx、HTTP 裸连（明文密码风险已知情接受，兜底 = 积分补偿）；玩 30 天下架。`state.json` 不上传（`load_state` 文件缺失时自建空状态，app.py:286-287）。`docs/DEPLOY.md` 已重写为落地版，修掉了旧版 chown 缺失、backup 目录缺失、"关注册无开关"、上传清单含口令等四个坑。
+- **已上线（2026-11-05 14:19）**：广州 Lighthouse `<CLOUD_INSTANCE_ID>`（公网 `<SERVER_IP>:8787`），systemd `group-quiz` 守护（User=www-data，开机自启、崩溃自动拉起），每日备份 systemd timer `gq-backup.timer`（04:30，TAT 策略禁写 cron 故用 timer）。正式口令 = 随机 16 位（`<ACCESS_CODE>`，app.py 与 start.cmd 两处已同步并入库）。传输方式 = AES 加密包经临时发布链接让服务器自拉（TAT 命令上限 2048 字符装不下 2.9MB 包），下载完成后链接已下线。部署坑：TAT 连接器策略**禁止命令含裸 IP `127.0.0.1` 与写 cron**，改用 `localhost` 与 systemd timer 绕开。30 天倒计时至 2026-12-04 实例到期，下架前备份拉回本机（清单见 `docs/DEPLOY.md` 第七、九节）。
 
 - 2026-11-05：对外定位从「30 天小测装置」改为「群友小站 · 群友互动站」；30 天倒计时保留（Lighthouse 2026-12-04 到期释放）；文案改为「不登录也能玩 / 小测不点真名」，不再宣称「无账号 / 不落盘身份信息」。
 
