@@ -777,9 +777,10 @@ function renderFeed(){
   if(!FEED.length){ box.innerHTML=head+'<div class="feed-empty">还没有人闲聊，来写第一句吧。</div>'; return; }
   box.innerHTML=head+FEED.slice().reverse().map(function(m,i){
     var n=(m.comments||[]).length;
+    // 表情图要放进 feed-text 里：它在外面时会被 flex:1 的文本框挤到整行最右边
     var fimg=(m.sticker&&STK[m.sticker])?'<img class="msg-stk sm" src="'+STK[m.sticker].file+'" alt="表情">':'';
     return '<div class="feed-item"><span class="msg-no">#'+pad(FEED.length-i,3)+'</span>'
-      +'<span class="feed-text">'+esc(m.text)+'</span>'+fimg
+      +'<span class="feed-text">'+esc(m.text)+fimg+'</span>'
       +nameHtml(m)
       +'<button class="linkbtn" data-open-reply="'+esc(m.id)+'">回复 ('+n+')</button></div>';
   }).join('');
@@ -992,11 +993,11 @@ function renderBoard(){
       return '<div class="board-group"><div class="group-head">'
         +'<button class="mtag" data-type="'+cid+'" style="--tag:'+t.color+'">'+esc(t.name)+' ?</button>'
         +'<span class="hint">'+groups[cid].length+' 条</span></div>'
-        +groups[cid].map(msgCardHtml).join('')+'</div>';
+        +groups[cid].slice().reverse().map(msgCardHtml).join('')+'</div>';  // 新留言在上面
     }).join(''):'<div class="empty">还没有人认领任何角色。</div>')+'</div>';
   html+='<div class="board-section"><div class="section-title">随便聊聊</div>'
     +'<span class="hint">没认领角色的留言 · 首页也能看到这些</span>'
-    +(casual.length?casual.map(msgCardHtml).join(''):'<div class="empty">还没有闲聊。</div>')+'</div>';
+    +(casual.length?casual.slice().reverse().map(msgCardHtml).join(''):'<div class="empty">还没有闲聊。</div>')+'</div>';
   $('boardList').innerHTML=html;
 }
 function submitReply(id){
@@ -2280,10 +2281,10 @@ Promise.all([
   fetch('data/trivia.json').then(gjson).catch(function(){ return []; })
 ]).then(function(res){
   QS=res[0]; TYPES=res[1]; FEED=res[2].feed||[]; HIDDEN=res[2].hidden||[]; STICKERS=res[3]; TRIVIA=res[4]||[];
+  STICKERS.forEach(function(s){ STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
   TYPES.forEach(function(t){ scores[t.id]=0; });
   loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); showView(G.urlCode?'gomoku':'home');
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
-  STICKERS.forEach(function(s){ STK[s.id]=s; });
   passBoot();
   fetchReports();
 }).catch(function(e){
@@ -2304,7 +2305,7 @@ function passBoot(){
       authChip();
       if(view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
     })
-    .catch(function(){});
+    .catch(function(){ if(!PASS) PASS={id:null,sig:null,name:null,uid:null,authed:false}; authChip(); });  // boot 挂了也要把顶栏按钮亮出来
 }
 function gAutoJoin(code){
   gLoadSession();
