@@ -144,11 +144,16 @@ def start_server():
 
 
 def access_code():
-    src = open(os.path.join(ROOT, "app.py"), encoding="utf-8").read()
-    m = re.search(r'ACCESS_CODE\s*=\s*"([^"]+)"', src)
-    if not m:
-        raise RuntimeError("app.py 里找不到 ACCESS_CODE")
-    return m.group(1)
+    # ACCESS_CODE 在 gq/auth.py（P0 重构后），兜底再翻 app.py 兼容旧结构
+    for rel in ("gq/auth.py", "app.py"):
+        path = os.path.join(ROOT, rel)
+        if not os.path.exists(path):
+            continue
+        src = open(path, encoding="utf-8").read()
+        m = re.search(r'ACCESS_CODE\s*=\s*"([^"]+)"', src)
+        if m:
+            return m.group(1)
+    raise RuntimeError("gq/auth.py 和 app.py 里都找不到 ACCESS_CODE")
 
 
 def run_suite():
