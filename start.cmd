@@ -26,7 +26,7 @@ if not defined HOST set "HOST=127.0.0.1"
 if not defined PORT set "PORT=8787"
 
 REM Keep this in sync with ACCESS_CODE in app.py.
-set "ACCESS_CODE=shangban-2026"
+set "ACCESS_CODE=gq-59782950608fc70f"
 
 if "%HOST%"=="0.0.0.0" (set "OPEN_HOST=127.0.0.1") else (set "OPEN_HOST=%HOST%")
 
