@@ -455,6 +455,246 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .solo-result{text-align:center;margin:18px 0}
 .solo-result b{font-family:var(--mono);font-size:34px;color:var(--amber)}
 @media (max-width:520px){ .seq-pads{grid-template-columns:repeat(3,60px)} .seq-pad{height:60px} }
+/* ---- UI refresh 2026-11-05 · 手机/PC 同一套断点，保留原有类名与 id ---- */
+:root{--shell:760px;--side:380px;--cols:2;--hint:#7E93AA;--control:#5A6E85}
+.shell{max-width:var(--shell)}
+header{position:sticky;top:0;z-index:30;background:var(--bg);height:56px}
+.brand-name{white-space:nowrap}
+.live{font-size:12px}
+.hdr-right{gap:10px}
+textarea,input{border-color:var(--control)}
+button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"]:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.tag,.view-label,.q-meta,.rc-label,.r-kicker,.msg-no,.reply-no,.lb-head span,.msg-by,.tm-foot,.g-vs,.g-specs,.gmeta,.dex-no,.gno,.grar,.galias,.gseries{font-size:12px}
+.module-desc,.composer-note,.composer-status,.q-foot,.wcard .wrole,.g-presence,.g-chat-empty,.reply-err,.r-tip,.hint{font-size:13px}
+.foot{font-size:12px}
+.section-sub{font-size:14px}
+.linkbtn{min-height:32px;display:inline-flex;align-items:center;padding:0 4px}
+.btn.small{min-height:36px}
+.tm-close{width:44px;height:44px;display:flex;align-items:center;justify-content:center;top:0;right:2px}
+.dcolor{width:32px;height:32px}
+.opt{min-height:48px}
+.mn-grid{max-width:100%;overflow-x:auto}
+.home-grid,.home-side{display:block}
+.pc-tabs{display:none}
+.modules{display:block;margin:8px 0 30px}
+.mod-group{margin-bottom:18px;scroll-margin-top:74px}
+.group-label{display:flex;align-items:baseline;gap:10px;font-size:13px;font-weight:500;color:var(--ink);margin:0 0 9px}
+.group-label span{font-family:var(--mono);font-size:12px;color:var(--hint);font-weight:400}
+.mod-grid{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:10px}
+.module{min-height:96px}
+@media(min-width:761px){:root{--cols:3}}
+@media(min-width:1024px){
+  :root{--shell:1024px;--side:340px;--cols:3}
+  .home-grid{display:grid;grid-template-columns:minmax(0,1fr) var(--side);gap:24px;align-items:start}
+  .home-side{position:static;max-height:none;overflow:visible;scroll-margin-top:74px;padding-bottom:8px}
+  .hero{min-height:0;padding:30px 0 24px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:center}
+  .hero-inner{grid-column:1;grid-row:1}
+  .dawn{position:relative;inset:auto;z-index:0;grid-column:2;grid-row:1;height:190px;border:1px solid var(--line);border-radius:12px;overflow:hidden;-webkit-mask-image:none;mask-image:none}
+  .dawn-veil{background:linear-gradient(90deg,rgba(11,15,23,.35),rgba(11,15,23,0) 75%)}
+  .dawn-toggle{right:8px;bottom:8px;background:rgba(11,15,23,.72)}
+  h1{font-size:clamp(34px,3.4vw,50px)}
+  .pc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+  .pc-tabs a{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:5px 12px}
+  .pc-tabs a:hover{color:var(--amber);border-color:var(--amber)}
+  .module{padding:12px 13px 14px;min-height:94px}
+  .module-no{margin-bottom:6px}
+  .module-title{font-size:15px;margin-bottom:2px}
+  .module-desc{font-size:12.5px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:6px}
+  .module-arrow{bottom:9px}
+}
+@media(min-width:1200px){:root{--shell:1240px;--side:380px;--cols:5}}
+@media(min-width:1600px){
+  :root{--shell:1280px;--side:400px;--cols:4}
+  .hero{grid-template-columns:minmax(0,1fr) 360px;padding:40px 0 28px}
+  .dawn{height:220px}
+}
+@media(max-width:760px){
+  #ptsPill,header .days:not(#authChip){display:none}
+  .hdr-right .live{display:none}
+  .auth-chip{max-width:120px}
+}
+@media(max-width:640px){
+  .hero{padding:26px 0 16px;min-height:0}
+  .dawn{inset:-10px -16px 0;opacity:.55}
+  .dawn-veil{background:linear-gradient(180deg,rgba(11,15,23,.82) 0%,rgba(11,15,23,.58) 55%,var(--bg) 100%)}
+  .hero-inner{text-shadow:0 2px 16px rgba(11,15,23,.95)}
+  h1{font-size:clamp(32px,9vw,44px);margin-bottom:14px}
+  .lede{font-size:13.5px;margin-bottom:16px}
+  .eyebrow{margin-bottom:14px}
+  .module{min-height:88px;padding:12px 12px 14px}
+  .module-desc{font-size:12px;padding-right:4px}
+  .pc-tabs{display:none}
+  .mod-group{margin-bottom:14px}
+}
+@media(max-width:420px){:root{--cols:2}}
+@media(prefers-reduced-motion:reduce){#hbFloat{animation:none}}
+/* 1366 短屏：hero 收成横幅，13 个入口进首屏 */
+@media(min-width:1200px) and (max-width:1599px){
+  .hero{padding:16px 0 12px}
+  .eyebrow{margin-bottom:8px}
+  h1{font-size:34px;margin-bottom:8px}
+  h1 br{display:none}
+  .lede{font-size:13.5px;margin-bottom:10px}
+  .hero-meta{display:none}
+  .dawn{height:140px}
+  .pc-tabs{margin:0 0 10px}
+  .mod-group{margin-bottom:10px}
+  .group-label{margin-bottom:6px;font-size:12.5px}
+  .module{min-height:84px;padding:9px 12px}
+  .module-no{margin-bottom:4px}
+  .module-title{font-size:14px}
+  .module-desc{font-size:12px}
+}
+@media(min-width:1600px){
+  h1{font-size:clamp(34px,2.6vw,46px);margin-bottom:14px}
+  .hero{padding:28px 0 20px}
+  .dawn{height:200px}
+  .pc-tabs{margin:0 0 12px}
+}
+@media(max-width:640px){
+  .dawn{opacity:.4}
+  .dawn-veil{background:linear-gradient(180deg,rgba(11,15,23,.92) 0%,rgba(11,15,23,.7) 55%,var(--bg) 100%)}
+}
+/* 侧栏不做框中框：自然高度、随整页滚动 */
+@media(min-width:1024px){
+  .home-side .home-feed{margin-bottom:16px}
+  .home-side .feed-item{padding:9px 12px}
+  .home-side .feed-head{margin-bottom:8px}
+  .home-side .lb-row{grid-template-columns:22px minmax(60px,1fr) 62px;gap:8px}
+  .home-side .lb-track{display:none}
+}
+/* 活跃房间大厅：整行可点，别只留一个小按钮 */
+.hb-roomrow.roomrow-go{cursor:pointer;transition:background .15s ease}
+.hb-roomrow.roomrow-go:hover{background:rgba(242,181,68,.07)}
+.hb-roomrow.roomrow-go:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.hb-roomrow .btn{flex:none}
+/* ---- 官方红包：开包全站播报（纯 CSS，无外部资源；2026-11-05） ---- */
+#hbAlert{position:fixed;left:50%;top:66px;z-index:80;display:flex;align-items:center;gap:12px;
+  width:max-content;max-width:calc(100vw - 24px);padding:10px 12px 10px 14px;
+  border:1px solid var(--amber);border-radius:14px;
+  background:linear-gradient(135deg,#2A1E0C 0%,var(--surface) 62%);
+  box-shadow:0 14px 40px rgba(0,0,0,.48),0 0 0 4px rgba(242,181,68,.09);
+  transform:translateX(-50%);opacity:1;
+  animation:hbAlertIn .38s cubic-bezier(.2,1.2,.4,1) backwards}
+@keyframes hbAlertIn{from{transform:translateX(-50%) scale(.94);opacity:0}
+                     to{transform:translateX(-50%) scale(1);opacity:1}}
+#hbAlert.out{animation:hbAlertOut .34s ease forwards}
+@keyframes hbAlertOut{from{transform:translateX(-50%) scale(1);opacity:1}
+                      to{transform:translateX(-50%) scale(.94);opacity:0}}
+.hb-packet{display:block;flex:none;position:relative;width:34px;height:42px;border-radius:7px;
+  background:linear-gradient(160deg,#F0736F,#C4433F);box-shadow:0 0 18px rgba(240,115,111,.45);
+  animation:hbShake 1.15s ease-in-out infinite}
+.hb-packet::before{content:"";position:absolute;top:0;left:0;right:0;height:15px;
+  border-radius:7px 7px 50% 50%;background:linear-gradient(160deg,#FFD98A,#E9A93B)}
+.hb-packet::after{content:"";position:absolute;top:10px;left:50%;transform:translateX(-50%);
+  width:11px;height:11px;border-radius:50%;background:#F7D98B;box-shadow:0 0 0 2px rgba(255,225,160,.4)}
+@keyframes hbShake{0%,70%,100%{transform:rotate(0)}77%{transform:rotate(-9deg)}85%{transform:rotate(9deg)}93%{transform:rotate(-4deg)}}
+.hb-alert-txt{display:flex;flex:1;min-width:0;flex-direction:column;line-height:1.35}
+.hb-alert-txt>b{font-size:14px;color:var(--amber)}
+.hb-alert-txt>span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hb-alert-txt span b{color:var(--ink);font-weight:500}
+#hbAlert .btn{flex:none}
+.hb-alert-x{flex:none;width:28px;height:28px;border:0;border-radius:50%;background:transparent;
+  color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
+.hb-alert-x:hover{color:var(--amber);background:rgba(242,181,68,.12)}
+/* 浮标：出现时炸开 + 外圈光环 + 倒计时角标 */
+@keyframes hbburst{0%{box-shadow:0 0 0 0 rgba(242,181,68,.65);opacity:.35}
+                  60%{box-shadow:0 0 0 16px rgba(242,181,68,0);opacity:1}
+                  100%{box-shadow:0 0 0 0 rgba(242,181,68,0);opacity:1}}
+@keyframes hbHalo{0%{transform:scale(.85);opacity:.75}100%{transform:scale(1.5);opacity:0}}
+#hbFloat.burst{animation:hbburst .6s cubic-bezier(.2,1.5,.4,1)}
+#hbFloat::after{content:"";position:absolute;inset:-8px;border-radius:50%;
+  border:1px solid var(--amber);opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){#hbFloat:not(.mine)::after{animation:hbHalo 1.6s ease-out infinite}}
+#hbFloat .hb-float-sec{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);
+  font-family:var(--mono);font-size:10px;background:var(--surface);color:var(--amber);
+  border:1px solid var(--amber);border-radius:9px;padding:0 5px;line-height:1.5;white-space:nowrap}
+/* 首页卡片：红包正在开时挂角标 */
+.module.hb-live::after{content:"开抢中";position:absolute;top:8px;right:9px;
+  font-family:var(--mono);font-size:10px;color:#141009;background:var(--amber);
+  border-radius:20px;padding:1px 7px;animation:hbBadge 1.4s ease-in-out infinite}
+@keyframes hbBadge{0%,100%{opacity:1}50%{opacity:.55}}
+.hb-roomrow.roomrow-cold{opacity:.66}
+@media(max-width:520px){
+  #hbAlert{top:60px;gap:9px;padding:9px 10px}
+  .hb-alert-txt>b{font-size:13px}
+  .hb-alert-txt>span{font-size:11px}
+  #hbAlert .btn{padding:7px 10px;font-size:12px}
+  .hb-packet{width:28px;height:35px}
+  .hb-packet::after{top:8px;width:9px;height:9px}
+}
+@media(prefers-reduced-motion:reduce){
+  #hbAlert{animation:none;opacity:1;transform:translateX(-50%)}
+  #hbAlert.out{animation:none;opacity:0}
+  #hbAlert .hb-packet,#hbFloat,#hbFloat::after,.module.hb-live::after{animation:none}
+}
+/* ---- 数字翻牌记忆：PC 限宽 + 右侧榜单双栏，数字按格子自适应（2026-11-05） ---- */
+/* 原来 1fr 撑满 1200px 面板 → 每格 160px、9 行 1480px，PC 变成漫长竖滚 */
+.mem-grid{width:min(100%,var(--mem-max,420px));gap:4px;margin:12px auto}
+.mem-cell,.mem-cell.shown{font-size:var(--memfs,24px);line-height:1}
+.chimp-body{display:block}
+@media(min-width:1024px){
+  #chimpPanel{--mem-max:420px}
+  .chimp-body{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px;align-items:start}
+  .chimp-body .lb{margin:0}
+  #chimpPanel>.section-sub{max-width:820px}
+  #chimpStage>.solo-head,#chimpStage>.composer-status{width:min(100%,var(--mem-max));margin-left:auto;margin-right:auto}
+}
+@media(min-width:1024px) and (max-height:800px){#chimpPanel{--mem-max:380px}}
+@media(max-width:1023px){.chimp-body .lb{margin-top:18px}}
+@media(max-width:640px){
+  #chimpPanel{padding:8px}
+  .mem-grid{width:100%;gap:3px;margin:10px auto}
+  #chimpPanel>.section-sub{margin-bottom:14px;line-height:1.65}
+  .solo-head{margin:8px 0 2px}
+}
+/* ---- 扫雷：格宽随可用宽度自适应，数字与旗标跟着放大（2026-11-05） ---- */
+.mn-cell{font-size:var(--mnfs,14px);line-height:1}
+.mn-cell.flag::after{border-left:.64em solid var(--amber);border-right:.29em solid transparent;
+  border-bottom:.36em solid transparent;border-top:.36em solid transparent}
+/* ---- 首页：积分榜条形化 / 我的小档案 / 30 天进度（2026-11-05） ---- */
+.pts-row{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.pts-row:last-of-type{border-bottom:0}
+.pts-rank{font-family:var(--mono);font-size:11px;color:var(--hint);padding-top:2px}
+.pts-line{display:flex;justify-content:space-between;align-items:baseline;gap:6px;min-width:0}
+.pts-name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pts-you{font-style:normal;font-size:10px;color:var(--amber);border:1px solid var(--amber);border-radius:8px;padding:0 4px;margin-left:5px}
+.pts-val{font-family:var(--mono);font-size:13px;color:var(--ink);font-weight:500;flex:none}
+.pts-track{height:6px;background:var(--bg2);border-radius:3px;margin-top:4px;overflow:hidden}
+.pts-bar{display:block;height:6px;border-radius:3px;background:var(--line2)}
+.pts-bar.p1{background:var(--amber)}.pts-bar.p2{background:var(--violet)}.pts-bar.p3{background:var(--mint)}
+.pts-row.mine .pts-name{color:var(--amber)}
+.pts-me{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--bg2);font-size:12px;color:var(--muted)}
+.pts-me.dim{color:var(--hint)}
+.mycard{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px}
+.mycard-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.mycard-av{width:42px;height:42px;border-radius:50%;background:var(--bg2);border:1px solid var(--line2);
+  display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--amber);overflow:hidden;flex:none}
+.mycard-av img{width:100%;height:100%;object-fit:cover}
+.mycard-id{min-width:0;flex:1}
+.mycard-name{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mycard-sub{font-size:12px;color:var(--hint)}
+.mycard-stats{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.myring-wrap{position:relative;width:44px;height:44px;flex:none}
+.myring{width:44px;height:44px;display:block}
+.myring-wrap span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:10px;color:var(--amber)}
+.mycard-nums{display:flex;gap:16px}
+.mycard-num b{display:block;font-family:var(--mono);font-size:17px;color:var(--ink);font-weight:500;line-height:1.2}
+.mycard-num span{font-size:11px;color:var(--hint)}
+.mychips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.mychip{font-size:11px;color:var(--muted);background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:3px 9px}
+.mycard .btn{display:flex;width:100%}
+.mycard-guest{background:var(--surface);border:1px dashed var(--line2);border-radius:10px;padding:14px;
+  display:flex;flex-direction:column;gap:6px}
+.mycard-guest b{font-size:13px;font-weight:500}
+.mycard-guest span{font-size:12px;color:var(--hint);line-height:1.6}
+.mycard-guest .btn{margin-top:8px;align-self:flex-start;display:inline-flex;width:auto}
+.days-track{height:5px;background:var(--bg2);border-radius:3px;overflow:hidden;margin-bottom:8px}
+.days-track span{display:block;height:5px;background:var(--amber);border-radius:3px}
+/* 房间行在窄侧栏里别把名字折成两行 */
+.hb-roomrow span[style*="flex:1"]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.hb-roomrow .hint{white-space:nowrap;flex:none}
 </style>
 </head>
 <body>
@@ -466,7 +706,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
     <span class="brand-name">上班之后记得来聊天</span>
   </button>
   <div class="hdr-right">
-    <span class="live"><i></i> ONLINE</span>
+    <span class="live">上班摸鱼群</span>
     <button class="days auth-chip" id="authChip" hidden>游客 · 登录</button>
     <span class="days" id="ptsPill" hidden>积分 <b id="ptsVal" class="mono">0</b></span>
     <span class="days">D - <b id="daysLeft" class="mono">30</b></span>
@@ -476,6 +716,8 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 <main>
   <!-- HOME -->
   <section id="view-home" class="view">
+    <div class="home-grid">
+    <div class="home-main">
     <div class="hero">
       <div class="dawn" id="dawn">
         <div id="dawnArt" aria-hidden="true"></div>
@@ -483,45 +725,45 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
       </div>
       <button id="dawnToggle" class="dawn-toggle" type="button">暂停画面</button>
       <div class="hero-inner">
-        <div class="eyebrow"><i></i> 30 days only · members only</div>
+        <div class="eyebrow"><i></i> 只开 30 天 · 群友自留地</div>
         <h1>上班之后，<br><em>记得来玩</em></h1>
         <p class="lede">小测、五子棋、卧底、画猜、手速、表情包——群里玩过的，都搬来了。</p>
-        <div class="hero-meta"><span>8 MODULES</span><span>14 QUESTIONS</span><span>38 STICKERS</span><span>NO REAL NAMES</span><span>30 DAYS</span></div>
+        <div class="hero-meta"><span id="modCount">13 MODULES</span><span>14 QUESTIONS</span><span>38 STICKERS</span><span>不点真名</span><span>到期关站</span></div>
       </div>
     </div>
 
-    <div class="modules">
+    <nav class="pc-tabs" aria-label="首页分区">
+      <a href="#grp-daily">日常</a><a href="#grp-solo">单人刷榜</a><a href="#grp-room">联机房间</a><a href="#side-feed">站况</a>
+    </nav>
+
+    <div class="modules" id="modules">
+      <section class="mod-group" id="grp-daily">
+        <h2 class="group-label">01 日常 <span>随手点开</span></h2>
+        <div class="mod-grid">
       <button class="module" data-go="quiz" style="--accent:var(--amber)">
         <span class="module-no">01 / QUIZ</span><span class="module-title">群内小测</span>
         <span class="module-desc">十四题，一张不点名的特征卡</span><span class="module-arrow">→</span>
-      </button>
-      <button class="module" data-go="reaction" style="--accent:var(--mint)">
-        <span class="module-no">02 / REFLEX</span><span class="module-title">反应速度</span>
-        <span class="module-desc">测完自己命名上榜</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="gacha" style="--accent:var(--rose)">
         <span class="module-no">03 / GACHA</span><span class="module-title">表情包抽卡</span>
         <span class="module-desc">38 张，抽到就发</span><span class="module-arrow">→</span>
       </button>
+      <button class="module" data-go="hb" style="--accent:var(--red)">
+        <span class="module-no">08 / HONGBAO</span><span class="module-title">官方红包</span>
+        <span class="module-desc">人多的时候随机开抢，拼手气</span><span class="module-arrow">→</span>
+      </button>
       <button class="module" data-go="board" style="--accent:var(--violet)">
         <span class="module-no">04 / BOARD</span><span class="module-title">留言板</span>
         <span class="module-desc">按角色分组，可评论</span><span class="module-arrow">→</span>
       </button>
-      <button class="module" data-go="gomoku" style="--accent:var(--sky)">
-        <span class="module-no">05 / GOMOKU</span><span class="module-title">线上五子棋</span>
-        <span class="module-desc">建房甩个房间号，进房就能下</span><span class="module-arrow">→</span>
-      </button>
-      <button class="module" data-go="spy" style="--accent:var(--red)">
-        <span class="module-no">06 / SPY</span><span class="module-title">谁是卧底</span>
-        <span class="module-desc">3-8 人，描述、投票、揪出卧底</span><span class="module-arrow">→</span>
-      </button>
-      <button class="module" data-go="draw" style="--accent:var(--amber)">
-        <span class="module-no">07 / DRAW</span><span class="module-title">你画我猜</span>
-        <span class="module-desc">一人画，全桌弹幕抢答</span><span class="module-arrow">→</span>
-      </button>
-      <button class="module" data-go="hb" style="--accent:var(--red)">
-        <span class="module-no">08 / HONGBAO</span><span class="module-title">官方红包</span>
-        <span class="module-desc">人多的时候随机开抢，拼手气</span><span class="module-arrow">→</span>
+        </div>
+      </section>
+      <section class="mod-group" id="grp-solo">
+        <h2 class="group-label">02 单人刷榜 <span>不用约人</span></h2>
+        <div class="mod-grid">
+      <button class="module" data-go="reaction" style="--accent:var(--mint)">
+        <span class="module-no">02 / REFLEX</span><span class="module-title">反应速度</span>
+        <span class="module-desc">测完自己命名上榜</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="chimp" style="--accent:var(--violet)">
         <span class="module-no">09 / CHIMP</span><span class="module-title">数字翻牌记忆</span>
@@ -539,17 +781,41 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
         <span class="module-no">12 / MINES</span><span class="module-title">扫雷</span>
         <span class="module-desc">经典雷区，拼个最快通关</span><span class="module-arrow">→</span>
       </button>
+        </div>
+      </section>
+      <section class="mod-group" id="grp-room">
+        <h2 class="group-label">03 联机房间 <span>甩房号给群友</span></h2>
+        <div class="mod-grid">
+      <button class="module" data-go="gomoku" style="--accent:var(--sky)">
+        <span class="module-no">05 / GOMOKU</span><span class="module-title">线上五子棋</span>
+        <span class="module-desc">建房甩个房间号，进房就能下</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="spy" style="--accent:var(--red)">
+        <span class="module-no">06 / SPY</span><span class="module-title">谁是卧底</span>
+        <span class="module-desc">3-8 人，描述、投票、揪出卧底</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="draw" style="--accent:var(--amber)">
+        <span class="module-no">07 / DRAW</span><span class="module-title">你画我猜</span>
+        <span class="module-desc">一人画，全桌弹幕抢答</span><span class="module-arrow">→</span>
+      </button>
       <button class="module" data-go="duel" style="--accent:var(--amber)">
         <span class="module-no">13 / DUEL</span><span class="module-title">手速对决</span>
         <span class="module-desc">约一位群友，变绿那刻见真章</span><span class="module-arrow">→</span>
       </button>
+        </div>
+      </section>
     </div>
-
-    <div class="home-feed" id="roomsBox"></div>
-    <div class="home-feed" id="ptsBoard"></div>
-    <div id="reportStrip" class="home-feed" style="margin-bottom:22px"></div>
     <div id="homeComposer"></div>
     <div class="home-feed" id="homeFeed"></div>
+    </div><!-- /home-main -->
+    <aside class="home-side" id="side-feed" aria-label="站况">
+      <div class="home-feed" id="myCard"></div>
+      <div class="home-feed" id="roomsBox"></div>
+      <div class="home-feed" id="ptsBoard"></div>
+      <div id="reportStrip" class="home-feed" style="margin-bottom:22px"></div>
+      <div class="home-feed" id="daysCard"></div>
+    </aside>
+    </div><!-- /home-grid -->
   </section>
 
   <!-- QUIZ -->
@@ -676,7 +942,13 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   </section>
 </main>
 
-<div id="hbFloat" hidden></div>
+<div id="hbAlert" hidden role="group" aria-label="官方红包开抢提示">
+  <span class="hb-packet" aria-hidden="true"></span>
+  <span class="hb-alert-txt"><b>官方红包开抢！</b><span><b id="hbAlertAmt">-- 分</b> 拆 <b id="hbAlertPieces">-</b> 份 · <span id="hbAlertSec">--</span> 秒内先到先得</span></span>
+  <button class="btn small primary" id="hbAlertGo">去抢 →</button>
+  <button class="hb-alert-x" id="hbAlertClose" aria-label="关掉这个提示">×</button>
+</div>
+<div id="hbFloat" hidden role="button" tabindex="0" aria-label="官方红包正在进行，点开去抢"></div>
 
 <footer class="foot">
   <div>不用注册也能玩 · 登录后积分图鉴跨设备 · 小测结果不点真名<br>榜单和房间只显示你自己起的名字 · 口令进站 · 本站剩余约 <b id="daysLeft2">30</b> 天，到期关站</div>
@@ -773,7 +1045,7 @@ function showView(v){
     el.hidden=(k!==v);
     if(k===v){ el.style.animation='none'; void el.offsetWidth; el.style.animation=''; }
   });
-  if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); fetchReports(); }
+  if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); renderMyCard(); renderDaysCard(); fetchReports(); }
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
     return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
@@ -1720,12 +1992,21 @@ function soloOver(stageId,game,label,unit,over,gain){
 
 /* ---- chimp ---- */
 var CH={tok:null,level:0,lives:3,next:1,clicks:[],cells:{},busy:false};
+/* 棋盘限宽后按实际格宽算数字字号：约 50%，PC 不被 160px 大格稀释，手机也不挤 */
+function chimpFit(){
+  var g=$('chimpGrid'); if(!g) return;
+  var cols=+(g.getAttribute('data-cols')||7);
+  var gap=parseFloat(getComputedStyle(g).columnGap)||4;
+  var w=(g.clientWidth-(cols-1)*gap)/cols;
+  g.style.setProperty('--memfs',Math.max(18,Math.min(34,Math.round(w*0.5)))+'px');
+}
+window.addEventListener('resize',chimpFit);
 function renderChimp(){
   $('chimpPanel').innerHTML='<div class="section-title">数字翻牌记忆</div>'
     +'<p class="section-sub">数字亮出来给你看一眼，点掉 1 之后其余全盖住，凭记忆按顺序点完。点错扣一条命，3 命用完结算。原型是京都大学的黑猩猩实验，据说猴子能稳到 9——不是骂人。</p>'
-    +'<div id="chimpStage"></div>'
+    +'<div class="chimp-body"><div id="chimpStage"></div>'
     +'<div class="lb"><div class="lb-head"><b>翻牌榜</b><span>生涯最高 · 越大越强</span></div>'
-    +'<div id="chimpRows"><div class="empty">加载中…</div></div></div>';
+    +'<div id="chimpRows"><div class="empty">加载中…</div></div></div></div>';
   chimpIdle();
   soloLb('chimp','chimpRows','个');
 }
@@ -1749,6 +2030,8 @@ function chimpBoard(view){
   $('chimpStage').innerHTML=g;
   CH.next=1; CH.cells={}; CH.clicks=[]; CH.busy=false;
   var grid=$('chimpGrid');
+  grid.setAttribute('data-cols',view.cols);
+  chimpFit();
   view.cells.forEach(function(c){ CH.cells[c.i]=c.n; grid.children[c.i].textContent=c.n; grid.children[c.i].classList.add('shown'); });
   grid.onclick=function(e){
     var el=e.target.closest('.mem-cell');
@@ -1931,6 +2214,27 @@ function seqClear(){
 
 /* ---- mines ---- */
 var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true};
+/* 格宽 = 可用宽 / 列数，夹在 [下限, 上限] 之间：
+   下限保住小屏可点性（不比原来小），上限避免大屏把 9×9 撑成巨块 */
+function mnCellPx(cols,diff){
+  var st=$('minesStage');
+  var avail=st?st.clientWidth:0;
+  if(!avail) avail=Math.max(240,Math.min(innerWidth-40,1150));
+  var lo=diff==='beg'?32:(diff==='inter'?30:28);
+  var base=diff==='beg'?46:(diff==='inter'?38:32);
+  // 大屏（高也够）再放大一档，短屏保持不变以免棋盘高过首屏
+  var hi=(innerWidth>=1600&&innerHeight>=900)?Math.round(base*1.18):base;
+  var calc=Math.floor((avail-(cols-1)*2)/cols);
+  return Math.max(lo,Math.min(hi,calc));
+}
+function mnFit(){
+  var g=$('mnGrid'); if(!g) return;
+  var px=mnCellPx(MN.cols,MN.diff);
+  g.style.setProperty('--mncell',px+'px');
+  g.style.gridTemplateColumns='repeat('+MN.cols+','+px+'px)';
+  g.style.setProperty('--mnfs',Math.max(14,Math.min(20,Math.round(px*0.42)))+'px');
+}
+window.addEventListener('resize',mnFit);
 function renderMines(){
   $('minesPanel').innerHTML='<div class="section-title">扫雷</div>'
     +'<p class="section-sub">经典规则：数字 = 周围 8 格的雷数，把所有没雷的格子翻开就赢。雷图和计时都在服务器上，首击必安全。长按（或先点「插旗模式」）标雷。</p>'
@@ -1969,7 +2273,7 @@ function minesNew(diff){
     if(err){ minesMsg(err,true); return; }
     MN.tok=d.token; MN.cols=d.cols; MN.rows=d.rows; MN.n=d.mines;
     MN.flags={}; MN.done=false; MN.t0=0; MN.left=d.mines;
-    var cellPx=diff==='beg'?'34px':(diff==='inter'?'26px':'21px');
+    var cellPx=mnCellPx(d.cols,diff)+'px';
     var g='<div class="solo-head"><span class="tag">'+DIFF_CN[diff]+' · 剩 <span id="mnLeft">'+d.mines+'</span> 雷 · <span id="mnClock">0.0s</span></span>'
       +'<button class="btn small" id="mnFlag">'+(MN.flag?'插旗中（点击还原）':'插旗模式')+'</button></div>'
       +'<div class="mn-grid" id="mnGrid" style="--mncell:'+cellPx+';grid-template-columns:repeat('+d.cols+','+cellPx+')">';
@@ -1977,6 +2281,7 @@ function minesNew(diff){
       g+='<button class="mn-cell" data-x="'+x+'" data-y="'+y+'"></button>';
     g+='</div><div class="composer-status" id="minesStatus"></div>';
     $('minesStage').innerHTML=g;
+    mnFit();
     $('mnFlag').onclick=function(){ MN.flag=!MN.flag; this.textContent=MN.flag?'插旗中（点击还原）':'插旗模式'; };
     $('mnGrid').onclick=function(e){
       var el=e.target.closest('.mn-cell');
@@ -2050,11 +2355,11 @@ function mnCell(x,y,cls,text){
 }
 
 /* ---- hongbao（官方红包）---- */
-var HB={info:null,grabbed:{},lastId:''};
+var HB={info:null,grabbed:{},lastId:'',alerted:'',alertTimer:null};
 try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }catch(e){}
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
 var ROOMS=[];
-var HB_STATUS={lobby:'等开局',playing:'对局中',over:'已结束',results:'出结果了',official:'官方'};
+/* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
 var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',hb:'官方红包'};
 function hbLoop(){
   var q=(PASS&&PASS.id)?('?pass='+encodeURIComponent(PASS.id)+'&sig='+encodeURIComponent(PASS.sig)):'';
@@ -2065,33 +2370,86 @@ function hbLoop(){
     ROOMS=d.rooms||[]; if(view==='home') renderRooms();
   }).catch(function(){});
 }
+function hbBindOnce(){
+  var f=$('hbFloat'), a=$('hbAlert');
+  if(f&&!f.dataset.bound){
+    f.dataset.bound='1';
+    f.addEventListener('click',function(){ if(HB.info&&HB.info.active){ showView('hb'); hbAlertHide(); } });
+    f.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); f.click(); } });
+  }
+  if(a&&!a.dataset.bound){
+    a.dataset.bound='1';
+    var go=$('hbAlertGo'), x=$('hbAlertClose');
+    if(go) go.addEventListener('click',function(){ showView('hb'); hbAlertHide(); });
+    if(x) x.addEventListener('click',hbAlertHide);
+  }
+}
+/* 开包播报：同一包只弹一次，10 秒收起，右下浮标常驻兜底 */
+function hbAnnounce(act){
+  var a=$('hbAlert'); if(!a) return;
+  if(HB.alerted===act.id) return;
+  HB.alerted=act.id;
+  if(HB.grabbed[act.id]!=null) return;              // 抢过的包不再打扰
+  $('hbAlertAmt').textContent=act.total+' 分';
+  $('hbAlertPieces').textContent=act.nPieces;
+  $('hbAlertSec').textContent=Math.max(0,Math.round((act.endsAt-Date.now())/1000));
+  a.classList.remove('out'); a.hidden=false;
+  a.style.animation='none'; void a.offsetWidth; a.style.animation='';
+  var f=$('hbFloat');
+  if(f){ f.classList.remove('burst'); void f.offsetWidth; f.classList.add('burst'); }
+  clearTimeout(HB.alertTimer);
+  HB.alertTimer=setTimeout(hbAlertHide,10000);
+}
+function hbAlertHide(){
+  var a=$('hbAlert'); if(!a||a.hidden) return;
+  a.classList.add('out');
+  clearTimeout(HB.alertTimer);
+  setTimeout(function(){ a.hidden=true; a.classList.remove('out'); },360);
+}
 function hbApply(info){
   HB.info=info;
   var f=$('hbFloat');
+  hbBindOnce();
   if(f){
     if(info.active){
       f.hidden=false;
       var mine=HB.grabbed[info.active.id];
-      if(mine!=null){ f.classList.add('mine'); f.innerHTML='已抢<br>'+mine+' 分'; }
-      else { f.classList.remove('mine'); f.innerHTML='红包<br>开抢'; }
+      if(mine!=null){
+        f.classList.add('mine'); f.classList.remove('burst');
+        f.innerHTML='已抢<br>'+mine+' 分';
+        f.setAttribute('aria-label','这轮红包你抢到 '+mine+' 分，点开看详情');
+      } else {
+        f.classList.remove('mine');
+        f.innerHTML='红包<br>开抢<span class="hb-float-sec" id="hbFloatSec">--s</span>';
+        f.setAttribute('aria-label','官方红包开抢中，点开去抢');
+      }
+      hbAnnounce(info.active);
       hbTick();
-    } else { f.hidden=true; }
+    } else {
+      f.hidden=true;
+      hbAlertHide();
+      if(HB.alerted&&HB.grabbed[HB.alerted]==null) toast('这轮红包结束了 · 没抢到就等下一包');
+      HB.alerted='';
+    }
+    var card=document.querySelector('.module[data-go="hb"]');
+    if(card) card.classList.toggle('hb-live',!!info.active);
   }
   if(view==='hb') renderHb();
 }
 function hbTick(){
+  var act=HB.info&&HB.info.active;
+  var s=act?Math.max(0,Math.round((act.endsAt-Date.now())/1000)):0;
   var f=$('hbFloat');
-  if(f&&!f.hidden&&HB.info&&HB.info.active){
-    var s=Math.max(0,Math.round((HB.info.active.endsAt-Date.now())/1000));
+  if(f&&!f.hidden&&act){
     if(!f.classList.contains('mine')&&s<15) f.style.opacity=s<5?'0.4':'0.8';  // 要没了，暗下来催一手
     else f.style.opacity='';
+    var fs=$('hbFloatSec'); if(fs) fs.textContent=s+'s';
+    var as=$('hbAlertSec'); if(as) as.textContent=s;
   }
+  if(act&&s<=0) hbAlertHide();
   if(view==='hb'){
     var el=$('hbCount');
-    if(el&&HB.info&&HB.info.active){
-      var s2=Math.max(0,Math.round((HB.info.active.endsAt-Date.now())/1000));
-      el.textContent=s2+'s';
-    }
+    if(el&&act) el.textContent=s+'s';
   }
 }
 setInterval(hbTick,500);
@@ -2138,21 +2496,34 @@ function renderHb(){
 }
 function renderRooms(){
   var box=$('roomsBox'); if(!box) return;
-  var rows=ROOMS||[];
-  var html='<div class="feed-head"><span class="tag">活跃房间 · 点了直接进</span><span class="hint">不用房间号了，摇人直接这里点</span></div>';
-  if(!rows.length){ html+='<div class="hint">现在没有开着的房。开一个：点上面的游戏卡片 → 创建房间 → 回来这就挂上大厅了。</div>'; }
+  var rows=(ROOMS||[]).filter(function(r){
+    return r.game==='hb'||r.alive!==false||r.ended||r.status==='over'||r.status==='results'||r.phase==='over';
+  });
+  var html='<div class="feed-head"><span class="tag">活跃房间 · 点一行就进</span><span class="hint">只显示还有人的房，整行都能点（加入 / 观战 / 看结果）</span></div>';
+  if(!rows.length){ html+='<div class="hint">现在没人在房里。开一个：点上面的游戏卡片 → 创建房间 → 回来这就挂上大厅了。</div>'; }
   rows.forEach(function(r){
     var label=HB_GAME[r.game]||r.game;
-    var stat=HB_STATUS[r.status]||r.status||'';
-    if(r.phase==='over') stat='已结束';
-    var names=(r.names||[]).map(function(n){ return esc(n); }).join('、');
-    var btn='';
-    if(r.game==='hb'){ btn='<button class="btn small primary" data-room-go="hb" data-room-game="hb">去蹲 →</button>'; }
-    else if(r.status==='lobby'){ btn='<button class="btn small primary" data-room-go="'+esc(r.code)+'" data-room-game="'+r.game+'">加入 →</button>'; }
-    else if(r.status==='playing'&&r.game!=='duel'){ btn='<button class="btn small" data-room-go="'+esc(r.code)+'" data-room-game="'+r.game+'">观战 →</button>'; }
-    html+='<div class="hb-roomrow"><span class="tag">'+label+'</span>'
-      +'<span style="flex:1">'+(names||'（虚位以待）')+'</span>'
-      +'<span class="hint">'+(r.cap?r.n+'/'+r.cap:'')+((r.cap?' · ':'')+stat)+'</span>'+btn+'</div>';
+    var over=!!(r.ended||r.phase==='over'||r.status==='over'||r.status==='results');
+    var alive=r.alive!==false;
+    var n=r.n||0, cap=r.cap||0;
+    var stat, actTxt;
+    if(r.game==='hb'){ stat='全站'; actTxt='去蹲 →'; }
+    else if(!alive){ stat=over?'已结束':'已散场'; actTxt='看结果 →'; }
+    else if(r.status==='lobby'||r.status==='waiting'){ stat='等开局'+(r.wait?' · 还差 '+r.wait+' 人':''); actTxt='加入 →'; }
+    else if(over){ stat='出结果了'; actTxt='看结果 →'; }
+    else { stat='对局中'; actTxt='观战 →'; }
+    var names=(r.names||[]).map(function(x){ return esc(x); }).join('、');
+    var who=r.game==='hb'?('在线 '+n+' 人'):(!alive?'没人了':(n+'/'+cap+' 人在房'));
+    var meta=who+' · '+stat;
+    var main=(actTxt==='加入 →'||actTxt==='去蹲 →');
+    var goCode=r.game==='hb'?'hb':esc(r.code), goGame=r.game;
+    var btn='<button class="btn small'+(main?' primary':'')+'"'
+      +' data-room-go="'+goCode+'" data-room-game="'+goGame+'">'+actTxt+'</button>';
+    html+='<div class="hb-roomrow roomrow-go'+(alive?'':' roomrow-cold')+'" role="button" tabindex="0"'
+      +' aria-label="'+esc(label+' · '+meta+' · '+actTxt.replace(' →',''))+'"'
+      +' data-room-go="'+goCode+'" data-room-game="'+goGame+'"><span class="tag">'+label+'</span>'
+      +'<span style="flex:1">'+(r.game==='hb'?'不用房号 · 全站一起抢':(names||(!alive?'人都走了':'（虚位以待）')))+'</span>'
+      +'<span class="hint">'+meta+'</span>'+btn+'</div>';
   });
   box.innerHTML=html;
   box.onclick=function(e){
@@ -2162,6 +2533,12 @@ function renderRooms(){
     if(game==='hb'){ showView('hb'); return; }
     if(game==='gomoku'){ showView('gomoku'); gAutoJoin(code); return; }
     showView(game); roomAutoJoin(game, code);
+  };
+  box.onkeydown=function(e){
+    if(e.key!=='Enter'&&e.key!==' ') return;
+    if(e.target&&e.target.tagName==='BUTTON') return;
+    var row=e.target&&e.target.closest?e.target.closest('[data-room-go]'):null;
+    if(row){ e.preventDefault(); row.click(); }
   };
 }
 
@@ -2880,15 +3257,84 @@ function loadLeaderboard(board,elId,fmt){
   }).catch(function(){ el.innerHTML='<div class="hint">榜单加载失败</div>'; });
 }
 function renderPtsBoard(){
-  // 首页积分总榜：名字可点开公开档案，前十里谁都能追
+  // 首页积分总榜：横向条形 + 自己所在位置，条长 = 积分 / 榜首
   var el=$('ptsBoard'); if(!el) return;
   el.innerHTML='<div class="feed-head"><span class="tag">积分排行榜</span>'
     +'<span class="hint">签到 / 玩游戏都能攒 · 点名字看档案</span></div>'
     +'<div id="ptsRows"><div class="hint">加载中…</div></div>';
-  loadLeaderboard('pts','ptsRows',function(x,i){
-    var nm=x.pid?'<span class="pub" data-pub="'+esc(x.pid)+'">'+esc(x.name)+'</span>':esc(x.name);
-    return '<div class="d-item"><b>'+(i+1)+'. '+nm+'</b>'+x.pts+' 分 · 图鉴 '+x.cards+' 张</div>';
+  fetch('/api/leaderboard?board=pts').then(function(r){ return r.json(); }).then(function(d){
+    var rows=d.rows||[], box=$('ptsRows'); if(!box) return;
+    if(!rows.length){ box.innerHTML='<div class="empty">还没有数据，等着被写上第一批。</div>'; return; }
+    var top=Math.max(1,rows[0].pts||1), myId=PASS&&PASS.id, myRank=-1, myPts=0;
+    rows.forEach(function(x,i){ if(myId&&x.pid===myId){ myRank=i+1; myPts=x.pts||0; } });
+    var html=rows.map(function(x,i){
+      var w=Math.max(6,Math.round((x.pts||0)/top*100));
+      var cls=i===0?' p1':(i===1?' p2':(i===2?' p3':''));
+      var mine=!!(myId&&x.pid===myId);
+      var nm=x.pid?'<span class="pub" data-pub="'+esc(x.pid)+'">'+esc(x.name)+'</span>':esc(x.name);
+      return '<div class="pts-row'+(mine?' mine':'')+'" title="图鉴 '+(x.cards||0)+' / 38 张">'
+        +'<span class="pts-rank">'+pad(i+1,2)+'</span>'
+        +'<div class="pts-main"><div class="pts-line"><span class="pts-name">'+nm
+        +(mine?'<i class="pts-you">你</i>':'')+'</span><b class="pts-val">'+(x.pts||0)+'</b></div>'
+        +'<div class="pts-track"><span class="pts-bar'+cls+'" style="width:'+w+'%"></span></div></div></div>';
+    }).join('');
+    if(myRank>0){
+      html+='<div class="pts-me">你 · 第 '+myRank+' 名 · '
+        +(myRank===1?'榜首稳住':('距榜首还差 '+Math.max(0,rows[0].pts-myPts)+' 分'))+'</div>';
+    } else if(myId){
+      html+='<div class="pts-me">你还没进前十 · 再攒 '+Math.max(1,rows[rows.length-1].pts+1)+' 分上榜</div>';
+    } else {
+      html+='<div class="pts-me dim">登录后这里会标出你的名次</div>';
+    }
+    box.innerHTML=html;
+  }).catch(function(){ var b=$('ptsRows'); if(b) b.innerHTML='<div class="hint">榜单加载失败</div>'; });
+}
+/* 我的小档案：复用 /api/pass/profile，不新增接口 */
+function renderMyCard(){
+  var box=$('myCard'); if(!box) return;
+  if(!PASS||!PASS.id){
+    box.innerHTML='<div class="mycard-guest"><b>还没登录通行证</b>'
+      +'<span>登录后积分、图鉴、段位都攒在你名下，换设备也不丢。</span>'
+      +'<button class="btn small" id="myLogin">登录 / 注册 →</button></div>';
+    var lb=$('myLogin'); if(lb) lb.onclick=openPassModal;
+    return;
+  }
+  roomPost('/api/pass/profile',{pass:PASS.id,sig:PASS.sig},function(err,d){
+    if(err){ box.innerHTML='<div class="hint">档案加载失败，刷新再试</div>'; return; }
+    var total=d.total||38, have=d.owned||0;
+    var pct=Math.max(0,Math.min(100,Math.round(have/total*100)));
+    var ids=Object.keys(owned||{}).filter(function(k){ return STK[k]; });
+    var st=ids.length?STK[ids[0]]:null;
+    var av=st?'<img src="'+esc(st.file)+'" alt="">':esc((d.name||'群').slice(0,1));
+    var t=d.tiers||{};
+    var chips=[['翻牌',t.chimp],['反应',t.rx],['五子棋',t.gomoku]].filter(function(q){ return q[1]; })
+      .slice(0,2).map(function(q){ return '<span class="mychip">'+esc(q[0])+' · '+esc(q[1])+'</span>'; }).join('');
+    var ring='<svg class="myring" viewBox="0 0 36 36" aria-hidden="true">'
+      +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3"/>'
+      +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--amber)" stroke-width="3"'
+      +' pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 18 18)" stroke-linecap="round"/></svg>';
+    box.innerHTML='<div class="mycard">'
+      +'<div class="mycard-top"><span class="mycard-av">'+av+'</span>'
+      +'<div class="mycard-id"><div class="mycard-name">'+esc(d.name||'群友')+'</div>'
+      +'<div class="mycard-sub">'+(d.quizCard?'称号「'+esc(d.quizCard)+'」':'小测称号还没解锁')+'</div></div></div>'
+      +'<div class="mycard-stats"><div class="myring-wrap">'+ring+'<span>'+pct+'%</span></div>'
+      +'<div class="mycard-nums"><div class="mycard-num"><b>'+(d.pts||0)+'</b><span>积分</span></div>'
+      +'<div class="mycard-num"><b>'+have+'/'+total+'</b><span>图鉴</span></div></div></div>'
+      +(chips?'<div class="mychips">'+chips+'</div>':'')
+      +'<button class="btn small" id="myProfileGo">看完整档案 →</button></div>';
+    var go=$('myProfileGo'); if(go) go.onclick=function(){ showView('profile'); };
   });
+}
+/* 只开 30 天：把顶栏的数字变成一条进度 */
+function renderDaysCard(){
+  var box=$('daysCard'); if(!box) return;
+  var el=$('daysLeft'), left=parseInt((el&&el.textContent)||'30',10);
+  if(isNaN(left)) left=30;
+  var used=Math.max(0,Math.min(30,30-left)), pct=Math.round(used/30*100);
+  box.innerHTML='<div class="feed-head"><span class="tag">只开 30 天</span>'
+    +'<span class="hint">第 '+used+' / 30 天</span></div>'
+    +'<div class="days-track"><span style="width:'+pct+'%"></span></div>'
+    +'<div class="hint">还剩 '+left+' 天 · 到期关站，趁还在多攒点</div>';
 }
 function renderProfile(){
   var p=$('profPanel');
@@ -3071,6 +3517,7 @@ function passBoot(){
       if(d.bonus) toastPts(d.bonus,'每日签到');
       if(d.owned){ owned={}; d.owned.forEach(function(id){ owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();
+      if(view==='home'){ renderMyCard(); renderPtsBoard(); }  // PASS 就绪后重画档案卡与「你」的名次
       hbLoop();  // 通行证就绪：立刻带上心跳拉一次红包情报和房间大厅
       if(view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
       autoRoomJoin();  // spy/draw/duel 邀请链接同款：boot 完自动进房
@@ -3208,6 +3655,26 @@ window.addEventListener('pagehide',function(){
   roomBeaconLeave('duel',DUL.room,DUL.token);
   roomBeaconLeave('draw',DRW.room,DRW.token);
 });
+</script>
+<script>
+/* UI refresh 附加增强：不改既有业务流程 */
+(function(){
+  var n=document.querySelectorAll('.module').length, c=document.getElementById('modCount');
+  if(c) c.textContent=n+' MODULES';
+  var p=document.getElementById('rPanel');
+  if(p){ p.setAttribute('role','button'); p.setAttribute('tabindex','0');
+    p.setAttribute('aria-label','反应速度测试面板：按回车或空格操作');
+    p.addEventListener('keydown',function(e){ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); p.click(); } }); }
+  var lastFocus=null;
+  document.addEventListener('click',function(e){ if(e.target&&e.target.closest){ lastFocus=e.target.closest('button,[data-go],a')||e.target; } },true);
+  ['typeModal','pubModal'].forEach(function(id){
+    var m=document.getElementById(id); if(!m||!window.MutationObserver) return;
+    new MutationObserver(function(){
+      if(!m.hidden){ var b=m.querySelector('button'); if(b) b.focus(); }
+      else if(lastFocus&&lastFocus.focus){ try{ lastFocus.focus(); }catch(err){} }
+    }).observe(m,{attributes:true,attributeFilter:['hidden']});
+  });
+})();
 </script>
 </body>
 </html>

@@ -49,6 +49,7 @@ SHARED_LOBBY_TTL = 10 * 60
 SHARED_PLAYING_TTL = 5 * 60
 DUEL_PLAYING_TTL = 2 * 60
 PRESENCE_TTL = 20       # heartbeat freshness for "someone is still here"
+ROOM_ACTIVE_WINDOW = 90  # 大厅判定「房里还有人」的宽限：超过就没有心跳了
 MAX_ROOMS = 24
 # presence & chat are ephemeral: polls double as heartbeats, page-close flips a left flag.
 # kept in memory only -- no reason to hit state.json every 1.5s per player
@@ -865,7 +866,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(hb.my_status(data, hb_pid))
             return
         if path == "/api/rooms":
-            # 活跃房间大厅：四个多人房 + 官方红包位。点进去直接 join，告别房间号
+            # 活跃房间大厅：只列还有人的房；无人僵尸房不再显示「0/2 对局中」
             with LOCK:
                 data = load_state()
                 now = time.time()
@@ -875,14 +876,34 @@ class Handler(BaseHTTPRequestHandler):
                     rooms = game_rooms(data, game)
                     clean_game_rooms(rooms, game)
                     for code, room in rooms.items():
-                        players = room.get("players") or []
-                        here = [p for p in players if not is_gone(p, now)]
+                        # gomoku 房没有 players 字段，座位名在 blackName/whiteName；
+                        # 其余游戏用 players 列表，left+grace 到期的算已离开
+                        if game == "gomoku":
+                            names = [n for n in (room.get("blackName"),
+                                                 room.get("whiteName")) if n]
+                        else:
+                            names = [p.get("name", "?") for p in (room.get("players") or [])
+                                     if not is_gone(p, now)]
+                        # 只有 PRESENCE 里有心跳才算「房里有人」：服务重启后内存态为空，
+                        # 老 activity 不该把一个早散场的房伪装成活跃
+                        pres = PRESENCE.get(code) or {}
+                        seen = bool(pres.get("members") or pres.get("black") or pres.get("white"))
+                        alive = seen and (now - room_last_seen(room, code)) <= ROOM_ACTIVE_WINDOW
+                        status = room.get("status")
+                        ended = status in ("over", "results") or room.get("phase") == "over"
+                        if not alive and not ended:
+                            continue          # 没人也没结束 = 僵尸对局房，不进大厅
+                        if not names and not ended:
+                            continue
                         out.append({"game": game, "code": code,
-                                    "n": len(here), "cap": caps[game],
-                                    "status": room.get("status"), "phase": room.get("phase"),
-                                    "names": [p.get("name", "?") for p in here]})
+                                    "n": len(names) if alive else 0, "cap": caps[game],
+                                    "status": status, "phase": room.get("phase"),
+                                    "alive": alive, "ended": ended,
+                                    "wait": max(0, caps[game] - len(names)),
+                                    "names": names if alive else []})
                 out.append({"game": "hb", "code": "", "n": hb.online_count(), "cap": 0,
-                            "status": "official", "phase": None, "names": []})
+                            "status": "official", "phase": None, "names": [],
+                            "alive": True, "ended": False, "wait": 0})
                 self._json({"rooms": out})
             return
         if path == "/api/board":
