@@ -13,7 +13,7 @@
 |---|---|---|---|
 | `passes` | dict `pass_id -> 通行证记录` | 积分 / 图鉴 / 生涯统计，**登记记账的主体** | 首次 `/api/pass/boot` 时建 |
 | `users` | dict `uid(小写) -> 账号` | 账号体系，绑定 pass | 注册时建 |
-| `messages` | list | 首页留言（`text`/`card`/`comments`，2026-11-05 起另存 `pid` 作者通行证） | 启动即存在 |
+| `messages` | list | 首页留言（`text`/`card`/`comments`，2026-11-05 起另存 `pid` 作者通行证；同日起可有 `sticker` 字段=发帖人图鉴里的表情 id） | 启动即存在 |
 | `hidden` | list | 隐藏的首页模块 id（如 `closer`） | 启动即存在 |
 | `scores` | list | 反应力成绩（`name`/`ms`/`ts`…），上限 300 | 启动即存在 |
 | `reports` | list | 全局战报环形缓冲，**只留 40 条**，`{t, txt, pid}`（txt 是事件时的名字快照，匿名显示 `无名氏·pid尾4`，读取时由 `/api/reports` 用当前名字重渲染；pid 用于点名字看公开档案，旧数据可能没有） | 第一次有事件时建 |
