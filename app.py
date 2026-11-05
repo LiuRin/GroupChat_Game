@@ -133,7 +133,7 @@ AUTH_FAILS = {}  # id_lower -> [fail count, locked-until ts]
 # cookie. there is no "enter passcode" page on purpose: it would advertise that
 # a secret exists and invite guessing. brute-force throttling: see GATE_FAIL_*
 # below. change ACCESS_CODE (and restart) before deploying.
-ACCESS_CODE = "<OLD_ACCESS_CODE>"
+ACCESS_CODE = "<ACCESS_CODE>"
 GATE_SIG = hmac.new(SECRET.encode(), b"gate-v1", hashlib.sha256).hexdigest()[:32]
 
 # anything unauthenticated gets this, byte-identical on every path: a generic
