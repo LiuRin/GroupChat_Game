@@ -394,6 +394,42 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   .view,.gcard,.tm-card{animation:none}
   *{transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+/* ---- P2 单人：记忆三件 + 扫雷 ---- */
+.solo-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:14px 0 4px;flex-wrap:wrap}
+.solo-lives{font-family:var(--mono);color:var(--red);letter-spacing:3px;font-size:13px}
+.solo-lives i{font-style:normal;color:var(--line2)}
+.mem-grid{display:grid;gap:5px;margin:16px auto;max-width:100%}
+.mem-cell{aspect-ratio:1;border:1px solid var(--line);border-radius:7px;background:var(--surface);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;font-weight:500;user-select:none;transition:background .12s}
+.mem-cell:active{transform:scale(.96)}
+.mem-cell.shown{background:var(--surface2);color:var(--amber);border-color:var(--line2);font-size:clamp(13px,3.4vw,19px)}
+.mem-cell.done{background:rgba(70,214,176,.08);color:var(--mint);border-color:rgba(70,214,176,.3);cursor:default}
+.mem-cell.bad{background:rgba(240,115,111,.16);color:var(--red);border-color:var(--red)}
+.mem-cell.dim{color:transparent}
+.solo-big{font-family:var(--mono);font-size:clamp(30px,9vw,54px);letter-spacing:.14em;text-align:center;margin:26px 0;
+  color:var(--amber);user-select:none;min-height:1.2em}
+.solo-in{display:flex;gap:10px;justify-content:center;margin:16px 0}
+.solo-in input{background:var(--surface);border:1px solid var(--line2);color:var(--ink);border-radius:8px;
+  font-family:var(--mono);font-size:22px;letter-spacing:.2em;padding:10px 14px;text-align:center;width:min(320px,72vw)}
+.solo-bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:0 auto;max-width:420px}
+.solo-bar i{display:block;height:100%;background:var(--amber);width:100%}
+.seq-pads{display:grid;grid-template-columns:repeat(3,72px);gap:10px;justify-content:center;margin:20px 0}
+.seq-pad{height:72px;border-radius:12px;border:1px solid var(--line2);background:var(--surface);cursor:pointer;transition:background .1s;padding:0}
+.seq-pad.lit{background:var(--amber);border-color:var(--amber);box-shadow:0 0 18px rgba(242,181,68,.35)}
+.mn-grid{display:grid;gap:2px;margin:14px auto;width:max-content;--mncell:34px}
+.mn-cell{width:var(--mncell);height:var(--mncell);border:1px solid var(--line);background:var(--surface2);
+  border-radius:3px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:var(--mono);
+  font-size:13px;font-weight:500;color:var(--ink);user-select:none;padding:0}
+.mn-cell.open{background:var(--bg2);cursor:default}
+.mn-cell.boom{background:rgba(240,115,111,.3);border-color:var(--red);color:var(--red)}
+.mn-cell.flag::after{content:"";display:block;width:0;height:0;border-left:9px solid var(--amber);
+  border-right:4px solid transparent;border-bottom:5px solid transparent;border-top:5px solid transparent}
+.mn-cell.n1{color:var(--sky)}.mn-cell.n2{color:var(--mint)}.mn-cell.n3{color:var(--red)}
+.mn-cell.n4{color:var(--violet)}.mn-cell.n5{color:var(--rose)}.mn-cell.n6,.mn-cell.n7,.mn-cell.n8{color:var(--hint)}
+.solo-diff{display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap}
+.solo-result{text-align:center;margin:18px 0}
+.solo-result b{font-family:var(--mono);font-size:34px;color:var(--amber)}
+@media (max-width:520px){ .seq-pads{grid-template-columns:repeat(3,60px)} .seq-pad{height:60px} }
 </style>
 </head>
 <body>
@@ -461,6 +497,22 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
       <button class="module" data-go="duel" style="--accent:var(--mint)">
         <span class="module-no">08 / DUEL</span><span class="module-title">手速对决</span>
         <span class="module-desc">变绿那刻，谁手快谁上榜</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="chimp" style="--accent:var(--violet)">
+        <span class="module-no">09 / CHIMP</span><span class="module-title">黑猩猩测试</span>
+        <span class="module-desc">点掉 1 全靠记，比比谁更像猩猩</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="num" style="--accent:var(--sky)">
+        <span class="module-no">10 / NUMBER</span><span class="module-title">数字记忆</span>
+        <span class="module-desc">一串数字看一眼，背出来</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="seq" style="--accent:var(--rose)">
+        <span class="module-no">11 / SEQUENCE</span><span class="module-title">顺序记忆</span>
+        <span class="module-desc">灯怎么闪，你就怎么按</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="mines" style="--accent:var(--mint)">
+        <span class="module-no">12 / MINES</span><span class="module-title">扫雷</span>
+        <span class="module-desc">经典雷区，拼个最快通关</span><span class="module-arrow">→</span>
       </button>
     </div>
 
@@ -562,6 +614,30 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">08 / duel</span></div>
     <div class="panel" id="duelPanel"></div>
   </section>
+
+  <!-- CHIMP -->
+  <section id="view-chimp" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">09 / chimp</span></div>
+    <div class="panel" id="chimpPanel"></div>
+  </section>
+
+  <!-- NUM -->
+  <section id="view-num" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">10 / number</span></div>
+    <div class="panel" id="numPanel"></div>
+  </section>
+
+  <!-- SEQ -->
+  <section id="view-seq" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">11 / sequence</span></div>
+    <div class="panel" id="seqPanel"></div>
+  </section>
+
+  <!-- MINES -->
+  <section id="view-mines" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">12 / mines</span></div>
+    <div class="panel" id="minesPanel"></div>
+  </section>
 </main>
 
 <footer class="foot">
@@ -599,7 +675,7 @@ var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> stic
 var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
-var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','profile'];
+var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','profile'];
 var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
 // invite code travels with the link (?k=); remembered so copied invites carry it
 var KINV='';
@@ -647,11 +723,13 @@ function mountComposer(where){
   renderClaimChip();
 }
 function showView(v){
-  view=v;
+  var prev=view; view=v;
+  if(prev!==v) soloAbandon(prev);
   if(v!=='gomoku') gStopPoll();
   if(v!=='spy') spyStopPoll();
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();
+  if(v!=='seq') seqStop();
   VIEWS.forEach(function(k){
     var el=$('view-'+k);
     el.hidden=(k!==v);
@@ -669,6 +747,10 @@ function showView(v){
   else if(v==='spy') renderSpy();
   else if(v==='draw') renderDraw();
   else if(v==='duel') renderDuel();
+  else if(v==='seq'){ seqStop(); renderSeq(); }
+  else if(v==='chimp') renderChimp();
+  else if(v==='num') renderNum();
+  else if(v==='mines') renderMines();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -1562,6 +1644,335 @@ function gFetchState(quiet){
       if(!quiet) gStatus('连不上了，稍后再试',true);
     });
 }
+/* ---------- P2 单人游戏：记忆三件 + 扫雷 ---------- */
+function soloPost(url,body,cb){
+  var p=body||{}; p.pass=PASS&&PASS.id; p.sig=PASS&&PASS.sig;
+  roomPost(url,p,cb);
+}
+function livesStr(n){ var s=''; for(var i=0;i<3;i++) s+=(i<n?'●':'<i>○</i>'); return s; }
+function soloAbandon(prev){
+  // 中途离开：主动让服务端收工结算（没扣完的命也按已过关数给分），一次性
+  if(prev==='chimp'&&CH.tok){ soloPost('/api/chimp/end',{token:CH.tok},function(){}); CH.tok=null; }
+  if(prev==='num'&&NM.tok){ soloPost('/api/num/end',{token:NM.tok},function(){}); NM.tok=null; }
+  if(prev==='seq'){ seqStop(); if(SQ.tok){ soloPost('/api/seq/end',{token:SQ.tok},function(){}); SQ.tok=null; } }
+  if(prev==='mines') MN.tok=null;   // 扫雷没通关没踩雷没有结算点，让服务端 TTL 自清
+}
+function soloLb(board,elId,unit){
+  loadLeaderboard(board,elId,function(x){
+    return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.level+' '+unit+' · '+esc(x.tier)+'</div>';
+  });
+}
+function soloOver(stageId,game,label,unit,over,gain){
+  var s=$(stageId);
+  s.innerHTML='<div class="solo-result"><div class="tag">GAME OVER</div>'
+    +'<div style="margin:12px 0">最高 <b>'+over.level+'</b> '+unit+' · '+esc(over.tier||'')+'</div>'
+    +'<div class="hint">'+(gain?('+'+gain+' 分已入账（和别的单人游戏共享每天 100 分）'):'这局没拿到分，再来一把')+'</div>'
+    +'<div style="margin-top:16px"><button class="btn primary" id="'+game+'Go">再来一局</button></div></div>';
+  $(game+'Go').onclick=window[game+'Start'];
+}
+
+/* ---- chimp ---- */
+var CH={tok:null,level:0,lives:3,next:1,clicks:[],cells:{},busy:false};
+function renderChimp(){
+  $('chimpPanel').innerHTML='<div class="section-title">黑猩猩测试</div>'
+    +'<p class="section-sub">数字亮出来给你看一眼，点掉 1 之后其余全盖住，凭记忆按顺序点完。点错扣一条命，3 命用完结算。据说黑猩猩能稳到 9——京都大学的猴子测的，不是骂人。</p>'
+    +'<div id="chimpStage"></div>'
+    +'<div class="lb"><div class="lb-head"><b>黑猩猩榜</b><span>生涯最高 · 越大越猩</span></div>'
+    +'<div id="chimpRows"><div class="empty">加载中…</div></div></div>';
+  chimpIdle();
+  soloLb('chimp','chimpRows','个');
+}
+function chimpIdle(){
+  $('chimpStage').innerHTML='<div class="solo-result"><button class="btn primary big" id="chimpGo">开始 · 从 4 个数字起 →</button></div>';
+  $('chimpGo').onclick=chimpStart;
+}
+function chimpStart(){
+  soloPost('/api/chimp/start',{},function(err,d){
+    if(err){ chimpMsg(err,true); return; }
+    CH.tok=d.token; CH.level=d.level; CH.lives=d.lives;
+    chimpBoard(d.view); chimpMsg('记住它们的位置，先点 1');
+  });
+}
+function chimpMsg(msg,isErr){ roomStatus('chimpStatus',msg,isErr); }
+function chimpBoard(view){
+  var g='<div class="solo-head"><span class="tag">LEVEL '+CH.level+'</span>'
+    +'<span class="solo-lives">命 '+livesStr(CH.lives)+'</span></div><div class="mem-grid" id="chimpGrid" style="grid-template-columns:repeat('+view.cols+',1fr)">';
+  for(var i=0;i<view.cols*view.rows;i++) g+='<div class="mem-cell" data-i="'+i+'"></div>';
+  g+='</div><div class="composer-status" id="chimpStatus"></div>';
+  $('chimpStage').innerHTML=g;
+  CH.next=1; CH.cells={}; CH.clicks=[]; CH.busy=false;
+  var grid=$('chimpGrid');
+  view.cells.forEach(function(c){ CH.cells[c.i]=c.n; grid.children[c.i].textContent=c.n; grid.children[c.i].classList.add('shown'); });
+  grid.onclick=function(e){
+    var el=e.target.closest('.mem-cell');
+    if(el&&!CH.busy) chimpTap(el);
+  };
+}
+function chimpTap(el){
+  var i=+el.getAttribute('data-i');
+  if(el.classList.contains('done')||CH.cells[i]===undefined) return;
+  if(CH.cells[i]!==CH.next){ chimpFail(el); return; }
+  CH.clicks.push(i);
+  el.classList.add('done');
+  if(CH.next===1){
+    var grid=$('chimpGrid');
+    for(var k=0;k<grid.children.length;k++){
+      var c=grid.children[k];
+      if(!c.classList.contains('done')&&CH.cells[k]!==undefined){ c.classList.add('dim'); c.textContent=''; }
+    }
+  }
+  CH.next++;
+  if(CH.next>CH.level){ CH.busy=true; chimpClear(); }
+}
+function chimpFail(el){
+  CH.busy=true; el.classList.add('bad'); el.textContent='×';
+  CH.clicks.push(+el.getAttribute('data-i'));
+  var grid=$('chimpGrid');
+  for(var k=0;k<grid.children.length;k++){
+    var c=grid.children[k];
+    if(CH.cells[k]!==undefined&&!c.classList.contains('done')&&c!==el) c.classList.add('shown');
+  }
+  chimpMsg('点错了，看清楚正确位置',true);
+  setTimeout(chimpClear,1200);
+}
+function chimpClear(){
+  soloPost('/api/chimp/clear',{token:CH.tok,answer:CH.clicks},function(err,d){
+    if(err){ CH.busy=false; chimpMsg(err,true); return; }
+    if(d.ok){ CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('过！下一关 '+d.level+' 个'); }
+    else if(d.over){ soloOver('chimpStage','chimp','黑猩猩测试','个',d,d.gain); }
+    else { CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('同关再来一题 · 剩 '+d.lives+' 命',true); }
+  });
+}
+
+/* ---- num ---- */
+var NM={tok:null,level:0,lives:3};
+function renderNum(){
+  $('numPanel').innerHTML='<div class="section-title">数字记忆</div>'
+    +'<p class="section-sub">一串数字亮几秒，藏起来之后原样输回来。答对加一位，答错扣一条命，3 命用完结算。普通人到 7 位，你肯定不止。</p>'
+    +'<div id="numStage"></div>'
+    +'<div class="lb"><div class="lb-head"><b>数字榜</b><span>生涯最高位数</span></div>'
+    +'<div id="numRows"><div class="empty">加载中…</div></div></div>';
+  numIdle();
+  soloLb('num','numRows','位');
+}
+function numIdle(){
+  $('numStage').innerHTML='<div class="solo-result"><button class="btn primary big" id="numGo0">开始 · 从 4 位起 →</button></div>';
+  $('numGo0').onclick=numStart;
+}
+function numStart(){
+  soloPost('/api/num/start',{},function(err,d){
+    if(err){ numMsg(err,true); return; }
+    NM.tok=d.token; NM.level=d.level; NM.lives=d.lives;
+    numShow(d.view.digits);
+  });
+}
+function numMsg(msg,isErr){ roomStatus('numStatus',msg,isErr); }
+function numShow(digits){
+  var ms=1000+700*digits.length;
+  $('numStage').innerHTML='<div class="solo-head"><span class="tag">LEVEL '+NM.level+'</span>'
+    +'<span class="solo-lives">命 '+livesStr(NM.lives)+'</span></div>'
+    +'<div class="solo-big" id="numDigits">'+digits+'</div>'
+    +'<div class="solo-bar"><i id="numBar"></i></div>'
+    +'<div class="solo-in"><input id="numIn" class="mono" inputmode="numeric" autocomplete="off" hidden>'
+    +'<button class="btn primary" id="numGo" hidden>交卷 →</button></div>'
+    +'<div class="composer-status" id="numStatus"></div>';
+  var bar=$('numBar');
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){
+    bar.style.transition='width '+ms+'ms linear'; bar.style.width='0%';
+  }); });
+  setTimeout(function(){
+    if(!$('numDigits')) return;   // 人已经切页了，别往空面板里塞
+    $('numDigits').textContent='藏好了，凭记忆输回来';
+    var inp=$('numIn'); inp.hidden=false; $('numGo').hidden=false; inp.focus();
+  },ms);
+  $('numGo').onclick=numSubmit;
+  $('numIn').onkeydown=function(e){ if(e.key==='Enter') numSubmit(); };
+}
+function numSubmit(){
+  var v=$('numIn').value.trim();
+  if(!/^\d+$/.test(v)){ numMsg('只填数字',true); return; }
+  $('numGo').disabled=true;
+  soloPost('/api/num/clear',{token:NM.tok,answer:v},function(err,d){
+    $('numGo').disabled=false;
+    if(err){ numMsg(err,true); return; }
+    if(d.ok){ NM.level=d.level; NM.lives=d.lives; numMsg('对！加到 '+d.level+' 位'); numShow(d.view.digits); }
+    else if(d.over){ soloOver('numStage','num','数字记忆','位',d,d.gain); }
+    else { NM.level=d.level; NM.lives=d.lives; numMsg('错了，同位数换一串再来 · 剩 '+d.lives+' 命',true); numShow(d.view.digits); }
+  });
+}
+
+/* ---- seq ---- */
+var SQ={tok:null,level:0,lives:3,pads:[],pos:0,busy:false,timers:[]};
+function seqStop(){ SQ.timers.forEach(clearTimeout); SQ.timers=[]; SQ.busy=false; }
+function renderSeq(){
+  $('seqPanel').innerHTML='<div class="section-title">顺序记忆</div>'
+    +'<p class="section-sub">九宫格的灯按顺序闪，看完原样按下来。每过一关多闪一步，按错扣一条命，3 命用完结算。</p>'
+    +'<div id="seqStage"></div>'
+    +'<div class="lb"><div class="lb-head"><b>顺序榜</b><span>生涯最长连对</span></div>'
+    +'<div id="seqRows"><div class="empty">加载中…</div></div></div>';
+  seqIdle();
+  soloLb('seq','seqRows','步');
+}
+function seqIdle(){
+  $('seqStage').innerHTML='<div class="solo-result"><button class="btn primary big" id="seqGo0">开始 · 从 1 步起 →</button></div>';
+  $('seqGo0').onclick=seqStart;
+}
+function seqStart(){
+  soloPost('/api/seq/start',{},function(err,d){
+    if(err){ seqMsg(err,true); return; }
+    SQ.tok=d.token; SQ.level=d.level; SQ.lives=d.lives;
+    seqShow(d.view.pads);
+  });
+}
+function seqMsg(msg,isErr){ roomStatus('seqStatus',msg,isErr); }
+function seqShow(pads){
+  seqStop(); SQ.pads=pads; SQ.pos=0; SQ.busy=true;
+  $('seqStage').innerHTML='<div class="solo-head"><span class="tag">LEVEL '+SQ.level+'</span>'
+    +'<span class="solo-lives">命 '+livesStr(SQ.lives)+'</span></div>'
+    +'<div class="seq-pads" id="seqPads">'
+    +Array.apply(null,Array(9)).map(function(_,i){ return '<button class="seq-pad" data-p="'+i+'"></button>'; }).join('')
+    +'</div><div class="composer-status" id="seqStatus"></div>';
+  seqMsg('看好了，'+pads.length+' 步');
+  pads.forEach(function(p,k){
+    SQ.timers.push(setTimeout(function(){
+      var el=$('seqPads').children[p];
+      el.classList.add('lit');
+      SQ.timers.push(setTimeout(function(){ el.classList.remove('lit'); },260));
+      if(k===pads.length-1) SQ.timers.push(setTimeout(function(){ SQ.busy=false; seqMsg('到你了，照着按'); },340));
+    },500+k*520));
+  });
+  $('seqPads').onclick=function(e){
+    var el=e.target.closest('.seq-pad');
+    if(el&&!SQ.busy) seqTap(+el.getAttribute('data-p'),el);
+  };
+}
+function seqTap(p,el){
+  if(p!==SQ.pads[SQ.pos]){ el.classList.add('lit'); SQ.busy=true; setTimeout(function(){ el.classList.remove('lit'); },260); seqClear(); return; }
+  SQ.pos++;
+  if(SQ.pos>=SQ.pads.length){ SQ.busy=true; seqClear(); }
+}
+function seqClear(){
+  // 按对=整条答案；按错=只交对的前缀（长度不够，服务端自然判负）
+  soloPost('/api/seq/clear',{token:SQ.tok,answer:SQ.pads.slice(0,SQ.pos)},function(err,d){
+    if(err){ SQ.busy=false; seqMsg(err,true); return; }
+    if(d.ok){ SQ.level=d.level; SQ.lives=d.lives; seqShow(d.view.pads); }
+    else if(d.over){ soloOver('seqStage','seq','顺序记忆','步',d,d.gain); }
+    else { SQ.level=d.level; SQ.lives=d.lives; seqShow(d.view.pads); seqMsg('按错了，同关重来 · 剩 '+d.lives+' 命',true); }
+  });
+}
+
+/* ---- mines ---- */
+var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true};
+function renderMines(){
+  $('minesPanel').innerHTML='<div class="section-title">扫雷</div>'
+    +'<p class="section-sub">经典规则：数字 = 周围 8 格的雷数，把所有没雷的格子翻开就赢。雷图和计时都在服务器上，首击必安全。长按（或先点「插旗模式」）标雷。</p>'
+    +'<div class="solo-diff" id="mnDiff">'
+    +'<button class="btn" data-d="beg">初级 9×9 · 10 雷</button>'
+    +'<button class="btn" data-d="inter">中级 16×16 · 40 雷</button>'
+    +'<button class="btn" data-d="exp">高级 30×16 · 99 雷</button>'
+    +'</div>'
+    +'<div id="minesStage"></div>'
+    +'<div class="lb"><div class="lb-head"><b>扫雷榜</b><span>中级最快通关 · 越短越狠</span></div>'
+    +'<div id="minesRows"><div class="empty">加载中…</div></div></div>';
+  $('mnDiff').onclick=function(e){
+    var b=e.target.closest('[data-d]');
+    if(b) minesNew(b.getAttribute('data-d'));
+  };
+  minesNew('beg');
+  loadLeaderboard('mines','minesRows',function(x){
+    return '<div class="d-item"><b>'+esc(x.name)+'</b>中级最快 '+x.secs+'s · '+esc(x.tier)+'</div>';
+  });
+}
+function minesMsg(msg,isErr){ roomStatus('minesStatus',msg,isErr); }
+function minesNew(diff){
+  MN.diff=diff; MN.done=true; MN.flag=false;
+  if(MN.timer){ clearInterval(MN.timer); MN.timer=null; }
+  soloPost('/api/mines/new',{diff:diff},function(err,d){
+    if(err){ minesMsg(err,true); return; }
+    MN.tok=d.token; MN.cols=d.cols; MN.rows=d.rows; MN.n=d.mines;
+    MN.flags={}; MN.done=false; MN.t0=0; MN.left=d.mines;
+    var cellPx=diff==='beg'?'34px':(diff==='inter'?'26px':'21px');
+    var g='<div class="solo-head"><span class="tag">'+DIFF_CN[diff]+' · 剩 <span id="mnLeft">'+d.mines+'</span> 雷 · <span id="mnClock">0.0s</span></span>'
+      +'<button class="btn small" id="mnFlag">'+(MN.flag?'插旗中（点击还原）':'插旗模式')+'</button></div>'
+      +'<div class="mn-grid" id="mnGrid" style="--mncell:'+cellPx+';grid-template-columns:repeat('+d.cols+','+cellPx+')">';
+    for(var y=0;y<d.rows;y++) for(var x=0;x<d.cols;x++)
+      g+='<button class="mn-cell" data-x="'+x+'" data-y="'+y+'"></button>';
+    g+='</div><div class="composer-status" id="minesStatus"></div>';
+    $('minesStage').innerHTML=g;
+    $('mnFlag').onclick=function(){ MN.flag=!MN.flag; this.textContent=MN.flag?'插旗中（点击还原）':'插旗模式'; };
+    $('mnGrid').onclick=function(e){
+      var el=e.target.closest('.mn-cell');
+      if(el&&!MN.done) mnTap(el,false);
+    };
+    $('mnGrid').oncontextmenu=function(e){
+      var el=e.target.closest('.mn-cell');
+      if(el&&!MN.done){ e.preventDefault(); mnTap(el,true); }
+    };
+  });
+}
+var DIFF_CN={beg:'初级',inter:'中级',exp:'高级'};
+function mnTap(el,flagToggle){
+  if(MN.done) return;
+  var x=+el.getAttribute('data-x'), y=+el.getAttribute('data-y');
+  if(flagToggle||MN.flag){
+    if(el.classList.contains('open')) return;
+    el.classList.toggle('flag');
+    if(el.classList.contains('flag')) MN.flags[x+','+y]=1; else delete MN.flags[x+','+y];
+    $('mnLeft').textContent=MN.n-Object.keys(MN.flags).length;
+    return;
+  }
+  if(el.classList.contains('flag')||el.classList.contains('open')) return;
+  if(!MN.t0) MN.t0=Date.now();
+  if(!MN.timer) MN.timer=setInterval(function(){
+    var el2=$('mnClock'); if(el2) el2.textContent=((Date.now()-MN.t0)/1000).toFixed(1)+'s';
+  },200);
+  soloPost('/api/mines/click',{token:MN.tok,x:x,y:y},function(err,d){
+    if(err){ if(MN.tok===null) return; minesMsg(err,true); return; }
+    if(d.mine){
+      MN.done=true; clearInterval(MN.timer);
+      d.mines.forEach(function(m){ mnCell(m.x,m.y,'boom','✱'); });
+      mnCell(x,y,'boom','✱');
+      minesMsg('踩雷了 · 辛苦费 +'+d.gain+' 分',true);
+      var s=$('minesStage');
+      var box=document.createElement('div');
+      box.className='solo-result';
+      box.innerHTML='<button class="btn primary" id="mnAgain">再来一局</button>';
+      s.appendChild(box);
+      $('mnAgain').onclick=function(){ minesNew(MN.diff); };
+      return;
+    }
+    (d.cells||[]).forEach(function(c){
+      var el2=mnCell(c.x,c.y,'open',c.n>0?c.n:'');
+      if(c.n>0) el2.classList.add('n'+c.n);
+    });
+    if(d.over&&d.win){
+      MN.done=true; clearInterval(MN.timer);
+      minesMsg('通关！'+d.secs+'s · +'+d.gain+' 分'+((d.best==null||d.secs<d.best)?'（新纪录）':''));
+      var s2=$('minesStage');
+      var box2=document.createElement('div');
+      box2.className='solo-result';
+      box2.innerHTML='<div class="tag">'+DIFF_CN[MN.diff]+' CLEAR</div><div style="margin:10px 0">'+d.secs+'s · '+esc(d.tier||'')+'</div>'
+        +'<div class="hint">+'+d.gain+' 分（单人游戏共享每天 100 分）</div>'
+        +'<div style="margin-top:14px"><button class="btn primary" id="mnAgain">再来一局</button></div>';
+      s2.appendChild(box2);
+      $('mnAgain').onclick=function(){ minesNew(MN.diff); };
+      if(d.pts!=null) ptsSet(d.pts);
+      loadLeaderboard('mines','minesRows',function(x){
+        return '<div class="d-item"><b>'+esc(x.name)+'</b>中级最快 '+x.secs+'s · '+esc(x.tier)+'</div>';
+      });
+    }
+  });
+}
+function mnCell(x,y,cls,text){
+  var el=$('mnGrid').children[y*MN.cols+x];
+  if(!el) return el;
+  el.classList.add(cls);
+  if(!el.classList.contains('open')) el.classList.add('open');
+  if(cls==='flag') el.classList.add('flag');
+  if(text!==undefined) el.textContent=text;
+  return el;
+}
+
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
