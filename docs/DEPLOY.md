@@ -7,7 +7,7 @@
 | # | 做什么 | 在哪 | 不改的后果 |
 |---|---|---|---|
 | 1 | **换 `ACCESS_CODE`** | `app.py` 常量区 | 群里公开过的口令等于没锁 |
-| 2 | **清空房间数据** | `state.json` 的 `gomoku/draw/spy/duel` 的 `rooms` | 带着测试房间上线，房号被占、过期状态残留。**保留** `passes` 和 `users` |
+| 2 | **确认房间数据是空的** | `state.json` 的 `gomoku/draw/spy/duel` 的 `rooms` | 带着测试房间上线，房号被占、过期状态残留。**保留** `passes` 和 `users`。2026-11-05 已清空为 0，上线前再确认一次 |
 | 3 | 确认静态白名单没被放开 | `app.py` 的 `static_allowed` | `state.json` / `app.py` 可被直读 = P0 泄露 |
 
 改完重启，再跑一遍冒烟：
