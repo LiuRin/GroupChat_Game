@@ -546,6 +546,8 @@ def room_view(r, code, token=""):
 # same patterns as gomoku (codes, presence, ttl), separate namespaces so the
 # battle-tested gomoku code stays untouched
 GAME_CAP = 16
+SPY_DESC_SECS = 90   # describe-phase countdown; expiry force-opens the round
+SPY_VOTE_SECS = 60   # same for voting; non-voters count as abstain
 
 def game_rooms(data, game):
     store = data.setdefault(game, {})
@@ -587,9 +589,11 @@ def shared_expired(game, room, code, now=None):
 
 def clean_game_rooms(rooms, game):
     now = time.time()
-    for code in [k for k, r in rooms.items() if shared_expired(game, r, code, now)]:
-        del rooms[code]
-        PRESENCE.pop(code, None)
+    # 推导式里只能用推导式自己的 k：曾错写成引用外层待赋值的 code，
+    # 房间列表一非空就 UnboundLocalError（潜伏 bug，首次建卧底房时引爆）
+    for k in [k for k, r in rooms.items() if shared_expired(game, r, k, now)]:
+        del rooms[k]
+        PRESENCE.pop(k, None)
     while len(rooms) > GAME_CAP:
         oldest = min(rooms, key=lambda k: rooms[k].get("activity", 0))
         del rooms[oldest]
@@ -997,6 +1001,8 @@ def spy_advance(room, data):
         room["revealed"] = True
         room["phase"] = "vote"
         room["votes"] = {}
+        room["missed"] = []
+        room["deadline"] = time.time() + SPY_VOTE_SECS
     if room["phase"] == "vote" and active and all(p["token"] in room["votes"] for p in active):
         tally = {}
         for t in room["votes"].values():
@@ -1017,6 +1023,42 @@ def spy_advance(room, data):
             room["desc"] = {}
             room["revealed"] = False
             room["votes"] = {}
+            room["missed"] = []
+            room["deadline"] = time.time() + SPY_DESC_SECS
+
+
+def spy_tick(room, data):
+    # lazy enforcement on every state poll: dissolve shrunken rooms, force-open
+    # stalled phases. returns True when the room changed (caller must save)
+    if room["status"] != "playing":
+        return False
+    if len(spy_active(room)) < 3:
+        room["status"] = "over"
+        room["phase"] = None
+        room["winner"] = None
+        room["deadline"] = 0
+        room["log"].append("在场人数不足 3 人，本局解散（不计积分）")
+        return True
+    dl = room.get("deadline") or 0
+    if not dl or time.time() < dl:
+        return False
+    if room["phase"] == "describe":
+        missing = [p for p in spy_active(room) if p["token"] not in room.get("desc", {})]
+        room["missed"] = [p["token"] for p in missing]
+        room["revealed"] = True
+        room["phase"] = "vote"
+        room["votes"] = {}
+        room["log"].append("第 {} 轮超时{}，直接进投票".format(
+            room["round"], "（未提交：{}）".format("、".join(p["name"] for p in missing)) if missing else ""))
+        room["deadline"] = time.time() + SPY_VOTE_SECS
+        return True
+    if room["phase"] == "vote":
+        for p in spy_active(room):
+            room["votes"].setdefault(p["token"], "abstain")
+        room["log"].append("第 {} 轮投票超时，未投的按弃权".format(room["round"]))
+        spy_advance(room, data)  # completes the tally; next round re-arms the deadline
+        return True
+    return False
 
 
 def spy_view(r, code, token):
@@ -1030,16 +1072,21 @@ def spy_view(r, code, token):
     st = {"code": r["code"], "status": r["status"], "round": r["round"], "phase": r["phase"],
           "log": r["log"][-12:], "winner": r.get("winner"), "spyCount": r.get("spyCount"),
           "host": token == r["host"],
+          "deadline": int(r["deadline"] * 1000) if (r.get("phase") == "describe" and r.get("deadline")) else 0,
           "players": [], "desc": [], "serverNow": int(time.time() * 1000)}
     for i, p in enumerate(r["players"]):
         row = {"num": i, "name": p["name"], "alive": p["alive"], "here": p["token"] in members,
                "left": bool(p.get("left")),
                "submitted": (p["token"] in r.get("desc", {})) if r.get("phase") == "describe" else None,
                "voted": (p["token"] in r.get("votes", {})) if r.get("phase") == "vote" else None,
+               "missed": (p["token"] in r.get("missed", [])) if r.get("phase") == "vote" else None,
                "role": p["role"] if over else None, "word": p["word"] if over else None}
         if p["token"] == token:
             row["mine"] = True
-            st["you"] = {"num": i, "name": p["name"], "alive": p["alive"], "word": p["word"], "role": p["role"]}
+            # blind mode: nobody is told whether they are the spy -- the odd word
+            # is visible but there is no way to tell which side you are on
+            st["you"] = {"num": i, "name": p["name"], "alive": p["alive"], "word": p["word"],
+                         "role": (p["role"] if over else None)}
         st["players"].append(row)
     if r.get("revealed") or over:
         st["desc"] = [{"name": p["name"], "text": r.get("desc", {}).get(p["token"], ""),
@@ -1290,6 +1337,8 @@ class Handler(BaseHTTPRequestHandler):
                 me = find_player(room, token) if token else None
                 now = time.time()
                 settled = settle_shared_room(data, "spy", room, code, now)
+                if spy_tick(room, data):
+                    settled = True  # 倒计时强制推进 / 人数不足散局
                 if settled or (me and resume_player(me, room, now)):
                     save_state(data)
                 self._json({"state": spy_view(room, code, token)})
@@ -1661,8 +1710,18 @@ class Handler(BaseHTTPRequestHandler):
                               "hash": hash_pw(pw, salt), "pass": new_pass,
                               "created": time.time()}
                 rec = pass_record(data, new_pass)
-                rec["pts"] += 180  # 迎新礼包：正好够一发十连
-                add_report(data, "新面孔 {} 报道进站，领了 180 迎新积分".format(name), new_pass)
+                # 迎新礼包每个 IP 每天只发一次：堵「注册→退→匿名玩→再注册」的刷分循环
+                today = time.strftime("%Y-%m-%d")
+                welcomed = data.setdefault("welcomeIP", {})
+                for k in [k for k, v in welcomed.items() if v != today]:
+                    del welcomed[k]
+                ip = self.client_address[0]
+                if welcomed.get(ip) == today:
+                    add_report(data, "新面孔 {} 报道进站（今天这个网络的迎新礼包已经发过了）".format(name), new_pass)
+                else:
+                    welcomed[ip] = today
+                    rec["pts"] += 180  # 迎新礼包：正好够一发十连
+                    add_report(data, "新面孔 {} 报道进站，领了 180 迎新积分".format(name), new_pass)
                 save_state(data)
             self._json({"pass": new_pass, "sig": sign(new_pass), "name": name, "id": uid})
             return
@@ -2472,6 +2531,9 @@ class Handler(BaseHTTPRequestHandler):
                 room["round"] = 1
                 room["phase"] = "describe"
                 room["desc"] = {}
+                room["allDesc"] = []
+                room["missed"] = []
+                room["deadline"] = time.time() + SPY_DESC_SECS
                 room["revealed"] = False
                 room["votes"] = {}
                 room["winner"] = None
@@ -2502,6 +2564,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not text:
                     self._json({"error": "描述不能为空"}, 400)
                     return
+                # 每一轮必须新说辞：不许复述本轮已交的、也不许复述之前任何一轮的
+                norm = "".join(text.split()).lower()
+                for old in room.setdefault("allDesc", []):
+                    if norm == old or (len(norm) >= 4 and (norm in old or old in norm)):
+                        self._json({"error": "这说辞有人说过（换皮也算），来点新的"}, 400)
+                        return
+                room["allDesc"].append(norm)
                 room["desc"][token] = text
                 spy_advance(room, data)
                 room["activity"] = time.time()
