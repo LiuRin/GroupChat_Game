@@ -209,6 +209,11 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .msg-by{font-size:11px;color:var(--hint);margin-left:auto}
 .msg-stk{width:72px;display:inline-block;vertical-align:middle;margin-left:8px;border-radius:6px}
 .msg-stk.sm{width:44px;margin-left:4px;margin-right:6px}
+.toast-wrap{position:fixed;right:18px;bottom:18px;z-index:999;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+.toast{background:var(--surface);border:1px solid var(--line2);border-radius:10px;padding:10px 16px;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.28);animation:toastIn .25s ease,toastOut .35s ease 2.5s forwards}
+.toast b{color:var(--amber)}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(8px)}}
 .stk-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin:8px 0}
 .stk-pick img{width:100%;border-radius:6px;cursor:pointer;background:rgba(255,255,255,.04)}
 .msg-by.pub{cursor:pointer;border-bottom:1px dotted var(--hint)}
@@ -220,6 +225,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .msg-actions{margin-top:11px}
 .linkbtn{background:none;border:0;color:var(--muted);font-size:11.5px;cursor:pointer;padding:3px 0;font-family:var(--mono)}
 .linkbtn:hover{color:var(--amber)}
+.linkbtn.liked{color:var(--amber)}
 .replies{margin-top:13px;padding-left:14px;border-left:1px solid var(--line2)}
 .reply{display:flex;gap:10px;font-size:13px;color:var(--muted);padding:5px 0;line-height:1.7;word-break:break-word}
 .reply-no{font-family:var(--mono);font-size:10.5px;color:var(--hint);flex:none;padding-top:3px}
@@ -456,6 +462,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
       </button>
     </div>
 
+    <div class="home-feed" id="ptsBoard"></div>
     <div id="reportStrip" class="home-feed" style="margin-bottom:22px"></div>
     <div id="homeComposer"></div>
     <div class="home-feed" id="homeFeed"></div>
@@ -582,6 +589,7 @@ var PASS=null, PTS=0, quizAnswers=[], STK={};
 var view='home', idx=0, scores={}, results={}, claimCard=null, owned={}, msgStk='';
 var lastByLane={main:null,hook:null}, openReplies={};
 var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
+var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> sticker id）
 var R={state:'idle',token:null,t0:0,ms:0,timer:null};
 var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','profile'];
 var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
@@ -607,6 +615,19 @@ function poolOf(lane){ return TYPES.filter(function(t){ return t.lane===lane; })
 function byId(id){ return TYPES.filter(function(t){ return t.id===id; })[0]; }
 function pad(n,w){ return String(n).padStart(w,'0'); }
 
+/* ---------- toast：加分了就得让人看见 ---------- */
+function toast(html){
+  var wrap=document.getElementById('toastWrap');
+  if(!wrap){ wrap=document.createElement('div'); wrap.id='toastWrap'; wrap.className='toast-wrap'; document.body.appendChild(wrap); }
+  var t=document.createElement('div'); t.className='toast'; t.innerHTML=html;
+  wrap.appendChild(t);
+  setTimeout(function(){ t.remove(); },3000);  // 和 CSS 的消失动画同步
+}
+function toastPts(n,label){
+  if(!n) return;
+  toast((label?esc(label)+' ':'')+'<b>+'+n+' 分</b>');
+}
+
 /* ---------- navigation ---------- */
 function mountComposer(where){
   var c=$('composer'), target=$(where+'Composer');
@@ -628,7 +649,7 @@ function showView(v){
     el.hidden=(k!==v);
     if(k===v){ el.style.animation='none'; void el.offsetWidth; el.style.animation=''; }
   });
-  if(v==='home'){ mountComposer('home'); renderFeed(); fetchReports(); }
+  if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); fetchReports(); }
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
     return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
@@ -653,6 +674,8 @@ document.addEventListener('click',function(e){
   if(em){ editingMsg=em.getAttribute('data-edit-msg'); editingCmt=null; renderBoard(); return; }
   var dm=e.target.closest('[data-del-msg]');
   if(dm){ msgDel(dm.getAttribute('data-del-msg')); return; }
+  var lk=e.target.closest('[data-like]');
+  if(lk){ likePost(lk.getAttribute('data-like')); return; }
   var sm=e.target.closest('[data-save-msg]');
   if(sm){ var bi=$('me-'+sm.getAttribute('data-save-msg')); msgEdit(sm.getAttribute('data-save-msg'), bi?bi.value:''); return; }
   var ec=e.target.closest('[data-edit-cmt]');
@@ -675,6 +698,11 @@ document.addEventListener('click',function(e){
   if(or){ claimCard=null; openReplies[or.getAttribute('data-open-reply')]=true; showView('board'); return; }
   var rp=e.target.closest('[data-reply]');
   if(rp){ var rid=rp.getAttribute('data-reply'); openReplies[rid]=!openReplies[rid]; renderBoard(); return; }
+  var rkp=e.target.closest('[data-rstk-pick]');
+  if(rkp){ var rkm=rkp.getAttribute('data-mid'), rks=rkp.getAttribute('data-rstk-pick');
+    replyStk[rkm]=(replyStk[rkm]===rks)?'':rks; replyStkPaint(rkm); return; }
+  var rk=e.target.closest('[data-rstk]');
+  if(rk){ replyStkToggle(rk.getAttribute('data-rstk')); return; }
   var sr=e.target.closest('[data-send-reply]');
   if(sr){ submitReply(sr.getAttribute('data-send-reply')); return; }
 });
@@ -782,6 +810,7 @@ function renderFeed(){
     return '<div class="feed-item"><span class="msg-no">#'+pad(FEED.length-i,3)+'</span>'
       +'<span class="feed-text">'+esc(m.text)+fimg+'</span>'
       +nameHtml(m)
+      +(m.likes&&m.likes.length?'<span class="hint">赞 '+m.likes.length+'</span>':'')
       +'<button class="linkbtn" data-open-reply="'+esc(m.id)+'">回复 ('+n+')</button></div>';
   }).join('');
 }
@@ -861,6 +890,7 @@ function renderResult(){
       .then(function(d){
         if(d.ok&&d.gain){
           ptsSet(d.pts);
+          toastPts(d.gain,'群内小测');
           var foot=$('quizMain').querySelector('.q-foot');
           if(foot) foot.innerHTML='测完 <b class="mono">+'+d.gain+' 分</b>入账，下周再测还有。';
         }
@@ -953,16 +983,18 @@ function msgCardHtml(m){
   var replies=open?'<div class="replies">'
     +(cs.length?cs.map(function(c,j){
         var cmine=PASS&&c.pid&&c.pid===PASS.id;
+        var cimg=(c.sticker&&STK[c.sticker])?'<img class="msg-stk sm" src="'+STK[c.sticker].file+'" alt="表情">':'';
         var cbody=(editingCmt===c.id)
           ?'<input class="reply-input" id="ce-'+esc(c.id)+'" maxlength="140" value="'+esc(c.text)+'">'
            +'<button class="btn small" data-save-cmt="'+esc(c.id)+'">存</button>'
            +'<button class="linkbtn" data-cancel-edit="1">取消</button>'
-          :'<span>'+esc(c.text)+(c.edited?'<span class="hint">（已编辑）</span>':'')+'</span>'
+          :'<span>'+esc(c.text)+cimg+(c.edited?'<span class="hint">（已编辑）</span>':'')+'</span>'
            +(cmine?'<button class="linkbtn" data-edit-cmt="'+esc(c.id)+'">改</button>'
                   +'<button class="linkbtn" data-del-cmt="'+esc(c.id)+'">删</button>':'');
         return '<div class="reply"><span class="reply-no">'+pad(j+1,2)+'</span>'+cbody+nameHtml(c)+'</div>';
       }).join(''):'<div class="hint">还没有回复</div>')
-    +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，名字自动带上"><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
+    +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，名字自动带上"><button class="btn small" data-rstk="'+esc(m.id)+'" type="button">'+(replyStk[m.id]?'表情 ✓':'表情')+'</button><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
+    +'<div class="stk-pick" id="rsp-'+esc(m.id)+'" hidden></div>'
     +'<div class="reply-err" id="re-'+esc(m.id)+'"></div></div>':'';
   var mstk=(m.sticker&&STK[m.sticker])?'<img class="msg-stk" src="'+STK[m.sticker].file+'" alt="表情">':'';
   var mbody=(editingMsg===m.id)
@@ -970,7 +1002,9 @@ function msgCardHtml(m){
      +'<button class="btn small" data-save-msg="'+esc(m.id)+'">保存</button>'
      +'<button class="linkbtn" data-cancel-edit="1">取消</button></div>'
     :'<div class="msg-text">'+esc(m.text)+(m.edited?'<span class="hint">（已编辑）</span>':'')+mstk+'</div>';
+  var likes=m.likes||[], liked=PASS&&likes.indexOf(PASS.id)>=0;
   var acts='<div class="msg-actions"><button class="linkbtn" data-reply="'+esc(m.id)+'">'+(open?'收起回复':'回复 ('+cs.length+')')+'</button>'
+    +'<button class="linkbtn'+(liked?' liked':'')+'" data-like="'+esc(m.id)+'">'+(liked?'已赞':'赞')+' '+likes.length+'</button>'
     +(mine?'<button class="linkbtn" data-edit-msg="'+esc(m.id)+'">编辑</button>'
           +'<button class="linkbtn" data-del-msg="'+esc(m.id)+'">删除</button>':'')
     +'</div>';
@@ -1000,14 +1034,35 @@ function renderBoard(){
     +(casual.length?casual.slice().reverse().map(msgCardHtml).join(''):'<div class="empty">还没有闲聊。</div>')+'</div>';
   $('boardList').innerHTML=html;
 }
+function replyStkToggle(mid){
+  // 回复框自己的表情选择器：和主 composer 的 stkPick 同款交互
+  var p=$('rsp-'+mid); if(!p) return;
+  if(!p.hidden){ p.hidden=true; return; }
+  var ids=Object.keys(owned||{}).filter(function(id){ return STK[id]; });
+  if(!ids.length){ setStatus('composerStatus','图鉴还是空的，先去抽一张','err'); return; }
+  p.innerHTML=ids.map(function(id){
+    return '<img src="'+STK[id].file+'" data-rstk-pick="'+id+'" data-mid="'+mid+'" title="'+esc(STK[id].name||('No.'+id))+'">';
+  }).join('');
+  p.hidden=false;
+  replyStkPaint(mid);
+}
+function replyStkPaint(mid){
+  var p=$('rsp-'+mid); if(!p) return;
+  Array.prototype.forEach.call(p.querySelectorAll('img'),function(img){
+    img.style.outline=(replyStk[mid]===img.getAttribute('data-rstk-pick'))?'2px solid var(--text, #fff)':'';
+  });
+  var b=document.querySelector('[data-rstk="'+mid+'"]');
+  if(b) b.textContent=replyStk[mid]?'表情 ✓':'表情';
+}
 function submitReply(id){
   var input=$('ri-'+id), err=$('re-'+id), text=input?input.value.trim():'';
   if(err) err.textContent='';
-  if(!text){ if(err) err.textContent='写点什么再发。'; return; }
-  fetch('/api/comment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
+  if(!text && !replyStk[id]){ if(err) err.textContent='写点文字或选张表情再发。'; return; }
+  fetch('/api/comment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,text:text,sticker:replyStk[id]||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig})})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ if(err) err.textContent=res.d.error||'发送失败'; return; }
+      replyStk[id]='';
       MESSAGES=res.d.messages||[]; openReplies[id]=true; renderBoard();
       FEED=MESSAGES.filter(function(m){ return !m.card; });
     });
@@ -1026,6 +1081,18 @@ function boardPost(path,body){
 }
 function msgEdit(id,text){ boardPost('/api/message/edit',{id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
 function msgDel(id){ if(confirm('删掉这条留言和它下面的回复？')) boardPost('/api/message/del',{id:id,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+function likePost(id){
+  // 一人一赞可取消；匿名没有通行证身份，服务端会拒，前端提前拦给个提示
+  if(!PASS||!PASS.id){ setStatus('composerStatus','登录通行证才能点赞','err'); return; }
+  fetch('/api/message/like',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:id,pass:PASS.id,sig:PASS.sig})})
+    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+    .then(function(res){
+      if(!res.ok){ setStatus('composerStatus',res.d.error||'点赞失败','err'); return; }
+      MESSAGES=res.d.messages||[]; renderBoard();
+      FEED=MESSAGES.filter(function(m){ return !m.card; }); renderFeed();
+    });
+}
 function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
 function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
 function showPub(pid){
@@ -1447,7 +1514,7 @@ function gTap(e){
   gPost('/api/gomoku/move',{room:G.room,token:G.token,r:r,c:c},function(err,d){
     if(err){ gStatus(err,true); return; }
     gApply(d.state);
-    if(d.ptsGain) gStatus('这局拿下 +'+d.ptsGain+' 分');
+    if(d.ptsGain){ gStatus('这局拿下 +'+d.ptsGain+' 分'); toastPts(d.ptsGain,'五子棋'); }
   });
 }
 
@@ -1588,7 +1655,7 @@ function spyApply(st){
   if(key===SPY.key) return;
   SPY.key=key;
   spyRender();
-  if(st.status==='over'&&PASS&&!SPY.booted){ SPY.booted=true; passBoot(); }
+  if(st.status==='over'&&PASS&&!SPY.booted){ SPY.booted=true; toastPts(st.myGain,'卧底结算'); passBoot(); }
   if(st.status!=='over') SPY.booted=false;
 }
 function spyRender(){
@@ -1755,7 +1822,7 @@ function dulApply(st){
   if(key===DUL.key) return;
   DUL.key=key;
   dulRender();
-  if(st.status==='results'&&PASS&&!DUL.booted){ DUL.booted=true; passBoot(); }
+  if(st.status==='results'&&PASS&&!DUL.booted){ DUL.booted=true; toastPts(st.myGain,'手速对决'); passBoot(); }
   if(st.status!=='results') DUL.booted=false;
 }
 function dulRender(){
@@ -1880,7 +1947,7 @@ function drwApply(st){
     drwRenderShell();
   }
   drwUpdateTimer();
-  if(st.phase==='reveal'&&PASS&&!DRW.booted){ DRW.booted=true; passBoot(); }
+  if(st.phase==='reveal'&&PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot(); }
   if(st.phase!=='reveal') DRW.booted=false;
 }
 function drwSetupCanvas(){
@@ -2157,8 +2224,19 @@ function loadLeaderboard(board,elId,fmt){
   var el=$(elId); if(!el) return;
   fetch('/api/leaderboard?board='+board).then(function(r){ return r.json(); }).then(function(d){
     var rows=d.rows||[];
-    el.innerHTML=rows.length?rows.map(fmt).join(''):'<div class="empty">还没有数据，等着被写上第一批。</div>';
+    el.innerHTML=rows.length?rows.map(function(x,i){ return fmt(x,i); }).join(''):'<div class="empty">还没有数据，等着被写上第一批。</div>';
   }).catch(function(){ el.innerHTML='<div class="hint">榜单加载失败</div>'; });
+}
+function renderPtsBoard(){
+  // 首页积分总榜：名字可点开公开档案，前十里谁都能追
+  var el=$('ptsBoard'); if(!el) return;
+  el.innerHTML='<div class="feed-head"><span class="tag">积分排行榜</span>'
+    +'<span class="hint">签到 / 玩游戏都能攒 · 点名字看档案</span></div>'
+    +'<div id="ptsRows"><div class="hint">加载中…</div></div>';
+  loadLeaderboard('pts','ptsRows',function(x,i){
+    var nm=x.pid?'<span class="pub" data-pub="'+esc(x.pid)+'">'+esc(x.name)+'</span>':esc(x.name);
+    return '<div class="d-item"><b>'+(i+1)+'. '+nm+'</b>'+x.pts+' 分 · 图鉴 '+x.cards+' 张</div>';
+  });
 }
 function renderProfile(){
   var p=$('profPanel');
@@ -2230,7 +2308,7 @@ function submitScore(){
       if(!res.ok){ setStatus('rStatus',res.d.error||'没上成榜','err'); return; }
       SCORES=res.d.scores||[]; renderScores(res.d.total);
       var gain=res.d.ptsGain||0;
-      if(gain) ptsSet(res.d.pts);
+      if(gain){ ptsSet(res.d.pts); toastPts(gain,'反应测试'); }
       setStatus('rStatus','已上榜 · 第 '+res.d.rank+' 名 · 你的最快 '+res.d.best+' ms'+(gain?' · <b>+'+gain+' 分</b>':''),'ok');
       $('rSubmit').disabled=true; R.token=null;
     });
@@ -2301,6 +2379,7 @@ function passBoot(){
       PASS={id:d.pass,sig:d.sig,name:same&&p.name,uid:same&&p.uid,authed:!!(same&&p.authed)};
       try{ localStorage.setItem('gq-pass',JSON.stringify(PASS)); }catch(e){}
       ptsSet(d.pts||0);
+      if(d.bonus) toastPts(d.bonus,'每日签到');
       if(d.owned){ owned={}; d.owned.forEach(function(id){ owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();
       if(view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房

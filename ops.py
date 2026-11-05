@@ -8,8 +8,9 @@
   python3 ops.py resetpw <uid> <新密码>  重置登录密码（PBKDF2 同方案）
   python3 ops.py top [N]                 积分榜前 N（默认 10）
   python3 ops.py scan [N]                扫描者/爆破统计（读 access.log，默认近 15 条）
+  python3 ops.py recheck                 补发成就：全通行证重跑 check_ach（新成就上线后用）
 
-铁律：show/grant/resetpw/top 必须先 systemctl stop group-quiz，跑完再 start。
+铁律：show/grant/resetpw/top/recheck 必须先 systemctl stop group-quiz，跑完再 start。
 服务运行时改 state.json 会被下次 save_state 覆盖（docs/RULES.md 第 5 节）。
 scan 只读 access.log，服务运行中随时可看。
 
@@ -155,12 +156,31 @@ def cmd_scan(data, args):
     return 0
 
 
+def cmd_recheck(data, args):
+    """新成就上线后补发：遍历所有通行证重跑 check_ach，
+    历史 rx_best / 胜场等已达标的数据直接解锁新档位（带战报播报）。"""
+    hit = 0
+    total = 0
+    for pid, rec in data.get("passes", {}).items():
+        total += 1
+        before = len(rec.get("ach", []))
+        news = app.check_ach(data, pid, rec)
+        if news:
+            hit += 1
+            print("  %s 补解锁：%s" % (app.pass_display(data, pid),
+                                      "、".join("「%s」" % n for n in news)))
+    app.save_state(data)
+    print("补发完成：扫了 %d 个通行证，%d 人解锁了新成就" % (total, hit))
+    return 0
+
+
 COMMANDS = {
     "show": (cmd_show, 1),
     "grant": (cmd_grant, 2),
     "resetpw": (cmd_resetpw, 2),
     "top": (cmd_top, 0),
     "scan": (cmd_scan, 0),
+    "recheck": (cmd_recheck, 0),
 }
 
 
