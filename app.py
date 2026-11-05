@@ -1711,15 +1711,17 @@ class Handler(BaseHTTPRequestHandler):
                               "created": time.time()}
                 rec = pass_record(data, new_pass)
                 # 迎新礼包每个 IP 每天只发一次：堵「注册→退→匿名玩→再注册」的刷分循环
-                today = time.strftime("%Y-%m-%d")
+                # 局部变量别叫 today：会和顶部 today() 函数重名，把整个 do_POST
+                # 里的 today() 都变成 UnboundLocalError（pass/boot 静默 500 的元凶）
+                tday = time.strftime("%Y-%m-%d")
                 welcomed = data.setdefault("welcomeIP", {})
-                for k in [k for k, v in welcomed.items() if v != today]:
+                for k in [k for k, v in welcomed.items() if v != tday]:
                     del welcomed[k]
                 ip = self.client_address[0]
-                if welcomed.get(ip) == today:
+                if welcomed.get(ip) == tday:
                     add_report(data, "新面孔 {} 报道进站（今天这个网络的迎新礼包已经发过了）".format(name), new_pass)
                 else:
-                    welcomed[ip] = today
+                    welcomed[ip] = tday
                     rec["pts"] += 180  # 迎新礼包：正好够一发十连
                     add_report(data, "新面孔 {} 报道进站，领了 180 迎新积分".format(name), new_pass)
                 save_state(data)
