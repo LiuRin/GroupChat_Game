@@ -1,6 +1,6 @@
 # group-quiz · 群友互动站
 
-给 QQ 群**「群友互动站」(<GROUP_ID>)** 做的网页：群味小测 + 五子棋 + 三个小游戏（手速对决 / 谁是卧底 / 你画我猜）+ 表情包图鉴 + 积分与账号。
+给 QQ 群**「群友互动站」(<GROUP_ID>)** 做的网页：群味小测 + 五子棋 + 三个小游戏（手速对决 / 谁是卧底 / 你画我猜）+ 表情包图鉴 + 积分与可选账号（登录后跨设备同步）。
 
 - **技术栈**：纯 Python 标准库（`ThreadingHTTPServer` + `state.json` + 全局 `LOCK`），前端单文件 `index.html`（原生 JS），主题用 vendor 里的 alpine-dawn。**零第三方依赖**。
 - **本机路径**：`<项目本地路径>`（2026-11-05 从 旧 AI 工作区 工作区迁入）
@@ -8,9 +8,12 @@
 
 ## 快速开始
 
+Windows 直接双击 `start.cmd`（等价于 `python app.py`，会打印带口令的本机地址）。
+
 ```bash
 python app.py                          # 默认 http://127.0.0.1:8787
-HOST=0.0.0.0 PORT=8787 python app.py   # 局域网 / 手机同网段访问
+HOST=0.0.0.0 PORT=8787 python app.py   # 局域网 / 手机同网段访问（Git Bash）
+# PowerShell 写法：$env:HOST="0.0.0.0"; $env:PORT="8787"; python app.py
 ```
 
 进站要口令：`app.py` 里的 `ACCESS_CODE`（当前 `<OLD_ACCESS_CODE>`）。
