@@ -14,9 +14,10 @@ from gq.store import STICKER_IDS, today
 def pass_record(data, pid):
     passes = data.setdefault("passes", {})
     rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
-                                  "du": 0, "sp": 0, "dw": 0, "name": "", "ach": [], "st": {}})
+                                  "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0,
+                                  "name": "", "ach": [], "st": {}})
     if rec.get("day") != today():
-        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0})
+        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0})
     return rec
 
 
@@ -61,6 +62,8 @@ DUEL_TIERS = ((150, "闪电附体"), (200, "手速惊人"), (250, "人类标准"
 SPY_TIERS = ((10, "卧底之王"), (6, "影子老手"), (3, "面具客"), (1, "见习卧底"), (0, "吃瓜群众"))
 DRAW_TIERS = ((15, "读心大师"), (8, "眼力惊人"), (3, "有点眼力"), (1, "初窥门径"), (0, "看个热闹"))
 RXR_TIERS = ((200, "脊髓反射"), (250, "满分档"), (300, "正常人类"), (400, "反射弧偏长"), (10 ** 9, "还在加载"))
+DDZ_TIERS = ((30, "赌圣"), (15, "牌桌霸主"), (8, "顺子猎人"), (3, "叫分新手"), (0, "刚摸牌"))
+MJ_TIERS = ((20, "雀圣"), (10, "役满常客"), (5, "副露老手"), (1, "初学立直"), (0, "刚碰第一坎"))
 
 ACH_DEFS = [
     ("gk_first", "落子无悔", "赢下第一局五子棋"),
@@ -94,6 +97,11 @@ ACH_DEFS = [
     ("seq_10", "十步灯神", "顺序记忆连对 10 步"),
     ("mines_i", "雷区老手", "扫雷中级通关一次"),
     ("mines_e", "扫雷机器人", "扫雷高级通关一次"),
+    ("dz_first", "叫分起步", "赢下第一局斗地主"),
+    ("dz_ten", "牌桌钉子户", "斗地主生涯 10 胜"),
+    ("dz_spring", "春天制造机", "斗地主打出一次春天"),
+    ("mj_first", "初学立直", "麻将首次头名"),
+    ("mj_ten", "雀圣在世", "麻将头名 10 次"),
 ]
 
 
@@ -190,6 +198,11 @@ def check_ach(data, pid, rec):
         "seq_10": (st.get("seq_best") or 0) >= 10,
         "mines_i": st.get("mines_best_inter") is not None,
         "mines_e": st.get("mines_best_exp") is not None,
+        "dz_first": st.get("dz_w", 0) + st.get("dz_f", 0) >= 1,
+        "dz_ten": st.get("dz_w", 0) + st.get("dz_f", 0) >= 10,
+        "dz_spring": st.get("dz_spring", 0) >= 1,
+        "mj_first": st.get("mj_1", 0) >= 1,
+        "mj_ten": st.get("mj_1", 0) >= 10,
     }
     news = []
     for key, name, desc in ACH_DEFS:
@@ -239,3 +252,17 @@ def rx_tier(best):
         if best <= th:
             return name
     return "还在加载"
+
+
+def ddz_tier(wins):
+    for th, name in DDZ_TIERS:
+        if wins >= th:
+            return name
+    return "刚摸牌"
+
+
+def mj_tier(firsts):
+    for th, name in MJ_TIERS:
+        if firsts >= th:
+            return name
+    return "刚碰第一坎"

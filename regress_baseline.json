@@ -574,6 +574,14 @@
  },
  {
   "m": "GET",
+  "p": "/api/ddz/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/room/leave",
   "status": 404,
   "body": {
@@ -712,6 +720,17 @@
  {
   "m": "GET",
   "p": "/api/leaderboard?board=draw",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=ddz",
   "status": 200,
   "body": {
    "rows": {
@@ -1006,6 +1025,51 @@
  },
  {
   "m": "POST",
+  "p": "/api/ddz/create",
+  "status": 200,
+  "body": {
+   "room": "ID",
+   "state": {
+    "bombCount": "num",
+    "code": "ID",
+    "gameNo": "num",
+    "host": "bool",
+    "log": {
+     "list": null,
+     "len": 0
+    },
+    "mult": "num",
+    "phase": "null",
+    "players": {
+     "list": {
+      "bid": "null",
+      "here": "bool",
+      "isLandlord": "bool",
+      "left": "bool",
+      "name": "回归房",
+      "ncards": "num",
+      "score": "num"
+     },
+     "len": 1
+    },
+    "serverNow": "num",
+    "status": "lobby",
+    "you": {
+     "hand": {
+      "list": null,
+      "len": 0
+     },
+     "isLandlord": "bool",
+     "isTurn": "bool",
+     "n": "num",
+     "name": "回归房"
+    }
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
   "p": "/api/auth/register",
   "status": 400,
   "body": {
@@ -1241,6 +1305,48 @@
   "status": 404,
   "body": {
    "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/start",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/bid",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/play",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/room/leave",
+  "status": 200,
+  "body": {
+   "left": "bool",
+   "ok": "bool",
+   "removed": "bool"
   }
  },
  {

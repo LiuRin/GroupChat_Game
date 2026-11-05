@@ -22,12 +22,15 @@ from gq.games import hongbao as hb
 from gq.games.draw import (draw_advance, draw_begin_picking, draw_end_round,
                            draw_next_painter, draw_on_guess, draw_pick_word,
                            draw_setup_game, draw_tick, draw_view)
+from gq.games.ddz import (ddz_begin_bid, ddz_current, ddz_deal, ddz_on_bid,
+                          ddz_on_play, ddz_room, ddz_settle, ddz_start,
+                          ddz_tick, ddz_view)
 from gq.playlog import log_play
 from gq.points import (ACH_DEFS, DRAW_TIERS, DUEL_TIERS, GK_TIERS, RXR_TIERS,
-                       SPY_TIERS, add_report, check_ach, draw_tier, duel_tier,
-                       gomoku_tier, grant_daily, grant_solo, pass_display,
-                       pass_record, report_fix_names, rx_tier, spy_tier, st_inc,
-                       st_max, st_min)
+                       SPY_TIERS, add_report, check_ach, ddz_tier, draw_tier,
+                       duel_tier, gomoku_tier, grant_daily, grant_solo,
+                       pass_display, pass_record, report_fix_names, rx_tier,
+                       spy_tier, st_inc, st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
                       TYPES_DATA, VALID_CARDS, load_state, load_words, next_id,
@@ -78,10 +81,14 @@ STATIC_DATA = {"questions.json", "personalities.json", "trivia.json"}
 
 def static_allowed(rel):
     parts = rel.replace("\\", "/").split("/")
+    if ".." in parts:
+        return False    # vendor/../state.json 这类三层穿越，路径检查拦不住
     if len(parts) == 1 and parts[0] in STATIC_EXACT:
         return True
     if len(parts) == 2 and parts[1] and parts[0] in STATIC_DIRS:
         return True
+    if len(parts) == 3 and parts[0] == "vendor" and parts[1] and parts[2]:
+        return True     # vendor/mahjong/1m.svg：牌面这类静态资源包（仍禁 ..）
     if len(parts) == 2 and parts[0] == "data" and parts[1] in STATIC_DATA:
         return True
     return False
@@ -383,7 +390,7 @@ def game_rooms(data, game):
 
 def all_taken_codes(data):
     taken = set(gomoku_rooms(data).keys())
-    for game in ("spy", "draw", "duel"):
+    for game in ("spy", "draw", "duel", "ddz"):
         taken.update(game_rooms(data, game).keys())
     return taken
 
@@ -494,6 +501,7 @@ def tiers_view(st):
             "spy": spy_tier(st.get("sp_w", 0)),
             "draw": draw_tier(st.get("dw_g", 0)),
             "rx": rx_tier(st.get("rx_best")),
+            "ddz": ddz_tier(st.get("dz_w", 0) + st.get("dz_f", 0)),
             "chimp": mem.tier("chimp", st.get("chimp_best") or 0),
             "num": mem.tier("num", st.get("num_best") or 0),
             "seq": mem.tier("seq", st.get("seq_best") or 0),
@@ -871,8 +879,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = load_state()
                 now = time.time()
                 out = []
-                caps = {"gomoku": 2, "duel": 2, "spy": 9, "draw": 8}
-                for game in ("gomoku", "spy", "draw", "duel"):
+                caps = {"gomoku": 2, "duel": 2, "spy": 9, "draw": 8, "ddz": 3}
+                for game in ("gomoku", "spy", "draw", "duel", "ddz"):
                     rooms = game_rooms(data, game)
                     clean_game_rooms(rooms, game)
                     for code, room in rooms.items():
@@ -1008,6 +1016,25 @@ class Handler(BaseHTTPRequestHandler):
                     save_state(data)
                 self._json({"state": draw_view(room, code, token, since)})
             return
+        if path == "/api/ddz/state":
+            qs = parse_qs(urlparse(self.path).query)
+            code, token = qs.get("room", [""])[0], qs.get("token", [""])[0]
+            with LOCK:
+                data = load_state()
+                room = live_shared_room(data, "ddz", code)
+                if room is None:
+                    PRESENCE.pop(code, None)
+                    self._json({"error": "房间不存在，或已经过期"}, 404)
+                    return
+                me = find_player(room, token) if token else None
+                now = time.time()
+                settled = settle_shared_room(data, "ddz", room, code, now)
+                resumed = bool(me and resume_player(me, room, now))
+                ticked = ddz_tick(room, data, now)
+                if ticked or resumed or settled:
+                    save_state(data)
+                self._json({"state": ddz_view(room, code, token, now)})
+            return
         if path == "/api/leaderboard":
             qs = parse_qs(urlparse(self.path).query)
             board = qs.get("board", ["gomoku"])[0]
@@ -1034,6 +1061,9 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "wins": st["sp_w"], "tier": spy_tier(st["sp_w"])})
                     elif board == "draw" and st.get("dw_g", 0) > 0:
                         rows.append({"name": nm, "guesses": st["dw_g"], "tier": draw_tier(st["dw_g"])})
+                    elif board == "ddz" and st.get("dz_w", 0) + st.get("dz_f", 0) > 0:
+                        wins = st.get("dz_w", 0) + st.get("dz_f", 0)
+                        rows.append({"name": nm, "wins": wins, "tier": ddz_tier(wins)})
                     elif board == "rx" and st.get("rx_best") is not None:
                         rows.append({"name": nm, "ms": st["rx_best"], "tier": rx_tier(st["rx_best"])})
                     elif board in ("chimp", "num", "seq") and st.get(mem.BEST[board]) is not None:
@@ -2637,7 +2667,145 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             return
 
-        # ---------- shared: leave a spy/draw/duel room ----------
+        # ---------- ddz 斗地主（3 人，硬防伪；逻辑全在 gq/games/ddz.py） ----------
+        if path == "/api/ddz/create":
+            name = str(payload.get("name", "")).strip()[:MAX_NAME]
+            if not name:
+                self._json({"error": "先起个名字"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                rooms = game_rooms(data, "ddz")
+                clean_game_rooms(rooms, "ddz")
+                code = alloc_code(data)
+                if not code:
+                    self._json({"error": "房间号抽不出来了，再试一次"}, 400)
+                    return
+                token = uuid.uuid4().hex
+                pid0 = pass_id(payload)
+                if pid0:
+                    pass_record(data, pid0)["name"] = name
+                rooms[code] = ddz_room(code, token, name, pid0)
+                save_state(data)
+                self._json({"room": code, "token": token,
+                            "state": ddz_view(rooms[code], code, token)})
+            return
+        if path == "/api/ddz/join":
+            name = str(payload.get("name", "")).strip()[:MAX_NAME]
+            code = str(payload.get("room", "")).strip()
+            tok = str(payload.get("token", ""))
+            if not name:
+                self._json({"error": "先起个名字"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                room = live_shared_room(data, "ddz", code)
+                if room is None:
+                    self._json({"error": "房间不存在，或已经过期"}, 404)
+                    return
+                me = find_player(room, tok) if tok else None
+                if me:
+                    now = time.time()
+                    if not is_gone(me, now):
+                        if resume_player(me, room, now):
+                            room["activity"] = now
+                            save_state(data)
+                        self._json({"room": code, "token": tok, "state": ddz_view(room, code, tok, now)})
+                        return
+                    if room["status"] == "lobby":
+                        room["players"] = [p for p in room["players"] if p is not me]
+                        save_state(data)
+                    else:
+                        self._json({"spectator": True, "room": code, "state": ddz_view(room, code, None, now)})
+                        return
+                # 斗地主只有 3 个座位：满了或在局中进来 = 观战
+                if room["status"] != "lobby" or len(room["players"]) >= 3:
+                    self._json({"spectator": True, "room": code, "state": ddz_view(room, code, None)})
+                    return
+                token = uuid.uuid4().hex
+                pid0 = pass_id(payload)
+                if pid0:
+                    pass_record(data, pid0)["name"] = name
+                room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
+                room["activity"] = time.time()
+                save_state(data)
+                self._json({"room": code, "token": token, "state": ddz_view(room, code, token)})
+            return
+        if path == "/api/ddz/start":
+            code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+            with LOCK:
+                data = load_state()
+                room = live_shared_room(data, "ddz", code)
+                me = find_player(room, token) if room else None
+                if room is None or me is None:
+                    self._json({"error": "房间不存在，或你不在座位上"}, 404)
+                    return
+                if room["status"] != "lobby" and room.get("phase") != "over":
+                    self._json({"error": "对局已经开始了"}, 400)
+                    return
+                if token != room["host"]:
+                    self._json({"error": "等房主开局"}, 403)
+                    return
+                now = time.time()
+                if room.get("phase") == "over":
+                    # 再来一局：真正离开的人不再占座
+                    room["players"] = [p for p in room["players"] if not p.get("left")]
+                    if room["host"] not in {p["token"] for p in room["players"]}:
+                        nxt = last_active_token(room, code)
+                        if nxt:
+                            room["host"] = nxt
+                alive = [p for p in room["players"] if not p.get("left")]
+                if len(alive) < 3:
+                    self._json({"error": "斗地主要 3 个人，还差 {}".format(3 - len(alive))}, 400)
+                    return
+                room["players"] = alive
+                ddz_start(room, now)
+                room["activity"] = now
+                save_state(data)
+                self._json({"state": ddz_view(room, code, token, now)})
+            return
+        if path == "/api/ddz/bid":
+            code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+            with LOCK:
+                data = load_state()
+                room = live_shared_room(data, "ddz", code)
+                me = find_player(room, token) if room else None
+                if room is None or me is None:
+                    self._json({"error": "房间不存在，或你不在座位上"}, 404)
+                    return
+                now = time.time()
+                err = ddz_on_bid(room, data, me, payload.get("score", 0), now)
+                if err:
+                    self._json({"error": err}, 400)
+                    return
+                room["activity"] = now
+                save_state(data)
+                self._json({"state": ddz_view(room, code, token, now)})
+            return
+        if path == "/api/ddz/play":
+            code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+            cards = payload.get("cards")
+            if not isinstance(cards, list):
+                self._json({"error": "cards 得是牌号数组"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                room = live_shared_room(data, "ddz", code)
+                me = find_player(room, token) if room else None
+                if room is None or me is None:
+                    self._json({"error": "房间不存在，或你不在座位上"}, 404)
+                    return
+                now = time.time()
+                err = ddz_on_play(room, data, me, cards, now)
+                if err:
+                    self._json({"error": err}, 400)
+                    return
+                room["activity"] = now
+                save_state(data)
+                self._json({"state": ddz_view(room, code, token, now)})
+            return
+
+        # ---------- shared: leave a spy/draw/duel/ddz room ----------
         if path == "/api/room/leave":
             # "active" (exit button / go spectate) is final and instant; "passive"
             # (pagehide beacon, network loss) buys PASSIVE_GRACE so a returning tab
@@ -2652,7 +2820,7 @@ class Handler(BaseHTTPRequestHandler):
             if mode not in ("active", "passive"):
                 mode = "active"
             result = {"ok": True, "removed": False, "left": False}
-            if game in ("spy", "draw", "duel"):
+            if game in ("spy", "draw", "duel", "ddz"):
                 with LOCK:
                     data = load_state()
                     room = game_rooms(data, game).get(code)

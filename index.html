@@ -358,6 +358,22 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .dword-hint{font-family:var(--mono);font-size:11px;color:var(--hint)}
 .dfeed{max-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px 2px 8px}
 .dfeed .g-bubble.ok{border-color:rgba(70,214,176,.45);background:rgba(70,214,176,.08)}
+/* ddz 斗地主：纯 CSS 扑克牌（零素材） */
+.pcard{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;flex:none;
+  width:52px;height:74px;margin:0 3px;background:#FDFDFB;border:1px solid #C9D2DC;border-radius:8px;
+  color:#1F2933;font-weight:700;line-height:1;cursor:pointer;user-select:none;-webkit-user-select:none;
+  box-shadow:0 1px 2px rgba(31,41,51,.16);transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
+.pcard b{font-size:20px;letter-spacing:-.02em}
+.pcard i{font-style:normal;font-size:13px;margin-top:3px}
+.pcard.red{color:#C0392B}
+.pcard.sel{transform:translateY(-14px);border-color:#2E86D1;box-shadow:0 5px 12px rgba(46,134,209,.35)}
+.pcard.sm{width:34px;height:48px;margin:0 2px;cursor:default;box-shadow:0 1px 1px rgba(31,41,51,.12)}
+.pcard.sm b{font-size:13px}
+.pcard.sm i{font-size:9px;margin-top:2px}
+.pcards{display:flex;flex-wrap:wrap;align-items:flex-end;min-height:92px;margin:6px 0 10px}
+.ddz-last{min-height:56px;display:flex;align-items:center;flex-wrap:wrap;margin:4px 0 8px}
+.ddz-seatline{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+.ddz-hint-inline{font-family:var(--mono);font-size:11px;color:var(--hint)}
 .ach-tile{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 11px;opacity:.4;display:flex;flex-direction:column;gap:3px}
 .ach-tile.on{opacity:1;border-color:var(--line2)}
 .ach-tile b{font-size:12.5px;color:var(--amber);font-weight:500}
@@ -802,6 +818,10 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         <span class="module-no">13 / DUEL</span><span class="module-title">手速对决</span>
         <span class="module-desc">约一位群友，变绿那刻见真章</span><span class="module-arrow">→</span>
       </button>
+      <button class="module" data-go="ddz" style="--accent:var(--red)">
+        <span class="module-no">14 / DDZ</span><span class="module-title">斗地主</span>
+        <span class="module-desc">3 人局，叫分抢地主，掉线有人代打</span><span class="module-arrow">→</span>
+      </button>
         </div>
       </section>
     </div>
@@ -940,6 +960,12 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">08 / hongbao</span></div>
     <div class="panel" id="hbPanel"></div>
   </section>
+
+  <!-- DDZ -->
+  <section id="view-ddz" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">14 / ddz</span></div>
+    <div class="panel" id="ddzPanel"></div>
+  </section>
 </main>
 
 <div id="hbAlert" hidden role="group" aria-label="官方红包开抢提示">
@@ -985,7 +1011,7 @@ var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> stic
 var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false,done:{}};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
-var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','profile'];
+var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','profile'];
 var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
 // invite code travels with the link (?k=); remembered so copied invites carry it
 var KINV='';
@@ -1039,6 +1065,7 @@ function showView(v){
   if(v!=='spy') spyStopPoll();
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();
+  if(v!=='ddz') ddzStopPoll();
   if(v!=='seq') seqStop();
   VIEWS.forEach(function(k){
     var el=$('view-'+k);
@@ -1062,6 +1089,7 @@ function showView(v){
   else if(v==='num') renderNum();
   else if(v==='mines') renderMines();
   else if(v==='hb') renderHb();
+  else if(v==='ddz') renderDdz();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -2360,7 +2388,7 @@ try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }ca
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
 var ROOMS=[];
 /* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
-var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',hb:'官方红包'};
+var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',hb:'官方红包'};
 function hbLoop(){
   var q=(PASS&&PASS.id)?('?pass='+encodeURIComponent(PASS.id)+'&sig='+encodeURIComponent(PASS.sig)):'';
   fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
@@ -2552,13 +2580,13 @@ function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
   RINV={};
-  ['spy','draw','duel'].forEach(function(g){
+  ['spy','draw','duel','ddz'].forEach(function(g){
     var mm=location.search.match(new RegExp('[?&]'+g+'=(\\d{4})'));
     if(mm) RINV[g]=mm[1];
   });
   if(G.urlCode||Object.keys(RINV).length){
-    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房（gomoku+spy+draw+duel 统一）
-    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^(gomoku|spy|draw|duel)=/.test(x); });
+    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房（gomoku+spy+draw+duel+ddz 统一）
+    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^(gomoku|spy|draw|duel|ddz)=/.test(x); });
       history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
   }
   window.addEventListener('pagehide',function(){ gBeaconLeave('passive'); });
@@ -3237,6 +3265,209 @@ function drwJoin(){
     if(d.spectator) roomStatus('drawStatus','局已经开了或人满了，你现在是观战位');
   });
 }
+
+/* ---------- ddz 斗地主（牌型/流程全在服务端，前端只管选牌和贴状态） ---------- */
+var DDZ={room:null,token:null,view:null,poll:null,key:'',sel:[]};
+var DDZ_RN=['3','4','5','6','7','8','9','10','J','Q','K','A','2'];
+var DDZ_ST=['♠','♥','♣','♦'];
+var DDZ_TYPE={single:'单张',pair:'对子',triple:'三张',triple1:'三带一',triple2:'三带对',
+  straight:'顺子',pairseq:'连对',plane:'飞机',plane1:'飞机带小翼',plane2:'飞机带大翼',
+  four2:'四带二',four2p:'四带两对',bomb:'炸弹',rocket:'王炸'};
+function ddzStopPoll(){ if(DDZ.poll){ clearInterval(DDZ.poll); DDZ.poll=null; } }
+function ddzSave(){ try{ localStorage.setItem('gq-ddz',JSON.stringify({room:DDZ.room,token:DDZ.token})); }catch(e){} }
+function ddzLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-ddz')||'null'); }catch(e){} DDZ.room=(s&&s.room)||null; DDZ.token=(s&&s.token)||null; }
+function ddzCardMeta(c){
+  if(c===52||c===53) return {joker:true,big:c===53};
+  var su=c%4; return {r:DDZ_RN[Math.floor(c/4)], s:DDZ_ST[su], red:(su===1||su===3)};
+}
+function ddzCardHtml(c,small,sel){
+  var m=ddzCardMeta(c), cls='pcard'+(small?' sm':'')+(m.red||m.big?' red':'')+(sel?' sel':'');
+  var rank=m.joker?'王':m.r, suit=m.joker?(m.big?'大':'小'):m.s;
+  return '<span class="'+cls+'" data-card="'+c+'"><b>'+rank+'</b><i>'+suit+'</i></span>';
+}
+function ddzFetch(){
+  roomPollSafe('/api/ddz/state?room='+encodeURIComponent(DDZ.room)+'&token='+encodeURIComponent(DDZ.token||''),function(d,gone){
+    if(gone){ DDZ.room=null;DDZ.token=null;ddzSave();renderDdz();roomStatus('ddzStatus','上次的房间已经过期了',true); return; }
+    if(d) ddzApply(d.state);
+  });
+}
+function ddzStartPoll(){
+  ddzStopPoll();
+  DDZ.poll=setInterval(function(){
+    if(view!=='ddz'||document.hidden) return;
+    ddzFetch();
+  },1000);
+}
+function ddzApply(st){
+  DDZ.view=st;
+  // 选牌跟随手牌修剪：出的牌/被代打的牌自动从选中集里掉出去
+  var hand=(st.you&&st.you.hand)||[];
+  DDZ.sel=DDZ.sel.filter(function(c){ return hand.indexOf(c)>=0; });
+  ddzRender();
+}
+function ddzSeatChips(st){
+  return st.players.map(function(p){
+    var bits=[];
+    if(p.isLandlord) bits.push('👑地主');
+    if(st.phase==='bidding'&&p.bid!=null) bits.push(p.bid>0?('叫'+p.bid):'不叫');
+    if(st.phase==='playing'||st.phase==='over') bits.push(p.ncards+' 张');
+    return '<span class="rchip'+(p.left?' dead':(p.here?'':' off'))+'">'
+      +(p.here?'':'<i></i>')+esc(p.name)+(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
+  }).join('');
+}
+function ddzTimerSec(st,ms){
+  if(!ms) return null;
+  return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
+}
+function ddzRender(){
+  var st=DDZ.view, p=$('ddzPanel');
+  if(!st||!p) return;
+  var host=$('ddzGame');
+  var html=roomTopHtml('ddz',st)
+    +'<div class="g-turn" id="dTurn"></div>'
+    +'<div class="ddz-seatline">'+ddzSeatChips(st)+'</div>';
+  if(st.status!=='playing'){
+    if(st.host&&st.status==='lobby'){
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-ddact="start">开局 →</button></div>';
+      if(st.players.length<3) html+='<div class="hint" style="margin-bottom:14px">斗地主要 3 个人，还差 '+(3-st.players.length)+' 位。甩房号给群友。</div>';
+    } else if(st.status==='lobby'){
+      html+='<div class="hint" style="margin-bottom:14px">等房主开局（3 人齐了就能开）。</div>';
+    }
+    html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
+    host.innerHTML=html; ddzBindShell(); return;
+  }
+  if(st.phase==='over'){
+    var sgs=st.standings||[];
+    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · '+(st.spring?'春天！':'')+st.mult+' 倍</div>'
+      +sgs.map(function(s){ return '<div class="d-item"><b>'+esc(s.name)+(s.role==='地主'?' 👑':'')+'</b>'
+        +(s.win?'胜':'负')+' · 局内 '+s.score+' 分</div>'; }).join('')
+      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-ddact="start">再来一局 →</button></div>'
+               :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+      +'</div>';
+    html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
+    host.innerHTML=html; ddzBindShell(); return;
+  }
+  var bidding=st.phase==='bidding', myTurn=st.you&&st.you.isTurn;
+  var secs=ddzTimerSec(st, bidding?st.bidEndsAt:st.turnEndsAt);
+  $('dTurn').innerHTML=bidding
+    ?('<b>'+esc(st.bidTurnName||'')+'</b> 叫分中'+(secs!=null?(' · '+secs+'s'):''))
+    :('<b>'+esc(st.turnName||'')+'</b> 出牌中'+(secs!=null?(' · '+secs+'s'):''));
+  if(st.landlordName){
+    html+='<div class="ddz-hint-inline">地主 '+esc(st.landlordName)+' · 底牌 '
+      +(st.bottom||[]).map(function(c){ return ddzCardHtml(c,true); }).join('')
+      +' · ×'+st.mult+' 倍'+(st.bombCount?(' · '+st.bombCount+' 炸'):'')+'</div>';
+  }
+  if(bidding){
+    html+='<div class="ddz-last">'+(st.bids&&st.bids.length?st.bids.map(function(b){
+      return '<span class="rchip">'+esc(b.name)+' · '+(b.score>0?('叫'+b.score):'不叫')+'</span>'; }).join('')
+      :'<span class="hint">还没人表态</span>')+'</div>';
+    if(myTurn){
+      var best=0; (st.bids||[]).forEach(function(b){ if(b.score>best) best=b.score; });
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:10px 0">'
+        +'<button class="btn" data-ddbid="0">不叫</button>'
+        +[1,2,3].map(function(n){ return '<button class="btn'+(n===3?' primary':'')+'" data-ddbid="'+n+'"'
+          +((best>0&&n<=best)?' disabled':'')+'>'+n+' 分</button>'; }).join('')+'</div>';
+    } else {
+      html+='<div class="hint" style="margin:10px 0">等其他人叫分（15 秒不叫自动过）。</div>';
+    }
+  } else {
+    var last=st.last;
+    html+='<div class="ddz-last">'+(last
+      ?('<span class="rchip">'+esc(last.name)+' · '+esc(DDZ_TYPE[last.type]||last.type)+'</span>'
+        +(last.cards||[]).map(function(c){ return ddzCardHtml(c,true); }).join(''))
+      :'<span class="hint">新一手，想怎么出就怎么出</span>')+'</div>';
+    html+='<div class="pcards">'+((st.you&&st.you.hand)||[]).map(function(c){
+      return ddzCardHtml(c,false,DDZ.sel.indexOf(c)>=0); }).join('')+'</div>';
+    if(myTurn){
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:10px 0">'
+        +'<button class="btn primary" data-ddact="play">出牌（'+DDZ.sel.length+' 张）</button>'
+        +(last?'<button class="btn" data-ddact="pass">不出</button>':'')
+        +(DDZ.sel.length?'<button class="btn ghost small" data-ddact="clearsel">重选</button>':'')
+        +'</div>';
+    } else {
+      html+='<div class="hint" style="margin:10px 0">等 <b>'+esc(st.turnName||'')+'</b> 出牌。掉线超时有规则代打，不用干等。</div>';
+    }
+  }
+  html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
+  host.innerHTML=html;
+  ddzBindShell();
+}
+function ddzBindShell(){
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ddact]'),function(b){
+    var act=b.getAttribute('data-ddact');
+    b.onclick=function(){
+      if(act==='start'){ roomPost('/api/ddz/start',{room:DDZ.room,token:DDZ.token},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
+      else if(act==='play'){ ddzPlayCards(); }
+      else if(act==='pass'){ roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:[]},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
+      else if(act==='clearsel'){ DDZ.sel=[]; ddzRender(); }
+      else if(act==='exit'){ roomPost('/api/room/leave',{game:'ddz',room:DDZ.room,token:DDZ.token},function(){}); DDZ.room=null;DDZ.token=null;DDZ.sel=[];ddzSave();renderDdz(); }
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ddbid]'),function(b){
+    b.onclick=function(){
+      roomPost('/api/ddz/bid',{room:DDZ.room,token:DDZ.token,score:parseInt(b.getAttribute('data-ddbid'),10)},function(err,d){
+        if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state);
+      });
+    };
+  });
+}
+document.addEventListener('click',function(e){
+  if(!e.target||!e.target.closest) return;
+  var card=e.target.closest('.pcards [data-card]');
+  if(!card) return;
+  var c=parseInt(card.getAttribute('data-card'),10);
+  var i=DDZ.sel.indexOf(c);
+  if(i>=0) DDZ.sel.splice(i,1); else DDZ.sel.push(c);
+  card.classList.toggle('sel',i<0);
+  var btn=document.querySelector('[data-ddact="play"]');
+  if(btn) btn.textContent='出牌（'+DDZ.sel.length+' 张）';
+});
+function ddzPlayCards(){
+  if(!DDZ.sel.length){ roomStatus('ddzStatus','先点牌再出',true); return; }
+  roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:DDZ.sel.slice().sort(function(a,b){ return a-b; })},function(err,d){
+    if(err){ roomStatus('ddzStatus',err,true); return; }
+    DDZ.sel=[];
+    if(d.state) ddzApply(d.state);
+  });
+}
+function ddzCreate(){
+  var name=$('ddzName').value.trim();
+  if(!name){ roomStatus('ddzStatus','先起个名',true); return; }
+  roomPost('/api/ddz/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+    if(err){ roomStatus('ddzStatus',err,true); return; }
+    DDZ.room=d.room; DDZ.token=d.token; DDZ.sel=[]; ddzSave(); renderDdz();
+  });
+}
+function ddzJoin(){
+  var name=$('ddzName').value.trim(), code=$('ddzCode').value.trim();
+  if(!name){ roomStatus('ddzStatus','先起个名',true); return; }
+  if(!/^\d{4}$/.test(code)){ roomStatus('ddzStatus','房间号是 4 位数字',true); return; }
+  roomPost('/api/ddz/join',{room:code,name:name,token:DDZ.token||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+    if(err){ roomStatus('ddzStatus',err,true); return; }
+    DDZ.room=d.room; DDZ.token=d.token; DDZ.sel=[]; ddzSave(); renderDdz();
+    if(d.spectator) roomStatus('ddzStatus','局已经开了或人满了，你现在是观战位');
+  });
+}
+function renderDdz(){
+  var p=$('ddzPanel');
+  ddzLoad(); ddzStopPoll(); DDZ.key=''; DDZ.sel=[];
+  var q=roomUrlCode('ddz');
+  if(!DDZ.room){
+    p.innerHTML=roomLobbyHtml({title:'斗地主',pfx:'ddz',
+      sub:'经典 3 人局：叫分抢地主，底牌明示，炸弹王炸翻倍，春天再翻。掉线的座位由确定性规则代打（能不出就不出、必出打最小单张），回来即接管。地主胜 +8、农民胜 +4，每天前 10 局记分。',
+      urlCode:q, lb:{rows:'ddzRows',title:'斗地主段位榜',sub:'生涯胜场（地主+农民）'}});
+    $('ddzCreate').onclick=ddzCreate; $('ddzJoin').onclick=ddzJoin;
+    if(q) $('ddzCode').value=q;
+    if(presetName()) $('ddzName').value=presetName();
+    loadLeaderboard('ddz','ddzRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.wins+' 胜 · '+esc(x.tier)+'</div>';
+    });
+    return;
+  }
+  p.innerHTML='<div id="ddzGame"></div><div class="composer-status" id="ddzStatus"></div>';
+  ddzFetch();
+  ddzStartPoll();
+}
 function roomPollSafe(url,cb){
   fetch(url)
     .then(function(r){ if(r.status===404) throw {gone:true}; return r.json(); })
@@ -3501,7 +3732,7 @@ Promise.all([
   STICKERS.forEach(function(s){ STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
   TYPES.forEach(function(t){ scores[t.id]=0; });
   loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
-  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':'home'))));
+  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':'home')))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   passBoot();
   fetchReports();
@@ -3544,7 +3775,9 @@ function roomAutoJoin(game, code){
           if(d.spectator) roomStatus('spyStatus','局已经开了或人满了，你现在是观战位'); }},
     draw:{url:'/api/draw/join',ok:function(d){ DRW.room=d.room; DRW.token=d.token; drwSave(); renderDraw();
           if(d.spectator) roomStatus('drawStatus','局已经开了或人满了，你现在是观战位'); }},
-    duel:{url:'/api/duel/join',ok:function(d){ DUL.room=d.room; DUL.token=d.token; dulSave(); renderDuel(); }}
+    duel:{url:'/api/duel/join',ok:function(d){ DUL.room=d.room; DUL.token=d.token; dulSave(); renderDuel(); }},
+    ddz:{url:'/api/ddz/join',ok:function(d){ DDZ.room=d.room; DDZ.token=d.token; ddzSave(); renderDdz();
+          if(d.spectator) roomStatus('ddzStatus','局已经开了或人满了，你现在是观战位'); }}
   };
   var cfg=map[game];
   roomPost(cfg.url,{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){

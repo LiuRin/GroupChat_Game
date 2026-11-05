@@ -33,7 +33,7 @@ BASELINE = os.path.join(ROOT, "regress_baseline.json")
 TIMEOUT = 8.0
 
 COPY_FILES = ["app.py", "index.html"]
-COPY_DIRS = ["data", "stickers", "vendor", "gq"]
+COPY_DIRS = ["data", "stickers", "vendor", "gq", "mahjong"]
 
 # 与代码同步的接口清单（GET/POST 都会对每个路径各打一发，打错方法的落
 # 默认分支也是确定性响应，照样进基线，不影响对比）
@@ -51,6 +51,7 @@ API_PATHS = [
     "/api/duel/create", "/api/duel/join", "/api/duel/arm", "/api/duel/click",
     "/api/spy/create", "/api/spy/join", "/api/spy/describe", "/api/spy/vote", "/api/spy/skip",
     "/api/draw/create", "/api/draw/join", "/api/draw/stroke", "/api/draw/guess",
+    "/api/ddz/state",
     "/api/room/leave",
     "/api/chimp/start", "/api/chimp/clear", "/api/chimp/end",
     "/api/num/start", "/api/num/clear", "/api/num/end",
@@ -58,7 +59,7 @@ API_PATHS = [
     "/api/mines/new", "/api/mines/click",
     "/api/draw/word",
 ]
-LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "rx", "pts", "luck",
+LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "ddz", "rx", "pts", "luck",
                       "chimp", "num", "seq", "mines", "mines&diff=beg", "mines&diff=exp"]
 
 # 静态白名单 + 安全金丝雀：这些必须保持原状（重构不许碰到静态服务）
@@ -209,7 +210,7 @@ def run_suite():
     # 5) 有意义的 POST 流（固定顺序，房间号等随机值已被掩码）
     #    先 create 拿真实房间号，后面的 join/move 用真号，覆盖更深一层
     codes = {}
-    for game in ("gomoku", "duel", "spy", "draw"):
+    for game in ("gomoku", "duel", "spy", "draw", "ddz"):
         extra = {"name": "回归房"} if game != "spy" else {"name": "回归房", "n": 3}
         st, raw = request(opener, "POST", "/api/%s/create" % game, payload(extra))
         results.append({"m": "POST", "p": "/api/%s/create" % game, "status": st,
@@ -252,6 +253,11 @@ def run_suite():
         ("/api/draw/word", {"code": rcode("draw"), "word": ""}),
         ("/api/draw/stroke", {"code": rcode("draw"), "seq": 1, "points": [[1, 1], [2, 2]]}),
         ("/api/draw/guess", {"code": rcode("draw"), "text": "回归猜词"}),
+        ("/api/ddz/join", {"code": rcode("ddz"), "name": "回归机器人"}),
+        ("/api/ddz/start", {"code": rcode("ddz")}),
+        ("/api/ddz/bid", {"code": rcode("ddz"), "score": 1}),
+        ("/api/ddz/play", {"code": rcode("ddz"), "cards": [0]}),
+        ("/api/room/leave", {"game": "ddz", "code": rcode("ddz")}),
         ("/api/room/leave", {"code": rcode("draw")}),
         ("/api/message/edit", {"id": 1, "text": "回归编辑"}),
         ("/api/message/like", {"id": 1}),
