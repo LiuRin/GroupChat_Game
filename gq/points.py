@@ -88,6 +88,12 @@ ACH_DEFS = [
     ("gacha_full", "图鉴收藏家", "集齐全部表情包"),
     ("quiz_done", "群内人形自走卡", "完成一次群内小测"),
     ("rich", "小有积蓄", "积分攒到 200"),
+    ("chimp_8", "一眼记住", "黑猩猩测试记住 8 个"),
+    ("chimp_10", "黑猩猩本猩", "黑猩猩测试记住 10 个"),
+    ("num_9", "电话簿成精", "数字记忆背下 9 位"),
+    ("seq_10", "十步灯神", "顺序记忆连对 10 步"),
+    ("mines_i", "雷区老手", "扫雷中级通关一次"),
+    ("mines_e", "扫雷机器人", "扫雷高级通关一次"),
 ]
 
 
@@ -178,6 +184,12 @@ def check_ach(data, pid, rec):
         "gacha_full": len(rec.get("owned", [])) >= len(STICKER_IDS) and STICKER_IDS,
         "quiz_done": bool(rec.get("quiz_card")),
         "rich": rec.get("pts", 0) >= 200,
+        "chimp_8": (st.get("chimp_best") or 0) >= 8,
+        "chimp_10": (st.get("chimp_best") or 0) >= 10,
+        "num_9": (st.get("num_best") or 0) >= 9,
+        "seq_10": (st.get("seq_best") or 0) >= 10,
+        "mines_i": st.get("mines_best_inter") is not None,
+        "mines_e": st.get("mines_best_exp") is not None,
     }
     news = []
     for key, name, desc in ACH_DEFS:

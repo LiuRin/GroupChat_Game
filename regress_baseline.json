@@ -544,6 +544,94 @@
  },
  {
   "m": "GET",
+  "p": "/api/chimp/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/chimp/clear",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/chimp/end",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/num/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/num/clear",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/num/end",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/seq/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/seq/clear",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/seq/end",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/mines/new",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/mines/click",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/leaderboard?board=gomoku",
   "status": 200,
   "body": {
@@ -616,6 +704,50 @@
  {
   "m": "GET",
   "p": "/api/leaderboard?board=luck",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=chimp",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=num",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=seq",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mines",
   "status": 200,
   "body": {
    "rows": {
@@ -1078,6 +1210,124 @@
   "status": 404,
   "body": {
    "error": "这条留言不见了"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/chimp/start",
+  "status": 200,
+  "body": {
+   "level": "num",
+   "lives": "num",
+   "token": "ID",
+   "view": {
+    "cells": {
+     "list": {
+      "i": "num",
+      "n": "num"
+     },
+     "len": 4
+    },
+    "cols": "num",
+    "rows": "num"
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/chimp/clear",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/chimp/end",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/num/start",
+  "status": 200,
+  "body": {
+   "level": "num",
+   "lives": "num",
+   "token": "ID",
+   "view": {
+    "digits": "ID"
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/num/clear",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/num/end",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/seq/start",
+  "status": 200,
+  "body": {
+   "level": "num",
+   "lives": "num",
+   "token": "ID",
+   "view": {
+    "pads": {
+     "list": "num",
+     "len": 1
+    }
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/seq/clear",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/seq/end",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mines/new",
+  "status": 200,
+  "body": {
+   "cols": "num",
+   "diff": "beg",
+   "mines": "num",
+   "rows": "num",
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mines/click",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
   }
  },
  {
