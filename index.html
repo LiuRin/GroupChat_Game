@@ -1207,6 +1207,7 @@ $('draw10').onclick=function(){ doDraw(10); };
 
 /* ---------- gomoku ---------- */
 var G={room:null,token:null,color:null,name:null,view:null,urlCode:'',pollTimer:null,key:'',chromeKey:'',prevStatus:''};
+var RINV={};  // spy/draw/duel 的邀请链接一次性房间号：gInit 读走即清地址栏，boot 后自动进房
 var GSIZE=15;
 
 function gLoadSession(){
@@ -1564,9 +1565,14 @@ function gFetchState(quiet){
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
-  if(G.urlCode){
-    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房
-    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^gomoku=/.test(x); });
+  RINV={};
+  ['spy','draw','duel'].forEach(function(g){
+    var mm=location.search.match(new RegExp('[?&]'+g+'=(\\d{4})'));
+    if(mm) RINV[g]=mm[1];
+  });
+  if(G.urlCode||Object.keys(RINV).length){
+    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房（gomoku+spy+draw+duel 统一）
+    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^(gomoku|spy|draw|duel)=/.test(x); });
       history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
   }
   window.addEventListener('pagehide',function(){ gBeaconLeave('passive'); });
@@ -2387,7 +2393,8 @@ Promise.all([
   QS=res[0]; TYPES=res[1]; FEED=res[2].feed||[]; HIDDEN=res[2].hidden||[]; STICKERS=res[3]; TRIVIA=res[4]||[];
   STICKERS.forEach(function(s){ STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
   TYPES.forEach(function(t){ scores[t.id]=0; });
-  loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); showView(G.urlCode?'gomoku':'home');
+  loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit();
+  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':'home'))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   passBoot();
   fetchReports();
@@ -2409,8 +2416,31 @@ function passBoot(){
       if(d.owned){ owned={}; d.owned.forEach(function(id){ owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();
       if(view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
+      autoRoomJoin();  // spy/draw/duel 邀请链接同款：boot 完自动进房
     })
     .catch(function(){ if(!PASS) PASS={id:null,sig:null,name:null,uid:null,authed:false}; authChip(); });  // boot 挂了也要把顶栏按钮亮出来
+}
+function autoRoomJoin(){
+  // spy/draw/duel 邀请链接：boot 完成后自动进房（一次性的 RINV 已被 gInit 清出地址栏）
+  ['spy','draw','duel'].some(function(g){
+    if(RINV[g] && view===g){ roomAutoJoin(g, RINV[g]); delete RINV[g]; return true; }
+    return false;
+  });
+}
+function roomAutoJoin(game, code){
+  var name=presetName()||('群友'+(10+Math.floor(Math.random()*90)));
+  var map={
+    spy:{url:'/api/spy/join',ok:function(d){ SPY.room=d.room; SPY.token=d.token; spySave(); renderSpy();
+          if(d.spectator) roomStatus('spyStatus','局已经开了或人满了，你现在是观战位'); }},
+    draw:{url:'/api/draw/join',ok:function(d){ DRW.room=d.room; DRW.token=d.token; drwSave(); renderDraw();
+          if(d.spectator) roomStatus('drawStatus','局已经开了或人满了，你现在是观战位'); }},
+    duel:{url:'/api/duel/join',ok:function(d){ DUL.room=d.room; DUL.token=d.token; dulSave(); renderDuel(); }}
+  };
+  var cfg=map[game];
+  roomPost(cfg.url,{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+    if(err){ roomStatus(game+'Status','自动进房失败：'+err,true); return; }
+    cfg.ok(d);
+  });
 }
 function gAutoJoin(code){
   gLoadSession();
