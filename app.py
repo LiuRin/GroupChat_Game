@@ -1710,8 +1710,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "成绩格式不对"}, 400)
                 return
             ms = int(ms)
-            # 下限 50ms：rx_50 成就的门槛就在这，卡太松成就就没含金量了
-            if ms < 50 or ms > 3000:
+            # 下限 20ms：真有人测出 33ms（用户拍板放行上榜），挡的只是 0ms 纯垃圾值
+            if ms < 20 or ms > 3000:
                 self._json({"error": "这个速度不在人类范围，再来一次"}, 400)
                 return
             with LOCK:
