@@ -4,6 +4,7 @@
 state.json
 state.json.tmp*
 state.*.tmp
+state.json.bak*
 
 # ── 资料库不进库 ─────────────────────────────
 # 125MB 原始素材：聊天记录导出（含全群 21 万条消息）、原始表情包、截图。
@@ -32,3 +33,4 @@ tmp/
 
 # ── WorkBuddy 会话本地数据 ───────────────────
 .workbuddy/
+.wbapp_*.genie
