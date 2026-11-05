@@ -207,6 +207,8 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .msg-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .msg-no{font-family:var(--mono);font-size:10.5px;color:var(--hint);letter-spacing:.08em}
 .msg-by{font-size:11px;color:var(--hint);margin-left:auto}
+.msg-by.pub{cursor:pointer;border-bottom:1px dotted var(--hint)}
+.feed-text.pub{cursor:pointer;border-bottom:1px dotted var(--hint)}
 .mtag{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:4px;
   color:var(--tag,var(--amber));border:1px solid currentColor;background:transparent;cursor:pointer;opacity:.9}
 .mtag:hover{background:rgba(255,255,255,.07);opacity:1}
@@ -560,6 +562,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 </div>
 
 <div class="type-modal" id="typeModal" hidden></div>
+<div class="type-modal" id="pubModal" hidden></div>
 
 <script type="module" src="vendor/dawn-bg.js"></script>
 <script>
@@ -567,6 +570,7 @@ var QS=[], TYPES=[], HIDDEN=[], FEED=[], MESSAGES=[], SCORES=[], STICKERS=[], TR
 var PASS=null, PTS=0, quizAnswers=[], STK={};
 var view='home', idx=0, scores={}, results={}, claimCard=null, owned={};
 var lastByLane={main:null,hook:null}, openReplies={};
+var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
 var R={state:'idle',token:null,t0:0,ms:0,timer:null};
 var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','profile'];
 var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
@@ -620,6 +624,23 @@ function showView(v){
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest) return;
   if(e.target.id==='typeModal'){ closeTypeDetail(); return; }
+  if(e.target.id==='pubModal'){ $('pubModal').hidden=true; return; }
+  var pb=e.target.closest('[data-pub]');
+  if(pb){ showPub(pb.getAttribute('data-pub')); return; }
+  var em=e.target.closest('[data-edit-msg]');
+  if(em){ editingMsg=em.getAttribute('data-edit-msg'); editingCmt=null; renderBoard(); return; }
+  var dm=e.target.closest('[data-del-msg]');
+  if(dm){ msgDel(dm.getAttribute('data-del-msg')); return; }
+  var sm=e.target.closest('[data-save-msg]');
+  if(sm){ var bi=$('me-'+sm.getAttribute('data-save-msg')); msgEdit(sm.getAttribute('data-save-msg'), bi?bi.value:''); return; }
+  var ec=e.target.closest('[data-edit-cmt]');
+  if(ec){ editingCmt=ec.getAttribute('data-edit-cmt'); editingMsg=null; renderBoard(); return; }
+  var dc=e.target.closest('[data-del-cmt]');
+  if(dc){ cmtDel(dc.getAttribute('data-del-cmt')); return; }
+  var sc=e.target.closest('[data-save-cmt]');
+  if(sc){ var bj=$('ce-'+sc.getAttribute('data-save-cmt')); cmtEdit(sc.getAttribute('data-save-cmt'), bj?bj.value:''); return; }
+  var ce3=e.target.closest('[data-cancel-edit]');
+  if(ce3){ editingMsg=null; editingCmt=null; renderBoard(); return; }
   var g=e.target.closest('[data-go]');
   if(g){ showView(g.getAttribute('data-go')); return; }
   var gv=e.target.closest('[data-g]');
@@ -635,7 +656,10 @@ document.addEventListener('click',function(e){
   var sr=e.target.closest('[data-send-reply]');
   if(sr){ submitReply(sr.getAttribute('data-send-reply')); return; }
 });
-document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeTypeDetail(); });
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape') return;
+  closeTypeDetail(); $('pubModal').hidden=true;
+});
 
 /* ---------- type detail ---------- */
 function showTypeDetail(id){
@@ -689,6 +713,12 @@ $('composerSend').onclick=function(){
     })
     .catch(function(){ btn.disabled=false; setStatus('composerStatus','发送失败，稍后再试','err'); });
 };
+function nameHtml(x, cls){
+  // 署名：带 pid 的可点开公开档案，匿名/无主的是死文本
+  cls = cls || 'msg-by';
+  if(x.pid) return '<span class="'+cls+' pub" data-pub="'+esc(x.pid)+'">'+esc(x.name||'无名氏')+'</span>';
+  return '<span class="'+cls+'">'+esc(x.name||'无名氏')+'</span>';
+}
 function renderFeed(){
   var box=$('homeFeed');
   var head='<div class="feed-head"><span class="tag">随便聊聊 / 没认领任何角色</span>'
@@ -698,7 +728,7 @@ function renderFeed(){
     var n=(m.comments||[]).length;
     return '<div class="feed-item"><span class="msg-no">#'+pad(FEED.length-i,3)+'</span>'
       +'<span class="feed-text">'+esc(m.text)+'</span>'
-      +'<span class="msg-by">'+esc(m.name||'无名氏')+'</span>'
+      +nameHtml(m)
       +'<button class="linkbtn" data-open-reply="'+esc(m.id)+'">回复 ('+n+')</button></div>';
   }).join('');
 }
@@ -864,16 +894,34 @@ function loadBoard(){
 }
 function msgCardHtml(m){
   var t=m.card?byId(m.card):null, num=MESSAGES.indexOf(m)+1;
+  var mine=PASS&&m.pid&&m.pid===PASS.id;
   var tag=t?'<button class="mtag" data-type="'+t.id+'" style="--tag:'+t.color+'">'+esc(t.name)+' ?</button>':'';
   var cs=m.comments||[], open=!!openReplies[m.id];
   var replies=open?'<div class="replies">'
-    +(cs.length?cs.map(function(c,j){ return '<div class="reply"><span class="reply-no">'+pad(j+1,2)+'</span><span>'+esc(c.text)+'</span><span class="msg-by">'+esc(c.name||'无名氏')+'</span></div>'; }).join(''):'<div class="hint">还没有回复</div>')
+    +(cs.length?cs.map(function(c,j){
+        var cmine=PASS&&c.pid&&c.pid===PASS.id;
+        var cbody=(editingCmt===c.id)
+          ?'<input class="reply-input" id="ce-'+esc(c.id)+'" maxlength="140" value="'+esc(c.text)+'">'
+           +'<button class="btn small" data-save-cmt="'+esc(c.id)+'">存</button>'
+           +'<button class="linkbtn" data-cancel-edit="1">取消</button>'
+          :'<span>'+esc(c.text)+(c.edited?'<span class="hint">（已编辑）</span>':'')+'</span>'
+           +(cmine?'<button class="linkbtn" data-edit-cmt="'+esc(c.id)+'">改</button>'
+                  +'<button class="linkbtn" data-del-cmt="'+esc(c.id)+'">删</button>':'');
+        return '<div class="reply"><span class="reply-no">'+pad(j+1,2)+'</span>'+cbody+nameHtml(c)+'</div>';
+      }).join(''):'<div class="hint">还没有回复</div>')
     +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，名字自动带上"><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
     +'<div class="reply-err" id="re-'+esc(m.id)+'"></div></div>':'';
-  return '<div class="msg-card"><div class="msg-top"><span class="msg-no">#'+pad(num,3)+'</span>'+tag+'<span class="msg-by">'+esc(m.name||'无名氏')+'</span></div>'
-    +'<div class="msg-text">'+esc(m.text)+'</div>'
-    +'<div class="msg-actions"><button class="linkbtn" data-reply="'+esc(m.id)+'">'+(open?'收起回复':'回复 ('+cs.length+')')+'</button></div>'
-    +replies+'</div>';
+  var mbody=(editingMsg===m.id)
+    ?'<div class="msg-text"><input class="reply-input" id="me-'+esc(m.id)+'" maxlength="140" value="'+esc(m.text)+'">'
+     +'<button class="btn small" data-save-msg="'+esc(m.id)+'">保存</button>'
+     +'<button class="linkbtn" data-cancel-edit="1">取消</button></div>'
+    :'<div class="msg-text">'+esc(m.text)+(m.edited?'<span class="hint">（已编辑）</span>':'')+'</div>';
+  var acts='<div class="msg-actions"><button class="linkbtn" data-reply="'+esc(m.id)+'">'+(open?'收起回复':'回复 ('+cs.length+')')+'</button>'
+    +(mine?'<button class="linkbtn" data-edit-msg="'+esc(m.id)+'">编辑</button>'
+          +'<button class="linkbtn" data-del-msg="'+esc(m.id)+'">删除</button>':'')
+    +'</div>';
+  return '<div class="msg-card"><div class="msg-top"><span class="msg-no">#'+pad(num,3)+'</span>'+tag+nameHtml(m)+'</div>'
+    +mbody+acts+replies+'</div>';
 }
 function renderBoard(){
   // 未知卡 id 的留言降级进闲聊区，绝不让认领墙整墙崩掉（历史脏数据防御）
@@ -909,6 +957,46 @@ function submitReply(id){
       MESSAGES=res.d.messages||[]; openReplies[id]=true; renderBoard();
       FEED=MESSAGES.filter(function(m){ return !m.card; });
     });
+}
+function boardPost(path,body){
+  // 留言/评论的编辑与删除共用：成功后统一用服务端返回刷整面墙
+  return fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+    .then(function(res){
+      if(!res.ok){ setStatus('composerStatus',res.d.error||'操作失败','err'); return false; }
+      editingMsg=null; editingCmt=null;
+      MESSAGES=res.d.messages||[]; renderBoard();
+      FEED=MESSAGES.filter(function(m){ return !m.card; }); renderFeed();
+      return true;
+    });
+}
+function msgEdit(id,text){ boardPost('/api/message/edit',{id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+function msgDel(id){ if(confirm('删掉这条留言和它下面的回复？')) boardPost('/api/message/del',{id:id,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+function showPub(pid){
+  fetch('/api/pass/pub',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pid:pid})})
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(d.error) return;
+      var unl=d.ach.filter(function(a){ return a.unlocked; });
+      $('pubModal').innerHTML='<div class="tm-card">'
+        +'<button class="tm-close" id="pubClose">×</button>'
+        +'<div class="rc-label">群友档案</div>'
+        +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
+        +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
+        +'<div class="rchips" style="margin:12px 0">'
+        +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
+        +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'
+        +(d.rx_best?'<span class="rchip">反应最快 · '+d.rx_best+' ms</span>':'')
+        +'</div>'
+        +'<div class="rc-label">成就 '+unl.length+' / '+d.ach.length+'</div>'
+        +'<div class="ach-grid">'+d.ach.map(function(a){
+          return '<div class="ach-tile'+(a.unlocked?' on':'')+'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
+        }).join('')+'</div>'
+        +'</div>';
+      $('pubModal').hidden=false;
+      var c=$('pubClose'); if(c) c.onclick=function(){ $('pubModal').hidden=true; };
+    }).catch(function(){});
 }
 $('boardRefresh').onclick=loadBoard;
 
@@ -1974,7 +2062,8 @@ function fetchReports(){
     if(!box) return;
     box.innerHTML=(reps.length?'<div class="feed-head"><span class="tag">群内战报</span></div>':'')
       +reps.slice().reverse().map(function(x){
-        return '<div class="feed-item"><span class="msg-no">'+esc(x.t)+'</span><span class="feed-text">'+esc(x.txt)+'</span></div>';
+        var txt='<span class="feed-text'+(x.pid?' pub':'')+'"'+(x.pid?' data-pub="'+esc(x.pid)+'"':'')+'>'+esc(x.txt)+'</span>';
+        return '<div class="feed-item"><span class="msg-no">'+esc(x.t)+'</span>'+txt+'</div>';
       }).join('');
   }).catch(function(){});
 }
