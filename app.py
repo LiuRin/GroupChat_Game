@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SIG,
                      PBKDF2_ITERS, SECRET, gate_cookie_ok, gate_note_fail,
                      gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
+from gq.games import memory as mem
+from gq.games import mines as mn
 from gq.playlog import log_play
 from gq.points import (ACH_DEFS, DRAW_TIERS, DUEL_TIERS, GK_TIERS, RXR_TIERS,
                        SPY_TIERS, add_report, check_ach, draw_tier, duel_tier,
@@ -1070,6 +1072,12 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "guesses": st["dw_g"], "tier": draw_tier(st["dw_g"])})
                     elif board == "rx" and st.get("rx_best") is not None:
                         rows.append({"name": nm, "ms": st["rx_best"], "tier": rx_tier(st["rx_best"])})
+                    elif board in ("chimp", "num", "seq") and st.get(mem.BEST[board]) is not None:
+                        best = st[mem.BEST[board]]
+                        rows.append({"name": nm, "level": best, "tier": mem.tier(board, best)})
+                    elif board == "mines" and st.get("mines_best_inter") is not None:
+                        secs = st["mines_best_inter"]
+                        rows.append({"name": nm, "secs": secs, "tier": mn.tier(secs)})
                     elif board == "luck":
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
@@ -1079,6 +1087,10 @@ class Handler(BaseHTTPRequestHandler):
                     rows.sort(key=lambda x: -x["pts"])
                 elif board in ("duel", "rx"):
                     rows.sort(key=lambda x: x["ms"])
+                elif board in ("chimp", "num", "seq"):
+                    rows.sort(key=lambda x: -x["level"])
+                elif board == "mines":
+                    rows.sort(key=lambda x: x["secs"])
                 elif board == "luck":
                     rows.sort(key=lambda x: -x["idx"])
                 elif board == "draw":
@@ -1414,6 +1426,41 @@ class Handler(BaseHTTPRequestHandler):
                 "ptsGain": gain,
                 "pts": pass_record(data, pid)["pts"] if pid else None,
             })
+            return
+
+        # ---------- P2 单人游戏：记忆三件 + 扫雷（服务端出题判卷，见 gq/games/）----------
+        if path == "/api/chimp/start":
+            mem.start(self, "chimp", payload)
+            return
+        if path == "/api/chimp/clear":
+            mem.clear(self, "chimp", payload)
+            return
+        if path == "/api/chimp/end":
+            mem.end(self, "chimp", payload)
+            return
+        if path == "/api/num/start":
+            mem.start(self, "num", payload)
+            return
+        if path == "/api/num/clear":
+            mem.clear(self, "num", payload)
+            return
+        if path == "/api/num/end":
+            mem.end(self, "num", payload)
+            return
+        if path == "/api/seq/start":
+            mem.start(self, "seq", payload)
+            return
+        if path == "/api/seq/clear":
+            mem.clear(self, "seq", payload)
+            return
+        if path == "/api/seq/end":
+            mem.end(self, "seq", payload)
+            return
+        if path == "/api/mines/new":
+            mn.new(self, payload)
+            return
+        if path == "/api/mines/click":
+            mn.click(self, payload)
             return
 
         if path == "/api/auth/register":

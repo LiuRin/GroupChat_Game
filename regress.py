@@ -51,8 +51,13 @@ API_PATHS = [
     "/api/spy/create", "/api/spy/join", "/api/spy/describe", "/api/spy/vote", "/api/spy/skip",
     "/api/draw/create", "/api/draw/join", "/api/draw/stroke", "/api/draw/guess",
     "/api/room/leave",
+    "/api/chimp/start", "/api/chimp/clear", "/api/chimp/end",
+    "/api/num/start", "/api/num/clear", "/api/num/end",
+    "/api/seq/start", "/api/seq/clear", "/api/seq/end",
+    "/api/mines/new", "/api/mines/click",
 ]
-LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "rx", "pts", "luck"]
+LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "rx", "pts", "luck",
+                      "chimp", "num", "seq", "mines"]
 
 # 静态白名单 + 安全金丝雀：这些必须保持原状（重构不许碰到静态服务）
 STATIC_PATHS = ["/", "/index.html", "/state.json", "/app.py", "/regress.py",
@@ -250,6 +255,17 @@ def run_suite():
         ("/api/comment/edit", {"cid": 1, "text": "回归改评"}),
         ("/api/comment/del", {"cid": 1}),
         ("/api/message/del", {"id": 1}),
+        ("/api/chimp/start", {}),
+        ("/api/chimp/clear", {"token": "x", "answer": [1, 2, 3, 4]}),
+        ("/api/chimp/end", {"token": "x"}),
+        ("/api/num/start", {}),
+        ("/api/num/clear", {"token": "x", "answer": "0000"}),
+        ("/api/num/end", {"token": "x"}),
+        ("/api/seq/start", {}),
+        ("/api/seq/clear", {"token": "x", "answer": [0, 1]}),
+        ("/api/seq/end", {"token": "x"}),
+        ("/api/mines/new", {"diff": "beg"}),
+        ("/api/mines/click", {"token": "x", "x": 0, "y": 0}),
     ]
     for p, extra in flows:
         st, raw = request(opener, "POST", p, payload(extra))
