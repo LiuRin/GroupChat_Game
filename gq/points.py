@@ -32,6 +32,29 @@ def grant_daily(data, pid, key, cap, pts):
     return pts
 
 
+# ---------- 单人游戏共享积分预算（2026-11-05 晚用户拍板）----------
+# 全部单人游戏共用一个每日积分池：按"分"记账（不是按次），隔天清零。
+# 预算花完照样能玩、照常上榜，只是当天不再计分。多人游戏不进池子。
+SOLO_DAILY_PTS = 100
+
+
+def grant_solo(data, pid, pts):
+    # 从当日单人预算里扣分发放；返回实际入账（预算尽返回 0）
+    if not pid or pts <= 0:
+        return 0
+    rec = pass_record(data, pid)
+    if rec.get("solo_day") != today():
+        rec["solo_day"] = today()
+        rec["solo_pts"] = 0
+    left = SOLO_DAILY_PTS - rec.get("solo_pts", 0)
+    if left <= 0:
+        return 0
+    give = min(left, int(pts))
+    rec["solo_pts"] = rec.get("solo_pts", 0) + give
+    rec["pts"] += give
+    return give
+
+
 # ---------- career stats / tiers / achievements ----------
 GK_TIERS = ((30, "老登棋圣"), (15, "棋魂附体"), (8, "棋盘钉子户"), (3, "小区棋王"), (0, "刚学落子"))
 DUEL_TIERS = ((150, "闪电附体"), (200, "手速惊人"), (250, "人类标准"), (350, "反射弧偏长"), (420, "慢羊羊本人"))
@@ -77,6 +100,13 @@ def st_inc(rec, key, n=1):
 def st_min(rec, key, val):
     st = rec.setdefault("st", {})
     if st.get(key) is None or val < st[key]:
+        st[key] = val
+
+
+def st_max(rec, key, val):
+    # span/分数类"越大越好"的生涯纪录（st_min 的镜像）
+    st = rec.setdefault("st", {})
+    if st.get(key) is None or val > st[key]:
         st[key] = val
 
 

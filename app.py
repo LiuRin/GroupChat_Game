@@ -15,10 +15,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SIG,
                      PBKDF2_ITERS, SECRET, gate_cookie_ok, gate_note_fail,
                      gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
+from gq.playlog import log_play
 from gq.points import (ACH_DEFS, DRAW_TIERS, DUEL_TIERS, GK_TIERS, RXR_TIERS,
                        SPY_TIERS, add_report, check_ach, draw_tier, duel_tier,
-                       gomoku_tier, grant_daily, pass_display, pass_record,
-                       report_fix_names, rx_tier, spy_tier, st_inc, st_min)
+                       gomoku_tier, grant_daily, grant_solo, pass_display,
+                       pass_record, report_fix_names, rx_tier, spy_tier, st_inc,
+                       st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
                       TYPES_DATA, VALID_CARDS, load_state, next_id, normalize,
@@ -570,6 +572,10 @@ def duel_finalize(room, data):
     for e in entries:
         if e.get("pass"):
             check_ach(data, e["pass"], pass_record(data, e["pass"]))
+    for e in entries:
+        if e.get("pass"):
+            log_play("duel", e["pass"], e["name"],
+                     "rank%d" % e["rank"] if e.get("rank") else "noClick", e["ms"])
     room["results"] = [{"name": e["name"], "ms": e["ms"], "foul": e["foul"], "rank": e["rank"]}
                        for e in entries]
     room["status"] = "results"
@@ -632,6 +638,7 @@ def spy_check_over(room, data):
                 st_inc(rec, "sp_n")
                 if win:
                     st_inc(rec, "sp_w")
+                log_play("spy", p["pass"], p["name"], "win" if win else "lose", pts)
         if room["winner"] == "civilian":
             spy_names = "、".join(p["name"] for p in room["players"] if p["role"] == "spy")
             add_report(data, "群友合力揪出了卧底 {}".format(spy_names))
@@ -794,6 +801,7 @@ def draw_end_round(room, data, guessed):
         for p in (guessed, painter):
             if p.get("pass"):
                 check_ach(data, p["pass"], pass_record(data, p["pass"]))
+                log_play("draw", p["pass"], p["name"], "hit", 8 if p is guessed else 6)
     else:
         room["_gains"] = {}  # 没人猜中：清掉上一轮的入账，别让 view 读到旧账
         room["log"].append("时间到，没人猜出来。词是「{}」".format(room["word"]))
@@ -1388,6 +1396,7 @@ class Handler(BaseHTTPRequestHandler):
                 target.append({"name": name, "ms": ms})
                 if len(target) > MAX_SCORES:
                     del target[:-MAX_SCORES]
+                log_play("rx", pid, name, board, ms)
                 save_state(data)
                 all_best = ranked(data["scores"])
                 all_avg = ranked(data["scores_avg"])
@@ -1746,6 +1755,12 @@ class Handler(BaseHTTPRequestHandler):
                     for pid2 in (sp.get("black"), sp.get("white")):
                         if pid2:
                             check_ach(data, pid2, pass_record(data, pid2))
+                    if line:
+                        log_play("gomoku", w_pid, pass_display(data, w_pid), "win", GK_AWARD["win"])
+                        log_play("gomoku", l_pid, pass_display(data, l_pid), "lose", GK_AWARD["lose"])
+                    else:
+                        log_play("gomoku", w_pid, pass_display(data, w_pid), "draw", GK_AWARD["draw"])
+                        log_play("gomoku", l_pid, pass_display(data, l_pid), "draw", GK_AWARD["draw"])
                 room["activity"] = time.time()
                 save_state(data)
                 self._json({"state": room_view(room, code, token), "ptsGain": gain})

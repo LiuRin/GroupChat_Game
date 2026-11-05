@@ -9,6 +9,7 @@
   python3 ops.py top [N]                 积分榜前 N（默认 10）
   python3 ops.py scan [N]                扫描者/爆破统计（读 access.log，默认近 15 条）
   python3 ops.py recheck                 补发成就：全通行证重跑 check_ach（新成就上线后用）
+  python3 ops.py plays [天数]            游玩日志统计（读 plays.db，只读，服务运行中随时可看）
 
 铁律：show/grant/resetpw/top/recheck 必须先 systemctl stop group-quiz，跑完再 start。
 服务运行时改 state.json 会被下次 save_state 覆盖（docs/RULES.md 第 5 节）。
@@ -174,6 +175,28 @@ def cmd_recheck(data, args):
     return 0
 
 
+def cmd_plays(data, args):
+    """游玩日志统计：只读 plays.db（WAL 连接），服务运行中随时可看。"""
+    from gq.playlog import summary
+    days = int(args[0]) if args and args[0].isdigit() else None
+    s = summary(days=days)
+    if s.get("error"):
+        print("plays.db 读不了：%s" % s["error"])
+        return 1
+    scope = "近 %d 天" % days if days else "全部"
+    if not s["total"]:
+        print("plays.db 还没有记录（%s）。埋点：反应/五子棋/手速/卧底/画猜结算 + 单人游戏提交。" % scope)
+        return 0
+    print("== 游玩日志（%s）：共 %d 局 ==" % (scope, s["total"]))
+    for game, cnt, last in s["by_game"]:
+        print("  %-8s %5d 局   最后 %s" % (game, cnt, last))
+    print()
+    print("== 玩得最多（前 20）==")
+    for game, name, cnt, wins in s["top"]:
+        print("  %-8s %-14s %4d 局（胜/命中 %s）" % (game, name or "(匿名)", cnt, wins or 0))
+    return 0
+
+
 COMMANDS = {
     "show": (cmd_show, 1),
     "grant": (cmd_grant, 2),
@@ -181,6 +204,7 @@ COMMANDS = {
     "top": (cmd_top, 0),
     "scan": (cmd_scan, 0),
     "recheck": (cmd_recheck, 0),
+    "plays": (cmd_plays, 0),
 }
 
 
