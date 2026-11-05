@@ -432,6 +432,25 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   border-right:4px solid transparent;border-bottom:5px solid transparent;border-top:5px solid transparent}
 .mn-cell.n1{color:var(--sky)}.mn-cell.n2{color:var(--mint)}.mn-cell.n3{color:var(--red)}
 .mn-cell.n4{color:var(--violet)}.mn-cell.n5{color:var(--rose)}.mn-cell.n6,.mn-cell.n7,.mn-cell.n8{color:var(--hint)}
+/* ---- hongbao ---- */
+#hbFloat{position:fixed;right:18px;bottom:86px;z-index:60;width:64px;height:64px;border-radius:50%;
+  border:2px solid var(--amber);background:var(--amber);color:#141009;font-size:12px;font-weight:500;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.2}
+@keyframes hbpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+@media (prefers-reduced-motion: no-preference){ #hbFloat{animation:hbpulse 1s infinite} }
+#hbFloat.mine{background:var(--surface);color:var(--amber);cursor:default;animation:none}
+.hb-stage{max-width:460px;margin:0 auto;text-align:center}
+.hb-big{width:150px;height:150px;border-radius:50%;margin:20px auto;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;border:2px solid var(--amber);background:var(--surface)}
+.hb-big.on{background:var(--amber)}
+.hb-big.on b{color:#141009;font-size:16px}
+.hb-big b{font-family:var(--mono);font-size:26px;color:var(--amber)}
+.hb-big span{font-size:11.5px;color:var(--hint)}
+.hb-big.on span{color:#141009}
+.hb-list{max-width:460px;margin:14px auto 0;text-align:left}
+.hb-roomrow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line)}
+.hb-roomrow:last-child{border-bottom:0}
+.hb-roomrow .tag{flex:none}
 .solo-diff{display:flex;gap:8px;justify-content:center;margin:14px 0;flex-wrap:wrap}
 .solo-result{text-align:center;margin:18px 0}
 .solo-result b{font-family:var(--mono);font-size:34px;color:var(--amber)}
@@ -500,9 +519,9 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
         <span class="module-no">07 / DRAW</span><span class="module-title">你画我猜</span>
         <span class="module-desc">一人画，全桌弹幕抢答</span><span class="module-arrow">→</span>
       </button>
-      <button class="module" data-go="duel" style="--accent:var(--mint)">
-        <span class="module-no">08 / DUEL</span><span class="module-title">手速对决</span>
-        <span class="module-desc">变绿那刻，谁手快谁上榜</span><span class="module-arrow">→</span>
+      <button class="module" data-go="hb" style="--accent:var(--red)">
+        <span class="module-no">08 / HONGBAO</span><span class="module-title">官方红包</span>
+        <span class="module-desc">人多的时候随机开抢，拼手气</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="chimp" style="--accent:var(--violet)">
         <span class="module-no">09 / CHIMP</span><span class="module-title">数字翻牌记忆</span>
@@ -520,8 +539,13 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
         <span class="module-no">12 / MINES</span><span class="module-title">扫雷</span>
         <span class="module-desc">经典雷区，拼个最快通关</span><span class="module-arrow">→</span>
       </button>
+      <button class="module" data-go="duel" style="--accent:var(--amber)">
+        <span class="module-no">13 / DUEL</span><span class="module-title">手速对决</span>
+        <span class="module-desc">约一位群友，变绿那刻见真章</span><span class="module-arrow">→</span>
+      </button>
     </div>
 
+    <div class="home-feed" id="roomsBox"></div>
     <div class="home-feed" id="ptsBoard"></div>
     <div id="reportStrip" class="home-feed" style="margin-bottom:22px"></div>
     <div id="homeComposer"></div>
@@ -644,7 +668,15 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">12 / mines</span></div>
     <div class="panel" id="minesPanel"></div>
   </section>
+
+  <!-- HONGBAO -->
+  <section id="view-hb" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">08 / hongbao</span></div>
+    <div class="panel" id="hbPanel"></div>
+  </section>
 </main>
+
+<div id="hbFloat" hidden></div>
 
 <footer class="foot">
   <div>不用注册也能玩 · 登录后积分图鉴跨设备 · 小测结果不点真名<br>榜单和房间只显示你自己起的名字 · 口令进站 · 本站剩余约 <b id="daysLeft2">30</b> 天，到期关站</div>
@@ -681,7 +713,7 @@ var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> stic
 var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false,done:{}};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
-var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','profile'];
+var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','profile'];
 var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
 // invite code travels with the link (?k=); remembered so copied invites carry it
 var KINV='';
@@ -757,6 +789,7 @@ function showView(v){
   else if(v==='chimp') renderChimp();
   else if(v==='num') renderNum();
   else if(v==='mines') renderMines();
+  else if(v==='hb') renderHb();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -2000,6 +2033,122 @@ function mnCell(x,y,cls,text){
   return el;
 }
 
+/* ---- hongbao（官方红包）---- */
+var HB={info:null,grabbed:{},lastId:''};
+try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }catch(e){}
+function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
+var ROOMS=[];
+var HB_STATUS={lobby:'等开局',playing:'对局中',over:'已结束',results:'出结果了',official:'官方'};
+var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',hb:'官方红包'};
+function hbLoop(){
+  var q=(PASS&&PASS.id)?('?pass='+encodeURIComponent(PASS.id)+'&sig='+encodeURIComponent(PASS.sig)):'';
+  fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
+    if(d.hb) hbApply(d.hb);
+  }).catch(function(){});
+  fetch('/api/rooms').then(function(r){ return r.json(); }).then(function(d){
+    ROOMS=d.rooms||[]; if(view==='home') renderRooms();
+  }).catch(function(){});
+}
+function hbApply(info){
+  HB.info=info;
+  var f=$('hbFloat');
+  if(f){
+    if(info.active){
+      f.hidden=false;
+      var mine=HB.grabbed[info.active.id];
+      if(mine!=null){ f.classList.add('mine'); f.innerHTML='已抢<br>'+mine+' 分'; }
+      else { f.classList.remove('mine'); f.innerHTML='红包<br>开抢'; }
+      hbTick();
+    } else { f.hidden=true; }
+  }
+  if(view==='hb') renderHb();
+}
+function hbTick(){
+  var f=$('hbFloat');
+  if(f&&!f.hidden&&HB.info&&HB.info.active){
+    var s=Math.max(0,Math.round((HB.info.active.endsAt-Date.now())/1000));
+    if(!f.classList.contains('mine')&&s<15) f.style.opacity=s<5?'0.4':'0.8';  // 要没了，暗下来催一手
+    else f.style.opacity='';
+  }
+  if(view==='hb'){
+    var el=$('hbCount');
+    if(el&&HB.info&&HB.info.active){
+      var s2=Math.max(0,Math.round((HB.info.active.endsAt-Date.now())/1000));
+      el.textContent=s2+'s';
+    }
+  }
+}
+setInterval(hbTick,500);
+function hbGrab(){
+  if(!PASS||!PASS.id){ roomStatus('hbStatus','带通行证才能抢，登录一下',true); return; }
+  roomPost('/api/hb/grab',{pass:PASS.id,sig:PASS.sig},function(err,d){
+    if(err){ roomStatus('hbStatus',err,true); return; }
+    if(HB.info&&HB.info.active){ HB.grabbed[HB.info.active.id]=d.amt; hbSaveGrabbed(); }
+    toastPts(d.amt,'抢红包');
+    ptsSet(d.pts);
+    if(HB.info&&HB.info.active) HB.info.active.left=d.left;
+    HB.lastList=d.list||[];
+    hbApply(HB.info);
+  });
+}
+function renderHb(){
+  var p=$('hbPanel'); if(!p) return;
+  var info=HB.info||{poolLeft:null,online:0};
+  var act=info.active;
+  var html='<div class="section-title">官方红包</div>'
+    +'<p class="section-sub">在线满 3 人，随机时间开一局：'+(act?('现在就有一包在桌上！'):'满 3 人在线后随机 8-20 分钟开一包，20-30 分拆 3-5 份拼手气。每日全站额度 240 分，发完即止。')+'</p>'
+    +'<div class="hb-stage">';
+  if(act){
+    var mine=HB.grabbed[act.id];
+    html+='<div class="hb-big'+(mine!=null?'':' on')+'">'
+      +(mine!=null
+        ?('<b>+'+mine+' 分</b><span>这个红包你已经抢过了</span>')
+        :('<b>'+act.total+' 分</b><span>拆 '+act.nPieces+' 份 · 剩 '+act.left+' 份 · <span id="hbCount">--s</span></span>'))
+      +'</div>';
+    if(mine==null) html+='<button class="btn primary big" id="hbGo">拼手气，抢 →</button>';
+  } else {
+    html+='<div class="hb-big"><b>--</b><span>还没开包 · 在线 '+info.online+' 人'+(info.online<3?'（差 '+(3-info.online)+' 人）':'（已达标，随机开）')+'</span></div>';
+  }
+  html+='<div class="hint" style="margin-top:14px;display:block">今日红包池剩余 <b>'+(info.poolLeft!=null?info.poolLeft:'?')+'</b> 分 · 当前在线 '+info.online+' 人</div>';
+  if(HB.lastList&&HB.lastList.length&&(act&&HB.grabbed[act.id]!=null)){
+    html+='<div class="hb-list">'+HB.lastList.map(function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.amt+' 分</div>';
+    }).join('')+'</div>';
+  }
+  html+='</div><div class="composer-status" id="hbStatus"></div>';
+  p.innerHTML=html;
+  var go=$('hbGo'); if(go) go.onclick=hbGrab;
+  hbTick();
+}
+function renderRooms(){
+  var box=$('roomsBox'); if(!box) return;
+  var rows=ROOMS||[];
+  var html='<div class="feed-head"><span class="tag">活跃房间 · 点了直接进</span><span class="hint">不用房间号了，摇人直接这里点</span></div>';
+  if(!rows.length){ html+='<div class="hint">现在没有开着的房。开一个：点上面的游戏卡片 → 创建房间 → 回来这就挂上大厅了。</div>'; }
+  rows.forEach(function(r){
+    var label=HB_GAME[r.game]||r.game;
+    var stat=HB_STATUS[r.status]||r.status||'';
+    if(r.phase==='over') stat='已结束';
+    var names=(r.names||[]).map(function(n){ return esc(n); }).join('、');
+    var btn='';
+    if(r.game==='hb'){ btn='<button class="btn small primary" data-room-go="hb" data-room-game="hb">去蹲 →</button>'; }
+    else if(r.status==='lobby'){ btn='<button class="btn small primary" data-room-go="'+esc(r.code)+'" data-room-game="'+r.game+'">加入 →</button>'; }
+    else if(r.status==='playing'&&r.game!=='duel'){ btn='<button class="btn small" data-room-go="'+esc(r.code)+'" data-room-game="'+r.game+'">观战 →</button>'; }
+    html+='<div class="hb-roomrow"><span class="tag">'+label+'</span>'
+      +'<span style="flex:1">'+(names||'（虚位以待）')+'</span>'
+      +'<span class="hint">'+(r.cap?r.n+'/'+r.cap:'')+((r.cap?' · ':'')+stat)+'</span>'+btn+'</div>';
+  });
+  box.innerHTML=html;
+  box.onclick=function(e){
+    var b=e.target.closest('[data-room-go]');
+    if(!b) return;
+    var code=b.getAttribute('data-room-go'), game=b.getAttribute('data-room-game');
+    if(game==='hb'){ showView('hb'); return; }
+    if(game==='gomoku'){ showView('gomoku'); gAutoJoin(code); return; }
+    showView(game); roomAutoJoin(game, code);
+  };
+}
+
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
@@ -2375,7 +2524,7 @@ function drwStartPoll(){
   DRW.poll=setInterval(function(){
     if(view!=='draw'||document.hidden) return;
     drwFetch();
-  },1000);
+  },500);
 }
 function drwApply(st){
   DRW.view=st;
@@ -2491,11 +2640,18 @@ function drwRenderShell(){
     if(st.host&&st.status==='lobby'&&st.players.length<2) html+='<div class="hint" style="margin-bottom:14px">至少 2 人（1 画 1 猜）。</div>';
     if(st.phase==='reveal'||st.status==='over') html+='<div class="wcard"><b>词是「'+esc(st.word||'?')+'」</b><span class="wrole">'+esc(st.correctName?('被 '+st.correctName+' 猜中'):'没人猜中')+'</span></div>'
       +'<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
+  } else if(st.phase==='over'){
+    var sgs=st.standings||[];
+    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · 共 '+st.totalRounds+' 轮，每人一轮</div>'
+      +sgs.map(function(s,i){ return '<div class="d-item"><b>'+(i+1)+'. '+esc(s.name)+'</b>'+s.score+' 分</div>'; }).join('')
+      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-dract="start">再来一局 →</button></div>':'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+      +'</div>';
   } else {
     var reveal=st.phase==='reveal';
     var picking=st.phase==='picking';
     var isPainter=st.you&&st.you.isPainter;
     var iDone=st.you&&st.you.done;
+    var roundTag=st.totalRounds?('第 '+st.round+' / '+st.totalRounds+' 轮'):'';
     html+='<div class="wcard" id="dWordCard"></div>';
     if(reveal) html+='<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
     html+='<div class="dcanvas-wrap"><canvas id="dCanvas" class="dcanvas"></canvas></div>';
@@ -2529,18 +2685,18 @@ function drwRenderShell(){
     if(card){
       if(st.phase==='picking'){
         if(isPainter){
-          card.innerHTML='<b>选个词来画</b><span class="wrole">词库三选一，或者自己输一个（16 字内）；60 秒不选就随机</span>'
+          card.innerHTML='<b>'+(roundTag?roundTag+' · ':'')+'选个词来画</b><span class="wrole">词库三选一，或者自己输一个（16 字内）；60 秒不选就随机</span>'
             +'<div class="solo-diff" id="dCands">'+(st.candidates||[]).map(function(w){ return '<button class="btn" data-dword="'+esc(w)+'">'+esc(w)+'</button>'; }).join('')+'</div>'
             +'<div class="g-form-row" style="max-width:430px"><input id="dWordIn" maxlength="16" placeholder="或者自定义一个词（16 字内）"><button class="btn primary" id="dWordGo">就画这个 →</button></div>';
         } else {
           card.innerHTML='<b>你猜我画</b><span class="wrole">画师正在选词，稍等…</span>';
         }
       } else if(st.phase==='reveal'){
-        card.innerHTML='<b>词是「'+esc(st.word||'?')+'」</b><span class="wrole">'+(st.correctName?('被 '+esc(st.correctName)+' 率先猜中'+(st.hitCount>1?(' · 本轮 '+st.hitCount+' 人猜对'):'')):'这轮没人猜中')+'</span>';
+        card.innerHTML='<b>'+(roundTag?roundTag+' · ':'')+'词是「'+esc(st.word||'?')+'」</b><span class="wrole">'+(st.correctName?('被 '+esc(st.correctName)+' 率先猜中'+(st.hitCount>1?(' · 本轮 '+st.hitCount+' 人猜对'):'')):'这轮没人猜中')+'</span>';
       } else if(st.you&&st.you.isPainter){
-        card.innerHTML='<b>'+esc(st.word||'?')+'</b><span class="wrole">画出来，别写字母</span>';
+        card.innerHTML='<b>'+esc(st.word||'?')+'</b><span class="wrole">'+(roundTag?roundTag+' · ':'')+'画出来，别写字母</span>';
       } else {
-        card.innerHTML='<b>你猜我画</b><span class="wrole">'+(iDone?'你已猜对（局内 +'+(st.hitCount<=3?[8,6,4][st.hitCount-1]:4)+'），等其他群友或等计时':'答案在下面输入，抢第一个（局内 +8）')+'</span>';
+        card.innerHTML='<b>'+(roundTag?roundTag+' · ':'')+'你猜我画</b><span class="wrole">'+(iDone?'你已猜对（局内 +'+(st.hitCount<=3?[8,6,4][st.hitCount-1]:4)+'），等其他群友或等计时':'答案在下面输入，抢第一个（局内 +8）')+'</span>';
       }
     }
   }
@@ -2592,7 +2748,7 @@ function drwDown(e){
   e.preventDefault();
   DRW.cv.setPointerCapture(e.pointerId);
   DRW.cur={seq:0,fin:false,points:[drwPointer(e)],c:DRW.color,w:DRW.w};
-  DRW.batchTimer=setTimeout(drwBatch,400);
+  DRW.batchTimer=setTimeout(drwBatch,250);
 }
 function drwMove(e){
   if(!DRW.cur) return;
@@ -2601,7 +2757,7 @@ function drwMove(e){
   if(Math.abs(pt[0]-last[0])+Math.abs(pt[1]-last[1])<4) return;
   DRW.cur.points.push(pt);
   drwStrokePath({points:[last,pt],c:DRW.cur.c,w:DRW.cur.w});
-  if(!DRW.batchTimer) DRW.batchTimer=setTimeout(drwBatch,400);
+  if(!DRW.batchTimer) DRW.batchTimer=setTimeout(drwBatch,250);
 }
 function drwUp(e){
   if(!DRW.cur) return;
@@ -2872,13 +3028,15 @@ Promise.all([
   fetch('data/trivia.json').then(gjson).catch(function(){ return []; })
 ]).then(function(res){
   QS=res[0]; TYPES=res[1]; FEED=res[2].feed||[]; HIDDEN=res[2].hidden||[]; STICKERS=res[3]; TRIVIA=res[4]||[];
+  if(res[2].hb){ HB.info=res[2].hb; }
   STICKERS.forEach(function(s){ STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
   TYPES.forEach(function(t){ scores[t.id]=0; });
-  loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit();
+  loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
   showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':'home'))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   passBoot();
   fetchReports();
+  setInterval(hbLoop,10000);  // 全局心跳：在线计数 + 红包情报 + 房间大厅，10 秒一拍
 }).catch(function(e){
   $('quizMain').innerHTML='<div class="err">数据加载失败，请确认是通过 app.py 启动的服务访问：'+esc(e.message)+'</div>';
 });
@@ -2896,6 +3054,7 @@ function passBoot(){
       if(d.bonus) toastPts(d.bonus,'每日签到');
       if(d.owned){ owned={}; d.owned.forEach(function(id){ owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();
+      hbLoop();  // 通行证就绪：立刻带上心跳拉一次红包情报和房间大厅
       if(view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
       autoRoomJoin();  // spy/draw/duel 邀请链接同款：boot 完自动进房
     })
