@@ -329,9 +329,27 @@ def draw_join(h, payload):
                 room["players"] = [p for p in room["players"] if p is not me]
                 save_state(data)
             else:
-                h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0, data=data)})
+                # L-01：对局中凭旧 token 回来 = force 接管原座（清 left，同 I-07 牌桌语义）
+                # ——之前被丢成无 token 观战，且原座留在 players 里成幽灵
+                resume_player(me, room, now, force=True)
+                room["activity"] = now
+                save_state(data)
+                h._json({"room": code, "token": tok, "state": draw_view(room, code, tok, 0, data=data)})
                 return
         if room["status"] != "lobby" or len(room["players"]) >= 8:
+            if len(room["players"]) < 8:
+                # L-01：对局中进房也发 token 入座（队尾追加，painterIdx 绝对索引取模，
+                # 不打乱当前轮；新座位从下一轮起参与轮转）——之前纯观战无 token，
+                # 半路进房的人永远上不了桌
+                token = uuid.uuid4().hex
+                pid0 = pass_id(payload)
+                if pid0:
+                    pass_record(data, pid0)["name"] = name
+                room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
+                room["activity"] = time.time()
+                save_state(data)
+                h._json({"room": code, "token": token, "state": draw_view(room, code, token, 0, data=data)})
+                return
             h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0, data=data)})
             return
         token = uuid.uuid4().hex
