@@ -80,3 +80,19 @@
 
 - **顺序不能反**：先传 `js/` + 改了白名单的 `app.py` 并**重启服务**，再让新 `index.html` 生效。全站 `Cache-Control: no-store`，顺序反了用户刷新即拿到引用 `/js/*` 的 index.html 而服务端还 404 → **整站白屏**。
 - 服务器 systemd：`systemctl restart group-quiz`；部署清单见 [DEPLOY.md](DEPLOY.md)。
+
+## 七、多 agent 并行就绪度（2026-11-06 复审定稿）
+
+| 场景 | 就绪 | 说明 |
+|---|---|---|
+| 并行加游戏（后端） | ✅ | `gq/games/x.py` + `register()`，app.py 零编辑（实测过探针游戏） |
+| 架构卫生拦截越界 | ✅ | 游戏 import app.py → `validate.py` exit 1 |
+| 并行修 bug（已拆游戏） | ✅ | `js/<game>.js` + `gq/games/<game>.py` 文件对，互不重叠 |
+| 并行修 bug（未拆游戏） | 🟡 | 按第五节先拆再修；**拆分动作本身动 boot.js，两个 agent 不许同时拆** |
+| 并行加游戏（前端） | ❌ | 还要动 index.html（容器+CSS）和 boot.js（接线）→ 候选批「前端并行就绪」见 PLAN 文档 |
+| 改共享层（app.py/store/core/http/index.html） | ❌ 串行 | 永远串行，改前 `git log -1` 看时间戳 |
+| 并行改文档（BRIEF/ROADMAP/ISSUES） | 🟡 | 只许**追加式**登记；同一时刻只一个会话写 |
+| 重建 regress 基线 | ❌ 串行 | **只有主会话跑 `--save`**；agent 新增接口后报告主会话，由主会话统一重建。基线是跟踪文件，两人同时 --save 必冲突 |
+| 多实例本地调试 | ⚠️ | `state.json` 路径写死（`gq/store.py:16`）+ `LOCK` 是进程内锁（`gq/store.py:19`）——两个实例指同一目录会互相覆盖数据。现状规避：按 RULES §5 复制目录起隔离实例，各用各的 state |
+
+**并行提交的物理隔离选项**：多 agent 真要同时开工大任务时，用 `git worktree`（每 agent 一个物理目录 + 独立分支，主会话统一合并）——注意 worktree 必然是**各自独立目录**，同一目录不可能双分支；有具体并行批次时再建，平时不养空分支。
