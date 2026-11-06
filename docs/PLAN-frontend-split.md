@@ -48,10 +48,12 @@
 2. **验收必须覆盖直接绑定**：卡片切换走的是 document 级事件委托（`[data-go]`），委托活着不代表 `.onclick=` 绑定活着。15 卡点击全过 ≠ 绑定正常。要看 `btnHasHandler` 这类属性级探针。
 3. **隔离实例同步 js/ 必须无条件 `cp js/*.js`**：2026-11-06 实踩——`&&` 链在前置语法检查失败时中断，http.js 没拷进隔离实例，boot.js import 404、整个模块静默不执行（表现 = 所有直接绑定消失、modCount 停在静态文本「13 MODULES」、零 JS 异常）。排查耗了一小时；特征记牢：**模块加载失败是 console 404，不是 exception**。
 4. **vendored mahjong/ 也要拷进隔离实例**（mj.py import），漏了起不来。
-5. app.py 是 CRLF：改它只能用单行替换式编辑，别整文件重写。
+5. **行尾不统一，别按「整个项目都是 CRLF」办事**：2026-11-06 22:1x 实测 `git show HEAD:` 逐文件数——`app.py` / `js/*.js` / `index.html` 全是 **LF**，只有 `PROJECT-BRIEF.md` 是 **CRLF**。本条原文写的「app.py 是 CRLF」是 11-05 的旧事实，已作废。真踩到的形态：用脚本整文件重写 `PROJECT-BRIEF.md` 会把 CRLF 刷成 LF，git 里变成 127 行假 diff（当场用 `python -c "print(open(f,'rb').read().count(b'\r\n'))"` 核对，改回 CRLF 后 diff 回到 4 增 2 删）。要么用单行替换式编辑，要么重写后按原行尾回写。
 6. `bodyChildren` 差异勿慌：toast 的 #toastWrap 是动态节点，时机不同数量不同。
 7. **module 作用域后 console 摸不到 G/S**：CDP 探针无法直接设模块内状态，验证要走真实 UI（如建房先填 `#gName`，`gCreate` 空名会静默 return）。
 8. **codemod 类工具的 Property 分支必须「跳过键就不 walk 键」**——首版只计数没 return，把 6 处对象字面量的 `view:` 键误改（node --check 立刻抓到，git 恢复重跑，零损失）。
+9. **拆出去的验收必须跑到该游戏的终局分支**（通关 / 失败 / 结算各一次），只看首屏渲染查不出漏带符号。2026-11-06 22:1x 实踩：步 5 迁 `mines.js` 时漏了 `ptsSet`（当时只在 boot.js 里定义），通关分支 `ReferenceError`——**首屏、点击、开格全正常**，只有赢的那一刻才炸（I-30）。审计口径已备好，一条命令跑七个文件：拿 boot 顶层 `function`/`var` 名清单 − core 导出 − 本文件本地定义 − 本文件 import − 浏览器全局，再在源码里找 `名字(` 的调用，命中即漏带。
+10. **`roomPost` 会把成功回调里的代码异常伪装成网络故障**：它的形状是 `.then(... cb(null,d) ...).catch(... cb('连不上了，稍后再试'))` 同一条链，cb 内部抛错就顺着落进 `.catch`；叠上 `mnClickReq` 的 `/连不上/` 自动重试，一次通关变成两次 POST + 一条假故障提示。改造建议（未做）：`.catch` 里区分 `TypeError/ReferenceError` 与 fetch 失败，前者 `console.error` 留痕别转成用户文案。抓法：拦 `fetch` 数请求次数（`window.__calls`），成功与「网络故障」同时出现即为此症。
 
 ## 冒烟清单（每步必跑）
 

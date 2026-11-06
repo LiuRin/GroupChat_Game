@@ -6,7 +6,7 @@
 import { S } from './store.js';
 import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
-         avImg, roomPlayersHtml, roomPollSafe, loadLeaderboard } from './room.js';
+         avImg, roomPlayersHtml, roomPollSafe, loadLeaderboard, ptsSet } from './room.js';
 import { MJ, mjStopPoll, mjFetch, renderMj } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz } from './ddz.js';
 import { MN, renderMines } from './mines.js';
@@ -112,6 +112,8 @@ document.addEventListener('click',function(e){
   if(e.target.id==='pubModal'){ $('pubModal').hidden=true; return; }
   var pb=e.target.closest('[data-pub]');
   if(pb){ showPub(pb.getAttribute('data-pub')); return; }
+  var wr=e.target.closest('[data-wear]');
+  if(wr){ wearAch(wr.getAttribute('data-wear'),!wr.classList.contains('on')); return; }
   var em=e.target.closest('[data-edit-msg]');
   if(em){ S.editingMsg=em.getAttribute('data-edit-msg'); S.editingCmt=null; renderBoard(); return; }
   var dm=e.target.closest('[data-del-msg]');
@@ -563,12 +565,31 @@ function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/commen
    gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（双倍役满两个 id 共用一条成就）。 */
 var NP_ACH=['mj_chinitsu','mj_kokushi','mj_chuuren','mj_chinroto','mj_ryuisou',
   'mj_tsuisou','mj_daisangen','mj_suuankou','mj_tenhou','mj_chiihou'];
-function achTileHtml(a,cls){
-  return '<div class="ach-tile'+(cls?' '+cls:'')+(a.unlocked?' on':'')+'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
+function achTileHtml(a,cls,wear,wn){
+  /* wear=个人资料页才给佩戴按钮（群友档案只读）；wn=这张正戴着 */
+  var btn=(wear&&a.unlocked)?('<button class="ach-wear'+(wn?' on':'')+'" data-wear="'+esc(a.id)+'" '
+    +'aria-label="'+(wn?'摘下':'戴上')+' '+esc(a.name)+'">'+(wn?'佩戴中':'戴上')+'</button>'):'';
+  return '<div class="ach-tile'+(cls?' '+cls:'')+(a.unlocked?' on':'')+(wn?' worn':'')
+    +'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span>'+btn+'</div>';
 }
-function achSectionHtml(achs,showAll){
-  /* showAll=true 个人资料（含未解锁的当目标）；false 群友档案（只回已解锁，空组不画） */
+/* I-12 佩戴：铭牌（NP_ACH）进 nameplate 槽，其它已解锁成就进 badge 槽，再点一次摘下。
+   合法性（必须已解锁、铭牌不能戴进普通槽）全在服务端 points.set_appearance 判，前端只管发。 */
+function wearAch(id,on){
+  if(!S.PASS||!S.PASS.id){ toast('先登录或领个通行证再戴成就'); return; }
+  var slot=(NP_ACH.indexOf(id)>=0)?'nameplate':'badge';
+  roomPost('/api/pass/appearance',{pass:S.PASS.id,sig:S.PASS.sig,slot:slot,value:on?id:null},function(err,d){
+    if(err){ toast('<span class="err">'+esc(err)+'</span>'); return; }
+    S.MY_COSMETICS=d.cosmetics||{};
+    toast(on?'戴上了 ✓':'摘下了');
+    if(S.view==='profile') renderProfile();
+    if($('myCard')) renderMyCard();
+  });
+}
+function achSectionHtml(achs,showAll,worn){
+  /* showAll=true 个人资料（含未解锁的当目标）；false 群友档案（只回已解锁，空组不画）
+     worn = {nameplate, badge}：只个人资料传，群友档案不给佩戴入口 */
   var all=achs||[];
+  var isWorn=function(a){ return !!worn&&(worn.nameplate===a.id||worn.badge===a.id); };
   var np=all.filter(function(a){ return NP_ACH.indexOf(a.id)>=0; });
   var isTable=function(a){ return /^(dz_|mj_)/.test(a.id)&&NP_ACH.indexOf(a.id)<0; };
   var t=all.filter(isTable), o=all.filter(function(a){ return !isTable(a)&&NP_ACH.indexOf(a.id)<0; });
@@ -580,7 +601,7 @@ function achSectionHtml(achs,showAll){
     if(!l.length) return '';
     var head=label+(showAll?'　'+l.filter(function(a){ return a.unlocked; }).length+' / '+l.length:'');
     return '<div class="rc-label" style="margin:'+(first?'0':'16')+'px 0 8px">'+head+'</div>'
-      +'<div class="ach-grid">'+l.map(function(a){ return achTileHtml(a,cls); }).join('')+'</div>';
+      +'<div class="ach-grid">'+l.map(function(a){ return achTileHtml(a,cls,!!worn,isWorn(a)); }).join('')+'</div>';
   };
   return block('铭牌 · 稀有役',np,true,'np')+block('牌桌 · 斗地主 / 麻将',t,!np.length)+block('其它成就',o,false);
 }
@@ -2260,7 +2281,12 @@ function renderMyCard(){
       .map(function(q){ return '<span class="mychip">'+esc(q[0])+' · '+esc(q[1])+'</span>'; }).join('');
     // 铭牌（稀有役）解锁数：有就亮一枚金 chip，NP_ACH 定义见 achSectionHtml 上方
     var npOn=(d.ach||[]).filter(function(a){ return a.unlocked&&NP_ACH.indexOf(a.id)>=0; }).length;
-    if(npOn) chips+='<span class="mychip npchip">铭牌 ×'+npOn+'</span>';
+    // I-12 佩戴：戴了铭牌就直接亮名字（比「×N」有用），没戴才退回显示收藏数
+    var wById={}; (d.ach||[]).forEach(function(a){ wById[a.id]=a; });
+    var wNp=wById[S.MY_COSMETICS.nameplate], wBg=wById[S.MY_COSMETICS.badge];
+    if(wNp) chips='<span class="mychip npchip worn">铭牌「'+esc(wNp.name)+'」</span>'+chips;
+    else if(npOn) chips+='<span class="mychip npchip">铭牌 ×'+npOn+'</span>';
+    if(wBg) chips+='<span class="mychip badgechip">成就「'+esc(wBg.name)+'」</span>';
     var achOn=(d.ach||[]).filter(function(a){ return a.unlocked; }).length;
     var achTotal=(d.ach||[]).length;
     var ring='<svg class="myring" viewBox="0 0 36 36" aria-hidden="true">'
@@ -2298,10 +2324,19 @@ function renderProfile(){
     var avTxt=S.MY_COSMETICS.avatar
       ? ('头像 No.'+S.MY_COSMETICS.avatar+'（去图鉴页点贴纸可换）')
       : '头像还没选（图鉴页点已拥有的贴纸可设）';
+    // I-12 佩戴位：铭牌 + 普通成就各一格；服务端只存 id，名字从本次 ach 列表里查
+    var cos=S.MY_COSMETICS, byId={};
+    d.ach.forEach(function(a){ byId[a.id]=a; });
+    var npW=byId[cos.nameplate], bgW=byId[cos.badge];
+    var wornTxt=(npW||bgW)
+      ?('<div class="worn-row">'+(npW?'<span class="worn-np">铭牌「'+esc(npW.name)+'」</span>':'')
+        +(bgW?'<span class="worn-badge">成就「'+esc(bgW.name)+'」</span>':'')+'</div>')
+      :'<div class="worn-row hint">成就还没戴上 · 下面已解锁的格子上点「戴上」，铭牌和普通成就各能戴一个</div>';
     p.innerHTML='<div class="rc-label">个人战绩 / 通行证</div>'
       +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
       +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
       +'<div class="tm-sub">'+esc(avTxt)+'</div>'
+      +wornTxt
       +'<div class="rchips" style="margin:12px 0 16px">'
       +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
       +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'
@@ -2320,7 +2355,7 @@ function renderProfile(){
       +statRowsHtml(st)
       +'</div>'
       +'<div class="rc-label" style="margin:18px 0 10px">成就 / '+unlocked+' / '+d.ach.length+'</div>'
-      +achSectionHtml(d.ach,true)
+      +achSectionHtml(d.ach,true,cos)
       +'<div class="hint" style="margin-top:14px;display:block">统计从 2026-11-05 开始攒，之前的战绩不追溯。</div>';
   });
 }
@@ -2524,11 +2559,6 @@ function gReSpec(){
     G.color=d.spectator?null:d.color;
     gSaveSession(); G.chromeKey='';
   });
-}
-function ptsSet(v){
-  S.PTS=v;
-  var pill=$('ptsPill');
-  if(pill){ pill.hidden=false; $('ptsVal').textContent=S.PTS; }
 }
 function authChip(){
   var el=$('authChip'); if(!el) return;

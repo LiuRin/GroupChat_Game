@@ -424,6 +424,27 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .ach-tile.np b{font-weight:600}
 .ach-tile.np.on{border-color:rgba(242,181,68,.85);
   box-shadow:0 0 0 1px rgba(242,181,68,.25),0 0 14px rgba(242,181,68,.14)}
+/* I-12 佩戴：格子内的戴上/佩戴中按钮 + 头部佩戴位。
+   金框缓慢微光只在 no-preference 下定义（同 .mn-cell.waved 与 #hbFloat 的先例）；
+   按钮在手机档加高到 40px，它是格子里唯一的可点目标。 */
+.ach-wear{align-self:flex-start;font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;
+  color:var(--muted);background:var(--bg2);border:1px solid var(--line2);border-radius:12px;
+  padding:5px 12px;margin-top:3px;min-height:30px;cursor:pointer}
+.ach-wear:hover{color:var(--ink);border-color:var(--amber)}
+.ach-wear.on{color:#141009;background:var(--amber);border-color:var(--amber)}
+.ach-tile.worn{border-color:rgba(242,181,68,.9)}
+.worn-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin:8px 0 2px}
+.worn-np{color:var(--amber);border:1px solid rgba(242,181,68,.55);border-radius:14px;padding:4px 11px;
+  background:linear-gradient(160deg,rgba(242,181,68,.14),rgba(242,181,68,.04))}
+.worn-badge{color:var(--muted);border:1px solid var(--line2);border-radius:14px;padding:4px 11px;background:var(--bg2)}
+.mychip.worn{color:var(--amber);border-color:rgba(242,181,68,.7)}
+.mychip.badgechip{color:var(--ink);border-color:var(--line2)}
+@media(prefers-reduced-motion:no-preference){
+  .worn-np,.ach-tile.worn{animation:npShine 3.2s ease-in-out infinite}
+  @keyframes npShine{0%,100%{box-shadow:0 0 0 0 rgba(242,181,68,0)}
+    50%{box-shadow:0 0 12px 1px rgba(242,181,68,.3)}}
+}
+@media(max-width:760px){.ach-wear{min-height:40px}}
 .g-board-wrap{display:flex;justify-content:center;margin:2px 0 14px}
 #gBoard{display:block;border:1px solid var(--line);border-radius:8px;background:var(--bg2);
   touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
@@ -498,6 +519,15 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   border-right:4px solid transparent;border-bottom:5px solid transparent;border-top:5px solid transparent}
 .mn-cell.n1{color:var(--sky)}.mn-cell.n2{color:var(--mint)}.mn-cell.n3{color:var(--red)}
 .mn-cell.n4{color:var(--violet)}.mn-cell.n5{color:var(--rose)}.mn-cell.n6,.mn-cell.n7,.mn-cell.n8{color:var(--hint)}
+/* I-17 通关光波：每格延迟由 mines.js 按与最后一击的曼哈顿距离写进 --wd，一波向外扫。
+   只动 box-shadow/亮度、不动 background，动画结束自然回位；reduced-motion 下整段不定义 = 不播 */
+@media(prefers-reduced-motion:no-preference){
+.mn-cell.waved{animation:mnwave .5s var(--wd,0ms)}
+@keyframes mnwave{
+  0%{box-shadow:0 0 0 0 rgba(242,181,68,0);filter:brightness(1)}
+  40%{box-shadow:0 0 10px 2px rgba(242,181,68,.55);filter:brightness(1.9)}
+  100%{box-shadow:0 0 0 0 rgba(242,181,68,0);filter:brightness(1)}}
+}
 /* ---- hongbao ---- */
 #hbFloat{position:fixed;right:18px;bottom:86px;z-index:60;width:64px;height:64px;border-radius:50%;
   border:2px solid var(--amber);background:var(--amber);color:#141009;font-size:12px;font-weight:500;
