@@ -582,6 +582,14 @@
  },
  {
   "m": "GET",
+  "p": "/api/mj/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/room/leave",
   "status": 404,
   "body": {
@@ -731,6 +739,17 @@
  {
   "m": "GET",
   "p": "/api/leaderboard?board=ddz",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mj",
   "status": 200,
   "body": {
    "rows": {
@@ -1070,6 +1089,60 @@
  },
  {
   "m": "POST",
+  "p": "/api/mj/create",
+  "status": 200,
+  "body": {
+   "room": "ID",
+   "state": {
+    "code": "ID",
+    "dora": {
+     "list": null,
+     "len": 0
+    },
+    "gameNo": "num",
+    "handLabel": "",
+    "host": "bool",
+    "kyoutaku": "num",
+    "log": {
+     "list": null,
+     "len": 0
+    },
+    "phase": "null",
+    "seats": {
+     "list": {
+      "here": "bool",
+      "isDealer": "bool",
+      "left": "bool",
+      "melds": {
+       "list": null,
+       "len": 0
+      },
+      "nHand": "num",
+      "name": "回归房",
+      "pts": "num",
+      "riichi": "bool",
+      "river": {
+       "list": null,
+       "len": 0
+      },
+      "riverRiichi": {
+       "list": null,
+       "len": 0
+      },
+      "wind": ""
+     },
+     "len": 1
+    },
+    "serverNow": "num",
+    "status": "lobby",
+    "turnName": "回归房",
+    "wallLeft": "num"
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
   "p": "/api/auth/register",
   "status": 400,
   "body": {
@@ -1334,6 +1407,40 @@
  {
   "m": "POST",
   "p": "/api/ddz/play",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/room/leave",
+  "status": 200,
+  "body": {
+   "left": "bool",
+   "ok": "bool",
+   "removed": "bool"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mj/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mj/start",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mj/act",
   "status": 404,
   "body": {
    "error": "房间不存在，或你不在座位上"

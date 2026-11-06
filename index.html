@@ -374,6 +374,28 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .ddz-last{min-height:56px;display:flex;align-items:center;flex-wrap:wrap;margin:4px 0 8px}
 .ddz-seatline{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
 .ddz-hint-inline{font-family:var(--mono);font-size:11px;color:var(--hint)}
+/* mj 雀魂麻将：FluffyStuff CC0 SVG 牌面 */
+.mtile{display:inline-block;vertical-align:bottom;margin:0 2px;background:#FDFDFB;border:1px solid #C9D2DC;
+  border-radius:5px;box-shadow:0 1px 2px rgba(31,41,51,.16);flex:none;
+  transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
+.mtile img{display:block;width:100%;height:100%;pointer-events:none}
+.mtile.hand{width:44px;height:60px;cursor:pointer;user-select:none;-webkit-user-select:none}
+.mtile.hand.sel{transform:translateY(-12px);border-color:#2E86D1;box-shadow:0 5px 12px rgba(46,134,209,.4)}
+.mtile.drawn{margin-left:10px}
+.mtile.sm{width:26px;height:36px;margin:0 1px;box-shadow:0 1px 1px rgba(31,41,51,.1)}
+.mtile.river{width:24px;height:33px;margin:0 1px;position:relative}
+.mtile.riichi{box-shadow:0 0 0 2px #C0392B,0 1px 1px rgba(31,41,51,.1)}
+.mhand{display:flex;flex-wrap:wrap;align-items:flex-end;min-height:76px;margin:8px 0 4px}
+.mriver{display:flex;flex-wrap:wrap;max-width:330px;row-gap:2px;margin:4px 0}
+.mmelds{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0}
+.mmeld{display:flex;background:rgba(242,181,68,.08);border:1px solid rgba(242,181,68,.25);border-radius:6px;padding:2px 3px}
+.mseat{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.mseat b{font-size:13px}
+.mseat .hint{font-size:11px}
+.mcenter{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:var(--bg2);
+  border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px}
+.mactbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.mdealer{color:var(--amber)}
 .ach-tile{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 11px;opacity:.4;display:flex;flex-direction:column;gap:3px}
 .ach-tile.on{opacity:1;border-color:var(--line2)}
 .ach-tile b{font-size:12.5px;color:var(--amber);font-weight:500}
@@ -822,6 +844,10 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         <span class="module-no">14 / DDZ</span><span class="module-title">斗地主</span>
         <span class="module-desc">3 人局，叫分抢地主，掉线有人代打</span><span class="module-arrow">→</span>
       </button>
+      <button class="module" data-go="mj" style="--accent:var(--mint)">
+        <span class="module-no">15 / MAHJONG</span><span class="module-title">雀魂麻将</span>
+        <span class="module-desc">4 人半庄，立直赤宝，掉线自动摸切</span><span class="module-arrow">→</span>
+      </button>
         </div>
       </section>
     </div>
@@ -966,6 +992,12 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">14 / ddz</span></div>
     <div class="panel" id="ddzPanel"></div>
   </section>
+
+  <!-- MAHJONG -->
+  <section id="view-mj" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">15 / mahjong</span></div>
+    <div class="panel" id="mjPanel"></div>
+  </section>
 </main>
 
 <div id="hbAlert" hidden role="group" aria-label="官方红包开抢提示">
@@ -1011,7 +1043,7 @@ var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> stic
 var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false,done:{}};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
-var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','profile'];
+var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','mj','profile'];
 var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
 // invite code travels with the link (?k=); remembered so copied invites carry it
 var KINV='';
@@ -1066,6 +1098,7 @@ function showView(v){
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();
   if(v!=='ddz') ddzStopPoll();
+  if(v!=='mj') mjStopPoll();
   if(v!=='seq') seqStop();
   VIEWS.forEach(function(k){
     var el=$('view-'+k);
@@ -1090,6 +1123,7 @@ function showView(v){
   else if(v==='mines') renderMines();
   else if(v==='hb') renderHb();
   else if(v==='ddz') renderDdz();
+  else if(v==='mj') renderMj();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -2388,7 +2422,7 @@ try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }ca
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
 var ROOMS=[];
 /* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
-var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',hb:'官方红包'};
+var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'雀魂麻将',hb:'官方红包'};
 function hbLoop(){
   var q=(PASS&&PASS.id)?('?pass='+encodeURIComponent(PASS.id)+'&sig='+encodeURIComponent(PASS.sig)):'';
   fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
@@ -2580,13 +2614,13 @@ function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
   RINV={};
-  ['spy','draw','duel','ddz'].forEach(function(g){
+  ['spy','draw','duel','ddz','mj'].forEach(function(g){
     var mm=location.search.match(new RegExp('[?&]'+g+'=(\\d{4})'));
     if(mm) RINV[g]=mm[1];
   });
   if(G.urlCode||Object.keys(RINV).length){
-    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房（gomoku+spy+draw+duel+ddz 统一）
-    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^(gomoku|spy|draw|duel|ddz)=/.test(x); });
+    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房（gomoku+spy+draw+duel+ddz+mj 统一）
+    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^(gomoku|spy|draw|duel|ddz|mj)=/.test(x); });
       history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
   }
   window.addEventListener('pagehide',function(){ gBeaconLeave('passive'); });
@@ -3468,6 +3502,270 @@ function renderDdz(){
   ddzFetch();
   ddzStartPoll();
 }
+/* ---------- mj 雀魂麻将（役种/点数在服务端走库，前端只管贴牌面和发行动） ---------- */
+var MJ={room:null,token:null,view:null,poll:null,key:'',sel:null};
+var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
+  'Pin1','Pin2','Pin3','Pin4','Pin5','Pin6','Pin7','Pin8','Pin9',
+  'Sou1','Sou2','Sou3','Sou4','Sou5','Sou6','Sou7','Sou8','Sou9',
+  'Ton','Nan','Shaa','Pei','Haku','Hatsu','Chun'];
+var MJ_ZH={m:'万',p:'饼',s:'条'};
+function mjFile(t){
+  var red=(t===16||t===52||t===88), ty=t>>2;
+  var base=MJ_FILE[ty];
+  if(red) base=base.replace('5','-Dora');
+  return base+'.svg';
+}
+function mjTileName(t){
+  var ty=t>>2, red=(t===16||t===52||t===88);
+  var n=(ty<9)?(ty+1):(ty<18)?(ty-8):(ty<27)?(ty-17):['东','南','西','北','白','发','中'][ty-27];
+  if(ty>26) return n;
+  return n+(red?'0':MJ_ZH['mps'[Math.floor(ty/9)]]);
+}
+function mjTile(t,cls,riichi){
+  return '<span class="mtile '+(cls||'')+(riichi?' riichi':'')+'" data-mtile="'+t+'">'
+    +'<img src="vendor/mahjong/'+mjFile(t)+'" alt=""></span>';
+}
+function mjMeldsHtml(list){
+  return '<div class="mmelds">'+(list||[]).map(function(m){
+    return '<span class="mmeld">'+m.tiles.map(function(t){ return mjTile(t,'sm'); }).join('')+'</span>';
+  }).join('')+'</div>';
+}
+function mjStopPoll(){ if(MJ.poll){ clearInterval(MJ.poll); MJ.poll=null; } }
+function mjSave(){ try{ localStorage.setItem('gq-mj',JSON.stringify({room:MJ.room,token:MJ.token})); }catch(e){} }
+function mjLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-mj')||'null'); }catch(e){} MJ.room=(s&&s.room)||null; MJ.token=(s&&s.token)||null; }
+function mjFetch(){
+  roomPollSafe('/api/mj/state?room='+encodeURIComponent(MJ.room)+'&token='+encodeURIComponent(MJ.token||''),function(d,gone){
+    if(gone){ MJ.room=null;MJ.token=null;mjSave();renderMj();roomStatus('mjStatus','上次的房间已经过期了',true); return; }
+    if(d) mjApply(d.state);
+  });
+}
+function mjStartPoll(){
+  mjStopPoll();
+  MJ.poll=setInterval(function(){
+    if(view!=='mj'||document.hidden) return;
+    mjFetch();
+  },700);
+}
+function mjApply(st){
+  MJ.view=st;
+  // 自己的手牌变了就清空选中（被代打/自动变化时防误打）
+  var hand=(st.you&&st.you.hand)||[];
+  if(MJ.sel!=null&&hand.indexOf(MJ.sel)<0&&st.you&&st.you.drawn!==MJ.sel) MJ.sel=null;
+  mjRender();
+}
+function mjAct(body){
+  roomPost('/api/mj/act',Object.assign({room:MJ.room,token:MJ.token},body||{}),function(err,d){
+    if(err){ roomStatus('mjStatus',err,true); return; }
+    MJ.sel=null;
+    if(d.state) mjApply(d.state);
+  });
+}
+function mjSeatLine(s){
+  var bits=[];
+  if(s.isDealer) bits.push('<span class="mdealer">亲家</span>');
+  if(s.wind) bits.push(s.wind);
+  if(s.riichi) bits.push('<span style="color:#C0392B">立直</span>');
+  bits.push(s.pts+' 点');
+  return '<span class="rchip'+(s.left?' dead':(s.here?'':' off'))+'">'
+    +(s.here?'':'<i></i>')+esc(s.name)
+    +(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
+}
+function mjTimerSec(ms){
+  var st=MJ.view;
+  if(!st||!ms) return null;
+  return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
+}
+function mjRender(){
+  var st=MJ.view, p=$('mjPanel');
+  if(!st||!p) return;
+  var host=$('mjGame');
+  if(!st.status||st.status==='lobby'){
+    var html=roomTopHtml('mj',st)
+      +'<div class="ddz-seatline">'+st.seats.map(mjSeatLine).join('')+'</div>';
+    if(st.host){
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-mjact="start">开局 →</button></div>';
+      if(st.seats.length<4) html+='<div class="hint" style="margin-bottom:14px">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友。</div>';
+    } else {
+      html+='<div class="hint" style="margin-bottom:14px">等房主开局（4 人齐了就能开）。</div>';
+    }
+    html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
+    host.innerHTML=html; mjBind(); return;
+  }
+  if(st.phase==='over'){
+    var html2=roomTopHtml('mj',st)
+      +'<div class="solo-result" style="text-align:left"><div class="tag">半庄终了 · '+esc(st.handLabel||'')+'</div>'
+      +st.standings.map(function(s){ return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+s.pts+' 点</div>'; }).join('')
+      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-mjact="start">再来一局 →</button></div>'
+               :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+      +'</div>'
+      +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
+    host.innerHTML=html2; mjBind(); return;
+  }
+  // ---- 对局中 ----
+  var you=st.you||{}, mySeat=you.seat;
+  var html=roomTopHtml('mj',st)
+    +'<div class="g-turn" id="mTurn"></div>'
+    +'<div class="mcenter">'
+    +'<span class="tag">'+esc(st.handLabel)+'</span>'
+    +'<span class="ddz-hint-inline">表宝牌</span>'+(st.dora||[]).map(function(t){ return mjTile(t,'sm'); }).join('')
+    +'<span class="ddz-hint-inline">供托 '+st.kyoutaku+' · 余 '+st.wallLeft+' 张</span>'
+    +'</div>'
+    +'<div class="ddz-seatline">'+st.seats.map(mjSeatLine).join('')+'</div>';
+  // 其他三家：副露 + 牌河
+  st.seats.forEach(function(s,i){
+    if(i===mySeat) return;
+    html+='<div class="mseat"><b>'+esc(s.name)+'</b><span class="hint"> · '+s.nHand+' 张</span>'
+      +mjMeldsHtml(s.melds)
+      +'<div class="mriver">'+s.river.map(function(t,j){ return mjTile(t,'river',s.riverRiichi.indexOf(j)>=0); }).join('')+'</div></div>';
+  });
+  // 自己
+  var mTurnEl=$('mTurn');
+  function mjTurn(txt){ if(mTurnEl) mTurnEl.innerHTML=txt; }
+  if(mySeat!=null&&you.hand){
+    var secs=mjTimerSec(you.turnEndsAt);
+    mjTurn('<b>'+esc(st.turnName)+'</b> 行动中'+(secs!=null&&you.isTurn?(' · '+secs+'s'):''));
+    html+=mjMeldsHtml(st.seats[mySeat].melds);
+    html+='<div class="mriver">'+st.seats[mySeat].river.map(function(t,j){
+      return mjTile(t,'river',st.seats[mySeat].riverRiichi.indexOf(j)>=0);
+    }).join('')+'</div>';
+    html+='<div class="mhand">'+you.hand.map(function(t){
+      return mjTile(t,'hand'+(you.isTurn?'':' lock'),MJ.sel===t);
+    }).join('')
+    +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock'),MJ.sel===you.drawn):'')
+    +'</div>';
+    // 行动条
+    var bar='';
+    var o=you.opts||{};
+    if(st.phase==='call'&&st.myClaims){
+      var claims=st.myClaims||[];
+      if(claims.indexOf('ron')>=0) bar+='<button class="btn primary" data-mjcall="ron">荣和 →</button>';
+      if(claims.indexOf('kan')>=0) bar+='<button class="btn" data-mjcall="kan">杠</button>';
+      if(claims.indexOf('pon')>=0) bar+='<button class="btn" data-mjcall="pon">碰</button>';
+      if(claims.indexOf('chi')>=0) bar+='<button class="btn" data-mjcall="chi">吃</button>';
+      bar+='<button class="btn ghost small" data-mjcall="pass">过</button>';
+      var csecs=mjTimerSec(st.claimEndsAt);
+      bar+='<span class="hint">'+esc(st.claimFrom||'')+' 打出 '+mjTileName(st.claimTile)+' · '+(csecs!=null?csecs+'s':'')+' 内决定</span>';
+    } else if(you.isTurn){
+      var selName=MJ.sel!=null?mjTileName(MJ.sel):null;
+      bar+='<button class="btn primary" data-mjact="discard"'+(MJ.sel==null?' disabled':'')+'>打 '+(selName||'…')+'</button>';
+      if(o.riichi) bar+='<button class="btn" data-mjact="riichi"'+(MJ.sel==null?' disabled':'')+'>立直</button>';
+      if(o.tsumo) bar+='<button class="btn primary" data-mjact="tsumo">自摸！</button>';
+      (o.ankan||[]).forEach(function(t){ bar+='<button class="btn" data-mjkan="'+t+'">暗杠 '+mjTileName(t)+'</button>'; });
+      (o.kakan||[]).forEach(function(t){ bar+='<button class="btn" data-mjkakan="'+t+'">加杠 '+mjTileName(t)+'</button>'; });
+      if(o.nine) bar+='<button class="btn ghost small" data-mjact="nine">九种九牌</button>';
+      if(!selName&&!o.tsumo&&!(o.ankan||[]).length&&!(o.kakan||[]).length) bar+='<span class="hint">点一张牌再打（'+(secs!=null?secs+'s':'')+' 内超时自动摸切）</span>';
+    } else {
+      bar+='<span class="hint">等 '+esc(st.turnName)+' 行动。掉线超时有自动摸切，不用干等。</span>';
+    }
+    html+='<div class="mactbar">'+bar+'</div>';
+  } else {
+    mjTurn('<b>'+esc(st.turnName)+'</b> 行动中（观战位）');
+  }
+  html+='<div class="g-chat" id="mLog">'+(st.log||[]).map(function(l){ return '<div class="hint" style="display:block">'+esc(l)+'</div>'; }).join('')+'</div>';
+  html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
+  host.innerHTML=html;
+  mjBind();
+}
+function mjBind(){
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjact]'),function(b){
+    var act=b.getAttribute('data-mjact');
+    b.onclick=function(){
+      if(act==='start'){ roomPost('/api/mj/start',{room:MJ.room,token:MJ.token},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
+      else if(act==='discard'){ if(MJ.sel!=null) mjAct({kind:'discard',tile:MJ.sel}); }
+      else if(act==='riichi'){ if(MJ.sel!=null) mjAct({kind:'riichi',tile:MJ.sel}); }
+      else if(act==='tsumo'){ mjAct({kind:'tsumo'}); }
+      else if(act==='nine'){ mjAct({kind:'nine'}); }
+      else if(act==='exit'){ roomPost('/api/room/leave',{game:'mj',room:MJ.room,token:MJ.token},function(){}); MJ.room=null;MJ.token=null;MJ.sel=null;mjSave();renderMj(); }
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjcall]'),function(b){
+    var kind=b.getAttribute('data-mjcall');
+    b.onclick=function(){
+      if(kind==='pass'){ mjAct({kind:'pass'}); return; }
+      var body={kind:kind};
+      if(kind==='chi'){
+        // 自动凑顺子：从自己手牌里找与鸣牌相邻的同花色两张
+        var st=MJ.view, tile=st.claimTile, ty=tile>>2, base=ty-(ty%9);
+        var hand=(st.you&&st.you.hand)||[];
+        var found=null;
+        [ty-2,ty-1,ty].some(function(a){
+          if(a<base||a+2>base+8) return false;
+          var need=[a,a+1,a+2]; need.splice(need.indexOf(ty),1);
+          var pool=hand.filter(function(t){ return (t>>2)>=base&&(t>>2)<=base+8&&t!==tile; });
+          var pick=[];
+          for(var i=0;i<need.length;i++){
+            var hit=null;
+            for(var j=0;j<pool.length;j++){
+              if((pool[j]>>2)===need[i]&&pick.indexOf(pool[j])<0){ hit=pool[j]; break; }
+            }
+            if(hit==null){ return false; }
+            pick.push(hit);
+          }
+          found=pick; return true;
+        });
+        if(!found){ roomStatus('mjStatus','手牌凑不出吃的顺子',true); return; }
+        body.tiles=found;
+      }
+      mjAct(body);
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjkan]'),function(b){
+    b.onclick=function(){ mjAct({kind:'ankan',tile:parseInt(b.getAttribute('data-mjkan'),10)}); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjkakan]'),function(b){
+    b.onclick=function(){ mjAct({kind:'kakan',tile:parseInt(b.getAttribute('data-mjkakan'),10)}); };
+  });
+  // 点牌选中（手牌 + 摸牌）
+  Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile[data-mtile]'),function(el){
+    el.onclick=function(){
+      var t=parseInt(el.getAttribute('data-mtile'),10);
+      MJ.sel=(MJ.sel===t)?null:t;
+      Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile'),function(x){
+        x.classList.toggle('sel',parseInt(x.getAttribute('data-mtile'),10)===MJ.sel);
+      });
+      var btn=document.querySelector('[data-mjact="discard"]');
+      if(btn){ btn.disabled=(MJ.sel==null); btn.textContent='打 '+(MJ.sel!=null?mjTileName(MJ.sel):'…'); }
+    };
+  });
+}
+function mjCreate(){
+  var name=$('mjName').value.trim();
+  if(!name){ roomStatus('mjStatus','先起个名',true); return; }
+  roomPost('/api/mj/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+    if(err){ roomStatus('mjStatus',err,true); return; }
+    MJ.room=d.room; MJ.token=d.token; MJ.sel=null; mjSave(); renderMj();
+  });
+}
+function mjJoin(){
+  var name=$('mjName').value.trim(), code=$('mjCode').value.trim();
+  if(!name){ roomStatus('mjStatus','先起个名',true); return; }
+  if(!/^\d{4}$/.test(code)){ roomStatus('mjStatus','房间号是 4 位数字',true); return; }
+  roomPost('/api/mj/join',{room:code,name:name,token:MJ.token||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+    if(err){ roomStatus('mjStatus',err,true); return; }
+    MJ.room=d.room; MJ.token=d.token; MJ.sel=null; mjSave(); renderMj();
+    if(d.spectator) roomStatus('mjStatus','局已经开了或人满了，你现在是观战位');
+  });
+}
+function renderMj(){
+  var p=$('mjPanel');
+  mjLoad(); mjStopPoll(); MJ.key=''; MJ.sel=null;
+  var q=roomUrlCode('mj');
+  if(!MJ.room){
+    p.innerHTML=roomLobbyHtml({title:'雀魂麻将',pfx:'mj',
+      sub:'4 人半庄（东1–南4），25000 点起：立直、赤宝、里宝、供托、本场全都有。役种和点数由经过对局验证的开源引擎算，牌山只在服务端。掉线的座位自动摸切、鸣牌自动过，回来即接管。终局顺位 +10/+6/+3/+1，每天前 6 场记分。',
+      urlCode:q, lb:{rows:'mjRows',title:'麻将头名榜',sub:'生涯半庄头名'}});
+    $('mjCreate').onclick=mjCreate; $('mjJoin').onclick=mjJoin;
+    if(q) $('mjCode').value=q;
+    if(presetName()) $('mjName').value=presetName();
+    loadLeaderboard('mj','mjRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>头名 '+x.firsts+' 次 · '+esc(x.tier)+'</div>';
+    });
+    return;
+  }
+  p.innerHTML='<div id="mjGame"></div><div class="composer-status" id="mjStatus"></div>';
+  mjFetch();
+  mjStartPoll();
+}
 function roomPollSafe(url,cb){
   fetch(url)
     .then(function(r){ if(r.status===404) throw {gone:true}; return r.json(); })
@@ -3732,7 +4030,7 @@ Promise.all([
   STICKERS.forEach(function(s){ STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
   TYPES.forEach(function(t){ scores[t.id]=0; });
   loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
-  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':'home')))));
+  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':'home'))))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   passBoot();
   fetchReports();
@@ -3777,7 +4075,9 @@ function roomAutoJoin(game, code){
           if(d.spectator) roomStatus('drawStatus','局已经开了或人满了，你现在是观战位'); }},
     duel:{url:'/api/duel/join',ok:function(d){ DUL.room=d.room; DUL.token=d.token; dulSave(); renderDuel(); }},
     ddz:{url:'/api/ddz/join',ok:function(d){ DDZ.room=d.room; DDZ.token=d.token; ddzSave(); renderDdz();
-          if(d.spectator) roomStatus('ddzStatus','局已经开了或人满了，你现在是观战位'); }}
+          if(d.spectator) roomStatus('ddzStatus','局已经开了或人满了，你现在是观战位'); }},
+    mj:{url:'/api/mj/join',ok:function(d){ MJ.room=d.room; MJ.token=d.token; mjSave(); renderMj();
+          if(d.spectator) roomStatus('mjStatus','局已经开了或人满了，你现在是观战位'); }}
   };
   var cfg=map[game];
   roomPost(cfg.url,{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
