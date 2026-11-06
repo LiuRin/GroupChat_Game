@@ -13,7 +13,8 @@
 | 调抽卡概率 / 积分奖励 | `app.py` 顶部常量区（`RATES` `DUPE_REFUND` `GK_AWARD` 等） |
 | 改进站口令 | `app.py` 的 `ACCESS_CODE` |
 | 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
-| 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（`do_GET` 在 903 行起，`do_POST` 在 1037 行起） |
+| 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（老游戏/系统端点显式分支）；ddz/mj 及之后的新游戏走注册表分发，路由在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
+| 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
 | 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
 | 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
 | 查某个字段什么含义 | `docs/DATA.md` |
@@ -35,7 +36,8 @@
 | 判卷 | `pick_rarity` `grade_quiz` | 抽卡稀有度、小测判卷（服务端权威） |
 | 状态读写 | `normalize` `load_state` `save_state` | **带并发重试 + 线程唯一 tmp 名**，别改 |
 | 五子棋核心 | `clean_rooms` `new_room` `win_line` `seat_takeable` `room_view` | 五连判定、座位可接盘、统一响应视图 |
-| 多游戏共享 | `game_rooms` `all_taken_codes` `alloc_code` `clean_game_rooms` `find_player` `beat` `prune_members` `load_words` | 跨游戏房号去重、过期清理、心跳 |
+| 多游戏共享 | **`gq/rooms.py`**（I-04 批次 A 上移）：`game_rooms` `all_taken_codes` `alloc_code` `clean_game_rooms` `find_player` `beat` `prune_members` `resume_player` `settle_shared_room` + 牌桌路由壳 `shared_room_shell` | 跨游戏房号去重、过期清理、心跳、断线宽限；`app.py` 只 import 使用 |
+| 游戏模块 | `gq/games/*.py` | 一个游戏一个文件，模块底部 `register()` 自注册（`gq/registry.py`）；ddz/mj 已迁入，gomoku/duel/spy/draw 在 app.py 待迁（B 批） |
 | 积分 / 生涯 / 成就 | `grant_daily` `st_inc` `st_min` `pass_display` `add_report` `check_ach` `gomoku_tier` `duel_tier` `spy_tier` `draw_tier` `rx_tier` | 每日额度、终身统计、22 个成就、五套段位 |
 | 手速对决 | `duel_finalize` `duel_view` | 按到达时间排名、抢跑判定 |
 | 谁是卧底 | `spy_alive` `spy_check_over` `spy_advance` `spy_view` | 放逐结算、平票跳过、轮转 |
@@ -93,6 +95,7 @@
 | `docs/RULES.md` | 修改规则（硬约束） | 定新规矩时 |
 | `docs/DATA.md` | 数据字段 | 改数据结构时 |
 | `docs/API.md` | 52 个接口 | 加/改接口时 |
+| `docs/SYSTEM.md` | 系统层↔游戏层契约（模块清单、游戏注册表协议、架构铁律） | 加新游戏 / 改 `gq/*` 系统模块时 |
 | `docs/DEPLOY.md` | 部署清单 | 换服务器/改部署方式时 |
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |

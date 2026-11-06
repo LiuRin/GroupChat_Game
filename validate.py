@@ -127,9 +127,53 @@ for lane in LANES:
     print("  随机 2000 次命中分布:", hits)
     print("  可达性:", "OK" if not missing else "FAIL")
 
+# ---------- 架构卫生：游戏模块只准走系统层白名单（I-04 批次 A） ----------
+# 系统/游戏隔离的强制线：gq/games/* 禁止 import app.py、禁止绕过系统层直连任何
+# 未收编模块。白名单 = 六个系统模块 + gq.games 包内互引 + 标准库 + vendored mahjong。
+import ast
+
+_GAMES_DIR = os.path.join(ROOT, "gq", "games")
+_SYSTEM_OK = {"gq.auth", "gq.store", "gq.points", "gq.playlog", "gq.rooms",
+              "gq.registry", "gq.games"}
+_stdlib = getattr(sys, "stdlib_module_names", ())
+
+_hygiene_errors = []
+for _fn in sorted(os.listdir(_GAMES_DIR)):
+    if not _fn.endswith(".py") or _fn.startswith("_"):
+        continue
+    _path = os.path.join(_GAMES_DIR, _fn)
+    with open(_path, encoding="utf-8") as f:
+        _tree = ast.parse(f.read(), _path)
+    for _node in ast.walk(_tree):
+        if isinstance(_node, ast.Import):
+            _roots = [a.name for a in _node.names]
+        elif isinstance(_node, ast.ImportFrom):
+            _top = (("." * _node.level) + (_node.module or ""))
+            _roots = [_top] if _top else []
+            # 注意：from X import name 的 name 不展开——它通常是函数/常量，
+            # 只有 import X.y 这种语句才查到子模块粒度
+        else:
+            continue
+        for _mod in _roots:
+            _root = _mod.split(".")[0]
+            if _root in _stdlib or _root == "mahjong":
+                continue
+            if _root == "gq":
+                if _mod in _SYSTEM_OK or _mod.startswith("gq.games"):
+                    continue
+                _hygiene_errors.append("%s: import %s 不在系统层白名单" % (_fn, _mod))
+            elif _root == "app":
+                _hygiene_errors.append("%s: 游戏 import app.py（循环依赖+越界，禁止）" % _fn)
+            else:
+                _hygiene_errors.append("%s: import %s 非标准库/系统层/vendor" % (_fn, _mod))
+if _hygiene_errors:
+    errors.extend(_hygiene_errors)
+print("架构卫生:", "OK" if not _hygiene_errors else "FAIL",
+      "（gq/games/* 只 import 系统层白名单 / stdlib / mahjong）")
+
 if errors:
     print("\n校验未通过：")
     for e in errors:
         print("  -", e)
     sys.exit(1)
-print("\n全部通过：结构 / 分轴 / 自洽性 / 两两区分度 / 可达性")
+print("\n全部通过：结构 / 分轴 / 自洽性 / 两两区分度 / 可达性 / 架构卫生")

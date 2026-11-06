@@ -20,9 +20,12 @@ v1 简化（都记在案）：
 import random
 import time
 
-from gq.games import PRESENCE, beat, find_player, is_gone, prune_members
+from gq.registry import register
+from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
+                      prune_members, shared_room_shell)
 from gq.playlog import log_play
 from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.store import LOCK, load_state, save_state
 
 from mahjong.hand_calculating.hand import HandCalculator
 from mahjong.hand_calculating.hand_config import HandConfig, OptionalRules
@@ -820,3 +823,39 @@ def mj_view(r, code, token, now=None):
         if me:
             st["myGain"] = (r.get("_gains") or {}).get(token, 0)
     return st
+
+
+# ---------- 路由（I-04 批次 A 自 app.py if-chain 迁入；create/join/start 走 gq.rooms 牌桌壳） ----------
+
+def mj_act_route(h, payload):
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    act = payload.get("act") if isinstance(payload.get("act"), dict) else payload
+    tiles = act.get("tiles")
+    if tiles is not None and (not isinstance(tiles, list)
+                              or any(not isinstance(t, int) for t in tiles)):
+        h._json({"error": "tiles 得是牌号数组"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "mj", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        now = time.time()
+        try:
+            err = mj_act(room, data, me, act, now)
+        except (TypeError, ValueError):
+            err = "行动参数不对"
+        if err:
+            h._json({"error": err}, 400)
+            return
+        room["activity"] = now
+        save_state(data)
+        h._json({"state": mj_view(room, code, token, now)})
+    return
+
+
+_routes = shared_room_shell("mj", "麻将", 4, mj_room, mj_start_game)
+_routes["act"] = mj_act_route
+register("mj", routes=_routes, view=mj_view, tick=mj_tick, room_game=True)
