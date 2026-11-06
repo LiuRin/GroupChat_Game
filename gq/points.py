@@ -198,6 +198,28 @@ def transfer(data, from_pid, to_pid, amount):
     return None
 
 
+def transfer_clamped(data, from_pid, to_pid, amount):
+    """下注结算用的余额钳制版：转出方余额不足就按余额扣（扣到 0 为止）。
+
+    陪你玩牌的人可能局中在别处花了分，结算时严格 transfer 会整笔失败
+    把结算卡死；这里改成「有多少扣多少」——守恒仍成立，输家不欠账。
+    返回实际转移数额（0 = 没动）。调用方持 LOCK、自行 save_state。
+    """
+    amount = int(amount)
+    if amount <= 0:
+        return 0
+    src = data.get("passes", {}).get(from_pid)
+    dst = data.get("passes", {}).get(to_pid)
+    if src is None or dst is None or dst is src:
+        return 0
+    amount = min(amount, max(src.get("pts", 0), 0))
+    if amount <= 0:
+        return 0
+    src["pts"] = src.get("pts", 0) - amount
+    dst["pts"] = dst.get("pts", 0) + amount
+    return amount
+
+
 def add_report(data, txt, pid=None):
     reps = data.setdefault("reports", [])
     reps.append({"t": time.strftime("%m-%d %H:%M"), "txt": txt, "pid": pid})

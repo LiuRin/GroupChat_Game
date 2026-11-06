@@ -17,7 +17,7 @@ import time
 
 from gq.registry import register
 from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
-                      prune_members, shared_room_shell)
+                      prune_members, shared_room_shell, settle_bets)
 from gq.playlog import log_play
 from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state
@@ -256,6 +256,21 @@ def ddz_settle(room, data, winner_token, now):
         room["spring"] = True
         room["mult"] = mult
     gains = {}
+    # I-11 下注结算：固定 1:1:2 不乘倍数——地主赢收两农民各 1×底注，输则反向。
+    # 先按公式算应收应付，settle_bets 守恒搬运（余额不足按余额扣，不欠账）。
+    bet = room.get("bet") or 0
+    bets = {}
+    if bet:
+        lp = room["players"][li]
+        if landlord_won:
+            pays = [(p.get("pass"), bet) for p in room["players"]
+                    if p is not lp and p.get("pass")]
+            recv = [(lp.get("pass"), 2 * bet)]
+        else:
+            pays = [(lp.get("pass"), 2 * bet)]
+            recv = [(p.get("pass"), bet) for p in room["players"]
+                    if p is not lp and p.get("pass")]
+        bets = settle_bets(data, pays, recv)
     for i, p in enumerate(room["players"]):
         is_winner = landlord_won if i == li else not landlord_won
         pts = (LANDLORD_WIN_PTS if i == li else FARMER_WIN_PTS) if is_winner else 0
@@ -274,16 +289,19 @@ def ddz_settle(room, data, winner_token, now):
         if is_winner:
             p["score"] = p.get("score", 0) + mult
     room["_gains"] = gains
+    room["_bets"] = bets
     side = "地主" if landlord_won else "农民"
     room["winners"] = [p["name"] for i, p in enumerate(room["players"])
                        if (i == li) == landlord_won]
     room["standings"] = [{"name": p["name"], "score": p.get("score", 0),
                           "role": "地主" if i == li else "农民",
-                          "win": (i == li) == landlord_won}
+                          "win": (i == li) == landlord_won,
+                          "chg": bets.get(p.get("pass"), 0)}
                          for i, p in enumerate(room["players"])]
     winner = next(p for p in room["players"] if p["token"] == winner_token)
     tag = "（春天！）" if spring else ""
-    room["log"].append("终局：{} {} 胜（{} 倍）{}".format(winner["name"], side, mult, tag))
+    bet_tag = " · 底注 {}".format(room["bet"]) if room.get("bet") else ""
+    room["log"].append("终局：{} {} 胜（{} 倍）{}{}".format(winner["name"], side, mult, tag, bet_tag))
     if winner.get("pass"):
         add_report(data, "{} 斗地主{}胜（{} 倍）{}".format(
             winner["name"], side, mult, "春天！" if spring else ""), winner.get("pass"))
@@ -404,6 +422,7 @@ def ddz_view(r, code, token, now=None, data=None):
     cur = ddz_current(r)
     st = {"code": code, "status": r["status"], "phase": r["phase"],
           "host": token == r["host"], "gameNo": r.get("gameNo", 0),
+          "bet": r.get("bet", 0),
           "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members,
                        "left": bool(p.get("left")), "score": p.get("score", 0),
                        "isLandlord": i == li,

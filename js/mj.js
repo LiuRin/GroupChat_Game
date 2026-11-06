@@ -126,20 +126,28 @@ function mjRender(){
     var html=roomTopHtml('mj',st)
       +'<div class="ddz-seatline">'+st.seats.map(mjSeatLine).join('')+'</div>';
     if(st.host){
-      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-mjact="start">开局 →</button></div>';
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0;align-items:center;gap:10px;flex-wrap:wrap">'
+        +'<label class="hint" style="display:inline">底注</label>'
+        +'<input id="mjBet" class="g-code-in" type="number" min="0" step="250" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<span class="hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</span>'
+        +'<button class="btn primary" data-mjact="start">开局 →</button></div>';
       if(st.seats.length<4) html+='<div class="hint" style="margin-bottom:14px">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友。</div>';
     } else {
-      html+='<div class="hint" style="margin-bottom:14px">等房主开局（4 人齐了就能开）。</div>';
+      html+='<div class="hint" style="margin-bottom:14px">等房主开局（4 人齐了就能开）'+(st.bet?(' · 底注 <b>'+st.bet+'</b>'):' · 无积分纯玩')+'。</div>';
     }
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
     host.innerHTML=html; mjBind(); return;
   }
   if(st.phase==='over'){
     var html2=roomTopHtml('mj',st)
-      +'<div class="solo-result" style="text-align:left"><div class="tag">半庄终了 · '+esc(st.handLabel||'')+'</div>'
-      +st.standings.map(function(s){ return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+s.pts+' 点</div>'; }).join('')
-      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-mjact="start">再来一局 →</button></div>'
-               :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+      +'<div class="solo-result" style="text-align:left"><div class="tag">半庄终了 · '+esc(st.handLabel||'')+''+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
+      +st.standings.map(function(s){ var chg=s.chg?(' · <b>'+(s.chg>0?'+':'')+s.chg+' 分</b>'):'';
+        return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+s.pts+' 点'+chg+'</div>'; }).join('')
+      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap">'
+        +'<label class="hint" style="display:inline">底注</label>'
+        +'<input id="mjBet" class="g-code-in" type="number" min="0" step="250" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<button class="btn primary" data-mjact="start">再来一局 →</button></div>'
+        :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
       +'</div>'
       +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
     host.innerHTML=html2; mjBind(); return;
@@ -168,6 +176,7 @@ function mjRender(){
       +(st.phase==='discard'?mjSecSpan(st.turnEndsAt):'')+(hasHand?'':'（观战位）');
   }
   var html=roomTopHtml('mj',st)
+    +(st.bet?'<div class="hint" style="display:block;margin:4px 0 0">本局底注 <b>'+st.bet+'</b> 分 · 终局按（点数−25000)÷25000 换算</div>':'')
     +'<div class="tbl">'
     +'<div class="tbl-top"><span class="tbl-round">'+esc(st.handLabel||'')+'</span>'
     +'<div class="tbl-meta"><span>表宝牌</span>'+(st.dora||[]).map(function(t){ return mjTile(t,'sm'); }).join('')
@@ -245,7 +254,8 @@ function mjBind(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjact]'),function(b){
     var act=b.getAttribute('data-mjact');
     b.onclick=function(){
-      if(act==='start'){ roomPost('/api/mj/start',{room:MJ.room,token:MJ.token},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
+      if(act==='start'){ var bEl=document.getElementById('mjBet');
+        roomPost('/api/mj/start',{room:MJ.room,token:MJ.token,bet:bEl?Math.max(0,parseInt(bEl.value,10)||0):undefined},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
       else if(act==='discard'){ if(MJ.sel!=null) mjAct({kind:'discard',tile:MJ.sel}); }
       else if(act==='riichi'){ if(MJ.sel!=null) mjAct({kind:'riichi',tile:MJ.sel}); }
       else if(act==='tsumo'){ mjAct({kind:'tsumo'}); }
