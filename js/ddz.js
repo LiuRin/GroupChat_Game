@@ -8,6 +8,7 @@ import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTop
 
 var DDZ={room:null,token:null,view:null,poll:null,key:'',sel:[]};
 var DDZ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
+var DDZ_DRAGSEL=false;  // I-16：PC 鼠标拖选进行中，同 I-13 挂起重绘（拖过 1 秒会撞上轮询整块重建）
 var DDZ_RN=['3','4','5','6','7','8','9','10','J','Q','K','A','2'];
 var DDZ_ST=['♠','♥','♣','♦'];
 var DDZ_TYPE={single:'单张',pair:'对子',triple:'三张',triple1:'三带一',triple2:'三带对',
@@ -40,7 +41,7 @@ function ddzStartPoll(){
 }
 function ddzApply(st){
   DDZ.view=st;
-  if(DDZ_TOUCH) return;  // I-13：手势进行中只更新数据不重建 DOM，touchend 后下一拍跟上
+  if(DDZ_TOUCH||DDZ_DRAGSEL) return;  // I-13 触摸滚动 / I-16 鼠标拖选进行中：只更新数据不重建 DOM，手势结束后下一拍跟上
   // 选牌跟随手牌修剪：出的牌/被代打的牌自动从选中集里掉出去
   var hand=(st.you&&st.you.hand)||[];
   DDZ.sel=DDZ.sel.filter(function(c){ return hand.indexOf(c)>=0; });
@@ -225,15 +226,68 @@ function ddzBindShell(){
 }
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest) return;
+  if(ddzSwallowClick(e)) return;
   var card=e.target.closest('.pcards:not(.pcards-ro) [data-card]');
   if(!card) return;
   var c=parseInt(card.getAttribute('data-card'),10);
   var i=DDZ.sel.indexOf(c);
   if(i>=0) DDZ.sel.splice(i,1); else DDZ.sel.push(c);
   card.classList.toggle('sel',i<0);
+  ddzSelBtn();
+});
+/* I-16 · PC 鼠标拖选（拍板只做 PC，spike 见 docs/ISSUES.md 同条）
+   收益点：手牌按牌值降序渲染、同点相邻、连点也相邻，所以顺子 / 连对 / 三条在屏幕上就是连续一段，
+   一次拖完，原来一副顺子要挨点 5–8 次。
+   只做鼠标：手机上 .pcards 横向拖动是滚动刚需（390 下 20 张要滚 389px，1366 溢出为 0），
+   不抢这个手势——pointerType 不是 mouse 就完全不进这套，上面那条 click 委托在手机上一字未变。
+   三条 spike 踩出来的口径：① 锚点在 pointerdown 就地刷状态（跨牌拖完的 click 落在容器上，命不到牌）；
+   ② 鼠标这一次 click 必须吞掉，否则锚点被二次切换；③ 拖拽期间挂起重绘，防 1s 轮询整块重建掐断手势。 */
+function ddzSelBtn(){
   var btn=document.querySelector('[data-ddact="play"]');
   if(btn) btn.textContent='出牌（'+DDZ.sel.length+' 张）';
+}
+var DDZ_DRAG={on:false,mode:false,last:null,box:null,sw:false};
+function ddzCardAt(x,y){
+  var els=document.elementsFromPoint?document.elementsFromPoint(x,y):null;
+  if(!els) return null;
+  for(var i=0;i<els.length;i++){
+    var el=els[i];
+    if(el.classList&&el.classList.contains('pcard')&&DDZ_DRAG.box&&DDZ_DRAG.box.contains(el)) return el;
+  }
+  return null;
+}
+function ddzSetCard(el,on){
+  var c=parseInt(el.getAttribute('data-card'),10);
+  if(isNaN(c)) return;
+  var i=DDZ.sel.indexOf(c);
+  if(on){ if(i<0){ DDZ.sel.push(c); el.classList.add('sel'); } }
+  else if(i>=0){ DDZ.sel.splice(i,1); el.classList.remove('sel'); }
+  ddzSelBtn();
+}
+document.addEventListener('pointerdown',function(e){
+  if(e.pointerType!=='mouse'||e.button!==0) return;
+  if(!e.target||!e.target.closest) return;
+  var el=e.target.closest('.pcards:not(.pcards-ro) [data-card]');
+  DDZ_DRAG.sw=false;
+  if(!el) return;
+  DDZ_DRAG.on=true; DDZ_DRAG.box=el.parentNode; DDZ_DRAG.last=el; DDZ_DRAG.sw=true;
+  DDZ_DRAG.mode=!el.classList.contains('sel');
+  DDZ_DRAGSEL=true;
+  ddzSetCard(el,DDZ_DRAG.mode);
 });
+document.addEventListener('pointermove',function(e){
+  if(!DDZ_DRAG.on) return;
+  var el=ddzCardAt(e.clientX,e.clientY);
+  if(!el||el===DDZ_DRAG.last) return;
+  DDZ_DRAG.last=el;
+  ddzSetCard(el,DDZ_DRAG.mode);
+});
+window.addEventListener('pointerup',function(){ DDZ_DRAG.on=false; DDZ_DRAGSEL=false; });
+function ddzSwallowClick(e){
+  if(!DDZ_DRAG.sw) return false;
+  DDZ_DRAG.sw=false;
+  return !!(e.target&&e.target.closest&&e.target.closest('.pcards [data-card]'));
+}
 function ddzPlayCards(){
   if(!DDZ.sel.length){ roomStatus('ddzStatus','先点牌再出',true); return; }
   roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:DDZ.sel.slice().sort(function(a,b){ return a-b; })},function(err,d){
