@@ -37,6 +37,11 @@
 | 6 | features：feed/quiz/board/gacha/profile | ⬜ 同上，bug 驱动 | 对应链路 |
 | 7 | index.html 只剩 shell；评估 CSS 是否拆 | ⬜ 游戏拆完自然达成；CSS 维持不拆 | |
 
+## 候选批（待用户拍板，未排期）
+
+- **前端并行就绪批**（2026-11-06 外部复审提出）：`js/games/` 前端自注册（对标后端 registry，新游戏前端 = 一个新文件 + index.html 空容器）+ CSS 从 index.html 外置到 `css/*.css`（白名单加 `css`）。做完后「并行加游戏前端」变绿。代价：又是一轮公共面改造（boot.js/index.html），且 CSS 外置与「CSS 不动」原则冲突，需单独评估级联风险。
+- **STATE 环境变量 + 启动锁**（约 10 行，`gq/store.py`）：并行调试各用各的 state 文件 + 同目录防双实例写。动的是「别改」名单里的状态读写层，做前须过隔离实例全量回归。
+
 ## 已验证的坑（后续步骤必读）
 
 1. **部署顺序**：no-store 下先上新 index.html 而 app.py 白名单没生效 → `/js/boot.js` 404 → **整站白屏**。必须先重启服务再上 index.html，或同批完成。
