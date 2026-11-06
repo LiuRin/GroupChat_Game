@@ -13,10 +13,40 @@ import uuid
 
 # gq/store.py 的上一级 = 项目根（原 app.py 的 ROOT）
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATE = os.path.join(ROOT, "state.json")
+# state 路径可用环境变量 GQ_STATE 指到别处：并行调试 / 隔离实例各用各的 state，
+# 不再需要复制整个项目目录（2026-11-06 并行隔离批）。不设 = 默认项目根 state.json。
+STATE = os.environ.get("GQ_STATE") or os.path.join(ROOT, "state.json")
 PERSONALITIES = os.path.join(ROOT, "data", "personalities.json")
 STICKERS = os.path.join(ROOT, "data", "stickers.json")
 LOCK = threading.RLock()
+
+
+# ---- 单写者锁（2026-11-06 并行隔离批） ----
+# LOCK 是进程内锁，跨进程无互斥：同目录两个 app.py 实例会 load→改→save 互相覆盖。
+# 这里用 OS 级文件锁（Windows=msvcrt / POSIX=fcntl）兜底：进程退出或崩溃时内核自动
+# 释放，无 stale 文件清理问题。只在 app.py 的 __main__ 入口调用——ops.py / regress.py
+# / validate.py 等工具进程 import 本模块不抢锁。
+_STATE_LOCK_FD = None
+
+
+def acquire_state_lock():
+    """非阻塞独占 STATE；抢到返回 True（锁保持到进程退出），抢不到返回 False。"""
+    global _STATE_LOCK_FD
+    fd = os.open(STATE + ".lock", os.O_CREAT | os.O_RDWR)
+    try:
+        try:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    except OSError:
+        os.close(fd)
+        return False
+    os.ftruncate(fd, 0)
+    os.write(fd, ("pid=%d state=%s\n" % (os.getpid(), STATE)).encode())
+    _STATE_LOCK_FD = fd  # 故意不关闭：锁保持到进程退出，由内核释放
+    return True
 
 
 def load_card_ids():

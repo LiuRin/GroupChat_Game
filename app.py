@@ -5,6 +5,7 @@ import math
 import os
 import random
 import re
+import sys
 import threading
 import time
 import uuid
@@ -1270,5 +1271,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    from gq.store import acquire_state_lock, STATE
+    # 同一份 state 只允许一个写实例（LOCK 是进程内锁，跨进程互覆数据会丢更新）；
+    # 测试实例用 GQ_STATE=<路径> 换一份 state，见 gq/store.py。
+    if not acquire_state_lock():
+        sys.exit("state 已被另一实例锁定：%s.lock —— 同目录只能起一个写实例；"
+                 "测试实例请用 GQ_STATE=<文件路径> 换一份 state 再起。" % STATE)
     print("group-quiz running at http://%s:%d" % (HOST, PORT))
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

@@ -40,7 +40,7 @@
 ## 候选批（待用户拍板，未排期）
 
 - **前端并行就绪批**（2026-11-06 外部复审提出）：`js/games/` 前端自注册（对标后端 registry，新游戏前端 = 一个新文件 + index.html 空容器）+ CSS 从 index.html 外置到 `css/*.css`（白名单加 `css`）。做完后「并行加游戏前端」变绿。代价：又是一轮公共面改造（boot.js/index.html），且 CSS 外置与「CSS 不动」原则冲突，需单独评估级联风险。
-- **STATE 环境变量 + 启动锁**（约 10 行，`gq/store.py`）：并行调试各用各的 state 文件 + 同目录防双实例写。动的是「别改」名单里的状态读写层，做前须过隔离实例全量回归。
+- ~~**STATE 环境变量 + 启动锁**~~ ✅ **2026-11-06 用户拍板后当日落地**：`GQ_STATE=<路径>` 换 state + OS 文件锁防同 state 双实例写（`gq/store.py` `acquire_state_lock`，msvcrt/fcntl 双平台，进程死内核自动释放）。实测：A 写自定义 state（真 state 零污染）/ B 同 state 被拒 / A 停后 C 接管；regress 164/164 + validate 全绿。
 
 ## 已验证的坑（后续步骤必读）
 

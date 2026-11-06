@@ -2,6 +2,7 @@
 # state.json 是线上数据（积分/图鉴/账号密码哈希/房间 token）。
 # 提交它等于把所有人的积分和密码哈希塞进 git 历史，另带 1.5 秒一次轮询造成的 diff 噪音。
 state.json
+state.json.lock
 state.json.tmp*
 state.*.tmp
 state.json.bak*

@@ -93,6 +93,6 @@
 | 改共享层（app.py/store/core/http/index.html） | ❌ 串行 | 永远串行，改前 `git log -1` 看时间戳 |
 | 并行改文档（BRIEF/ROADMAP/ISSUES） | 🟡 | 只许**追加式**登记；同一时刻只一个会话写 |
 | 重建 regress 基线 | ❌ 串行 | **只有主会话跑 `--save`**；agent 新增接口后报告主会话，由主会话统一重建。基线是跟踪文件，两人同时 --save 必冲突 |
-| 多实例本地调试 | ⚠️ | `state.json` 路径写死（`gq/store.py:16`）+ `LOCK` 是进程内锁（`gq/store.py:19`）——两个实例指同一目录会互相覆盖数据。现状规避：按 RULES §5 复制目录起隔离实例，各用各的 state |
+| 多实例本地调试 | ✅ | `GQ_STATE=<路径>` 换 state 文件（2026-11-06 落地）+ 同 state 启动锁防双写（`gq/store.py` `acquire_state_lock`，进程死锁自动释放）。工具进程（ops/regress/validate）不抢锁 |
 
 **并行提交的物理隔离选项**：多 agent 真要同时开工大任务时，用 `git worktree`（每 agent 一个物理目录 + 独立分支，主会话统一合并）——注意 worktree 必然是**各自独立目录**，同一目录不可能双分支；有具体并行批次时再建，平时不养空分支。
