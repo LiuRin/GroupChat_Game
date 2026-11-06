@@ -11,14 +11,33 @@ import time
 from gq.store import STICKER_IDS, today
 
 
+# 外观槽位（I-02/I-04 批次 C）：按 slot 建模，**别写死成单个 avatar 字段**——
+# 头像框 / 名片背景 / 聊天气泡 / 称号样式以后各占一个槽，模型不用动。
+# 素材来源现只开了贴纸（I-02 决策分叉①），上传图片是后续批次。
+APPEARANCE_SLOTS = ("avatar",)
+
+
 def pass_record(data, pid):
     passes = data.setdefault("passes", {})
     rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
                                   "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0,
-                                  "name": "", "ach": [], "st": {}})
+                                  "name": "", "ach": [], "st": {}, "cosmetics": {}})
+    rec.setdefault("cosmetics", {})     # 老记录自愈：没有装扮位的补空槽表
     if rec.get("day") != today():
         rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0})
     return rec
+
+
+def set_appearance(rec, slot, value):
+    """设置外观槽位；返回 None=成功 或错误文案。value=None 清空该槽。
+    avatar 只准从已拥有的贴纸里选（I-02 决策分叉①；上传图另批）。"""
+    if slot not in APPEARANCE_SLOTS:
+        return "没有这个装扮位"
+    if value is not None:
+        if not isinstance(value, str) or value not in rec.get("owned", []):
+            return "得先拥有这张贴纸才能戴上"
+    rec.setdefault("cosmetics", {})[slot] = value
+    return None
 
 
 def grant_daily(data, pid, key, cap, pts):
@@ -57,13 +76,7 @@ def grant_solo(data, pid, pts):
 
 
 # ---------- career stats / tiers / achievements ----------
-GK_TIERS = ((30, "老登棋圣"), (15, "棋魂附体"), (8, "棋盘钉子户"), (3, "小区棋王"), (0, "刚学落子"))
-DUEL_TIERS = ((150, "闪电附体"), (200, "手速惊人"), (250, "人类标准"), (350, "反射弧偏长"), (420, "慢羊羊本人"))
-SPY_TIERS = ((10, "卧底之王"), (6, "影子老手"), (3, "面具客"), (1, "见习卧底"), (0, "吃瓜群众"))
-DRAW_TIERS = ((15, "读心大师"), (8, "眼力惊人"), (3, "有点眼力"), (1, "初窥门径"), (0, "看个热闹"))
 RXR_TIERS = ((200, "脊髓反射"), (250, "满分档"), (300, "正常人类"), (400, "反射弧偏长"), (10 ** 9, "还在加载"))
-DDZ_TIERS = ((30, "赌圣"), (15, "牌桌霸主"), (8, "顺子猎人"), (3, "叫分新手"), (0, "刚摸牌"))
-MJ_TIERS = ((20, "雀圣"), (10, "役满常客"), (5, "副露老手"), (1, "初学立直"), (0, "刚碰第一坎"))
 
 ACH_DEFS = [
     ("gk_first", "落子无悔", "赢下第一局五子棋"),
@@ -134,6 +147,27 @@ def pass_display(data, pid):
         if u.get("pass") == pid and u.get("name"):
             return u["name"]
     return "无名氏·" + pid[-4:] if pid else "无名氏"
+
+
+def transfer(data, from_pid, to_pid, amount):
+    """积分转移原语（I-04 批次 C，炸金花下注的前置）：双方在场、转出方余额够。
+
+    只做守恒搬运，**不抽水、不设日上限**——抽水/日赢上限/破产保护是玩法层的
+    护栏，由炸金花拍板数值后套在调用处（ROADMAP「新一批」⚖ 项）。
+    调用方持 LOCK、自行 save_state。返回 None=成功，或错误文案。
+    """
+    amount = int(amount)
+    if amount <= 0:
+        return "转移数额得是正数"
+    src = data.get("passes", {}).get(from_pid)
+    dst = data.get("passes", {}).get(to_pid)
+    if src is None or dst is None:
+        return "双方都得有通行证"
+    if src.get("pts", 0) < amount:
+        return "积分不够"
+    src["pts"] = src.get("pts", 0) - amount
+    dst["pts"] = dst.get("pts", 0) + amount
+    return None
 
 
 def add_report(data, txt, pid=None):
@@ -215,36 +249,6 @@ def check_ach(data, pid, rec):
     return news
 
 
-def gomoku_tier(wins):
-    for th, name in GK_TIERS:
-        if wins >= th:
-            return name
-    return GK_TIERS[-1][1]
-
-
-def duel_tier(best):
-    if best is None:
-        return "还没开过手"
-    for th, name in DUEL_TIERS:
-        if best <= th:
-            return name
-    return "肉眼可见的慢"
-
-
-def spy_tier(wins):
-    for th, name in SPY_TIERS:
-        if wins >= th:
-            return name
-    return "吃瓜群众"
-
-
-def draw_tier(guesses):
-    for th, name in DRAW_TIERS:
-        if guesses >= th:
-            return name
-    return "看个热闹"
-
-
 def rx_tier(best):
     if best is None:
         return "还没测过"
@@ -254,15 +258,3 @@ def rx_tier(best):
     return "还在加载"
 
 
-def ddz_tier(wins):
-    for th, name in DDZ_TIERS:
-        if wins >= th:
-            return name
-    return "刚摸牌"
-
-
-def mj_tier(firsts):
-    for th, name in MJ_TIERS:
-        if firsts >= th:
-            return name
-    return "刚碰第一坎"

@@ -9,8 +9,10 @@
 |---|---|
 | 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=shangban-2026；Windows 也可以直接双击 `start.cmd` |
 | 改一道题 / 换一张卡 | `data/questions.json` / `data/personalities.json` → 跑 `validate.py` → **重启服务** |
-| 加一张表情包 | `data/stickers.json` 加一条 + 放一张 webp 到 `stickers/` → **重启服务** |
-| 调抽卡概率 / 积分奖励 | `app.py` 顶部常量区（`RATES` `DUPE_REFUND` `GK_AWARD` 等） |
+| 加一张表情包 | `data/stickers.json` 加一条 + 放一张 webp 到 `stickers/` → **重启服务**（现 46 张） |
+| 开新卡池 / 调 UP 概率 | `data/gacha.json` 的 `pools` 加一节（`cards` 可按稀有度锁池，如 up1 的 SSR=头像组）→ **重启服务** |
+| 调卡池 / 抽卡概率 / 价格 / 重复返分 | `data/gacha.json`（**重启生效**），引擎 `gq/gacha.py`；加卡池 = 配置加一节，代码零改动 |
+| 换头像 / 外观装扮 | 数据模型 = pass 记录 `cosmetics` 槽位（`gq/points.py` `APPEARANCE_SLOTS`），接口 `/api/pass/appearance`，入口在图鉴页点已拥有的贴纸 |
 | 改进站口令 | `app.py` 的 `ACCESS_CODE` |
 | 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
 | 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（老游戏/系统端点显式分支）；ddz/mj 及之后的新游戏走注册表分发，路由在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |

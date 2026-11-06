@@ -263,3 +263,293 @@ def draw_view(r, code, token, since):
     if over_round:
         st["myGain"] = (r.get("_gains") or {}).get(token, 0)
     return st
+
+
+# ---------- 路由（I-04 批次 B 自 app.py 原样迁入） ----------
+import uuid
+from gq.auth import pass_id
+from gq.registry import register
+from gq.rooms import MAX_NAME, alloc_code, clean_game_rooms, game_rooms, live_shared_room, resume_player, settle_shared_room
+from gq.store import LOCK, load_state, save_state
+from urllib.parse import parse_qs, urlparse
+
+def draw_create(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    name = str(payload.get("name", "")).strip()[:MAX_NAME]
+    if not name:
+        h._json({"error": "先起个名字"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        rooms = game_rooms(data, "draw")
+        clean_game_rooms(rooms, "draw")
+        code = alloc_code(data)
+        if not code:
+            h._json({"error": "房间号抽不出来了，再试一次"}, 400)
+            return
+        token = uuid.uuid4().hex
+        pid0 = pass_id(payload)
+        if pid0:
+            pass_record(data, pid0)["name"] = name
+        rooms[code] = {"code": code, "created": time.time(), "activity": time.time(),
+                       "host": token, "round": 0, "status": "lobby", "phase": None,
+                       "painterIdx": 0, "word": None, "strokes": [], "clearSeq": 0,
+                       "roundEndsAt": None, "feed": [], "log": [],
+                       "correctToken": None, "correctName": None,
+                       "players": [{"token": token, "name": name, "pass": pass_id(payload), "score": 0}]}
+        save_state(data)
+    h._json({"room": code, "token": token, "state": draw_view(rooms[code], code, token, 0)})
+    return
+
+
+def draw_join(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    name = str(payload.get("name", "")).strip()[:MAX_NAME]
+    code = str(payload.get("room", "")).strip()
+    tok = str(payload.get("token", ""))
+    if not name:
+        h._json({"error": "先起个名字"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        me = find_player(room, tok) if tok else None
+        if me:
+            now = time.time()
+            if not is_gone(me, now):
+                if resume_player(me, room, now):
+                    room["activity"] = now
+                    save_state(data)
+                h._json({"room": code, "token": tok, "state": draw_view(room, code, tok, 0)})
+                return
+            if room["status"] == "lobby":
+                room["players"] = [p for p in room["players"] if p is not me]
+                save_state(data)
+            else:
+                h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0)})
+                return
+        if room["status"] != "lobby" or len(room["players"]) >= 8:
+            h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0)})
+            return
+        token = uuid.uuid4().hex
+        pid0 = pass_id(payload)
+        if pid0:
+            pass_record(data, pid0)["name"] = name
+        room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"room": code, "token": token, "state": draw_view(room, code, token, 0)})
+    return
+
+
+def draw_word(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    # 画师定词：词库三选一，或自定义 ≤16 字
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        painter = room["players"][room["painterIdx"] % len(room["players"])] if room["players"] else None
+        if room["status"] != "playing" or room["phase"] != "picking" or not painter or painter["token"] != token:
+            h._json({"error": "现在不是你选词"}, 403)
+            return
+        err = draw_pick_word(room, payload.get("word"))
+        if err:
+            h._json({"error": err}, 400)
+            return
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": draw_view(room, code, token, 0)})
+    return
+
+
+def draw_stroke(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        painter = room["players"][room["painterIdx"] % len(room["players"])] if room["players"] else None
+        if room["status"] != "playing" or room["phase"] != "draw" or not painter or painter["token"] != token:
+            h._json({"error": "现在不是你画"}, 403)
+            return
+        kind = str(payload.get("kind", "add"))
+        if kind == "undo":
+            if room["strokes"]:
+                room["strokes"].pop()
+        elif kind == "clear":
+            room["strokes"] = []
+            room["clearSeq"] += 1
+        else:
+            seq = payload.get("seq")
+            points = payload.get("points")
+            color = str(payload.get("c", ""))[:9]
+            w = payload.get("w")
+            ok = (isinstance(seq, int) and not isinstance(seq, bool)
+                  and isinstance(points, list) and 1 <= len(points) <= 600
+                  and all(isinstance(pt, list) and len(pt) == 2
+                          and isinstance(pt[0], int) and isinstance(pt[1], int)
+                          and 0 <= pt[0] <= 2000 and 0 <= pt[1] <= 2000 for pt in points)
+                  and isinstance(w, int) and 1 <= w <= 24)
+            if not ok:
+                h._json({"error": "笔画数据不对"}, 400)
+                return
+            if seq == len(room["strokes"]) + 1:
+                if len(room["strokes"]) >= 400:
+                    h._json({"error": "画不下了，清一下再画"}, 400)
+                    return
+                room["strokes"].append({"seq": seq, "points": points, "c": color, "w": w})
+            elif 1 <= seq <= len(room["strokes"]):
+                room["strokes"][seq - 1] = {"seq": seq, "points": points, "c": color, "w": w}
+        room["activity"] = time.time()
+        save_state(data)
+        # len is the authoritative stroke count: the client reconciles its
+        # seq counter against it, so undo/tap/reorder can never desync it
+        h._json({"ok": True, "len": len(room["strokes"])})
+    return
+
+
+def draw_guess(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        painter = room["players"][room["painterIdx"] % len(room["players"])] if room["players"] else None
+        if room["status"] != "playing" or room["phase"] != "draw":
+            h._json({"error": "这一轮已经结束了"}, 400)
+            return
+        if painter and painter["token"] == token:
+            h._json({"error": "画画的人不能猜"}, 403)
+            return
+        if any(h["token"] == token for h in room.get("hits", [])):
+            h._json({"error": "你已经猜对了，等下一轮"}, 400)
+            return
+        text = str(payload.get("text", "")).strip()[:30]
+        if not text:
+            h._json({"error": "先写个答案"}, 400)
+            return
+        feed = room.setdefault("feed", [])
+        if text.replace(" ", "").lower() == str(room.get("word", "")).replace(" ", "").lower():
+            # 猜对：记名次分，本轮继续；答案只藏在服务端，feed 不剧透
+            draw_on_guess(room, data, me)
+        else:
+            feed.append({"n": me["name"], "t": text})
+            del feed[:-40]
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"ok": True})
+    return
+
+
+def draw_state(h):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    qs = parse_qs(urlparse(h.path).query)
+    code, token = qs.get("room", [""])[0], qs.get("token", [""])[0]
+    try:
+        since = max(0, int(qs.get("since", ["0"])[0]))
+    except ValueError:
+        since = 0
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        if room is None:
+            PRESENCE.pop(code, None)
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        me = find_player(room, token) if token else None
+        now = time.time()
+        settled = settle_shared_room(data, "draw", room, code, now)
+        resumed = bool(me and resume_player(me, room, now))
+        before = room["phase"]
+        ticked = draw_tick(room, data, now)
+        if room["phase"] != before or ticked or resumed or settled:
+            save_state(data)
+        h._json({"state": draw_view(room, code, token, since)})
+    return
+
+
+def draw_start_next(h, payload):
+    """start/next 共用：开局/下一轮（I-04 批次 B 自 app.py 原样迁入）"""
+    path = h.path.split("?")[0]
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        if path == "/api/draw/start":
+            if room["status"] != "lobby" and room.get("phase") != "over":
+                h._json({"error": "对局已经开始了"}, 400)
+                return
+            if token != room["host"]:
+                h._json({"error": "等房主开局"}, 403)
+                return
+            alive = [p for p in room["players"] if not p.get("left")]
+            if len(alive) < 2:
+                h._json({"error": "人不够，至少 2 人"}, 400)
+                return
+            if room.get("phase") == "over":
+                for p in room["players"]:   # 再来一局：清分重开
+                    p["score"] = 0
+                room["standings"] = []
+                room["log"] = []
+            room["round"] = 0
+            room["painterIdx"] = -1
+            room["status"] = "playing"
+            draw_setup_game(room)
+        elif room["phase"] != "reveal":
+            h._json({"error": "这轮还没结束"}, 400)
+            return
+        if room.get("totalRounds") and room["round"] >= room["totalRounds"]:
+            draw_advance(room, data)        # 打满轮数 → 收官而不是再开一轮
+            room["activity"] = time.time()
+            save_state(data)
+            h._json({"state": draw_view(room, code, token, 0)})
+            return
+        idx = draw_next_painter(room)
+        if idx is None:
+            draw_advance(room, data)
+            room["activity"] = time.time()
+            save_state(data)
+            h._json({"state": draw_view(room, code, token, 0)})
+            return
+        room["round"] += 1
+        room["painterIdx"] = idx
+        draw_begin_picking(room)
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": draw_view(room, code, token, 0)})
+    return
+
+
+_routes = {"create": draw_create, "join": draw_join, "word": draw_word, "stroke": draw_stroke, "guess": draw_guess, "start": draw_start_next, "next": draw_start_next}
+
+
+# ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------
+DRAW_TIERS = ((15, "读心大师"), (8, "眼力惊人"), (3, "有点眼力"), (1, "初窥门径"), (0, "看个热闹"))
+
+def draw_tier(guesses):
+    for th, name in DRAW_TIERS:
+        if guesses >= th:
+            return name
+    return "看个热闹"
+
+register("draw", tier_fn=draw_tier, routes=_routes, state_fn=draw_state, room_game=True)

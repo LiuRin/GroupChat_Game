@@ -1,0 +1,611 @@
+# -*- coding: utf-8 -*-
+"""gq.games.gomoku -- 五子棋（I-04 批次 B 自 app.py 原样迁入，行为零变化）
+
+接入：模块底部 register() 自注册；create/join 等路由 fn(h, payload)，
+state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻辑，
+不走 ddz/mj 的 view+tick 通用形态）。
+"""
+import math, time, uuid
+from gq.auth import pass_id
+from gq.playlog import log_play
+from gq.points import add_report, check_ach, pass_display, pass_record, st_inc
+from gq.registry import register
+from gq.rooms import MAX_NAME, PRESENCE, all_taken_codes, alloc_code, room_last_seen
+from gq.store import LOCK, STICKER_IDS, load_state, save_state
+from urllib.parse import parse_qs, urlparse
+
+
+def gomoku_rooms(data):
+    store = data.setdefault("gomoku", {})
+    if not isinstance(store, dict):
+        store = data["gomoku"] = {}
+    rooms = store.setdefault("rooms", {})
+    if not isinstance(rooms, dict):
+        rooms = store["rooms"] = {}
+    return rooms
+
+
+
+def gomoku_expired(room, code, now=None):
+    # room_last_seen 从 gq.rooms import（I-04 批次 A）
+    return (now or time.time()) - room_last_seen(room, code) > GOMOKU_TTL
+
+
+
+def clean_rooms(rooms):
+    now = time.time()
+    for code in [k for k, r in rooms.items() if gomoku_expired(r, k, now)]:
+        del rooms[code]
+        PRESENCE.pop(code, None)
+    while len(rooms) > MAX_ROOMS:
+        oldest = min(rooms, key=lambda k: rooms[k].get("activity", 0))
+        del rooms[oldest]
+        PRESENCE.pop(oldest, None)
+
+
+
+def live_gomoku_room(data, code):
+    # lazy sweep: join/state/actions can't resurrect a room that outlived its TTL
+    rooms = gomoku_rooms(data)
+    room = rooms.get(code)
+    if room is not None and gomoku_expired(room, code):
+        del rooms[code]
+        PRESENCE.pop(code, None)
+        save_state(data)
+        return None
+    return room
+
+
+
+def new_room(name):
+    now = time.time()
+    return {
+        "created": now, "activity": now,
+        "black": uuid.uuid4().hex, "blackName": name,
+        "white": None, "whiteName": "",
+        "turn": "black",
+        "board": [[0] * GOMOKU_N for _ in range(GOMOKU_N)],
+        "last": None, "status": "waiting",
+        "winner": None, "winline": None, "moves": 0,
+    }
+
+
+
+def public_room(r):
+    # tokens never leave the server; spectators read the same view
+    return {
+        "code": r["code"], "status": r["status"], "turn": r["turn"],
+        "board": r["board"], "last": r["last"], "winner": r["winner"],
+        "winline": r["winline"], "moves": r["moves"],
+        "blackName": r["blackName"], "whiteName": r["whiteName"],
+        "whiteIn": bool(r["white"]),
+    }
+
+
+
+def win_line(board, r, c):
+    color = board[r][c]
+    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        line = [[r, c]]
+        for s in (1, -1):
+            rr, cc = r + dr * s, c + dc * s
+            while 0 <= rr < GOMOKU_N and 0 <= cc < GOMOKU_N and board[rr][cc] == color:
+                line.append([rr, cc])
+                rr += dr * s
+                cc += dc * s
+        if len(line) >= 5:
+            line.sort()
+            return line[:5]
+    return None
+
+
+
+def seat_takeable(room, pres, color, now):
+    # seats are resources: stepped-down/never-filled (state) or runaway (presence).
+    # the old "white hasnt joined yet" carve-out only ever fired for a seat that a
+    # player had stepped down from (spectators only exist in full rooms), and it
+    # locked a stepped-down white out of taking their own seat back -- so it is gone
+    seat_tok = room["black"] if color == "black" else room["white"]
+    if seat_tok is None:
+        return True
+    if pres.get("leftB" if color == "black" else "leftW"):
+        return True
+    seen = pres.get(color)
+    if seen is not None:
+        return now - seen >= TAKEOVER_STALE
+    # PRESENCE is empty after a restart: fall back to the persisted last action,
+    # but never hand a fresh room's seat away in its first minute
+    last = max(room.get("activity") or 0, room.get("created") or 0)
+    return now - last >= TAKEOVER_STALE
+
+
+
+def room_view(r, code, token=""):
+    # one shape for every gomoku response: public state + live presence extras.
+    # an authenticated token (seat or spectator tag) doubles as heartbeat here
+    now = time.time()
+    pres = PRESENCE.setdefault(code, {})
+    specs = pres.setdefault("specs", {})
+    st = public_room(r)
+    if token and token == r["black"]:
+        pres["black"] = now
+        pres["leftB"] = 0
+        st["you"] = "black"
+    elif token and token == r["white"]:
+        pres["white"] = now
+        pres["leftW"] = 0
+        st["you"] = "white"
+    elif token and token in specs:
+        specs[token]["seen"] = now
+        st["you"] = "spec"
+    for k in [k for k, v in specs.items() if now - v.get("seen", 0) > SPEC_TTL]:
+        del specs[k]
+    st["specs"] = [v["name"] for v in specs.values()][:20]
+    st["takeable"] = {"black": seat_takeable(r, pres, "black", now),
+                      "white": seat_takeable(r, pres, "white", now)}
+    st["chat"] = pres.get("chat", [])
+    b_seen, w_seen = pres.get("black"), pres.get("white")
+    st["blackSeen"] = int(now - b_seen) if b_seen else None
+    st["whiteSeen"] = int(now - w_seen) if w_seen else None
+    # ceil so a leave is visible on the very next poll, not a second later
+    st["blackLeft"] = math.ceil(now - pres["leftB"]) if pres.get("leftB") else 0
+    st["whiteLeft"] = math.ceil(now - pres["leftW"]) if pres.get("leftW") else 0
+    return st
+
+
+
+GOMOKU_N = 15
+
+# lifecycle: polls are heartbeats, so a room only dies after everyone has been
+# away for the TTL. gomoku keeps its board longer (turn-based, worth resuming);
+# the synchronous games reclaim a dead match instead of reviving ghosts.
+# （SHARED_*/PRESENCE_TTL/ROOM_ACTIVE_WINDOW/GAME_CAP/PASSIVE_GRACE/MAX_NAME
+#   已随共享房基建上移 gq.rooms，见 I-04 批次 A）
+GOMOKU_TTL = 3 * 3600
+
+MAX_ROOMS = 24
+
+# presence & chat are ephemeral: polls double as heartbeats, page-close flips a left flag.
+# kept in memory only -- no reason to hit state.json every 1.5s per player
+SPEC_TTL = 20        # spectator dropped from the list after this long without a poll
+
+TAKEOVER_STALE = 60  # a seat this quiet (or left-flagged) can be taken over
+
+CHAT_MAX = 30
+
+CHAT_COOLDOWN = 2.0
+
+CHAT_MAXLEN = 50
+
+GK_AWARD = {"win": 15, "draw": 8, "lose": 3}
+
+GK_DAILY = 5
+
+
+def gomoku_create(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    name = str(payload.get("name", "")).strip()[:MAX_NAME]
+    if not name:
+        h._json({"error": "先起个名字"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        rooms = gomoku_rooms(data)
+        clean_rooms(rooms)
+        # PRESENCE also holds spy/draw/duel rooms: only drop keys that no
+        # game claims, or the other games' member lists flicker offline
+        live = all_taken_codes(data)
+        for k in [k for k in PRESENCE if k not in live]:
+            del PRESENCE[k]
+        if len(rooms) >= MAX_ROOMS:
+            h._json({"error": "房间满了，等一会儿再开"}, 400)
+            return
+        code = alloc_code(data)
+        if code is None:
+            h._json({"error": "房间号抽不出来了，再试一次"}, 400)
+            return
+        room = new_room(name)
+        room["code"] = code
+        pid0 = pass_id(payload)
+        room["seatPass"] = {"black": pid0, "white": None}
+        if pid0:
+            pass_record(data, pid0)["name"] = name
+        rooms[code] = room
+        save_state(data)
+    h._json({"room": code, "token": room["black"], "color": "black",
+                "state": room_view(room, code, room["black"])})
+    return
+
+
+def gomoku_join(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code = str(payload.get("room", "")).strip()
+    name = str(payload.get("name", "")).strip()[:MAX_NAME]
+    token = str(payload.get("token", ""))
+    if not name:
+        h._json({"error": "先起个名字"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        # same token again = reconnect, hand back the old seat
+        if token and token in (room["black"], room["white"]):
+            color = "black" if token == room["black"] else "white"
+            h._json({"room": code, "token": token, "color": color,
+                        "state": room_view(room, code, token)})
+            return
+        # spec:1 = spectator-only join: never claim a vacant seat
+        if room["white"] is None and not payload.get("spec"):
+            room["white"] = uuid.uuid4().hex
+            room["whiteName"] = name
+            pid0 = pass_id(payload)
+            room.setdefault("seatPass", {})["white"] = pid0
+            if pid0:
+                pass_record(data, pid0)["name"] = name
+            # a finished game stays finished: flipping an "over" room back
+            # to playing would strand a full board with no rematch button
+            if room["status"] != "over":
+                room["status"] = "playing"
+            room["activity"] = time.time()
+            save_state(data)
+            h._json({"room": code, "token": room["white"], "color": "white",
+                        "state": room_view(room, code, room["white"])})
+            return
+        # room full: spectator tag (memory-only), still named so chat works
+        spec = uuid.uuid4().hex[:12]
+        pres = PRESENCE.setdefault(code, {})
+        pres.setdefault("specs", {})[spec] = {"name": name, "seen": time.time(),
+                                              "pass": pass_id(payload)}
+        h._json({"spectator": True, "room": code, "spec": spec,
+                    "state": room_view(room, code, spec)})
+    return
+
+
+def gomoku_move(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    r, c = payload.get("r"), payload.get("c")
+    if (not isinstance(r, int) or isinstance(r, bool)
+            or not isinstance(c, int) or isinstance(c, bool)
+            or not (0 <= r < GOMOKU_N and 0 <= c < GOMOKU_N)):
+        h._json({"error": "这一手不在这张棋盘上"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        if token == room["black"]:
+            color = "black"
+        elif token == room["white"]:
+            color = "white"
+        else:
+            h._json({"error": "这个房间没有你的座位，看着就好"}, 403)
+            return
+        if room["status"] == "waiting":
+            h._json({"error": "对手还没进来，稍等"}, 400)
+            return
+        if room["status"] == "over":
+            h._json({"error": "这局已经结束了"}, 400)
+            return
+        if room["turn"] != color:
+            h._json({"error": "还没轮到你"}, 400)
+            return
+        if room["board"][r][c] != 0:
+            h._json({"error": "这个位置已经有子了"}, 400)
+            return
+        room["board"][r][c] = 1 if color == "black" else 2
+        room["last"] = [r, c]
+        room["moves"] += 1
+        line = win_line(room["board"], r, c)
+        gain = 0
+        if line:
+            room["status"] = "over"
+            room["winner"] = color
+            room["winline"] = line
+        elif room["moves"] >= GOMOKU_N * GOMOKU_N:
+            room["status"] = "over"
+            room["winner"] = None
+        else:
+            room["turn"] = "white" if color == "black" else "black"
+        if room["status"] == "over":
+            # rated win/loss/draw, first GK_DAILY games per pass per day
+            sp = room.setdefault("seatPass", {})
+            other = "white" if color == "black" else "black"
+
+            def grant(pid, pts):
+                if not pid:
+                    return 0
+                rec = pass_record(data, pid)
+                if rec["gk"] >= GK_DAILY:
+                    return 0
+                rec["gk"] += 1
+                rec["pts"] += pts
+                return pts
+
+            if line:
+                gain = grant(sp.get(color), GK_AWARD["win"])
+                grant(sp.get(other), GK_AWARD["lose"])
+            else:
+                gain = grant(sp.get(color), GK_AWARD["draw"])
+                grant(sp.get(other), GK_AWARD["draw"])
+            w_pid, l_pid = sp.get(color), sp.get(other)
+            if line:
+                if w_pid:
+                    st_inc(pass_record(data, w_pid), "gk_w")
+                if l_pid:
+                    st_inc(pass_record(data, l_pid), "gk_l")
+                add_report(data, "{} 五子棋战胜了 {}".format(
+                    pass_display(data, w_pid), pass_display(data, l_pid)), w_pid)
+            else:
+                for pid2 in (w_pid, l_pid):
+                    if pid2:
+                        st_inc(pass_record(data, pid2), "gk_d")
+            for pid2 in (sp.get("black"), sp.get("white")):
+                if pid2:
+                    check_ach(data, pid2, pass_record(data, pid2))
+            if line:
+                log_play("gomoku", w_pid, pass_display(data, w_pid), "win", GK_AWARD["win"])
+                log_play("gomoku", l_pid, pass_display(data, l_pid), "lose", GK_AWARD["lose"])
+            else:
+                log_play("gomoku", w_pid, pass_display(data, w_pid), "draw", GK_AWARD["draw"])
+                log_play("gomoku", l_pid, pass_display(data, l_pid), "draw", GK_AWARD["draw"])
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": room_view(room, code, token), "ptsGain": gain})
+    return
+
+
+def gomoku_rematch(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        if token not in (room["black"], room["white"]):
+            h._json({"error": "观战的话，看就好了"}, 403)
+            return
+        if room["status"] != "over":
+            h._json({"error": "这局还没结束，下着呢"}, 400)
+            return
+        # swap seats so the loser gets black next game
+        if room["white"]:
+            room["black"], room["white"] = room["white"], room["black"]
+            room["blackName"], room["whiteName"] = room["whiteName"], room["blackName"]
+            sp = room.get("seatPass")
+            if isinstance(sp, dict):
+                sp["black"], sp["white"] = sp.get("white"), sp.get("black")
+        room["board"] = [[0] * GOMOKU_N for _ in range(GOMOKU_N)]
+        room["turn"] = "black"
+        room["last"] = None
+        room["winner"] = None
+        room["winline"] = None
+        room["moves"] = 0
+        room["status"] = "playing" if room["white"] else "waiting"
+        room["activity"] = time.time()
+        save_state(data)
+        color = "black" if token == room["black"] else "white"
+        h._json({"state": room_view(room, code, token), "color": color})
+    return
+
+
+def gomoku_leave(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    # active (exit button) yields the seat at once; passive (pagehide
+    # beacon) only stamps the heartbeat, so seat_takeable keeps the seat
+    # for TAKEOVER_STALE. the stamp is persisted via activity so a restart
+    # cannot hand the seat over before the grace has run
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    mode = str(payload.get("mode", "active")).strip().lower()
+    if mode not in ("active", "passive"):
+        mode = "active"
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is not None:
+            now = time.time()
+            pres = PRESENCE.setdefault(code, {})
+            if token == room["black"]:
+                color = "black"
+            elif token == room["white"]:
+                color = "white"
+            else:
+                color = None
+            if color and mode == "active":
+                pres["leftB" if color == "black" else "leftW"] = now
+            elif color:
+                pres[color] = now
+                room["activity"] = now
+                save_state(data)
+    h._json({"ok": True})
+    return
+
+
+def gomoku_chat(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    # banter channel for players and spectators alike; name stamped server-side,
+    # stickers only from the sender's own collection
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    text = str(payload.get("text", "")).strip()[:CHAT_MAXLEN]
+    sticker = str(payload.get("sticker", "")).strip()
+    if not text and not sticker:
+        h._json({"error": "说点啥吧"}, 400)
+        return
+    if sticker and sticker not in STICKER_IDS:
+        h._json({"error": "没这张图"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        pres = PRESENCE.setdefault(code, {})
+        specs = pres.setdefault("specs", {})
+        now = time.time()
+        pid = None
+        if token == room["black"]:
+            name, seat_key, spec_tok = room["blackName"], "chatB", None
+            pid = (room.get("seatPass") or {}).get("black")
+        elif token == room["white"]:
+            name, seat_key, spec_tok = room["whiteName"], "chatW", None
+            pid = (room.get("seatPass") or {}).get("white")
+        elif token in specs:
+            name, seat_key, spec_tok = specs[token]["name"], None, token
+            pid = specs[token].get("pass")
+        else:
+            h._json({"error": "先进房再说话"}, 403)
+            return
+        if sticker:
+            rec = data.get("passes", {}).get(pid) if pid else None
+            if not rec or sticker not in rec.get("owned", []):
+                h._json({"error": "这张图不在你的图鉴里，先去抽一张"}, 403)
+                return
+        if seat_key:
+            if now - pres.get(seat_key, 0) < CHAT_COOLDOWN:
+                h._json({"error": "弹幕发太快了，缓缓"}, 429)
+                return
+            pres[seat_key] = now
+        else:
+            if now - specs[spec_tok].get("chatAt", 0) < CHAT_COOLDOWN:
+                h._json({"error": "弹幕发太快了，缓缓"}, 429)
+                return
+            specs[spec_tok]["chatAt"] = now
+            specs[spec_tok]["seen"] = now
+        chat = pres.setdefault("chat", [])
+        msg = {"n": name, "t": text}
+        if sticker:
+            msg["st"] = sticker
+        chat.append(msg)
+        del chat[:-CHAT_MAX]
+        h._json({"ok": True, "chat": chat})
+    return
+
+
+def gomoku_takeover(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    # a spectator claims a runaway/stepped-down seat; the board stays as-is
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    want = str(payload.get("seat", ""))
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        pres = PRESENCE.setdefault(code, {})
+        specs = pres.setdefault("specs", {})
+        if token not in specs:
+            h._json({"error": "先以观战进房，才能接盘"}, 403)
+            return
+        now = time.time()
+        options = [c for c in ("black", "white") if seat_takeable(room, pres, c, now)]
+        if want in options:
+            seat = want
+        elif len(options) == 1:
+            seat = options[0]
+        else:
+            h._json({"error": "现在没有能接的座位"}, 400)
+            return
+        spec = specs.pop(token)
+        old = room["black"] if seat == "black" else room["white"]
+        old_name = room["blackName"] if seat == "black" else room["whiteName"]
+        old_pass = (room.get("seatPass") or {}).get(seat)
+        # the displaced player keeps a spectator tag: watch, banter, re-take
+        # (pass rides along so a re-take re-binds points to the right person)
+        if old and old != token:
+            specs[old] = {"name": old_name or spec["name"], "seen": now, "pass": old_pass}
+        if seat == "black":
+            room["black"], room["blackName"] = token, spec["name"]
+        else:
+            room["white"], room["whiteName"] = token, spec["name"]
+        room.setdefault("seatPass", {})[seat] = spec.get("pass")
+        pres[seat] = now
+        pres["leftB" if seat == "black" else "leftW"] = 0
+        if room["status"] != "over":
+            room["status"] = "playing" if (room["black"] and room["white"]) else "waiting"
+        room["activity"] = time.time()
+        save_state(data)
+        color = "black" if token == room["black"] else "white"
+        h._json({"state": room_view(room, code, token), "color": color, "token": token})
+    return
+
+
+def gomoku_stepdown(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    # give up the seat, keep watching; board stays for whoever takes over
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        pres = PRESENCE.setdefault(code, {})
+        specs = pres.setdefault("specs", {})
+        if token == room["black"]:
+            seat, name = "black", room["blackName"]
+        elif token == room["white"]:
+            seat, name = "white", room["whiteName"]
+        else:
+            h._json({"error": "你本来就没在座位上"}, 400)
+            return
+        # pass rides along: a later takeover of any seat must rebind seatPass
+        specs[token] = {"name": name, "seen": time.time(),
+                        "pass": (room.get("seatPass") or {}).get(seat)}
+        if seat == "black":
+            room["black"], room["blackName"] = None, ""
+            room.setdefault("seatPass", {})["black"] = None
+        else:
+            room["white"], room["whiteName"] = None, ""
+            room.setdefault("seatPass", {})["white"] = None
+        if room["status"] != "over":
+            room["status"] = "waiting"
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": room_view(room, code, token)})
+    return
+
+
+def gomoku_state(h):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    qs = parse_qs(urlparse(h.path).query)
+    code = qs.get("room", [""])[0]
+    token = qs.get("token", [""])[0]
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            PRESENCE.pop(code, None)
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        h._json({"state": room_view(room, code, token)})
+    return
+
+
+_routes = {"create": gomoku_create, "join": gomoku_join, "move": gomoku_move, "rematch": gomoku_rematch, "leave": gomoku_leave, "chat": gomoku_chat, "takeover": gomoku_takeover, "stepdown": gomoku_stepdown}
+
+
+# ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------
+GK_TIERS = ((30, "老登棋圣"), (15, "棋魂附体"), (8, "棋盘钉子户"), (3, "小区棋王"), (0, "刚学落子"))
+
+def gomoku_tier(wins):
+    for th, name in GK_TIERS:
+        if wins >= th:
+            return name
+    return GK_TIERS[-1][1]
+
+register("gomoku", tier_fn=gomoku_tier, routes=_routes, state_fn=gomoku_state, room_game=False)

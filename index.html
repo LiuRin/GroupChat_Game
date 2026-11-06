@@ -374,7 +374,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .ddz-last{min-height:56px;display:flex;align-items:center;flex-wrap:wrap;margin:4px 0 8px}
 .ddz-seatline{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
 .ddz-hint-inline{font-family:var(--mono);font-size:11px;color:var(--hint)}
-/* mj 雀魂麻将：FluffyStuff CC0 SVG 牌面 */
+/* mj 璃魂麻将：FluffyStuff CC0 SVG 牌面 */
 .mtile{display:inline-block;vertical-align:bottom;margin:0 2px;background:#FDFDFB;border:1px solid #C9D2DC;
   border-radius:5px;box-shadow:0 1px 2px rgba(31,41,51,.16);flex:none;
   transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
@@ -733,6 +733,118 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 /* 房间行在窄侧栏里别把名字折成两行 */
 .hb-roomrow span[style*="flex:1"]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .hb-roomrow .hint{white-space:nowrap;flex:none}
+
+/* ==================================================================
+   2026-11-06 · 视觉整理（只动样式，不改接口 / 状态契约）
+   指南回引：01 P2 一屏一主任务、P3 三层、P4 间距阶梯、P5 删无信息容器、
+   P6 可及字号与对比、P7 颜色角色、P9 同类一致、P13 单一母题；
+   03 R-03 字号轨、R-04 容器层级、R-15 卡片、R-23 局部横滚不撑破页面。
+   设计卡：角色=群里摸鱼的群友；首要任务=看懂「现在轮到谁、我该点哪张」；
+   密度=中；单次时长=一局 5–20 分钟；屏幕=手机为主 + PC；
+   输入=触控优先（热区 ≥44px）；交付=既有生产页就地改样式。
+   母题=「一张暗色牌桌」：白牌落在台面上，全站只此一处强对比白。
+   ================================================================== */
+:root{--felt:#101E1C;--felt2:#162A27;--felt-line:#28423E;--tile-shadow:0 2px 6px rgba(0,0,0,.42)}
+/* 首页：分组语义色取代每卡一色（P7/P9）；说明给两行，不再用省略号吞掉玩法（P3/P6）
+   三行 !important 压过卡片内联 --accent；不想要分组色时删这三行即可整组还原 */
+#grp-daily .module{--accent:var(--amber)!important}
+#grp-solo .module{--accent:var(--mint)!important}
+#grp-room .module{--accent:var(--sky)!important}
+@media(min-width:1024px){
+  .module-desc{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden;text-overflow:clip;line-height:1.45;min-height:2.9em;padding-right:6px}
+  .module{min-height:100px}
+  #grp-room .mod-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:1200px) and (max-width:1599px){
+  .module{min-height:96px}
+  #grp-room .mod-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:1600px){
+  .module{min-height:100px}
+  #grp-room .mod-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+/* 房间大厅：长说明限宽、表单区不再挤成一条 430px 窄柱（R-04） */
+.room-lobby-sub{max-width:760px}
+.g-lobby{max-width:480px}
+/* 牌桌：唯一台面（P13） */
+.tbl{background:radial-gradient(120% 100% at 50% 0%,var(--felt2) 0%,var(--felt) 68%);
+  border:1px solid var(--felt-line);border-radius:14px;padding:16px;margin:14px 0 16px}
+.tbl-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.tbl-round{font-size:14px;font-weight:500;color:var(--ink);letter-spacing:.02em}
+.tbl-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.tbl-meta .mtile{vertical-align:middle}
+.tbl-turn{font-size:14px;color:var(--ink);padding:7px 0 10px;margin-bottom:10px;
+  border-bottom:1px dashed var(--felt-line)}
+.tbl-turn b{color:var(--amber);font-weight:600}
+.tbl-seats{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px}
+.tbl-hint{font-size:12.5px;color:var(--muted);line-height:1.7;margin:8px 0}
+.tbl-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 2px;
+  padding:10px 12px;background:rgba(0,0,0,.2);border:1px solid var(--felt-line);border-radius:10px}
+.tbl-actions .btn.primary{order:-2}
+.tbl-actions .btn:not(.primary):not(.ghost){order:-1}
+.tbl-actions .hint{flex:1 1 100%;order:9;font-size:12.5px;color:var(--muted);margin:0}
+/* 禁用主按钮不沿用品牌底色：灰面灰字，一眼看出不可点（R-02） */
+.tbl-actions .btn.primary:disabled{background:var(--surface2);border-color:var(--line2);
+  color:var(--hint);opacity:1;cursor:not-allowed}
+/* 手牌局部横滚：细暗色滚动条，别让原生灰条抢戏（R-23） */
+.mhand,.pcards{scrollbar-width:thin;scrollbar-color:var(--felt-line) transparent}
+.mhand::-webkit-scrollbar,.pcards::-webkit-scrollbar{height:6px}
+.mhand::-webkit-scrollbar-track,.pcards::-webkit-scrollbar-track{background:rgba(255,255,255,.05);border-radius:3px}
+.mhand::-webkit-scrollbar-thumb,.pcards::-webkit-scrollbar-thumb{background:var(--felt-line);border-radius:3px}
+/* 对手区：三列并排取代三张空框卡片；空态只留一条虚线（P5） */
+.mj-opps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 4px}
+.mseat{background:transparent;border:0;border-top:1px solid var(--felt-line);
+  border-radius:0;padding:7px 2px 6px;margin:0;min-width:0}
+.mseat.is-empty{border-top-style:dashed;opacity:.8}
+.mseat b{font-size:13px}
+.mseat .hint{font-size:12.5px;color:var(--muted)}
+.mseat .mriver{max-width:none}
+.mmelds{margin:6px 0}
+.mmeld{background:rgba(242,181,68,.1);border-color:rgba(242,181,68,.3)}
+/* 自己这一侧：牌河、手牌、行动条分区 */
+.mj-self{margin-top:12px;padding-top:10px;border-top:1px solid var(--felt-line)}
+.mj-self>.mriver{max-width:none;margin:6px 0 8px;justify-content:center}
+.mhand{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;
+  gap:0;min-height:84px;margin:8px 0 4px;padding:12px 2px 8px;
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.mtile.hand{width:44px;height:60px;margin:0 2px;box-shadow:var(--tile-shadow)}
+.mtile.hand.sel{transform:translateY(-12px);border-color:var(--sky);box-shadow:0 6px 14px rgba(0,0,0,.5)}
+.mtile.river{width:24px;height:33px}
+.tbl-swipe{font-size:12px;color:var(--hint);text-align:center;margin:0 0 4px}
+/* 扑克手牌：叠成一行，20 张不折行也不撑破页面（R-23）
+   尺寸由 ddzFit() 按可用宽度算；变量 fallback = 自适应前的尺寸。
+   与扫雷 mnCellPx() / 翻牌 chimpFit() 同一套做法（P9 同类一致）。 */
+.pcards{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;
+  gap:0;min-height:calc(var(--ddzh,74px) + 30px);margin:6px 0 10px;padding:16px 4px 8px;
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.pcards>.pcard{width:var(--ddzw,52px);height:var(--ddzh,74px);
+  margin-left:var(--ddzstep,-14px);position:relative;box-shadow:var(--tile-shadow);flex:none}
+.pcards>.pcard:first-child{margin-left:0}
+.pcards>.pcard b{position:absolute;top:var(--ddztop,6px);left:var(--ddzleft,7px);
+  font-size:var(--ddzfs,18px);line-height:1}
+.pcards>.pcard i{position:absolute;top:var(--ddzsuittop,27px);left:var(--ddzleft,7px);
+  font-size:var(--ddzsuit,12px);margin:0}
+.pcards>.pcard:hover{z-index:5;transform:translateY(-8px)}
+.pcards>.pcard.sel{z-index:6;transform:translateY(-16px);border-color:var(--sky)}
+.ddz-last{min-height:52px;align-items:center;gap:6px}
+.ddz-hint-inline{font-size:12.5px;color:var(--muted)}
+.pcards-ro{pointer-events:none}  /* 叫分阶段的手牌只给看，不给选（P2：叫分决策要看牌） */
+/* 手机：对手回单列、手牌局部横滚、牌略缩但守住 44px 触控高 */
+@media(max-width:760px){
+  .tbl{padding:12px 10px;border-radius:12px}
+  .mj-opps{grid-template-columns:1fr;gap:0}
+  .mseat{padding:6px 2px}
+  .tbl-top{gap:8px}
+  .mtile.hand{width:38px;height:54px;margin:0 1px}
+  /* 扑克牌尺寸与角标位置统一由 ddzFit() 的变量驱动，不再写死一套手机值 */
+  .tbl-actions{padding:9px 8px;gap:7px}
+  .tbl-actions .btn{flex:1 1 auto;min-height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+  .tbl{background:var(--felt)}
+  .pcards>.pcard,.mtile.hand{transition:none}
+}
 </style>
 </head>
 <body>
@@ -845,7 +957,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         <span class="module-desc">3 人局，叫分抢地主，掉线有人代打</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="mj" style="--accent:var(--mint)">
-        <span class="module-no">15 / MAHJONG</span><span class="module-title">雀魂麻将</span>
+        <span class="module-no">15 / MAHJONG</span><span class="module-title">璃魂麻将</span>
         <span class="module-desc">4 人半庄，立直赤宝，掉线自动摸切</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -898,7 +1010,12 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">03 / gacha</span></div>
     <div class="panel">
       <div class="section-title">表情包抽卡</div>
-      <p class="section-sub">群里常用的 38 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
+      <p class="section-sub">群里常用的 46 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
+      <div class="gacha-actions" style="margin-bottom:10px">
+        <button class="btn small primary" id="poolBase">常驻池</button>
+        <button class="btn small" id="poolUp1">UP池 · 群友头像第一弹 ★</button>
+        <span class="hint" id="poolHint" style="align-self:center"></span>
+      </div>
       <div class="gacha-actions">
         <button class="btn primary big" id="draw1">抽一张 · 20 分 →</button>
         <button class="btn big" id="draw10">十连 · 180 分 · 保底 SR</button>
@@ -1035,7 +1152,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 <script type="module" src="vendor/dawn-bg.js"></script>
 <script>
 var QS=[], TYPES=[], HIDDEN=[], FEED=[], MESSAGES=[], SCORES=[], STICKERS=[], TRIVIA=[];
-var PASS=null, PTS=0, quizAnswers=[], STK={};
+var PASS=null, PTS=0, quizAnswers=[], STK={}, MY_COSMETICS={};
 var view='home', idx=0, scores={}, results={}, claimCard=null, owned={}, msgStk='';
 var lastByLane={main:null,hook:null}, openReplies={};
 var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
@@ -1603,6 +1720,14 @@ function showPub(pid){
 $('boardRefresh').onclick=loadBoard;
 
 /* ---------- gacha ---------- */
+var GPOOL='base';
+function setPool(p){
+  GPOOL=p;
+  var up=p==='up1';
+  $('poolBase').className='btn small'+(up?'':' primary');
+  $('poolUp1').className='btn small'+(up?' primary':'');
+  $('poolHint').textContent=up?'SSR 必出本弹 8 张头像，概率翻倍（10%）':'全图鉴 46 张按稀有度抽（SSR 5%）';
+}
 function loadOwned(){
   try{ owned=JSON.parse(localStorage.getItem('gq-owned')||'{}')||{}; }catch(e){ owned={}; }
 }
@@ -1611,7 +1736,7 @@ function doDraw(n){
   if(!PASS){ $('drawResult').innerHTML='<div class="err">通行证还没就绪，刷新一下再抽。</div>'; return; }
   $('drawResult').innerHTML='<div class="empty">卡池转着呢…</div>';
   fetch('/api/gacha/draw',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({pass:PASS.id,sig:PASS.sig,n:n})})
+    body:JSON.stringify({pass:PASS.id,sig:PASS.sig,n:n,pool:GPOOL})})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ $('drawResult').innerHTML='<div class="err">'+esc(res.d.error||'抽卡失败')+'</div>'; return; }
@@ -1644,8 +1769,28 @@ function stickerHtml(s,small){
 }
 function showSticker(id){
   var s=STICKERS.filter(function(x){ return x.id===id; })[0];
-  if(s){ $('drawResult').innerHTML='<div class="gsingle">'+stickerHtml(s)+'</div>';
-    window.scrollTo({top:0,behavior:'smooth'}); }
+  if(!s) return;
+  $('drawResult').innerHTML='<div class="gsingle">'+stickerHtml(s)+'</div>';
+  // 换装入口（I-02/I-04 批次 C）：已拥有的贴纸可设为头像/摘下
+  if(PASS&&PASS.id&&owned[id]){
+    var isAv=MY_COSMETICS&&MY_COSMETICS.avatar===id;
+    var bar=document.createElement('div');
+    bar.style.cssText='display:flex;gap:8px;justify-content:center;margin:8px 0 4px';
+    bar.innerHTML='<button class="btn small" id="avToggle">'+(isAv?'摘下头像':'设为头像')+'</button>'
+      +'<span class="hint" style="align-self:center">'+(isAv?'当前头像就是它':'头像会在首页小档案和完整档案显示')+'</span>';
+    $('drawResult').appendChild(bar);
+    $('avToggle').onclick=function(){
+      roomPost('/api/pass/appearance',{pass:PASS.id,sig:PASS.sig,slot:'avatar',value:isAv?null:id},function(err,d){
+        if(err){ toast('<span class="err">'+esc(err)+'</span>'); return; }
+        MY_COSMETICS=d.cosmetics||{};
+        toast(isAv?'头像摘下了':'头像换好了 ✓');
+        showSticker(id);   // 重画按钮态
+        if($('myCard')) renderMyCard();
+        if(view==='profile') renderProfile();
+      });
+    };
+  }
+  window.scrollTo({top:0,behavior:'smooth'});
 }
 function bulkNote(arr){
   var out=[];
@@ -1667,6 +1812,9 @@ function renderDex(){
 }
 $('draw1').onclick=function(){ doDraw(1); };
 $('draw10').onclick=function(){ doDraw(10); };
+$('poolBase').onclick=function(){ setPool('base'); };
+$('poolUp1').onclick=function(){ setPool('up1'); };
+setPool('base');
 
 /* ---------- gomoku ---------- */
 var G={room:null,token:null,color:null,name:null,view:null,urlCode:'',pollTimer:null,key:'',chromeKey:'',prevStatus:''};
@@ -2422,7 +2570,7 @@ try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }ca
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
 var ROOMS=[];
 /* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
-var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'雀魂麻将',hb:'官方红包'};
+var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'璃魂麻将',hb:'官方红包'};
 function hbLoop(){
   var q=(PASS&&PASS.id)?('?pass='+encodeURIComponent(PASS.id)+'&sig='+encodeURIComponent(PASS.sig)):'';
   fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
@@ -2661,7 +2809,7 @@ function roomLobbyHtml(o){
   var lb=o.lb?'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>'+o.lb.title+'</b><span>'+o.lb.sub+'</span></div>'
     +'<div id="'+o.lb.rows+'"><div class="empty">加载中…</div></div></div>':'';
   return '<div class="section-title">'+o.title+'</div>'
-    +'<p class="section-sub">'+o.sub+'</p>'
+    +'<p class="section-sub room-lobby-sub">'+o.sub+'</p>'
     +'<div class="g-lobby">'
     +'<input id="'+o.pfx+'Name" maxlength="12" placeholder="先起个名（12 字内）">'
     +'<div class="g-form-row"><button class="btn primary" id="'+o.pfx+'Create">开新房 →</button></div>'
@@ -3353,13 +3501,46 @@ function ddzTimerSec(st,ms){
   if(!ms) return null;
   return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
 }
+/* 牌宽按可用宽度自适应：大屏放大、窄屏守住可点尺寸（与 mnCellPx / chimpFit 同思路，P9/R-23）。
+   叠放总宽 = w + (n-1)*step，step ≈ w*0.73；反解 w = 可用宽 / (1+(n-1)*0.73)。
+   角标字号 / 位置按牌宽同比缩放，避免牌放大了字还小小的。 */
+function ddzFit(){
+  var box=document.querySelector('.pcards'); if(!box) return;
+  var n=0;
+  Array.prototype.forEach.call(box.children,function(e){ if(e.classList&&e.classList.contains('pcard')) n++; });
+  if(!n) return;
+  var W=Math.max(240,box.clientWidth-10);
+  var small=(innerWidth<=760);
+  var lo=small?46:52;
+  var hi=small?52:((innerWidth>=1600&&innerHeight>=900)?72:(innerWidth>=1200?64:58));
+  var w=Math.min(hi,Math.max(lo,Math.round(W/(1+(n-1)*0.73))));
+  box.style.setProperty('--ddzw',w+'px');
+  box.style.setProperty('--ddzh',Math.round(w*1.42)+'px');
+  box.style.setProperty('--ddzstep',-Math.round(w*0.27)+'px');
+  box.style.setProperty('--ddzfs',Math.round(w*0.35)+'px');
+  box.style.setProperty('--ddzsuit',Math.round(w*0.23)+'px');
+  box.style.setProperty('--ddztop',Math.round(w*0.115)+'px');
+  box.style.setProperty('--ddzleft',Math.round(w*0.135)+'px');
+  box.style.setProperty('--ddzsuittop',Math.round(w*0.52)+'px');
+}
+window.addEventListener('resize',ddzFit);
 function ddzRender(){
   var st=DDZ.view, p=$('ddzPanel');
   if(!st||!p) return;
   var host=$('ddzGame');
+  // 首帧就把「轮到谁」拼进 HTML。原实现在 host.innerHTML 赋值之前写
+  // $('dTurn').innerHTML，刷新 / 中途进房时节点尚不存在 → TypeError → 整桌空白。
+  var inGame=(st.status==='playing'&&st.phase!=='over');
+  var bidding=inGame&&st.phase==='bidding';
+  var myTurn=inGame&&!!(st.you&&st.you.isTurn);
+  var secs=inGame?ddzTimerSec(st, bidding?st.bidEndsAt:st.turnEndsAt):null;
+  var turnTxt=inGame
+    ?('<b>'+esc(bidding?(st.bidTurnName||''):(st.turnName||''))+'</b> '+(bidding?'叫分中':'出牌中')
+       +(secs!=null?(' · '+secs+'s'):''))
+    :'';
   var html=roomTopHtml('ddz',st)
-    +'<div class="g-turn" id="dTurn"></div>'
-    +'<div class="ddz-seatline">'+ddzSeatChips(st)+'</div>';
+    +(inGame?'<div class="tbl"><div class="tbl-turn">'+turnTxt+'</div>':'')
+    +'<div class="'+(inGame?'tbl-seats':'ddz-seatline')+'">'+ddzSeatChips(st)+'</div>';
   if(st.status!=='playing'){
     if(st.host&&st.status==='lobby'){
       html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-ddact="start">开局 →</button></div>';
@@ -3368,7 +3549,7 @@ function ddzRender(){
       html+='<div class="hint" style="margin-bottom:14px">等房主开局（3 人齐了就能开）。</div>';
     }
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
-    host.innerHTML=html; ddzBindShell(); return;
+    host.innerHTML=html; ddzBindShell(); ddzFit(); return;
   }
   if(st.phase==='over'){
     var sgs=st.standings||[];
@@ -3379,30 +3560,29 @@ function ddzRender(){
                :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
       +'</div>';
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
-    host.innerHTML=html; ddzBindShell(); return;
+    host.innerHTML=html; ddzBindShell(); ddzFit(); return;
   }
-  var bidding=st.phase==='bidding', myTurn=st.you&&st.you.isTurn;
-  var secs=ddzTimerSec(st, bidding?st.bidEndsAt:st.turnEndsAt);
-  $('dTurn').innerHTML=bidding
-    ?('<b>'+esc(st.bidTurnName||'')+'</b> 叫分中'+(secs!=null?(' · '+secs+'s'):''))
-    :('<b>'+esc(st.turnName||'')+'</b> 出牌中'+(secs!=null?(' · '+secs+'s'):''));
   if(st.landlordName){
-    html+='<div class="ddz-hint-inline">地主 '+esc(st.landlordName)+' · 底牌 '
-      +(st.bottom||[]).map(function(c){ return ddzCardHtml(c,true); }).join('')
-      +' · ×'+st.mult+' 倍'+(st.bombCount?(' · '+st.bombCount+' 炸'):'')+'</div>';
+    html+='<div class="tbl-meta" style="margin:2px 0 10px"><span>地主 <b>'+esc(st.landlordName)+'</b></span>'
+      +'<span>底牌</span>'+(st.bottom||[]).map(function(c){ return ddzCardHtml(c,true); }).join('')
+      +'<span>×'+st.mult+' 倍'+(st.bombCount?(' · '+st.bombCount+' 炸'):'')+'</span></div>';
   }
   if(bidding){
     html+='<div class="ddz-last">'+(st.bids&&st.bids.length?st.bids.map(function(b){
       return '<span class="rchip">'+esc(b.name)+' · '+(b.score>0?('叫'+b.score):'不叫')+'</span>'; }).join('')
       :'<span class="hint">还没人表态</span>')+'</div>';
+    // 叫分必须看着手牌：同一副牌面渲染成只读，点不中、也不进 DDZ.sel（P2）
+    html+='<div class="pcards pcards-ro">'+((st.you&&st.you.hand)||[]).map(function(c){
+      return ddzCardHtml(c,false,false); }).join('')+'</div>'
+      +'<div class="tbl-swipe">先看牌再叫分 · 手牌可左右滑动</div>';
     if(myTurn){
       var best=0; (st.bids||[]).forEach(function(b){ if(b.score>best) best=b.score; });
-      html+='<div class="g-actions" style="justify-content:flex-start;margin:10px 0">'
+      html+='<div class="tbl-actions">'
         +'<button class="btn" data-ddbid="0">不叫</button>'
         +[1,2,3].map(function(n){ return '<button class="btn'+(n===3?' primary':'')+'" data-ddbid="'+n+'"'
           +((best>0&&n<=best)?' disabled':'')+'>'+n+' 分</button>'; }).join('')+'</div>';
     } else {
-      html+='<div class="hint" style="margin:10px 0">等其他人叫分（15 秒不叫自动过）。</div>';
+      html+='<div class="tbl-hint">等其他人叫分（15 秒不叫自动过）。</div>';
     }
   } else {
     var last=st.last;
@@ -3411,20 +3591,22 @@ function ddzRender(){
         +(last.cards||[]).map(function(c){ return ddzCardHtml(c,true); }).join(''))
       :'<span class="hint">新一手，想怎么出就怎么出</span>')+'</div>';
     html+='<div class="pcards">'+((st.you&&st.you.hand)||[]).map(function(c){
-      return ddzCardHtml(c,false,DDZ.sel.indexOf(c)>=0); }).join('')+'</div>';
+      return ddzCardHtml(c,false,DDZ.sel.indexOf(c)>=0); }).join('')+'</div>'
+      +'<div class="tbl-swipe">手牌可左右滑动 · 点牌选中，再按出牌</div>';
     if(myTurn){
-      html+='<div class="g-actions" style="justify-content:flex-start;margin:10px 0">'
-        +'<button class="btn primary" data-ddact="play">出牌（'+DDZ.sel.length+' 张）</button>'
+      html+='<div class="tbl-actions">'
+        +'<button class="btn primary" data-ddact="play"'+(DDZ.sel.length?'':' disabled')+'>出牌（'+DDZ.sel.length+' 张）</button>'
         +(last?'<button class="btn" data-ddact="pass">不出</button>':'')
         +(DDZ.sel.length?'<button class="btn ghost small" data-ddact="clearsel">重选</button>':'')
         +'</div>';
     } else {
-      html+='<div class="hint" style="margin:10px 0">等 <b>'+esc(st.turnName||'')+'</b> 出牌。掉线超时有规则代打，不用干等。</div>';
+      html+='<div class="tbl-hint">等 <b>'+esc(st.turnName||'')+'</b> 出牌。掉线超时有规则代打，不用干等。</div>';
     }
   }
-  html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
+  html+=(inGame?'</div>':'')
+    +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
   host.innerHTML=html;
-  ddzBindShell();
+  ddzBindShell(); ddzFit();
 }
 function ddzBindShell(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-ddact]'),function(b){
@@ -3447,7 +3629,7 @@ function ddzBindShell(){
 }
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest) return;
-  var card=e.target.closest('.pcards [data-card]');
+  var card=e.target.closest('.pcards:not(.pcards-ro) [data-card]');
   if(!card) return;
   var c=parseInt(card.getAttribute('data-card'),10);
   var i=DDZ.sel.indexOf(c);
@@ -3502,7 +3684,7 @@ function renderDdz(){
   ddzFetch();
   ddzStartPoll();
 }
-/* ---------- mj 雀魂麻将（役种/点数在服务端走库，前端只管贴牌面和发行动） ---------- */
+/* ---------- mj 璃魂麻将（役种/点数在服务端走库，前端只管贴牌面和发行动） ---------- */
 var MJ={room:null,token:null,view:null,poll:null,key:'',sel:null};
 var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
   'Pin1','Pin2','Pin3','Pin4','Pin5','Pin6','Pin7','Pin8','Pin9',
@@ -3526,6 +3708,7 @@ function mjTile(t,cls,riichi){
     +'<img src="vendor/mahjong/'+mjFile(t)+'" alt=""></span>';
 }
 function mjMeldsHtml(list){
+  if(!list||!list.length) return '';  /* P5：没有副露就别画一个空容器 */
   return '<div class="mmelds">'+(list||[]).map(function(m){
     return '<span class="mmeld">'+m.tiles.map(function(t){ return mjTile(t,'sm'); }).join('')+'</span>';
   }).join('')+'</div>';
@@ -3601,39 +3784,44 @@ function mjRender(){
       +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
     host.innerHTML=html2; mjBind(); return;
   }
-  // ---- 对局中 ----
+  // ---- 对局中：一张牌桌，首焦=「轮到谁」，次焦=「我该点哪张」（P2/P13） ----
+  // turn 文本直接拼进 HTML，不再先查 DOM 再写：刷新 / 中途进房的首帧也能显示
   var you=st.you||{}, mySeat=you.seat;
+  var hasHand=(mySeat!=null&&you.hand);
+  var secs=hasHand?mjTimerSec(you.turnEndsAt):null;
+  var turnTxt='<b>'+esc(st.turnName||'')+'</b> 行动中'
+    +(secs!=null&&you.isTurn?(' · '+secs+'s'):'')
+    +(hasHand?'':'（观战位）');
   var html=roomTopHtml('mj',st)
-    +'<div class="g-turn" id="mTurn"></div>'
-    +'<div class="mcenter">'
-    +'<span class="tag">'+esc(st.handLabel)+'</span>'
-    +'<span class="ddz-hint-inline">表宝牌</span>'+(st.dora||[]).map(function(t){ return mjTile(t,'sm'); }).join('')
-    +'<span class="ddz-hint-inline">供托 '+st.kyoutaku+' · 余 '+st.wallLeft+' 张</span>'
-    +'</div>'
-    +'<div class="ddz-seatline">'+st.seats.map(mjSeatLine).join('')+'</div>';
-  // 其他三家：副露 + 牌河
+    +'<div class="tbl">'
+    +'<div class="tbl-top"><span class="tbl-round">'+esc(st.handLabel||'')+'</span>'
+    +'<div class="tbl-meta"><span>表宝牌</span>'+(st.dora||[]).map(function(t){ return mjTile(t,'sm'); }).join('')
+    +'<span>供托 '+st.kyoutaku+' · 余 '+st.wallLeft+' 张</span></div></div>'
+    +'<div class="tbl-turn">'+turnTxt+'</div>'
+    +'<div class="tbl-seats">'+st.seats.map(mjSeatLine).join('')+'</div>'
+    +'<div class="mj-opps">';
+  // 其他三家：并排三列；没牌可看时只留一条虚线，不画空框（P5）
   st.seats.forEach(function(s,i){
     if(i===mySeat) return;
-    html+='<div class="mseat"><b>'+esc(s.name)+'</b><span class="hint"> · '+s.nHand+' 张</span>'
+    var empty=!(s.melds&&s.melds.length)&&!(s.river&&s.river.length);
+    html+='<div class="mseat'+(empty?' is-empty':'')+'"><b>'+esc(s.name)+'</b><span class="hint"> · '+s.nHand+' 张</span>'
       +mjMeldsHtml(s.melds)
       +'<div class="mriver">'+s.river.map(function(t,j){ return mjTile(t,'river',s.riverRiichi.indexOf(j)>=0); }).join('')+'</div></div>';
   });
-  // 自己
-  var mTurnEl=$('mTurn');
-  function mjTurn(txt){ if(mTurnEl) mTurnEl.innerHTML=txt; }
-  if(mySeat!=null&&you.hand){
-    var secs=mjTimerSec(you.turnEndsAt);
-    mjTurn('<b>'+esc(st.turnName)+'</b> 行动中'+(secs!=null&&you.isTurn?(' · '+secs+'s'):''));
-    html+=mjMeldsHtml(st.seats[mySeat].melds);
-    html+='<div class="mriver">'+st.seats[mySeat].river.map(function(t,j){
-      return mjTile(t,'river',st.seats[mySeat].riverRiichi.indexOf(j)>=0);
-    }).join('')+'</div>';
-    html+='<div class="mhand">'+you.hand.map(function(t){
-      return mjTile(t,'hand'+(you.isTurn?'':' lock'),MJ.sel===t);
-    }).join('')
-    +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock'),MJ.sel===you.drawn):'')
-    +'</div>';
-    // 行动条
+  html+='</div>';
+  if(hasHand){
+    html+='<div class="mj-self">'
+      +mjMeldsHtml(st.seats[mySeat].melds)
+      +'<div class="mriver">'+st.seats[mySeat].river.map(function(t,j){
+        return mjTile(t,'river',st.seats[mySeat].riverRiichi.indexOf(j)>=0);
+      }).join('')+'</div>'
+      +'<div class="mhand">'+you.hand.map(function(t){
+        return mjTile(t,'hand'+(you.isTurn?'':' lock'),MJ.sel===t);
+      }).join('')
+      +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock'),MJ.sel===you.drawn):'')
+      +'</div>'
+      +'<div class="tbl-swipe">手牌可左右滑动 · 点一张再打</div>';
+    // 行动条：主操作排最前，说明独占一行（P2/P3）
     var bar='';
     var o=you.opts||{};
     if(st.phase==='call'&&st.myClaims){
@@ -3657,11 +3845,12 @@ function mjRender(){
     } else {
       bar+='<span class="hint">等 '+esc(st.turnName)+' 行动。掉线超时有自动摸切，不用干等。</span>';
     }
-    html+='<div class="mactbar">'+bar+'</div>';
+    html+='<div class="tbl-actions">'+bar+'</div></div>';
   } else {
-    mjTurn('<b>'+esc(st.turnName)+'</b> 行动中（观战位）');
+    html+='<div class="tbl-hint">观战位：看得到牌河，看不到任何人的手牌。</div>';
   }
-  html+='<div class="g-chat" id="mLog">'+(st.log||[]).map(function(l){ return '<div class="hint" style="display:block">'+esc(l)+'</div>'; }).join('')+'</div>';
+  html+='</div>'
+    +'<div class="g-chat" id="mLog">'+(st.log||[]).map(function(l){ return '<div class="hint" style="display:block">'+esc(l)+'</div>'; }).join('')+'</div>';
   html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
   host.innerHTML=html;
   mjBind();
@@ -3751,9 +3940,9 @@ function renderMj(){
   mjLoad(); mjStopPoll(); MJ.key=''; MJ.sel=null;
   var q=roomUrlCode('mj');
   if(!MJ.room){
-    p.innerHTML=roomLobbyHtml({title:'雀魂麻将',pfx:'mj',
+    p.innerHTML=roomLobbyHtml({title:'璃魂麻将',pfx:'mj',
       sub:'4 人半庄（东1–南4），25000 点起：立直、赤宝、里宝、供托、本场全都有。役种和点数由经过对局验证的开源引擎算，牌山只在服务端。掉线的座位自动摸切、鸣牌自动过，回来即接管。终局顺位 +10/+6/+3/+1，每天前 6 场记分。',
-      urlCode:q, lb:{rows:'mjRows',title:'麻将头名榜',sub:'生涯半庄头名'}});
+      urlCode:q, lb:{rows:'mjRows',title:'璃魂头名榜',sub:'生涯半庄头名'}});
     $('mjCreate').onclick=mjCreate; $('mjJoin').onclick=mjJoin;
     if(q) $('mjCode').value=q;
     if(presetName()) $('mjName').value=presetName();
@@ -3836,10 +4025,12 @@ function renderMyCard(){
   }
   roomPost('/api/pass/profile',{pass:PASS.id,sig:PASS.sig},function(err,d){
     if(err){ box.innerHTML='<div class="hint">档案加载失败，刷新再试</div>'; return; }
+    MY_COSMETICS=d.cosmetics||{};
     var total=d.total||38, have=d.owned||0;
     var pct=Math.max(0,Math.min(100,Math.round(have/total*100)));
     var ids=Object.keys(owned||{}).filter(function(k){ return STK[k]; });
-    var st=ids.length?STK[ids[0]]:null;
+    var avId=MY_COSMETICS.avatar;
+    var st=(avId&&STK[avId])?STK[avId]:(ids.length?STK[ids[0]]:null);
     var av=st?'<img src="'+esc(st.file)+'" alt="">':esc((d.name||'群').slice(0,1));
     var t=d.tiers||{};
     var chips=[['翻牌',t.chimp],['反应',t.rx],['五子棋',t.gomoku]].filter(function(q){ return q[1]; })
@@ -3876,12 +4067,17 @@ function renderProfile(){
   if(!PASS){ p.innerHTML='<div class="empty">通行证还没就绪，刷新一下再试。</div>'; return; }
   roomPost('/api/pass/profile',{pass:PASS.id,sig:PASS.sig},function(err,d){
     if(err){ p.innerHTML='<div class="err">'+esc(err)+'</div>'; return; }
+    MY_COSMETICS=d.cosmetics||{};
     var st=d.st||{};
     var luckTxt=(d.luck&&d.luck.n>=10)?('欧气指数 '+d.luck.index+'（'+d.luck.n+' 抽 '+d.luck.ssr+' SSR）'):'抽满 10 次解锁非欧鉴定';
     var unlocked=d.ach.filter(function(a){ return a.unlocked; }).length;
+    var avTxt=MY_COSMETICS.avatar
+      ? ('头像 No.'+MY_COSMETICS.avatar+'（去图鉴页点贴纸可换）')
+      : '头像还没选（图鉴页点已拥有的贴纸可设）';
     p.innerHTML='<div class="rc-label">个人战绩 / 通行证</div>'
       +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
       +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
+      +'<div class="tm-sub">'+esc(avTxt)+'</div>'
       +'<div class="rchips" style="margin:12px 0 16px">'
       +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
       +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'

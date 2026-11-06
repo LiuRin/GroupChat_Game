@@ -177,7 +177,7 @@
     "type": "echo",
     "w": "num"
    },
-   "len": 38
+   "len": 46
   }
  },
  {
@@ -390,6 +390,14 @@
  },
  {
   "m": "GET",
+  "p": "/api/pass/appearance",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/quiz/done",
   "status": 404,
   "body": {
@@ -518,6 +526,22 @@
  },
  {
   "m": "GET",
+  "p": "/api/spy/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/again",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/spy/describe",
   "status": 404,
   "body": {
@@ -551,6 +575,22 @@
  {
   "m": "GET",
   "p": "/api/draw/join",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/next",
   "status": 404,
   "body": {
    "error": "not found"

@@ -1,0 +1,462 @@
+# -*- coding: utf-8 -*-
+"""gq.games.spy -- 谁是卧底（I-04 批次 B 自 app.py 原样迁入，行为零变化）
+
+接入：模块底部 register() 自注册；create/join 等路由 fn(h, payload)，
+state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻辑，
+不走 ddz/mj 的 view+tick 通用形态）。
+"""
+import random, time, uuid
+from gq.auth import pass_id
+from gq.playlog import log_play
+from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.registry import register
+from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, find_player, game_rooms, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
+from gq.store import LOCK, load_state, load_words, save_state
+from urllib.parse import parse_qs, urlparse
+
+
+def spy_alive(room):
+    return [p for p in room["players"] if p["alive"]]
+
+
+
+def spy_active(room):
+    # players who are still in the round: alive AND not explicitly left
+    return [p for p in spy_alive(room) if not p.get("left")]
+
+
+
+def spy_check_over(room, data):
+    alive = spy_alive(room)
+    spies = [p for p in alive if p["role"] == "spy"]
+    civs = [p for p in alive if p["role"] == "civilian"]
+    if not spies:
+        room["winner"] = "civilian"
+    elif len(spies) >= len(civs):
+        room["winner"] = "spy"
+    if room["winner"]:
+        room["status"] = "over"
+        room["phase"] = None
+        room["log"].append("胜负分晓：{}获胜！".format("平民" if room["winner"] == "civilian" else "卧底"))
+        for p in room["players"]:
+            win = (p["role"] == "civilian") if room["winner"] == "civilian" else (p["role"] == "spy")
+            pts = 8 if room["winner"] == "civilian" else (12 if room["winner"] == "spy" else 0)
+            if not win:
+                pts = 2
+            granted = grant_daily(data, p.get("pass"), "sp", 5, pts)
+            if granted and p.get("token"):
+                room.setdefault("_gains", {})[p["token"]] = granted
+            if p.get("pass"):
+                rec = pass_record(data, p["pass"])
+                st_inc(rec, "sp_n")
+                if win:
+                    st_inc(rec, "sp_w")
+                log_play("spy", p["pass"], p["name"], "win" if win else "lose", pts)
+        if room["winner"] == "civilian":
+            spy_names = "、".join(p["name"] for p in room["players"] if p["role"] == "spy")
+            add_report(data, "群友合力揪出了卧底 {}".format(spy_names))
+        else:
+            alive_spies = "、".join(p["name"] for p in room["players"] if p["role"] == "spy" and p["alive"])
+            add_report(data, "卧底 {} 笑到了最后".format(alive_spies))
+        for p in room["players"]:
+            if p.get("pass"):
+                check_ach(data, p["pass"], pass_record(data, p["pass"]))
+
+
+
+def spy_advance(room, data):
+    # one funnel for "everyone described" / "everyone voted" transitions;
+    # players who left mid-match must not hold the round hostage
+    active = spy_active(room)
+    if room["phase"] == "describe" and active and all(p["token"] in room["desc"] for p in active):
+        room["revealed"] = True
+        room["phase"] = "vote"
+        room["votes"] = {}
+        room["missed"] = []
+        room["deadline"] = time.time() + SPY_VOTE_SECS
+    if room["phase"] == "vote" and active and all(p["token"] in room["votes"] for p in active):
+        tally = {}
+        for t in room["votes"].values():
+            if t != "abstain":
+                tally[t] = tally.get(t, 0) + 1
+        leaders = [t for t, c in tally.items() if c == max(tally.values())] if tally else []
+        if len(leaders) == 1:
+            out = find_player(room, leaders[0])
+            out["alive"] = False
+            room["log"].append("第 {} 轮：{} 被放逐——{}".format(
+                room["round"], out["name"], "是卧底！" if out["role"] == "spy" else "其实不是卧底"))
+        else:
+            room["log"].append("第 {} 轮：平票，无人放逐".format(room["round"]))
+        spy_check_over(room, data)
+        if room["status"] != "over":
+            room["round"] += 1
+            room["phase"] = "describe"
+            room["desc"] = {}
+            room["revealed"] = False
+            room["votes"] = {}
+            room["missed"] = []
+            room["deadline"] = time.time() + SPY_DESC_SECS
+
+
+
+def spy_tick(room, data):
+    # lazy enforcement on every state poll: dissolve shrunken rooms, force-open
+    # stalled phases. returns True when the room changed (caller must save)
+    if room["status"] != "playing":
+        return False
+    if len(spy_active(room)) < 3:
+        room["status"] = "over"
+        room["phase"] = None
+        room["winner"] = None
+        room["deadline"] = 0
+        room["log"].append("在场人数不足 3 人，本局解散（不计积分）")
+        return True
+    dl = room.get("deadline") or 0
+    if not dl or time.time() < dl:
+        return False
+    if room["phase"] == "describe":
+        missing = [p for p in spy_active(room) if p["token"] not in room.get("desc", {})]
+        room["missed"] = [p["token"] for p in missing]
+        room["revealed"] = True
+        room["phase"] = "vote"
+        room["votes"] = {}
+        room["log"].append("第 {} 轮超时{}，直接进投票".format(
+            room["round"], "（未提交：{}）".format("、".join(p["name"] for p in missing)) if missing else ""))
+        room["deadline"] = time.time() + SPY_VOTE_SECS
+        return True
+    if room["phase"] == "vote":
+        for p in spy_active(room):
+            room["votes"].setdefault(p["token"], "abstain")
+        room["log"].append("第 {} 轮投票超时，未投的按弃权".format(room["round"]))
+        spy_advance(room, data)  # completes the tally; next round re-arms the deadline
+        return True
+    return False
+
+
+
+def spy_view(r, code, token):
+    pres = PRESENCE.setdefault(code, {})
+    if token:
+        beat(pres, code, token)
+    prune_members(pres)
+    members = pres.get("members", {})
+    over = r["status"] == "over"
+    me = find_player(r, token) if token else None
+    st = {"code": r["code"], "status": r["status"], "round": r["round"], "phase": r["phase"],
+          "log": r["log"][-12:], "winner": r.get("winner"), "spyCount": r.get("spyCount"),
+          "host": token == r["host"],
+          "deadline": int(r["deadline"] * 1000) if (r.get("phase") == "describe" and r.get("deadline")) else 0,
+          "players": [], "desc": [], "serverNow": int(time.time() * 1000)}
+    for i, p in enumerate(r["players"]):
+        row = {"num": i, "name": p["name"], "alive": p["alive"], "here": p["token"] in members,
+               "left": bool(p.get("left")),
+               "submitted": (p["token"] in r.get("desc", {})) if r.get("phase") == "describe" else None,
+               "voted": (p["token"] in r.get("votes", {})) if r.get("phase") == "vote" else None,
+               "missed": (p["token"] in r.get("missed", [])) if r.get("phase") == "vote" else None,
+               "role": p["role"] if over else None, "word": p["word"] if over else None}
+        if p["token"] == token:
+            row["mine"] = True
+            # blind mode: nobody is told whether they are the spy -- the odd word
+            # is visible but there is no way to tell which side you are on
+            st["you"] = {"num": i, "name": p["name"], "alive": p["alive"], "word": p["word"],
+                         "role": (p["role"] if over else None)}
+        st["players"].append(row)
+    if r.get("revealed") or over:
+        st["desc"] = [{"name": p["name"], "text": r.get("desc", {}).get(p["token"], ""),
+                       "alive": p["alive"], "mine": p["token"] == token}
+                      for p in r["players"] if p["token"] in r.get("desc", {})]
+    if over:
+        st["myGain"] = (r.get("_gains") or {}).get(token, 0)
+    return st
+
+
+
+# ---------- spy 专属计时（共享房基建已上移 gq.rooms，I-04 批次 A） ----------
+SPY_DESC_SECS = 90   # describe-phase countdown; expiry force-opens the round
+
+SPY_VOTE_SECS = 60   # same for voting; non-voters count as abstain
+
+
+def spy_create(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    name = str(payload.get("name", "")).strip()[:MAX_NAME]
+    if not name:
+        h._json({"error": "先起个名字"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        rooms = game_rooms(data, "spy")
+        clean_game_rooms(rooms, "spy")
+        code = alloc_code(data)
+        if not code:
+            h._json({"error": "房间号抽不出来了，再试一次"}, 400)
+            return
+        token = uuid.uuid4().hex
+        pid0 = pass_id(payload)
+        if pid0:
+            pass_record(data, pid0)["name"] = name
+        rooms[code] = {"code": code, "created": time.time(), "activity": time.time(),
+                       "host": token, "round": 0, "status": "lobby", "phase": None,
+                       "players": [{"token": token, "name": name, "pass": pass_id(payload),
+                                    "alive": True, "role": None, "word": None}],
+                       "desc": {}, "revealed": False, "votes": {},
+                       "log": [], "winner": None, "spyCount": 0}
+        save_state(data)
+    h._json({"room": code, "token": token, "state": spy_view(rooms[code], code, token)})
+    return
+
+
+def spy_join(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    name = str(payload.get("name", "")).strip()[:MAX_NAME]
+    code = str(payload.get("room", "")).strip()
+    tok = str(payload.get("token", ""))
+    if not name:
+        h._json({"error": "先起个名字"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "spy", code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        me = find_player(room, tok) if tok else None
+        if me:
+            now = time.time()
+            if not is_gone(me, now):
+                if resume_player(me, room, now):
+                    room["activity"] = now
+                    save_state(data)
+                h._json({"room": code, "token": tok, "state": spy_view(room, code, tok)})
+                return
+            if room["status"] == "lobby":
+                room["players"] = [p for p in room["players"] if p is not me]
+                save_state(data)
+            else:
+                h._json({"spectator": True, "room": code, "state": spy_view(room, code, None)})
+                return
+        if room["status"] != "lobby" or len(room["players"]) >= 8:
+            h._json({"spectator": True, "room": code, "state": spy_view(room, code, None)})
+            return
+        token = uuid.uuid4().hex
+        pid0 = pass_id(payload)
+        if pid0:
+            pass_record(data, pid0)["name"] = name
+        room["players"].append({"token": token, "name": name, "pass": pid0,
+                                "alive": True, "role": None, "word": None})
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"room": code, "token": token, "state": spy_view(room, code, token)})
+    return
+
+
+def spy_describe(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "spy", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在局里"}, 404)
+            return
+        if is_gone(me):
+            h._json({"error": "你已经离开这局了"}, 403)
+            return
+        if room["status"] != "playing" or room["phase"] != "describe":
+            h._json({"error": "现在不是描述环节"}, 400)
+            return
+        if not me["alive"]:
+            h._json({"error": "你出局了，看戏就好"}, 403)
+            return
+        text = str(payload.get("text", "")).strip()[:40]
+        if not text:
+            h._json({"error": "描述不能为空"}, 400)
+            return
+        # 每一轮必须新说辞：不许复述本轮已交的、也不许复述之前任何一轮的
+        norm = "".join(text.split()).lower()
+        for old in room.setdefault("allDesc", []):
+            if norm == old or (len(norm) >= 4 and (norm in old or old in norm)):
+                h._json({"error": "这说辞有人说过（换皮也算），来点新的"}, 400)
+                return
+        room["allDesc"].append(norm)
+        room["desc"][token] = text
+        spy_advance(room, data)
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": spy_view(room, code, token)})
+    return
+
+
+def spy_vote(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "spy", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在局里"}, 404)
+            return
+        if is_gone(me):
+            h._json({"error": "你已经离开这局了"}, 403)
+            return
+        if room["status"] != "playing" or room["phase"] != "vote":
+            h._json({"error": "现在不是投票环节"}, 400)
+            return
+        if not me["alive"]:
+            h._json({"error": "你出局了，看戏就好"}, 403)
+            return
+        target = payload.get("target")
+        alive = spy_alive(room)
+        alive_nums = [i for i, p in enumerate(room["players"]) if p["alive"]]
+        me_num = room["players"].index(me)
+        if target == me_num:
+            h._json({"error": "不能投自己"}, 400)
+            return
+        if target != "abstain" and (not isinstance(target, int) or isinstance(target, bool) or target not in alive_nums):
+            h._json({"error": "投给在场的人"}, 400)
+            return
+        target_tok = "abstain" if target == "abstain" else room["players"][target]["token"]
+        room["votes"][token] = target_tok
+        spy_advance(room, data)
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": spy_view(room, code, token)})
+    return
+
+
+def spy_skip(h, payload):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    target = payload.get("target")
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "spy", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在局里"}, 404)
+            return
+        if is_gone(me):
+            h._json({"error": "你已经离开这局了"}, 403)
+            return
+        if token != room["host"]:
+            h._json({"error": "只有房主能跳过"}, 403)
+            return
+        if (not isinstance(target, int) or isinstance(target, bool)
+                or target < 0 or target >= len(room["players"])
+                or not room["players"][target]["alive"]):
+            h._json({"error": "跳过在场的人"}, 400)
+            return
+        tp_tok = room["players"][target]["token"]
+        if room["phase"] == "describe":
+            room["desc"][tp_tok] = room["desc"].get(tp_tok, "")
+        elif room["phase"] == "vote":
+            room["votes"][tp_tok] = "abstain"
+        spy_advance(room, data)
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": spy_view(room, code, token)})
+    return
+
+
+def spy_state(h):
+    """(I-04 批次 B 自 app.py 原样迁入)"""
+    qs = parse_qs(urlparse(h.path).query)
+    code, token = qs.get("room", [""])[0], qs.get("token", [""])[0]
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "spy", code)
+        if room is None:
+            PRESENCE.pop(code, None)
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        me = find_player(room, token) if token else None
+        now = time.time()
+        settled = settle_shared_room(data, "spy", room, code, now)
+        if spy_tick(room, data):
+            settled = True  # 倒计时强制推进 / 人数不足散局
+        if settled or (me and resume_player(me, room, now)):
+            save_state(data)
+        h._json({"state": spy_view(room, code, token)})
+    return
+
+
+def spy_start_again(h, payload):
+    """start/again 共用：发牌/重发（I-04 批次 B 自 app.py 原样迁入）"""
+    path = h.path.split("?")[0]
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "spy", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        if is_gone(me):
+            h._json({"error": "你已经离开这局了"}, 403)
+            return
+        if token != room["host"]:
+            h._json({"error": "等房主发牌"}, 403)
+            return
+        # a fresh deal drops players who left the previous match
+        room["players"] = [p for p in room["players"] if not is_gone(p)]
+        if not room["players"]:
+            h._json({"error": "房间里没人了"}, 400)
+            return
+        if room["host"] not in [p["token"] for p in room["players"]]:
+            room["host"] = room["players"][0]["token"]
+        # start = deal from the lobby; again = re-deal only after a finished
+        # game -- without this guard a stale tab re-deals mid-game
+        if path == "/api/spy/start" and room["status"] != "lobby":
+            h._json({"error": "这局已经开了"}, 400)
+            return
+        if path == "/api/spy/again" and room["status"] != "over":
+            h._json({"error": "这局还没结束"}, 400)
+            return
+        n = len(room["players"])
+        if n < 3:
+            h._json({"error": "人不够，至少 3 人"}, 400)
+            return
+        pairs = [w for w in load_words("spy") if isinstance(w, list) and len(w) == 2 and all(isinstance(x, str) and x.strip() for x in w)]
+        if not pairs:
+            h._json({"error": "词库空了，往 data/spy_words.json 加几对词"}, 400)
+            return
+        pair = random.choice(pairs)
+        spy_n = 1 if n < 6 else 2
+        spy_idx = random.sample(range(n), spy_n)
+        for i, p in enumerate(room["players"]):
+            p["role"] = "spy" if i in spy_idx else "civilian"
+            p["word"] = pair[1] if i in spy_idx else pair[0]
+            p["alive"] = True
+        room["spyCount"] = spy_n
+        room["status"] = "playing"
+        room["round"] = 1
+        room["phase"] = "describe"
+        room["desc"] = {}
+        room["allDesc"] = []
+        room["missed"] = []
+        room["deadline"] = time.time() + SPY_DESC_SECS
+        room["revealed"] = False
+        room["votes"] = {}
+        room["winner"] = None
+        room["log"] = ["第 1 轮描述开始，每人一句（{} 个卧底在这局里）".format(spy_n)]
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": spy_view(room, code, token)})
+    return
+
+
+_routes = {"create": spy_create, "join": spy_join, "describe": spy_describe, "vote": spy_vote, "skip": spy_skip, "start": spy_start_again, "again": spy_start_again}
+
+
+# ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------
+SPY_TIERS = ((10, "卧底之王"), (6, "影子老手"), (3, "面具客"), (1, "见习卧底"), (0, "吃瓜群众"))
+
+def spy_tier(wins):
+    for th, name in SPY_TIERS:
+        if wins >= th:
+            return name
+    return "吃瓜群众"
+
+register("spy", tier_fn=spy_tier, routes=_routes, state_fn=spy_state, room_game=True)
