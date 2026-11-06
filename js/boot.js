@@ -245,6 +245,17 @@ function renderFeed(){
 
 /* ---------- quiz ---------- */
 function quizHome(){
+  // I-20：已测且登录 → 直接恢复上次结果卡（首测固化），隐藏「开始」只留重测入口
+  if(S.PASS&&S.PASS.authed){
+    roomPost('/api/pass/profile',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
+      if(!err&&d&&d.quizCardId&&byId(d.quizCardId)){ quizRestored(byId(d.quizCardId)); return; }
+      quizHomeStart();
+    });
+    return;
+  }
+  quizHomeStart();
+}
+function quizHomeStart(){
   $('quizMain').innerHTML='<div class="section-title">'+S.QS.length+' 道题，凭本能选</div>'
     +'<p class="section-sub">全是群里真发生过的事。凭第一反应选，测完出一张「群友特征卡」——只描述特征，不点真名；想跨设备带着战绩就登录，不登录也能测。</p>'
     +'<div class="rules"><span>不登录也能测</span><span>不点真名</span><span>结果存在通行证</span><span>可以重测</span></div>'
@@ -253,6 +264,18 @@ function quizHome(){
     S.idx=0; S.results={}; S.quizAnswers=[]; S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
     S.lastByLane={main:null}; renderQuestion();
   };
+}
+function quizRestored(a){
+  $('quizMain').innerHTML='<div class="rc-label" style="margin-bottom:16px">你的群友特征卡（上次测的，跨设备跟通行证走）</div>'
+    +renderCard(a,'main')
+    +'<div class="result-actions"><button class="btn" id="quizRedo">重新测一次 · 新一周的奖励还能领</button>'
+    +'<button class="btn" id="triviaGo">彩蛋：群史认证 · '+S.TRIVIA.length+' 题 →</button></div>'
+    +'<div id="triviaMount"></div>';
+  $('quizRedo').onclick=function(){
+    S.idx=0; S.results={}; S.quizAnswers=[]; S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
+    S.lastByLane={main:null}; renderQuestion();
+  };
+  $('triviaGo').onclick=renderTrivia;
 }
 function renderQuestion(){
   var q=S.QS[S.idx], enteringHook=q.lane==='hook'&&(S.idx===0||S.QS[S.idx-1].lane!=='hook');
@@ -781,7 +804,7 @@ function renderGomoku(){
     p.innerHTML='<div class="section-title">线上五子棋</div>'
       +'<p class="section-sub">建个房，把房间号甩进群里；对方输号进来就能下。15 路棋盘，五连胜，再来一局自动换先。人在房间满员时进来就是观战位。</p>'
       +'<div class="g-lobby">'
-      +'<input id="gName" maxlength="12" placeholder="先起个名（12 字内）">'
+      +'<input id="gName" maxlength="16" placeholder="先起个名（16 字内）">'
       +'<div class="g-form-row"><button class="btn primary" id="gCreate">开新房 →</button></div>'
       +'<div class="g-form-row"><input id="gCode" class="g-code-in" maxlength="4" inputmode="numeric" placeholder="房间号">'
       +'<button class="btn" id="gJoin">进房 →</button></div>'
@@ -1975,7 +1998,7 @@ function dulRender(){
   } else if(st.status==='armed'){
     var cls=DUL.clicked?'is-done':(DUL.green?'is-go':'is-wait');
     var big=DUL.clicked?'已出手':(DUL.green?'抢！':'···');
-    var tip=DUL.clicked?'等其他人交卷':(DUL.green?'就是现在':'屏住呼吸，变绿再点');
+    var tip=DUL.clicked?'等其他人交卷（3 秒内没动静就自动结算）':(DUL.green?'就是现在':'屏住呼吸，变绿再点');
     html+='<div class="duel-panel '+cls+'" id="dulPanel"><div class="r-kicker">round '+st.round+'</div><div class="r-big">'+big+'</div><div class="r-tip">'+tip+'</div></div>';
   } else if(st.status==='results'){
     var rows=(st.results||[]).map(function(r){
@@ -2539,7 +2562,7 @@ function rStart(){
 }
 function renderRForm(){
   var avg=rAvg(), best=R.times.length?Math.min.apply(null,R.times):0;
-  $('rForm').innerHTML='<div class="r-form"><input id="rName" maxlength="12" placeholder="给这次成绩起个名（最多 12 字）">'
+  $('rForm').innerHTML='<div class="r-form"><input id="rName" maxlength="16" placeholder="给这次成绩起个名（最多 16 字）">'
     +'<button class="btn primary" id="rSubmitAvg">平均 '+avg+' ms 上平均榜 →</button>'
     +'<button class="btn" id="rSubmitBest">最快单次 '+best+' ms 上单次榜 →</button>'
     +'<button class="btn" id="rAgain">重测</button></div>'
@@ -2753,7 +2776,7 @@ function openPassModal(){
       +'<div class="pm-form">'
       +'<input id="pmId" maxlength="16" placeholder="ID（英文/数字/下划线，3-16 位）" autocomplete="username">'
       +'<input id="pmPw" type="password" maxlength="64" placeholder="密码（至少 6 位）" autocomplete="current-password">'
-      +'<input id="pmName" maxlength="12" placeholder="用户名（群里怎么称呼你）" autocomplete="nickname" hidden>'
+      +'<input id="pmName" maxlength="16" placeholder="用户名（群里怎么称呼你，16 字内）" autocomplete="nickname" hidden>'
       +'<div class="pm-row"><button class="btn primary" id="pmGo">登录</button>'
       +'<button class="btn" id="pmToggle">没有账号？注册 →</button>'
       +'<button class="btn ghost" id="pmProfile">先看看我的战绩</button></div>'
