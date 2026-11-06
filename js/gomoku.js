@@ -5,7 +5,7 @@
  * 依赖：core.js（$/esc/toastPts）、store.js（S）、room.js（avImg/loadLeaderboard）、http.js（apiPost/getKinv） */
 import { $, esc, toastPts } from './core.js';
 import { S } from './store.js';
-import { avImg, loadLeaderboard } from './room.js';
+import { avImg, loadLeaderboard, seatPubAttr, seatNameHtml } from './room.js';
 import { apiPost, getKinv } from './http.js';
 
 var BOOT_REFRESH=null;  // 结算后刷新顶栏积分/图鉴用，boot.js 注入 passBoot
@@ -47,6 +47,9 @@ function gAction(act,el){
   else if(act==='exit') gExit();
   else if(act==='step') gStep();
   else if(act==='take') gTake(el);
+  else if(act==='swapdo') gSwap('swap');    // I-29：白方吃掉黑方第 1 手改执黑
+  else if(act==='swapkeep') gSwap('keep');  // I-29：白方明确不换（直接落子也是默示不换）
+  else if(act==='resign') gResign();        // I-31④：投降 = rated 判负，与退座严格两回事
 }
 function gCopyInvite(){
   var st=G.view; if(!st) return;
@@ -164,6 +167,25 @@ function gStep(){
     gStatus('退到观战了，想玩随时接回去');
   });
 }
+function gSwap(act){
+  gPost('/api/gomoku/swap',{room:G.room,token:G.token,act:act},function(err,d){
+    if(err){ gStatus(err,true); return; }
+    if(d.color){ G.color=d.color; gSaveSession(); }
+    G.key=''; G.chromeKey='';
+    gApply(d.state);
+    gStatus(act==='swap' ? '已换边：你执黑，黑方那颗子归你，该你落子' : '不换了，继续执白');
+  });
+}
+function gResign(){
+  if(!window.confirm('确定投降？这局按失败结算，对手获胜。')) return;
+  gPost('/api/gomoku/resign',{room:G.room,token:G.token},function(err,d){
+    if(err){ gStatus(err,true); return; }
+    G.key=''; G.chromeKey='';
+    gApply(d.state);
+    if(d.ptsGain) toastPts(d.ptsGain,'五子棋');
+    gStatus('已投降，这局记一负'+(d.ptsGain?(' · 安慰 +'+d.ptsGain+' 分'):''));
+  });
+}
 function gToggleStickers(){
   var pick=$('gStickerPick'), btn=$('gStickerBtn');
   if(!pick) return;
@@ -227,18 +249,43 @@ function gRenderTop(){
     :'';
   el.innerHTML='<div class="g-roomline"><span class="tag">ROOM</span><b class="g-code mono">'+esc(st.code)+'</b>'
     +'<button class="btn small ghost" data-g="copy">复制邀请</button></div>'
-    +'<div class="g-players"><span class="g-p'+(st.turn==='black'&&!over?' act':'')+'">● '+avImg(st.blackAv,st.blackName)+esc(st.blackName||'虚位以待')+'</span>'
+    +'<div class="g-players">'
+    /* I-31②③（B 路契约）：座位 chip 挂 data-pub（seatPubAttr，pid 真值才有）、
+       名字走 seatNameHtml（戴铭牌 = .np 金名）；匿名 = 死文本。 */
+    +'<span class="g-p'+(st.turn==='black'&&!over?' act':'')+'"'
+      +seatPubAttr({pid:st.blackPid,np:st.blackNp})+'>● '+avImg(st.blackAv,st.blackName)
+      +seatNameHtml({pid:st.blackPid,np:st.blackNp,name:st.blackName||'虚位以待'})+'</span>'
     +'<span class="g-vs">VS</span>'
-    +'<span class="g-p'+(st.turn==='white'&&!over?' act':'')+'">○ '+avImg(st.whiteAv,st.whiteName)+esc(st.whiteName||'虚位以待')+'</span></div>'
+    +'<span class="g-p'+(st.turn==='white'&&!over?' act':'')+'"'
+      +seatPubAttr({pid:st.whitePid,np:st.whiteNp})+'>○ '+avImg(st.whiteAv,st.whiteName)
+      +seatNameHtml({pid:st.whitePid,np:st.whiteNp,name:st.whiteName||'虚位以待'})+'</span></div>'
     +'<div class="g-turn'+cls+'">'+esc(txt)+'</div>'+specline+pres;
 }
 function gRenderActions(){
   var st=G.view, el=$('gActions'); if(!st||!el) return;
   var h='';
+  // I-29 换边窗：白方二选一；不点按钮直接落子也行（服务端视作默示不换）
+  if(st.status==='playing'&&st.swapOffer&&G.color==='white'){
+    h+='<div style="margin-bottom:10px"><div class="hint" style="display:block">黑方刚下第 1 手。觉得这手占便宜就吃掉它改执黑，觉得一般就继续执白。</div>'
+      +'<div style="display:flex;gap:10px;margin:8px 0;flex-wrap:wrap">'
+      +'<button class="btn primary" data-g="swapdo">换边 · 改执黑 →</button>'
+      +'<button class="btn" data-g="swapkeep">不换 · 继续执白</button></div>'
+      +'<div class="hint" style="display:block;font-size:12px">直接在棋盘落子也视为「不换」。</div></div>';
+  } else if(st.status==='playing'&&st.swapOffer){
+    h+='<div class="hint" style="display:block;margin-bottom:10px">'+(G.color==='black'
+      ?'白方正在决定要不要换边（TA 可以吃掉你这手改执黑）。'
+      :'白方正在决定要不要换边。')+'</div>';
+  }
   if(st.status==='over'&&G.token) h+='<button class="btn primary" data-g="rematch">再来一局 · 换先 →</button>';
   if(!G.color&&st.takeable){
     if(st.takeable.black) h+='<button class="btn primary" data-g="take" data-seat="black">接盘执黑 →</button>';
     if(st.takeable.white) h+='<button class="btn primary" data-g="take" data-seat="white">接盘执白 →</button>';
+  }
+  // I-31④ 投降：对局中才显示；对面跑了我先不显示（服务端同样校验，误点也过不去）
+  if(st.status==='playing'&&G.color){
+    var opp=G.color==='black'?'white':'black';
+    var oppLeft=opp==='black'?st.blackLeft:st.whiteLeft;
+    if(!oppLeft) h+='<button class="btn ghost small" data-g="resign">投降</button>';
   }
   if(G.color) h+='<button class="btn ghost small" data-g="step">退到观战</button>';
   h+='<button class="btn ghost small" data-g="exit">退出房间</button>';
@@ -250,6 +297,7 @@ function gApply(st){
   var boardKey=JSON.stringify([st.board,st.last,st.winline]);
   var specs=st.specs||[];
   var chromeKey=JSON.stringify([st.status,st.turn,st.whiteIn,st.blackName,st.whiteName,st.winner,
+    !!st.swapOffer,!!st.swapped,   // I-29：换边窗开/关、是否已换边都要驱动重绘
     st.blackLeft>0,st.whiteLeft>0,
     st.blackSeen==null?-1:Math.floor(st.blackSeen/5),
     st.whiteSeen==null?-1:Math.floor(st.whiteSeen/5),
