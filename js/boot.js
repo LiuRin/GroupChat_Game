@@ -240,7 +240,7 @@ function renderFeed(){
 
 /* ---------- quiz ---------- */
 function quizHome(){
-  $('quizMain').innerHTML='<div class="section-title">十四道题，凭本能选</div>'
+  $('quizMain').innerHTML='<div class="section-title">'+S.QS.length+' 道题，凭本能选</div>'
     +'<p class="section-sub">全是群里真发生过的事。凭第一反应选，测完出一张「群友特征卡」——只描述特征，不点真名；想跨设备带着战绩就登录，不登录也能测。</p>'
     +'<div class="rules"><span>不登录也能测</span><span>不点真名</span><span>结果存在通行证</span><span>可以重测</span></div>'
     +'<button class="btn primary big" id="quizStart">开始 →</button>';
@@ -302,7 +302,7 @@ function renderResult(){
     +renderCard(a,'main')
     +'<div class="result-actions"><button class="btn primary" id="again">好像不太像我 · 重测</button>'
     +'<button class="btn" id="copyResult">复制结果文案</button>'
-    +'<button class="btn" id="triviaGo">彩蛋：群史认证 · 八题 →</button></div>'
+    +'<button class="btn" id="triviaGo">彩蛋：群史认证 · '+S.TRIVIA.length+' 题 →</button></div>'
     +'<div id="triviaMount"></div>'
     +'<div class="q-foot">卡只描述特征，不点真名。「收起」只作用于这一张，不需要说明理由。</div>';
   $('again').onclick=quizHome;
@@ -342,7 +342,7 @@ var trScore=0, trDone=false;
 function renderTrivia(){
   var mount=$('triviaMount');
   if(!S.TRIVIA.length){ mount.innerHTML='<div class="hint">群史题加载失败，刷新试试。</div>'; return; }
-  var html='<div class="panel" style="margin-top:16px"><div class="section-title">群史认证 · 八题</div>'
+  var html='<div class="panel" style="margin-top:16px"><div class="section-title">群史认证 · '+S.TRIVIA.length+' 题</div>'
     +'<p class="section-sub">都有正确答案，出处是群里真发生过的场面。答完亮出处，答错也当听个乐。</p>';
   S.TRIVIA.forEach(function(t,ti){
     html+='<div class="tr-block" data-t="'+ti+'"><div class="q-text" style="font-size:15px">'+pad(ti+1,2)+'. '+esc(t.q)+'</div>';
@@ -384,10 +384,11 @@ function renderTrivia(){
   $('trBack').onclick=function(){ mount.innerHTML=''; };
 }
 function trTitle(n){
-  if(n<=0) return '刚进群的样子';
-  if(n<=2) return '潜水员，登记在册';
-  if(n<=4) return '老群友，实锤';
-  if(n<=6) return '群史课代表';
+  var r = S.TRIVIA.length ? n / S.TRIVIA.length : 0;
+  if(r <= 0) return '刚进群的样子';
+  if(r < 0.4) return '潜水员，登记在册';
+  if(r < 0.7) return '老群友，实锤';
+  if(r < 0.9) return '群史课代表';
   return '考古学家本人';
 }
 
