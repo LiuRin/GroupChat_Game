@@ -1,7 +1,7 @@
 /* mj.js — 璃魂麻将前端（前端拆分步 5 第一个拆出的游戏）
  * 从 boot.js 逐字迁出（2026-11-06）：会话/轮询/渲染/绑定/开房进房。
  * 依赖：core.js（$/esc）、store.js（S）、room.js（房壳全套） */
-import { $, esc } from './core.js';
+import { $, esc, toastPts } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
@@ -151,6 +151,10 @@ function mjStartPoll(){
 }
 function mjApply(st){
   MJ.view=st;
+  // 顺位积分（服务端算好随 over 下发）：进入 over 弹一次，非 over 复位
+  if(st.phase==='over'){
+    if(st.myGain!=null&&st.myGain!==0&&!MJ.gainToasted){ MJ.gainToasted=true; toastPts(st.myGain,'璃魂麻将'); }
+  } else if(MJ.gainToasted){ MJ.gainToasted=false; }
   MJ.skew=st.serverNow-Date.now();  // I-15b：本地时钟对齐，供 1s tick 实时算剩余秒数
   if(MJ_TOUCH) return;  // I-13：手势进行中只更新数据不重建 DOM，touchend 后下一拍跟上
   // 自己的手牌变了就清空选中（被代打/自动变化时防误打）
@@ -440,7 +444,8 @@ function renderMj(){
     });
     return;
   }
-  p.innerHTML='<div id="mjGame"></div><div class="composer-status" id="mjStatus"></div>';
+  // 报错条放牌桌前面（同 ddzStatus：拼在后面时手机上看不见）
+  p.innerHTML='<div class="composer-status" id="mjStatus"></div><div id="mjGame"></div>';
   mjFetch();
   mjStartPoll();
   mjStartTick();

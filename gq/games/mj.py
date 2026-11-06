@@ -165,7 +165,10 @@ def mj_eval(room, seat, win_tile, is_tsumo, is_rinshan=False, is_chankan=False,
             is_houtei=False, is_haitei=False):
     """完整点数判定；役无/未和/型崩 -> None。"""
     token = room["players"][seat]["token"]
-    tiles = (room["hands"].get(token) or []) + [win_tile]
+    # vendored 库契约 = 整手牌含副露（divider 分解/ meld 校验都按整手算）：
+    # 只传闭牌+和牌张会让 meld_tile_not_in_hand 判不出任何役 → 吃碰杠一次就整局废人
+    meld_tiles = [t for m in (room["melds"].get(token) or []) for t in m["tiles"]]
+    tiles = (room["hands"].get(token) or []) + meld_tiles + [win_tile]
     riichi = room["riichi"].get(token, False)
     config = HandConfig(
         is_tsumo=is_tsumo, is_riichi=riichi,
@@ -257,10 +260,10 @@ def mj_claims_for(room, tile, from_seat, now=None):
         kinds = []
         if mj_eval(room, i, tile, False, is_houtei=not room["wall"]):
             kinds.append("ron")
-        if cnt >= 3:
-            kinds.append("kan")
-        if cnt >= 2:
-            kinds.append("pon")
+        if cnt >= 3 and not room["riichi"].get(p["token"]):
+            kinds.append("kan")   # 立直后暗杠以外的杠全禁：明杠破门清 → OPEN_HAND_RIICHI 永远和不了
+        if cnt >= 2 and not room["riichi"].get(p["token"]):
+            kinds.append("pon")   # 立直后吃碰杠全禁，别给死按钮
         if (i == (from_seat + 1) % 4 and d34 < 27
                 and not room["riichi"].get(p["token"])):
             for a in (d34 - 2, d34 - 1, d34):
@@ -312,6 +315,7 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
     if room["riichi"].get(me["token"]) and not is_drawn:
         return "立直后只能摸切"
     seat = room["players"].index(me)
+    room["ippatsu"][me["token"]] = False   # 打牌即出一发窗口；立直宣言在下面会重新点亮
     if riichi:
         if room["riichi"].get(me["token"]):
             return "你已经立直了"
@@ -348,7 +352,9 @@ def mj_advance(room, data, now):
     if not room["wall"]:
         return mj_ryuukyoku(room, data, now)
     room["turn"] = (room["turn"] + 1) % len(room["players"])
-    room["ippatsu"][room["players"][room["turn"]]["token"]] = False   # 过了一巡，一发关窗
+    # 一发窗口 = 「立直宣言后到自己的下一次打牌前、中途无人鸣牌」——
+    # 关窗点在打牌（mj_discard）与鸣牌（mj_do_call），不在摸牌：
+    # 原来在这里清「即将行动者」的旗，立直者自家摸牌自摸反而判不出一发。
     room["drawn"] = room["wall"].pop()
     room["rinshan"] = False
     room["phase"] = "discard"
@@ -423,15 +429,21 @@ def mj_do_call(room, data, me, kind, tiles, now):
     kinds = pending["offers"].get(seat) or []
     if kind not in kinds:
         return "你不能这样鸣"
-    if kind in ("chi", "pon") and room["riichi"].get(me["token"]):
-        return "立直后不能再吃碰"
+    if any("ron" in (o or []) for i, o in pending["offers"].items() if i != seat):
+        return "这张牌有人荣和，鸣不了"   # 荣和 > 杠碰吃（模块头注释承诺的优先级）
+    if kind in ("chi", "pon", "kan") and room["riichi"].get(me["token"]):
+        return "立直后不能再吃碰杠"
     tile = pending["tile"]
     from_seat = pending["from"]
     hand = room["hands"].get(me["token"]) or []
     d34 = t34(tile)
     if kind == "chi":
         tys = sorted(t34(t) for t in tiles)
-        if len(tys) != 2 or tys[1] - tys[0] != 1 or tys[0] // 9 != tys[1] // 9 or tys[0] // 9 != d34 // 9:
+        # 整体校验:两张手里牌 + 鸣牌要拼成同花色 3 连（顺子）。
+        # 旧判定只查「手里两张相邻」：既放过 5m+5m6m 这种非法顺子，又误拒 4m+6m 鸣 5m 的合法拆分
+        trip = sorted(tys + [d34])
+        if (len(tys) != 2 or trip[1] != trip[0] + 1 or trip[2] != trip[1] + 1
+                or trip[2] // 9 != trip[0] // 9 or trip[0] // 9 >= 3):
             return "吃的两张要能和这张连成同花色顺子"
         taken = _take_from_hand(hand, tys)
         if len(taken) != 2:
@@ -456,6 +468,9 @@ def mj_do_call(room, data, me, kind, tiles, now):
         hand.remove(t)
     room["melds"][me["token"]].append(meld)
     room["pending"] = None
+    if room["firstAround"] < 4:
+        for k in room["daburu"]:
+            room["daburu"][k] = False   # 第一巡内有人鸣牌，双立直不成立（标准规则）
     room["firstAround"] = 99            # 有人鸣牌：第一巡相关（一发/四风连打）全关
     for k in room["ippatsu"]:
         room["ippatsu"][k] = False
@@ -505,7 +520,7 @@ def mj_kakan(room, data, me, tile, now):
         room["phase"] = "call"
         room["drawn"] = None
         return None
-    return _finish_kakan(room, data, me, tile, now)
+    return _finish_kakan(room, data, me, me["token"], tile, now)
 
 
 def _finish_kakan(room, data, me, token, tile, now):
@@ -557,6 +572,9 @@ def mj_ankan(room, data, me, tile, now):
         {"type": "kan", "tiles": sorted(same, key=t34), "opened": False, "from": -1})
     room["kans"] += 1
     room["doraCount"] += 1
+    if room["firstAround"] < 4:
+        for k in room["daburu"]:
+            room["daburu"][k] = False   # 第一巡内暗杠，双立直不成立（标准规则）
     room["log"].append("{} 暗杠 {}".format(me["name"], tile_zh(tile)))
     room["drawn"] = None
     if room["kans"] >= 4:
@@ -743,6 +761,12 @@ def mj_act(room, data, me, payload, now):
             return "轮不到你鸣"
         if kind == "pass":
             pending["offers"].pop(seat, None)
+            if not pending["offers"]:
+                # 全员都点了「过」：立即推进，别死等 8 秒窗口（一局被 N×8s 拖长）
+                room["pending"] = None
+                room["phase"] = "wait"
+                mj_advance(room, data, now)
+                return None
             room["pending"] = pending
             return None
         if kind == "ron":

@@ -253,9 +253,16 @@ def gomoku_join(h, payload):
         # spec:1 = spectator-only join: never claim a vacant seat
         if room["white"] is None and not payload.get("spec"):
             room["white"] = uuid.uuid4().hex
-            room["whiteName"] = name
             pid0 = pass_id(payload)
             room.setdefault("seatPass", {})["white"] = pid0
+            # 同房重名自动加尾缀（与 rooms.py shell join 同规则），ddz「你」标记
+            # 之类按 name 匹配的逻辑才不会指代不明
+            if name == room.get("blackName"):
+                cand = "%s·%s" % (name, (pid0 or uuid.uuid4().hex)[-4:])
+                while cand == room.get("blackName"):
+                    cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
+                name = cand
+            room["whiteName"] = name
             if pid0:
                 pass_record(data, pid0)["name"] = name
             # a finished game stays finished: flipping an "over" room back
@@ -447,7 +454,10 @@ def gomoku_swap(h, payload):
             h._json({"error": "房间不存在，或已经过期"}, 404)
             return
         if token != room["white"]:
-            h._json({"error": "换边权在白方手上，看着就好"}, 403)
+            if room.get("swapped") and token in (room["black"], room["white"]):
+                h._json({"error": "这局的换边已经处理过了"}, 400)
+            else:
+                h._json({"error": "换边权在白方手上，看着就好"}, 403)
             return
         if room["status"] != "playing":
             h._json({"error": "这局不在进行中"}, 400)
@@ -733,4 +743,9 @@ def gomoku_tier(wins):
             return name
     return GK_TIERS[-1][1]
 
-register("gomoku", tier_fn=gomoku_tier, routes=_routes, state_fn=gomoku_state, room_game=False)
+register("gomoku", tier_fn=gomoku_tier, routes=_routes, state_fn=gomoku_state, room_game=False,
+         playing_ttl=GOMOKU_TTL)
+# playing_ttl：大厅 /api/rooms 每 10 秒的 clean_game_rooms 走 shared_ttl，默认
+# SHARED_PLAYING_TTL=300s 会把「双方都切后台 5 分钟」的进行中棋局连盘销毁——
+# 与本游戏自己的 3 小时设计（gomoku.py GOMOKU_TTL，注释明说 turn-based, worth
+# resuming）直接冲突。声明后 shared_ttl 对 gomoku 返回 10800，房间归自己的 TTL 管。

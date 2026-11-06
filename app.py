@@ -184,9 +184,12 @@ def ranked(scores):
         if not name or not isinstance(ms, (int, float)) or isinstance(ms, bool):
             continue
         ms = int(ms)
-        if name not in best or ms < best[name]:
-            best[name] = ms
-    out = [{"name": k, "ms": v} for k, v in best.items()]
+        # 分组键：新条目带 k（pass id / anon:token）= 同一身份取最好成绩；
+        # 老条目没有 k，按名字回退（历史数据兼容）
+        key = s.get("k") or ("name:" + name)
+        if key not in best or ms < best[key][0]:
+            best[key] = (ms, name)
+    out = [{"name": v[1], "ms": v[0], "k": k} for k, v in best.items()]
     out.sort(key=lambda x: x["ms"])
     return out
 
@@ -554,7 +557,7 @@ class Handler(BaseHTTPRequestHandler):
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
                             rows.append({"name": nm, "n": n, "ssr": ssr,
-                                         "idx": round((ssr / n) / 0.05, 2)})
+                                         "idx": round((ssr / n) / gacha.luck_base(st), 2)})
                 if board == "pts":
                     rows.sort(key=lambda x: -x["pts"])
                 elif board in ("duel", "rx"):
@@ -629,9 +632,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
+                # toggle 语义（A-16）：原来是单向追加、无撤销——misclick = 全站
+                # 永久少一张速写，想恢复只能改 state.json
                 if tid not in data["hidden"]:
                     data["hidden"].append(tid)
-                    save_state(data)
+                else:
+                    data["hidden"] = [x for x in data["hidden"] if x != tid]
+                save_state(data)
                 self._json({"hidden": data["hidden"]})
             return
 
@@ -898,16 +905,24 @@ class Handler(BaseHTTPRequestHandler):
                             gain = grant_daily(data, pid, "rx", RX_DAILY, pts)
                             break
                 target = data["scores_avg"] if board == "avg" else data["scores"]
-                target.append({"name": name, "ms": ms})
+                # 榜条目绑身份：登录=通行证（显示注册名），匿名=「无名氏·尾4」。
+                # 原来只按提交的名字记账，谁都能拿别人名字交一个 20ms 把人永久钉死
+                if pid:
+                    disp = pass_display(data, pid) or name
+                    key = pid
+                else:
+                    disp = "无名氏·%s" % token[-4:]
+                    key = "anon:" + token
+                target.append({"name": disp, "ms": ms, "k": key})
                 if len(target) > MAX_SCORES:
                     del target[:-MAX_SCORES]
-                log_play("rx", pid, name, board, ms)
+                log_play("rx", pid, disp, board, ms)
                 save_state(data)
                 all_best = ranked(data["scores"])
                 all_avg = ranked(data["scores_avg"])
             mine = all_avg if board == "avg" else all_best
-            rank = next((i + 1 for i, s in enumerate(mine) if s["name"] == name), None)
-            best = next((s["ms"] for s in mine if s["name"] == name), ms)
+            rank = next((i + 1 for i, s in enumerate(mine) if s.get("k") == key), None)
+            best = next((s["ms"] for s in mine if s.get("k") == key), ms)
             self._json({
                 "board": board,
                 "scores": all_best[:20],
@@ -1079,8 +1094,16 @@ class Handler(BaseHTTPRequestHandler):
                 data = load_state()
                 rec = pass_record(data, pid)
                 gain = 0
-                if rec.get("wk") != week_key():
-                    rec["wk"] = week_key()
+                # A-20：每周小测奖每 IP 每周只发一次（I-23 迎新同款护栏）——
+                # 原来只看 pass 的 wk 标记，清 localStorage 换个新通行证就能再领
+                wk = week_key()
+                wk_ip = data.setdefault("quizWeekIP", {})
+                for k in [k for k in wk_ip if not k.endswith(wk)]:
+                    del wk_ip[k]
+                claimed = wk_ip.get(self.client_address[0] + "|" + wk)
+                if rec.get("wk") != wk and claimed is None:
+                    rec["wk"] = wk
+                    wk_ip[self.client_address[0] + "|" + wk] = pid
                     gain = curve_award(rec, QUIZ_AWARD)   # 每周小测奖励同样进曲线
                     rec["pts"] += gain
                 results = grade_quiz(answers)
@@ -1108,7 +1131,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "一次只能抽一张或十张"}, 400)
                 return
             try:
-                _, _pool_ent = gacha.pool(str(payload.get("pool", "")) or None)
+                _pool_name, _pool_ent = gacha.pool(str(payload.get("pool", "")) or None)
             except KeyError:
                 self._json({"error": "没有这个卡池"}, 400)
                 return
@@ -1136,9 +1159,11 @@ class Handler(BaseHTTPRequestHandler):
                         rec["owned"] = sorted(owned)
                         cards.append({"id": cid, "rarity": rar, "dupe": False, "refund": 0})
                 st_inc(rec, "gacha_n", n)
+                st_inc(rec, "gacha_n_" + _pool_name, n)   # 分池计数：欧气指数按实际抽池加权
                 ssr_hit = sum(1 for c in cards if c["rarity"] == "SSR")
                 if ssr_hit:
                     st_inc(rec, "gacha_ssr", ssr_hit)
+                    st_inc(rec, "gacha_ssr_" + _pool_name, ssr_hit)
                     disp = pass_display(data, pid)
                     for c in cards:
                         if c["rarity"] == "SSR":
@@ -1181,7 +1206,7 @@ class Handler(BaseHTTPRequestHandler):
                 rec = pass_record(data, pid)
                 st = rec.get("st", {})
                 n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
-                luck_idx = round((ssr / n) / 0.05, 2) if n >= 10 else None
+                luck_idx = round((ssr / n) / gacha.luck_base(st), 2) if n >= 10 else None
                 quiz_name = None
                 if rec.get("quiz_card"):
                     t = next((x for x in TYPES_DATA if x.get("id") == rec["quiz_card"]), None)

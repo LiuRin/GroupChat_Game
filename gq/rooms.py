@@ -135,6 +135,14 @@ def is_gone(p, now=None):
     return (now or time.time()) >= (p.get("grace_until") or 0)
 
 
+def heartbeat_stale(room, code, token, now=None):
+    """真断线检测（A-02）：left 位只有 beacon/主动退出会置，手机断网/杀后台
+    永远不置——tick 判活改用心跳新鲜度（state 轮询即心跳）补上这一半。"""
+    pres = PRESENCE.get(code) or {}
+    last = (pres.get("members") or {}).get(token) or 0
+    return (now or time.time()) - last > PRESENCE_TTL
+
+
 def beat(pres, code, token):
     pres.setdefault("members", {})[token] = time.time()
 
@@ -343,6 +351,29 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                 else:
                     h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, now, data=data)})
                     return
+            # 一手打完（phase=over，ddz/mj 约定）：优先把已离场（left）的座位让给
+            # 新人——不然「走一个喊人补」永远补不进，房间卡 2/3 只能等 TTL 重开
+            if room["status"] != "lobby" and room.get("phase") == "over":
+                vac = next((p for p in room["players"] if p.get("left")), None)
+                if vac is not None:
+                    token = uuid.uuid4().hex
+                    now = time.time()
+                    pid0 = pass_id(payload)
+                    if pid0:
+                        pass_record(data, pid0)["name"] = name
+                    old_tok = vac.get("token")
+                    for k in ("left", "left_at", "grace_until"):
+                        vac.pop(k, None)
+                    vac["token"] = token
+                    vac["name"] = name
+                    vac["pass"] = pid0
+                    if room.get("host") == old_tok:
+                        room["host"] = token   # 房主走了，接管座位的顶上
+                    room["activity"] = time.time()
+                    save_state(data)
+                    h._json({"room": code, "token": token,
+                             "state": GAMES[game]["view"](room, code, token, now, data=data)})
+                    return
             # 满了或在局中进来 = 观战
             if room["status"] != "lobby" or len(room["players"]) >= seats:
                 h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, data=data)})
@@ -351,6 +382,14 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             pid0 = pass_id(payload)
             if pid0:
                 pass_record(data, pid0)["name"] = name
+            # 同房重名自动加尾缀（阿伟·x7k3）：spy 投票按名指代、ddz「你」标记按
+            # name 匹配，重名会指代不明/双高亮
+            names = [p["name"] for p in room["players"]]
+            if name in names:
+                cand = "%s·%s" % (name, (pid0 or uuid.uuid4().hex)[-4:])
+                while cand in names:
+                    cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
+                name = cand
             room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
             room["activity"] = time.time()
             save_state(data)

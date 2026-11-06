@@ -919,7 +919,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mhand::-webkit-scrollbar-track,.pcards::-webkit-scrollbar-track{background:rgba(255,255,255,.05);border-radius:3px}
 .mhand::-webkit-scrollbar-thumb,.pcards::-webkit-scrollbar-thumb{background:var(--felt-line);border-radius:3px}
 /* 对手区：三列并排取代三张空框卡片；空态只留一条虚线（P5） */
-.mj-opps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 4px}
+.tbl-opps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 4px}  /* v2 牌桌实际类名是 tbl-opps(旧 .mj-opps 是死规则,手机对手单列一直没生效) */
 .mseat{background:transparent;border:0;border-top:1px solid var(--felt-line);
   border-radius:0;padding:7px 2px 6px;margin:0;min-width:0}
 .mseat.is-empty{border-top-style:dashed;opacity:.8}
@@ -961,11 +961,12 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .pcards>.pcard.sel{z-index:6;transform:translateY(-16px);border-color:var(--sky)}
 .ddz-last{min-height:52px;align-items:center;gap:6px}
 .ddz-hint-inline{font-size:12.5px;color:var(--muted)}
-.pcards-ro{pointer-events:none}  /* 叫分阶段的手牌只给看，不给选（P2：叫分决策要看牌） */
+/* 叫分阶段手牌只给看不给选：选牌 selector 已排除 .pcards-ro（js/ddz.js），
+   不能用 pointer-events:none——那会连触摸滚动一起禁掉，「手牌可左右滑动」变摆设 */
 /* 手机：对手回单列、手牌局部横滚、牌略缩但守住 44px 触控高 */
 @media(max-width:760px){
   .tbl{padding:12px 10px;border-radius:12px}
-  .mj-opps{grid-template-columns:1fr;gap:0}
+  .tbl-opps{grid-template-columns:1fr;gap:0}
   .mseat{padding:6px 2px}
   .tbl-top{gap:8px}
   .mtile.hand{width:38px;height:54px;margin:0 1px}
@@ -1119,11 +1120,11 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         <div class="mod-grid">
       <button class="module" data-go="quiz" style="--accent:var(--amber)">
         <span class="module-no">01 / QUIZ</span><span class="module-title">群内小测</span>
-        <span class="module-desc">十四题，一张不点名的特征卡</span><span class="module-arrow">→</span>
+        <span class="module-desc">十八题，一张不点名的特征卡</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="gacha" style="--accent:var(--rose)">
         <span class="module-no">03 / GACHA</span><span class="module-title">表情包抽卡</span>
-        <span class="module-desc">46 张，抽到就发</span><span class="module-arrow">→</span>
+        <span class="module-desc">48 张，抽到就发</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="hb" style="--accent:var(--red)">
         <span class="module-no">08 / HONGBAO</span><span class="module-title">官方红包</span>
@@ -1236,8 +1237,9 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">03 / gacha</span></div>
     <div class="panel">
       <div class="section-title">表情包抽卡</div>
-      <p class="section-sub">群里常用的 46 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
+      <p class="section-sub">群里常用的 48 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
       <div class="gacha-actions" style="margin-bottom:10px" id="poolChips"></div>
+      <p class="section-sub" id="poolHint" style="margin-top:0"></p>
       <div id="poolPreview"></div>
       <div class="gacha-actions">
         <button class="btn primary big" id="draw1">抽一张 · 20 分 →</button>
@@ -1246,7 +1248,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
       <div class="draw-result" id="drawResult"><div class="empty">点一下开始抽。</div></div>
     </div>
     <div class="panel" style="margin-top:16px">
-      <div class="lb-head" style="margin-bottom:14px"><b>图鉴</b><span id="dexCount">0 / 38</span></div>
+      <div class="lb-head" style="margin-bottom:14px"><b>图鉴</b><span id="dexCount">0 / 48</span></div>
       <div class="dex" id="dexGrid"></div>
       <div class="lb" style="margin-top:20px">
         <div class="lb-head"><b>欧皇榜</b><span>10 抽起评 · 欧气指数 = SSR率 ÷ 5%</span></div>
@@ -1254,7 +1256,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         <div class="lb-head" style="margin-top:14px"><b>非酋榜</b><span>翻开之前先做好心理建设</span></div>
         <div id="luckChouRows"><div class="empty">加载中…</div></div>
       </div>
-      <div class="hint" style="margin-top:14px;display:block">SSR 4 · SR 8 · R 11 · N 15。出货率 5% / 18% / 32% / 45%；十连必出 SR 以上；抽到重复的按稀有度返 2 / 5 / 10 / 20 分。分从五子棋（赢 15 / 平 8 / 输 3，每天前 5 局记分）、反应速度（每天前 10 次）、完成小测（每周 +10）和每日首访（+5）来。其中 8 张「量产型笑」和 4 张「量产型哭」其实是同一套模板换群友 OC，十连连着撞脸会触发量产确认。抽到的卡可以直接在五子棋弹幕里甩出去。</div>
+      <div class="hint" style="margin-top:14px;display:block">SSR 14 · SR 8 · R 11 · N 15（共 48 张）。出货率（常驻池）5% / 18% / 32% / 45%；十连必出 SR 以上；抽到重复的按稀有度返 2 / 5 / 10 / 20 分。分从五子棋（赢 15 / 平 8 / 输 3，每天前 15 局记分）、反应速度（每天前 30 次）、完成小测（每周有奖，按当日曲线到账）和每日首访（+5）来。其中 8 张「量产型笑」和 4 张「量产型哭」其实是同一套模板换群友 OC，十连连着撞脸会触发量产确认。抽到的卡可以直接在五子棋弹幕里甩出去。</div>
     </div>
   </section>
 

@@ -25,6 +25,8 @@ from gq.store import LOCK, load_state, save_state
 
 TTL = 600.0          # 会话 10 分钟无动静作废
 MIN_SEC_PER = 0.25   # 每关最少耗时（秒/题）：脚本瞬时清关直接拒，不扣命
+MIN_SEC_CHIMP = 0.15 # chimp 是纯点击,人类 4 连点 0.6-0.9s 属正常,阈值单独放宽到 0.15s/题
+                     # （0.25 对 chimp 低关=玩得越好越被误判「不科学」;num/seq 要打字/记忆,维持 0.25）
 SESSIONS = {}        # token -> 局内状态（内存，重启即清，无所谓）
 
 CHIMP_COLS, CHIMP_ROWS = 7, 9   # 63 格，跟 humanbenchmark 克隆站一致
@@ -120,8 +122,9 @@ def clear(handler, game, payload):
         handler._json({"error": "这一局已经过期，重新开始一局吧"}, 400)
         return
     s["last"] = time.time()
-    # 合理性：这一关至少要花 MIN_SEC_PER 秒/题（脚本瞬时清关直接拒，不扣命）
-    if time.time() - s["lv_start"] < MIN_SEC_PER * s["level"]:
+    # 合理性：这一关至少要花 0.25（chimp 0.15）秒/题（脚本瞬时清关直接拒，不扣命）
+    min_sec = MIN_SEC_CHIMP if game == "chimp" else MIN_SEC_PER
+    if time.time() - s["lv_start"] < min_sec * s["level"]:
         handler._json({"error": "这么快不科学，重新看一遍题"}, 400)
         return
     if _check(game, s, payload.get("answer")):
@@ -167,6 +170,10 @@ def _finalize(s):
         if pid:
             rec = pass_record(data, pid)
             st_max(rec, BEST[game], level)
+            # 一关没过（best 仍 = 起手值-1）不发分：堵「start→立刻 end」每轮稳拿 2 分的循环
+            if level < START[game]:
+                log_play(game, pid, name, "level%d" % level, level)
+                return {"level": level, "gain": 0, "pts": rec.get("pts", 0)}
             gain = grant_solo(data, pid, points_for(game, level))
             if gain and level >= REPORT_MIN[game]:
                 add_report(data, "{} {}记到 {}{}".format(

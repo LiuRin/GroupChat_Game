@@ -10,7 +10,7 @@ from gq.auth import pass_id
 from gq.playlog import log_play
 from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.registry import register
-from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, find_player, game_rooms, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
+from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, find_player, game_rooms, heartbeat_stale, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, load_words, save_state
 from urllib.parse import parse_qs, urlparse
 
@@ -27,7 +27,8 @@ def spy_active(room):
 
 
 def spy_check_over(room, data):
-    alive = spy_alive(room)
+    # 退场（主动退出/掉线超时）的玩家不计入胜负：否则幽灵“存活”会直接改判
+    alive = spy_active(room)
     spies = [p for p in alive if p["role"] == "spy"]
     civs = [p for p in alive if p["role"] == "civilian"]
     if not spies:
@@ -116,6 +117,18 @@ def spy_tick(room, data):
         return False
     if room["phase"] == "describe":
         missing = [p for p in spy_active(room) if p["token"] not in room.get("desc", {})]
+        # A-02:该交稿的人全部真断线（心跳 > PRESENCE_TTL 没动静）就提前开投，
+        # 不然一人断网全场每轮陪熬满 90 秒（left 位只由 beacon/主动退出置位，够不着）
+        if missing and room["code"] and all(
+                heartbeat_stale(room, room["code"], p["token"], time.time()) for p in missing):
+            room["missed"] = [p["token"] for p in missing]
+            room["revealed"] = True
+            room["phase"] = "vote"
+            room["votes"] = {}
+            room["log"].append("第 {} 轮：未交的 {} 已掉线，直接进投票".format(
+                room["round"], "、".join(p["name"] for p in missing)))
+            room["deadline"] = time.time() + SPY_VOTE_SECS
+            return True
         room["missed"] = [p["token"] for p in missing]
         room["revealed"] = True
         room["phase"] = "vote"
@@ -236,13 +249,22 @@ def spy_join(h, payload):
             else:
                 h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
                 return
-        if room["status"] != "lobby" or len(room["players"]) >= 8:
+        # 终局（status=over）也发座：不然「来晚了挂成观战」的人永远出不来——
+        # again 从不回 lobby，发词直接 playing
+        if room["status"] not in ("lobby", "over") or len(room["players"]) >= 8:
             h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
             return
         token = uuid.uuid4().hex
         pid0 = pass_id(payload)
         if pid0:
             pass_record(data, pid0)["name"] = name
+        # 同房重名自动加尾缀（与 rooms.py shell join 同规则）：投票按名指代才不歧义
+        names = [p["name"] for p in room["players"]]
+        if name in names:
+            cand = "%s·%s" % (name, (pid0 or uuid.uuid4().hex)[-4:])
+            while cand in names:
+                cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
+            name = cand
         room["players"].append({"token": token, "name": name, "pass": pid0,
                                 "alive": True, "role": None, "word": None})
         room["activity"] = time.time()
@@ -309,8 +331,8 @@ def spy_vote(h, payload):
             h._json({"error": "你出局了，看戏就好"}, 403)
             return
         target = payload.get("target")
-        alive = spy_alive(room)
-        alive_nums = [i for i, p in enumerate(room["players"]) if p["alive"]]
+        alive = spy_active(room)   # 退场者不是合法投票目标
+        alive_nums = [i for i, p in enumerate(room["players"]) if p["alive"] and not p.get("left")]
         me_num = room["players"].index(me)
         if target == me_num:
             h._json({"error": "不能投自己"}, 400)
@@ -441,6 +463,7 @@ def spy_start_again(h, payload):
         room["revealed"] = False
         room["votes"] = {}
         room["winner"] = None
+        room["_gains"] = {}   # 重开清上一局的结算缓存,不然次局结束弹的是旧数字
         room["log"] = ["第 1 轮描述开始，每人一句（{} 个卧底在这局里）".format(spy_n)]
         room["activity"] = time.time()
         save_state(data)
