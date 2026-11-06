@@ -22,7 +22,7 @@ from gq.registry import GAMES, ROOM_GAMES
 from gq.store import LOCK, load_state, save_state
 
 # ---------- 常量（原 app.py 顶部常量区，随函数一起搬家） ----------
-MAX_NAME = 12
+MAX_NAME = 16  # I-24：12→16（群友吐槽放不下名字；服务端截断与前端 maxlength 同步）
 # lifecycle: polls are heartbeats, so a room only dies after everyone has been
 # away for the TTL. gomoku keeps its board longer (turn-based, worth resuming);
 # the synchronous games reclaim a dead match instead of reviving ghosts.
