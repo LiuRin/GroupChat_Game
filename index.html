@@ -410,6 +410,12 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .ach-tile.on{opacity:1;border-color:var(--line2)}
 .ach-tile b{font-size:12.5px;color:var(--amber);font-weight:500}
 .ach-tile span{font-size:10.5px;color:var(--hint);line-height:1.5}
+/* 铭牌 · 稀有役：金框 + 微光，解锁后加一圈金晕（清一色/国士/九莲这类，够格当名片） */
+.ach-tile.np{border-color:rgba(242,181,68,.4);
+  background:linear-gradient(160deg,rgba(242,181,68,.09),rgba(242,181,68,.02))}
+.ach-tile.np b{font-weight:600}
+.ach-tile.np.on{border-color:rgba(242,181,68,.85);
+  box-shadow:0 0 0 1px rgba(242,181,68,.25),0 0 14px rgba(242,181,68,.14)}
 .g-board-wrap{display:flex;justify-content:center;margin:2px 0 14px}
 #gBoard{display:block;border:1px solid var(--line);border-radius:8px;background:var(--bg2);
   touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
@@ -731,6 +737,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mycard-num span{font-size:11px;color:var(--hint)}
 .mychips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .mychip{font-size:11px;color:var(--muted);background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:3px 9px}
+.mychip.npchip{color:var(--amber);border-color:rgba(242,181,68,.55);background:rgba(242,181,68,.08)}
 .mycard .btn{display:flex;width:100%}
 .mycard-guest{background:var(--surface);border:1px dashed var(--line2);border-radius:10px;padding:14px;
   display:flex;flex-direction:column;gap:6px}
@@ -769,7 +776,8 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
    ②分配随机，同组出现相邻同色（draw / duel 都是 amber）与重复红；③颜色无规律可归纳。
    v2 把 15 张卡压成三组语义色，秩序有了，但个性全丢 → 死板。
    本版把颜色退回每卡一个，但改成一条「可推导的序列」（R-20 序列色思路）：
-     · 锁死 S=64% L=68%，只让 H 变 → 15 种色相等视觉重量，谁也不抢戏（P7）；
+     · 锁死 S=74% L=70%，只让 H 变 → 15 种色相等视觉重量，谁也不抢戏（P7）；
+       调参：嫌不够花就把 --tint 的 .10 往上调；嫌吵就降 S 或把 .10 降到 .06；
      · 全页按 DOM 顺序沿色环每次 +24°，15 张恰好走完 360°；三组从不同起点
        出发、各占一段色带（暖 / 青绿 / 蓝紫），相邻永不撞色，组仍可辨（P9）；
      · 顶边做成「本卡色 → 下一卡色」的渐变，整页连成一条彩虹；末张 +24°
@@ -785,8 +793,8 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mod-grid > .module{
   --i:0;
   --hue:calc((var(--h0,350) + var(--i) * 24) * 1deg);
-  --accent:hsl(var(--hue) 64% 68%)!important;
-  --tint:hsl(var(--hue) 64% 68% / .065);
+  --accent:hsl(var(--hue) 74% 70%)!important;
+  --tint:hsl(var(--hue) 74% 70% / .10);
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface)
 }
 .mod-grid > .module:nth-child(2){--i:1}
@@ -798,7 +806,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 #grp-solo{--h0:86}    /* 86/110/134/158/182  青绿：单人 */
 #grp-room{--h0:206}   /* 206/230/254/278/302/326  蓝紫粉：联机 */
 .mod-grid > .module::before{height:3px;opacity:1;
-  background:linear-gradient(90deg,hsl(var(--hue) 64% 68%),hsl(calc(var(--hue) + 24deg) 64% 68%))}
+  background:linear-gradient(90deg,hsl(var(--hue) 74% 70%),hsl(calc(var(--hue) + 24deg) 74% 70%))}
 .mod-grid > .module:hover{
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface2)}
 .mod-grid > .module .module-arrow{color:var(--hint)}
@@ -806,7 +814,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mod-grid > .module:focus-visible{outline-color:var(--accent)}
 .group-label::before{content:"";display:inline-block;flex:none;align-self:center;
   width:16px;height:3px;margin-right:-4px;border-radius:2px;
-  background:hsl(calc(var(--h0,350) * 1deg) 64% 68%);opacity:.9}
+  background:hsl(calc(var(--h0,350) * 1deg) 74% 70%);opacity:.9}
 /* v2 三组语义色（要回退就取消这三行注释）：
 #grp-daily .module{--accent:var(--amber)!important}
 #grp-solo .module{--accent:var(--mint)!important}
@@ -1747,6 +1755,41 @@ function likePost(id){
 }
 function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
 function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+/* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_）→ 其它。铭牌 id 必须与服务端
+   gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（双倍役满两个 id 共用一条成就）。 */
+var NP_ACH=['mj_chinitsu','mj_kokushi','mj_chuuren','mj_chinroto','mj_ryuisou',
+  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_tenhou','mj_chiihou'];
+function achTileHtml(a,cls){
+  return '<div class="ach-tile'+(cls?' '+cls:'')+(a.unlocked?' on':'')+'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
+}
+function achSectionHtml(achs,showAll){
+  /* showAll=true 个人资料（含未解锁的当目标）；false 群友档案（只回已解锁，空组不画） */
+  var all=achs||[];
+  var np=all.filter(function(a){ return NP_ACH.indexOf(a.id)>=0; });
+  var isTable=function(a){ return /^(dz_|mj_)/.test(a.id)&&NP_ACH.indexOf(a.id)<0; };
+  var t=all.filter(isTable), o=all.filter(function(a){ return !isTable(a)&&NP_ACH.indexOf(a.id)<0; });
+  if(!showAll){
+    var only=function(l){ return l.filter(function(a){ return a.unlocked; }); };
+    np=only(np); t=only(t); o=only(o);
+  }
+  var block=function(label,l,first,cls){
+    if(!l.length) return '';
+    var head=label+(showAll?'　'+l.filter(function(a){ return a.unlocked; }).length+' / '+l.length:'');
+    return '<div class="rc-label" style="margin:'+(first?'0':'16')+'px 0 8px">'+head+'</div>'
+      +'<div class="ach-grid">'+l.map(function(a){ return achTileHtml(a,cls); }).join('')+'</div>';
+  };
+  return block('铭牌 · 稀有役',np,true,'np')+block('牌桌 · 斗地主 / 麻将',t,!np.length)+block('其它成就',o,false);
+}
+/* 牌桌战绩两行，个人资料与群友档案共用（字段口径：ddz=dz_w 地主胜 / dz_f 农民胜 /
+   dz_spring 春天；mj=mj_1..mj_4 各顺位次数，服务端结算时 st_inc 写入） */
+function tableStatHtml(st){
+  var dzW=st.dz_w||0, dzF=st.dz_f||0, dzS=st.dz_spring||0;
+  var m=[st.mj_1||0,st.mj_2||0,st.mj_3||0,st.mj_4||0], mjN=m[0]+m[1]+m[2]+m[3];
+  return '<div class="d-item"><b>斗地主</b> '+((dzW+dzF)
+      ?('地主胜 '+dzW+' · 农民胜 '+dzF+' · 春天 '+dzS):'还没上过牌桌')+'</div>'
+    +'<div class="d-item"><b>璃魂麻将</b> '+(mjN
+      ?('头名 '+m[0]+' · 2 位 '+m[1]+' · 3 位 '+m[2]+' · 4 位 '+m[3]+'（共 '+mjN+' 场半庄）'):'还没打过半庄')+'</div>';
+}
 function showPub(pid){
   fetch('/api/pass/pub',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pid:pid})})
     .then(function(r){ return r.json(); }).then(function(d){
@@ -1767,6 +1810,8 @@ function showPub(pid){
         +'<span class="rchip">验证码段位 · '+esc(d.tiers.num)+'</span>'
         +'<span class="rchip">顺序段位 · '+esc(d.tiers.seq)+'</span>'
         +'<span class="rchip">扫雷段位 · '+esc(d.tiers.mines)+'</span>'
+        +'<span class="rchip">斗地主段位 · '+esc(d.tiers.ddz)+'</span>'
+        +'<span class="rchip">璃魂麻将段位 · '+esc(d.tiers.mj)+'</span>'
         +(d.rx_best?'<span class="rchip">反应最快 · '+d.rx_best+' ms</span>':'')
         +'</div>'
         +'<div class="d-list" style="margin:10px 0">'
@@ -1779,11 +1824,11 @@ function showPub(pid){
         +'<div class="d-item"><b>验证码记忆</b> 最高 '+(st.num_best!=null?st.num_best+' 位':'还没玩过')+'</div>'
         +'<div class="d-item"><b>顺序记忆</b> 最高 '+(st.seq_best!=null?st.seq_best+' 步':'还没玩过')+'</div>'
         +'<div class="d-item"><b>扫雷</b> 初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')+' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')+' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+(st.mines_n?' · 胜率 '+Math.round((st.mines_w||0)*100/st.mines_n)+'%（'+(st.mines_w||0)+'/'+st.mines_n+'）':' 还没排过')+'</div>'
+        +tableStatHtml(st)
         +'</div>'
-        +'<div class="rc-label">成就 '+unl.length+' / '+d.ach.length+'</div>'
-        +(unl.length?'<div class="ach-grid">'+unl.map(function(a){
-          return '<div class="ach-tile on" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
-        }).join('')+'</div>':'<div class="hint">还没解锁任何成就。</div>')
+        /* pub 只回已解锁成就，写「N / N」是误导，改成不带分母 */
+        +'<div class="rc-label">已解锁成就 '+unl.length+' 项</div>'
+        +(unl.length?achSectionHtml(d.ach,false):'<div class="hint">还没解锁任何成就。</div>')
         +'</div>';
       $('pubModal').hidden=false;
       var c=$('pubClose'); if(c) c.onclick=function(){ $('pubModal').hidden=true; };
@@ -2514,7 +2559,16 @@ function seqClear(){
 }
 
 /* ---- mines ---- */
-var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true};
+var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true,opened:[]};
+/* 掉线恢复：tok/已开格/旗全部落 localStorage——手机切后台页面被回收后，
+   回到扫雷页能接回原局（服务端 SESSIONS TTL 30 分钟内都认这个 token） */
+function mnSave(){
+  try{ localStorage.setItem('gq-mines-live',JSON.stringify({
+    tok:MN.tok,cols:MN.cols,rows:MN.rows,n:MN.n,diff:MN.diff,left:MN.left,
+    flags:MN.flags,t0:MN.t0,opened:MN.opened
+  })); }catch(e){}
+}
+function mnClear(){ try{ localStorage.removeItem('gq-mines-live'); }catch(e){} }
 /* 格宽 = 可用宽 / 列数，夹在 [下限, 上限] 之间：
    下限保住小屏可点性（不比原来小），上限避免大屏把 9×9 撑成巨块 */
 function mnCellPx(cols,diff){
@@ -2560,7 +2614,28 @@ function renderMines(){
     if(b) minesNew(b.getAttribute('data-d'));
   };
   minesNew('beg');
+  minesRestore();
   minesLb();
+}
+/* 掉线/页面被回收后接回原局：本地存的已开格+旗重绘，token 服务端 30 分钟内仍认 */
+function minesRestore(){
+  var live=null;
+  try{ live=JSON.parse(localStorage.getItem('gq-mines-live')||'null'); }catch(e){}
+  if(!live||!live.tok||!live.opened||!live.opened.length) return;
+  MN.tok=live.tok; MN.cols=live.cols; MN.rows=live.rows; MN.n=live.n; MN.diff=live.diff;
+  MN.left=live.left; MN.flags=live.flags||{}; MN.t0=live.t0||0;
+  MN.opened=live.opened; MN.done=false; MN.flag=false;
+  mnBuildStage();
+  MN.opened.forEach(function(c){
+    var el2=mnCell(c.x,c.y,'open',c.n>0?c.n:'');
+    if(c.n>0) el2.classList.add('n'+c.n);
+  });
+  Object.keys(MN.flags).forEach(function(k){
+    var p=k.split(',');
+    var el2=$('mnGrid').children[(+p[1])*MN.cols+(+p[0])];
+    if(el2&&!el2.classList.contains('open')) el2.classList.add('flag');
+  });
+  minesMsg('已接回上一局（服务端 30 分钟内的局都认）');
 }
 function minesLb(){
   [["beg","minesRowsBeg"],["inter","minesRowsInter"],["exp","minesRowsExp"]].forEach(function(p){
@@ -2572,55 +2647,77 @@ function minesLb(){
 }
 function minesMsg(msg,isErr){ roomStatus('minesStatus',msg,isErr); }
 function minesNew(diff){
-  MN.diff=diff; MN.done=true; MN.flag=false;
+  MN.diff=diff; MN.done=true; MN.flag=false; MN.opened=[];
   if(MN.timer){ clearInterval(MN.timer); MN.timer=null; }
   soloPost('/api/mines/new',{diff:diff},function(err,d){
     if(err){ minesMsg(err,true); return; }
     MN.tok=d.token; MN.cols=d.cols; MN.rows=d.rows; MN.n=d.mines;
     MN.flags={}; MN.done=false; MN.t0=0; MN.left=d.mines;
-    var cellPx=mnCellPx(d.cols,diff)+'px';
-    var g='<div class="solo-head"><span class="tag">'+DIFF_CN[diff]+' · 剩 <span id="mnLeft">'+d.mines+'</span> 雷 · <span id="mnClock">0.0s</span></span>'
-      +'<button class="btn small" id="mnFlag">'+(MN.flag?'插旗中（点击还原）':'插旗模式')+'</button></div>'
-      +'<div class="mn-grid" id="mnGrid" style="--mncell:'+cellPx+';grid-template-columns:repeat('+d.cols+','+cellPx+')">';
-    for(var y=0;y<d.rows;y++) for(var x=0;x<d.cols;x++)
-      g+='<button class="mn-cell" data-x="'+x+'" data-y="'+y+'"></button>';
-    g+='</div><div class="composer-status" id="minesStatus"></div>';
-    $('minesStage').innerHTML=g;
-    mnFit();
-    $('mnFlag').onclick=function(){ MN.flag=!MN.flag; this.textContent=MN.flag?'插旗中（点击还原）':'插旗模式'; };
-    $('mnGrid').onclick=function(e){
-      var el=e.target.closest('.mn-cell');
-      if(el&&!MN.done) mnTap(el,false);
-    };
-    $('mnGrid').oncontextmenu=function(e){
-      var el=e.target.closest('.mn-cell');
-      if(el&&!MN.done){
-        e.preventDefault();
-        // I-01d：触屏长按已由下面的计时器处理过，contextmenu 别再 toggle 一次（会互相抵消）
-        if(MN.lpAt&&Date.now()-MN.lpAt<1000&&el===MN.lpEl) return;
-        mnTap(el,true);
-      }
-    };
-    // I-01d：iOS Safari 长按插旗——500ms 计时器兜底，不依赖 contextmenu
-    var lpTimer=null;
-    $('mnGrid').addEventListener('touchstart',function(e){
-      var el=e.target.closest('.mn-cell');
-      if(!el||MN.done) return;
-      lpTimer=setTimeout(function(){
-        lpTimer=null; MN.lpAt=Date.now(); MN.lpEl=el;
-        mnTap(el,true);
-      },500);
-    },{passive:true});
-    $('mnGrid').addEventListener('touchend',function(e){
-      // 长按刚插完旗：拦掉合成 click，防止把刚标的旗又翻开
-      if(MN.lpAt&&Date.now()-MN.lpAt<800){ if(e.cancelable) e.preventDefault(); }
-      if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; }
-    });
-    $('mnGrid').addEventListener('touchmove',function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } },{passive:true});
-    $('mnGrid').addEventListener('touchcancel',function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } });
+    mnBuildStage();
+    mnSave();
   });
 }
+/* 棋盘 DOM 构建与事件绑定：开新局和断线恢复共用，全部以 MN 当前状态为准 */
+function mnBuildStage(){
+  var cellPx=mnCellPx(MN.cols,MN.diff)+'px';
+  var g='<div class="solo-head"><span class="tag">'+DIFF_CN[MN.diff]+' · 剩 <span id="mnLeft">'+MN.left+'</span> 雷 · <span id="mnClock">0.0s</span></span>'
+    +'<button class="btn small" id="mnFlag">'+(MN.flag?'插旗中（点击还原）':'插旗模式')+'</button></div>'
+    +'<div class="mn-grid" id="mnGrid" style="--mncell:'+cellPx+';grid-template-columns:repeat('+MN.cols+','+cellPx+')">';
+  for(var y=0;y<MN.rows;y++) for(var x=0;x<MN.cols;x++)
+    g+='<button class="mn-cell" data-x="'+x+'" data-y="'+y+'"></button>';
+  g+='</div><div class="composer-status" id="minesStatus"></div>';
+  $('minesStage').innerHTML=g;
+  mnFit();
+  $('mnFlag').onclick=function(){ MN.flag=!MN.flag; this.textContent=MN.flag?'插旗中（点击还原）':'插旗模式'; };
+  $('mnGrid').onclick=function(e){
+    var el=e.target.closest('.mn-cell');
+    if(el&&!MN.done) mnTap(el,false);
+  };
+  $('mnGrid').oncontextmenu=function(e){
+    var el=e.target.closest('.mn-cell');
+    if(el&&!MN.done){
+      e.preventDefault();
+      // I-01d：触屏长按已由下面的计时器处理过，contextmenu 别再 toggle 一次（会互相抵消）
+      if(MN.lpAt&&Date.now()-MN.lpAt<1000&&el===MN.lpEl) return;
+      mnTap(el,true);
+    }
+  };
+  // I-01d：iOS Safari 长按插旗——500ms 计时器兜底，不依赖 contextmenu
+  var lpTimer=null;
+  $('mnGrid').addEventListener('touchstart',function(e){
+    var el=e.target.closest('.mn-cell');
+    if(!el||MN.done) return;
+    lpTimer=setTimeout(function(){
+      lpTimer=null; MN.lpAt=Date.now(); MN.lpEl=el;
+      mnTap(el,true);
+    },500);
+  },{passive:true});
+  $('mnGrid').addEventListener('touchend',function(e){
+    // 长按刚插完旗：拦掉合成 click，防止把刚标的旗又翻开
+    if(MN.lpAt&&Date.now()-MN.lpAt<800){ if(e.cancelable) e.preventDefault(); }
+    if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; }
+  });
+  $('mnGrid').addEventListener('touchmove',function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } },{passive:true});
+  $('mnGrid').addEventListener('touchcancel',function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } });
+  if(MN.t0&&!MN.timer){
+    // 恢复局：计时从首击时刻续跑
+    MN.timer=setInterval(function(){
+      var el2=$('mnClock'); if(el2) el2.textContent=((Date.now()-MN.t0)/1000).toFixed(1)+'s';
+    },200);
+  }
+}
 var DIFF_CN={beg:'初级',inter:'中级',exp:'高级'};
+function mnClickReq(x,y,attempt,cb){
+  // 弱网一次抖动不该废掉一局：网络类失败自动重试一次，其余错误原样上抛
+  soloPost('/api/mines/click',{token:MN.tok,x:x,y:y},function(err,d){
+    if(err&&/连不上/.test(err)&&attempt<1){
+      minesMsg('网络抖了一下，自动重试中…');
+      setTimeout(function(){ mnClickReq(x,y,attempt+1,cb); },700);
+      return;
+    }
+    cb(err,d);
+  });
+}
 function mnTap(el,flagToggle){
   if(MN.done) return;
   var x=+el.getAttribute('data-x'), y=+el.getAttribute('data-y');
@@ -2629,6 +2726,7 @@ function mnTap(el,flagToggle){
     el.classList.toggle('flag');
     if(el.classList.contains('flag')) MN.flags[x+','+y]=1; else delete MN.flags[x+','+y];
     $('mnLeft').textContent=MN.n-Object.keys(MN.flags).length;
+    mnSave();
     return;
   }
   if(el.classList.contains('flag')||el.classList.contains('open')) return;
@@ -2636,10 +2734,14 @@ function mnTap(el,flagToggle){
   if(!MN.timer) MN.timer=setInterval(function(){
     var el2=$('mnClock'); if(el2) el2.textContent=((Date.now()-MN.t0)/1000).toFixed(1)+'s';
   },200);
-  soloPost('/api/mines/click',{token:MN.tok,x:x,y:y},function(err,d){
-    if(err){ if(MN.tok===null) return; minesMsg(err,true); return; }
+  mnClickReq(x,y,0,function(err,d){
+    if(err){
+      if(MN.tok===null) return;
+      if(/已经过期/.test(err)){ mnClear(); minesMsg('上一局已过期，开新一局',true); setTimeout(function(){ minesNew(MN.diff); },600); return; }
+      minesMsg(err,true); return;
+    }
     if(d.mine){
-      MN.done=true; clearInterval(MN.timer);
+      MN.done=true; mnClear(); clearInterval(MN.timer);
       d.mines.forEach(function(m){ mnCell(m.x,m.y,'boom','✱'); });
       mnCell(x,y,'boom','✱');
       minesMsg('踩雷了 · 辛苦费 +'+d.gain+' 分',true);
@@ -2653,11 +2755,13 @@ function mnTap(el,flagToggle){
       return;
     }
     (d.cells||[]).forEach(function(c){
+      MN.opened.push(c);
       var el2=mnCell(c.x,c.y,'open',c.n>0?c.n:'');
       if(c.n>0) el2.classList.add('n'+c.n);
     });
+    mnSave();
     if(d.over&&d.win){
-      MN.done=true; clearInterval(MN.timer);
+      MN.done=true; mnClear(); clearInterval(MN.timer);
       minesMsg('通关！'+d.secs+'s · +'+d.gain+' 分'+((d.best==null||d.secs<d.best)?'（新纪录）':''));
       var s2=$('minesStage');
       var box2=document.createElement('div');
@@ -4246,8 +4350,15 @@ function renderMyCard(){
     var st=(avId&&STK[avId])?STK[avId]:(ids.length?STK[ids[0]]:null);
     var av=st?'<img src="'+esc(st.file)+'" alt="">':esc((d.name||'群').slice(0,1));
     var t=d.tiers||{};
-    var chips=[['翻牌',t.chimp],['反应',t.rx],['五子棋',t.gomoku]].filter(function(q){ return q[1]; })
-      .slice(0,2).map(function(q){ return '<span class="mychip">'+esc(q[0])+' · '+esc(q[1])+'</span>'; }).join('');
+    // 用户要求首页小档案亮牌桌段位：斗地主/璃魂麻将排前，再补老牌位，最多 3 个
+    var chips=[['斗地主',t.ddz],['璃魂麻将',t.mj],['五子棋',t.gomoku],['反应',t.rx],['翻牌',t.chimp]]
+      .filter(function(q){ return q[1]; }).slice(0,3)
+      .map(function(q){ return '<span class="mychip">'+esc(q[0])+' · '+esc(q[1])+'</span>'; }).join('');
+    // 铭牌（稀有役）解锁数：有就亮一枚金 chip，NP_ACH 定义见 achSectionHtml 上方
+    var npOn=(d.ach||[]).filter(function(a){ return a.unlocked&&NP_ACH.indexOf(a.id)>=0; }).length;
+    if(npOn) chips+='<span class="mychip npchip">铭牌 ×'+npOn+'</span>';
+    var achOn=(d.ach||[]).filter(function(a){ return a.unlocked; }).length;
+    var achTotal=(d.ach||[]).length;
     var ring='<svg class="myring" viewBox="0 0 36 36" aria-hidden="true">'
       +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3"/>'
       +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--amber)" stroke-width="3"'
@@ -4258,7 +4369,8 @@ function renderMyCard(){
       +'<div class="mycard-sub">'+(d.quizCard?'称号「'+esc(d.quizCard)+'」':'小测称号还没解锁')+'</div></div></div>'
       +'<div class="mycard-stats"><div class="myring-wrap">'+ring+'<span>'+pct+'%</span></div>'
       +'<div class="mycard-nums"><div class="mycard-num"><b>'+(d.pts||0)+'</b><span>积分</span></div>'
-      +'<div class="mycard-num"><b>'+have+'/'+total+'</b><span>图鉴</span></div></div></div>'
+      +'<div class="mycard-num"><b>'+have+'/'+total+'</b><span>图鉴</span></div>'
+      +'<div class="mycard-num"><b>'+achOn+'/'+achTotal+'</b><span>成就</span></div></div></div>'
       +(chips?'<div class="mychips">'+chips+'</div>':'')
       +'<button class="btn small" id="myProfileGo">看完整档案 →</button></div>';
     var go=$('myProfileGo'); if(go) go.onclick=function(){ showView('profile'); };
@@ -4291,6 +4403,8 @@ function renderProfile(){
       +'<span class="rchip">验证码段位 · '+esc(d.tiers.num)+'</span>'
       +'<span class="rchip">顺序段位 · '+esc(d.tiers.seq)+'</span>'
       +'<span class="rchip">扫雷段位 · '+esc(d.tiers.mines)+'</span>'
+      +'<span class="rchip">斗地主段位 · '+esc(d.tiers.ddz)+'</span>'
+      +'<span class="rchip">璃魂麻将段位 · '+esc(d.tiers.mj)+'</span>'
       +'<span class="rchip">'+esc(luckTxt)+'</span>'
       +'</div>'
       +'<div class="d-list">'
@@ -4303,11 +4417,10 @@ function renderProfile(){
       +'<div class="d-item"><b>验证码记忆</b> 最高 '+(st.num_best!=null?st.num_best+' 位':'还没玩过')+'</div>'
       +'<div class="d-item"><b>顺序记忆</b> 最高 '+(st.seq_best!=null?st.seq_best+' 步':'还没玩过')+'</div>'
       +'<div class="d-item"><b>扫雷</b> 初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')+' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')+' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+(st.mines_n?' · 胜率 '+Math.round((st.mines_w||0)*100/st.mines_n)+'%（'+(st.mines_w||0)+'/'+st.mines_n+'）':' 还没排过')+'</div>'
+      +tableStatHtml(st)
       +'</div>'
       +'<div class="rc-label" style="margin:18px 0 10px">成就 / '+unlocked+' / '+d.ach.length+'</div>'
-      +'<div class="ach-grid">'+d.ach.map(function(a){
-        return '<div class="ach-tile'+(a.unlocked?' on':'')+'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span></div>';
-      }).join('')+'</div>'
+      +achSectionHtml(d.ach,true)
       +'<div class="hint" style="margin-top:14px;display:block">统计从 2026-11-05 开始攒，之前的战绩不追溯。</div>';
   });
 }
