@@ -109,7 +109,7 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 - `vendor/` 是第三方代码，**不改**（要改就在自己的代码里覆盖）。
 - 文案：对群友说话不带 AI 腔，用群里的话说。（例：footer 写"口令进站"而不是"请输入访问凭证"）
 - 中文文件一律 UTF-8 无 BOM。Git Bash 里用 curl 发中文 JSON 会按 GBK 编码发出导致 400 —— **测中文接口用 Python `urllib`**。
-- 新增游戏/页面前先看 `docs/ISSUES.md` 第一部分的"明确不做"一节。已经定调：**不再堆游戏**。
+- 新增游戏/页面前先看 `docs/ISSUES.md` 第六节「明确不做」。已经定调：**范围外的新提议默认不做**（要做得先改那一节并补规格表）。
 
 ---
 
@@ -148,7 +148,7 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 |---|---|
 | 加了接口 / 改了接口参数 | `docs/API.md` |
 | 改了 `state.json` 或 `data/*.json` 字段 | `docs/DATA.md` |
-| 功能进度有变化 | `docs/ISSUES.md` 第一部分 |
+| 功能进度有变化 | `docs/ISSUES.md` 第二/三节（在做与等验证）+ 第七节（做完进归档索引） |
 | 踩到新坑 / 拿到结论级成果 | `PROJECT-BRIEF.md`（带日期） |
 | 换了路径 / 启动方式 / 依赖 | `README.md` |
 | 改了架构 / 文件职责 / 模块边界 | `docs/ARCHITECTURE.md` + `docs/INDEX.md` |
