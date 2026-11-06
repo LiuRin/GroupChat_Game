@@ -14,10 +14,11 @@ gq/games/*.py     游戏层（一个游戏一个文件，import 即自注册）
 |---|---|
 | `gq/auth.py` | 通行证：`pass_id(payload)` 取 pid、`sign`、门禁 `gate_*` |
 | `gq/store.py` | 存储：`LOCK` / `load_state` / `save_state` / `normalize` / 静态数据缓存 |
-| `gq/points.py` | 经济与档案：`grant_daily` `grant_solo` `pass_record` `st_inc/st_max/st_min` `check_ach` `add_report` `pass_display` |
+| `gq/points.py` | 经济与档案：`grant_daily` `grant_solo` `pass_record` `st_inc/st_max/st_min` `check_ach` `add_report` `pass_display`；**`transfer` 积分转移原语**（炸金花前置，抽水/护栏在玩法层）；**外观槽位 `APPEARANCE_SLOTS` + `set_appearance`**（I-02） |
 | `gq/playlog.py` | 对局流水 `log_play`（plays.db） |
 | `gq/rooms.py` | 连接 + 房间：`PRESENCE` 心跳、`game_rooms`/`alloc_code`/`live_shared_room`/`clean_game_rooms`、断线宽限 `resume_player`/`settle_shared_room`、房主移交 `last_active_token`、**牌桌路由壳 `shared_room_shell`** |
 | `gq/registry.py` | 注册表：`register()` + `GAMES` + `ROOM_GAMES`（房号分配 / room/leave / 大厅的名单源） |
+| `gq/gacha.py` | 抽卡引擎：概率 / 价格 / 重复返分 / 池成员全在 `data/gacha.json`（改配置→重启生效）；**加卡池 = 配置加一节，代码零改动** |
 
 ## 游戏接入协议（注册表）
 
@@ -38,6 +39,8 @@ register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True)
 - `routes`：`{action: fn(h, payload)}`，自动挂到 `POST /api/{name}/{action}`（app.py 末尾兜底查表分发）
 - `view` + `tick` 双全时，`GET /api/{name}/state` 自动获得通用处理器：进房鉴权 → 惰性 tick（轮询即心跳，不建后台线程）→ 断线结算 → 返回 `{"state": view(...)}`
 - 无房间 / 无回合的异步游戏（如农场）：只填 `routes`，`view/tick` 留空，state 自理
+- `state_fn(h)`：**自定义 GET state**（gomoku/duel/spy/draw 各有结算/清理逻辑，不走 view+tick 通用形态）
+- `tier_fn`：段位函数随游戏声明（`tiers_view` / 榜单查表聚合），points.py 不再堆中央表
 - `room_game=True`：进 `ROOM_GAMES`，房号分配、`/api/room/leave`、大厅自动覆盖
 - `playing_ttl`：对局中房间回收 TTL 覆盖（默认 5 分钟，duel 特例已内建）
 - 纯单人游戏（mem/mn/hb 先例）：不用注册表也行，路由仍走 app.py 显式分支——注册表是**多人/新游戏**的接入面

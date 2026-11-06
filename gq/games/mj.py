@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""gq.games.mj -- 雀魂式四人麻将（半庄，硬防伪，服务端权威；2026-11-06 牌桌批二作）
+"""gq.games.mj -- 璃魂麻将（四人半庄日麻，硬防伪，服务端权威；2026-11-06 牌桌批二作）
 
 规则（用户拍板，见 docs/ROADMAP.md「牌桌批」）：
   1. 4 人半庄（东1–南4），25000 点起，赤宝牌 + 食坦，立直 + 里宝 + 供托 + 本场。
@@ -41,7 +41,7 @@ WIND34 = (27, 28, 29, 30)   # 东南西北（34 格式）
 WIND_ZH = ("东", "南", "西", "北")
 AKA = (16, 52, 88)
 TERMINALS = frozenset((0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33))
-# 雀魂规则：有赤宝牌、有食坦；其余可选规则保持库默认
+# 日麻规则：有赤宝牌、有食坦；其余可选规则保持库默认
 MJ_OPTIONS = OptionalRules(has_aka_dora=True, has_open_tanyao=True)
 
 
@@ -858,4 +858,15 @@ def mj_act_route(h, payload):
 
 _routes = shared_room_shell("mj", "麻将", 4, mj_room, mj_start_game)
 _routes["act"] = mj_act_route
-register("mj", routes=_routes, view=mj_view, tick=mj_tick, room_game=True)
+
+
+# ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------
+MJ_TIERS = ((20, "雀圣"), (10, "役满常客"), (5, "副露老手"), (1, "初学立直"), (0, "刚碰第一坎"))
+
+def mj_tier(firsts):
+    for th, name in MJ_TIERS:
+        if firsts >= th:
+            return name
+    return "刚碰第一坎"
+
+register("mj", tier_fn=mj_tier, routes=_routes, view=mj_view, tick=mj_tick, room_game=True)

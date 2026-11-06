@@ -43,6 +43,7 @@
 | POST | `/api/message/del` | 删自己的留言（连同其回复） |
 | POST | `/api/comment/edit` | 改自己的评论（同上） |
 | POST | `/api/comment/del` | 删自己的评论 |
+| POST | `/api/pass/appearance` | 换装（外观槽位制）：`slot`（现仅 avatar）+ `value`（已拥有的贴纸 id 或 null 摘下） |
 | POST | `/api/pass/pub` | 他人公开档案：积分/图鉴/称号/段位/成就，只出展示字段 |
 | POST | `/api/hide` | 隐藏首页模块（站长行为，无鉴权，靠口令 gate 挡） |
 
@@ -66,7 +67,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/quiz/done` | 提交答案，**服务端重新判卷**（`grade_quiz`），每周首次 +10，记 `quiz_card` |
-| POST | `/api/gacha/draw` | 抽卡。`n=1` 花 20，`n=10` 花 180。概率/保底/重复返分**全在服务端** |
+| POST | `/api/gacha/draw` | 抽卡。`n=1` 花 20，`n=10` 花 180；可选 `pool` 选卡池（缺省 base）。概率/保底/重复返分**全在服务端**，池定义在 `data/gacha.json` |
 
 抽卡概率（`RATES`）：SSR 5% / SR 18% / R 32% / N 45%。重复返分（`DUPE_REFUND`）：N2 / R5 / SR10 / SSR20。
 

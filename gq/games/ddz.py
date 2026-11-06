@@ -483,4 +483,15 @@ def ddz_play(h, payload):
 _routes = shared_room_shell("ddz", "斗地主", 3, ddz_room, ddz_start)
 _routes["bid"] = ddz_bid
 _routes["play"] = ddz_play
-register("ddz", routes=_routes, view=ddz_view, tick=ddz_tick, room_game=True)
+
+
+# ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------
+DDZ_TIERS = ((30, "赌圣"), (15, "牌桌霸主"), (8, "顺子猎人"), (3, "叫分新手"), (0, "刚摸牌"))
+
+def ddz_tier(wins):
+    for th, name in DDZ_TIERS:
+        if wins >= th:
+            return name
+    return "刚摸牌"
+
+register("ddz", tier_fn=ddz_tier, routes=_routes, view=ddz_view, tick=ddz_tick, room_game=True)

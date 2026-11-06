@@ -20,7 +20,7 @@ gq.{auth,store,points,playlog,rooms,registry} + gq.games 包内 + 标准库 + ve
 禁止 import app.py。
 """
 
-GAMES = {}  # name -> {"routes": dict, "view": fn|None, "tick": fn|None, "playing_ttl": int|None}
+GAMES = {}  # name -> {"routes": dict, "view": fn|None, "tick": fn|None, "state_fn": fn|None, "playing_ttl": int|None}
 
 # 房间游戏名单（房号分配 / room/leave / 大厅的唯一事实源）。spy/draw/duel 是 B 批
 # 待迁移的老游戏，先占位——与 2026-11-06 前 app.py 硬编码元组逐一相同，零漂移；
@@ -28,8 +28,10 @@ GAMES = {}  # name -> {"routes": dict, "view": fn|None, "tick": fn|None, "playin
 ROOM_GAMES = ["spy", "draw", "duel", "ddz", "mj"]
 
 
-def register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None):
+def register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None,
+             state_fn=None, tier_fn=None):
     GAMES[name] = {"routes": routes or {}, "view": view, "tick": tick,
-                   "playing_ttl": playing_ttl}
+                   "state_fn": state_fn, "playing_ttl": playing_ttl,
+                   "tier_fn": tier_fn}
     if room_game and name not in ROOM_GAMES:
         ROOM_GAMES.append(name)
