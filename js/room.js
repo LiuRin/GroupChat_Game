@@ -117,9 +117,9 @@ function roomPollSafe(url,cb){
     .catch(function(e){ cb(null,!!(e&&e.gone)); });
 }
 
-function loadLeaderboard(board,elId,fmt){
+function loadLeaderboard(board,elId,fmt,extra){
   var el=$(elId); if(!el) return;
-  fetch('/api/leaderboard?board='+board).then(function(r){ return r.json(); }).then(function(d){
+  fetch('/api/leaderboard?board='+board+(extra||'')).then(function(r){ return r.json(); }).then(function(d){
     var rows=d.rows||[];
     el.innerHTML=rows.length?rows.map(function(x,i){ return fmt(x,i); }).join(''):'<div class="empty">还没有数据，等着被写上第一批。</div>';
   }).catch(function(){ el.innerHTML='<div class="hint">榜单加载失败</div>'; });

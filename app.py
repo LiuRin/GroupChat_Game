@@ -504,6 +504,7 @@ class Handler(BaseHTTPRequestHandler):
             mdiff = qs.get("diff", ["inter"])[0]      # 扫雷三难度独立榜
             if mdiff not in ("beg", "inter", "exp"):
                 mdiff = "inter"
+            lside = qs.get("side", ["ou"])[0]         # 欧非榜方向：ou=欧皇（idx 降序）/ chou=非酋（升序）
             with LOCK:
                 data = load_state()
                 rows = []
@@ -556,7 +557,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif board == "mines":
                     rows.sort(key=lambda x: x["secs"])
                 elif board == "luck":
-                    rows.sort(key=lambda x: -x["idx"])
+                    # I-27：欧皇榜 idx 降序；非酋榜（side=chou）升序——必须在服务端排，Top10 截断后前端翻转让不得
+                    rows.sort(key=(lambda x: x["idx"]) if lside == "chou" else (lambda x: -x["idx"]))
                 elif board == "draw":
                     rows.sort(key=lambda x: -x["guesses"])
                 elif board == "mj":
