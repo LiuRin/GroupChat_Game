@@ -21,7 +21,9 @@ def duel_finalize(room, data):
         return
     active = [p for p in room["players"] if not is_gone(p)]
     all_in = bool(active) and all(p["token"] in room["clicks"] for p in active)
-    if not all_in and now < room["goAt"] + 6:
+    # L-02：green 后 3s 无人点完即结算（原 6s——挂机玩家把每轮都拖满，全屋干等）。
+    # 结算本身由 state 轮询懒推进触发，真人绿灯后 3s 内必然已出手。
+    if not all_in and now < room["goAt"] + 3:
         return
     entries = []
     gains = {}  # token -> 本局实际入账（grant_daily 可能被每日上限砍掉）
