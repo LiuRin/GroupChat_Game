@@ -6,7 +6,7 @@
 import { S } from './store.js';
 import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
-         avImg, roomPlayersHtml, roomPollSafe, loadLeaderboard, ptsSet } from './room.js';
+         avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet } from './room.js';
 import { MJ, mjStopPoll, mjFetch, renderMj } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz } from './ddz.js';
 import { MN, renderMines } from './mines.js';
@@ -644,6 +644,11 @@ function showPub(pid){
         +'<button class="tm-close" id="pubClose">×</button>'
         +'<div class="rc-label">群友档案</div>'
         +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
+        +(function(){  // I-31③：戴了铭牌就把「本尊的名片」摊开给人看；未佩戴什么都不显示（匿名通行证也没档案可看）
+          var np=d.cosmetics&&d.cosmetics.nameplate; if(!np) return '';
+          var m=(d.ach||[]).filter(function(a){ return a.id===np; })[0];
+          return '<div class="tm-plaque">铭牌 · '+esc(m?m.name:np)+'</div>';
+        })()
         +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
         +'<div class="rchips" style="margin:12px 0 6px">'
         +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
@@ -692,10 +697,16 @@ function setPool(p){
     }).join('')+'</div>';
   } else {
     hint='全图鉴 '+S.STICKERS.length+' 张按稀有度抽（SSR '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
+    /* 视觉 v3：默认池原先 prev=''，整页一张图都没有。补 4 张真实 SSR 卡面做预览，
+       与 UP 池共用 .gten-prev 的密集排版，不新增资源、不改接口。 */
+    var picks=(S.STICKERS||[]).filter(function(x){ return x.rarity==='SSR'; }).slice(0,4);
+    if(picks.length) prev='<div class="gten gten-prev" style="margin-top:10px">'
+      +picks.map(function(x){ return stickerHtml(x,true); }).join('')+'</div>';
   }
-  /* I-06：poolHint 元素已不在标记里（并行批次遗留），判空防炸整条 boot 链 */
+  /* I-06：poolHint 元素已不在标记里（并行批次遗留），判空防炸整条 boot 链。
+     视觉 v3 顺手把算出来的 hint 显示在预览条上方，不再白算一遍。 */
   var ph=$('poolHint'); if(ph) ph.textContent=hint;
-  $('poolPreview').innerHTML=prev;
+  $('poolPreview').innerHTML=(hint?'<div class="hint" style="margin:10px 0 2px">'+esc(hint)+'</div>':'')+prev;
 }
 function loadPools(){
   fetch('/api/gacha/pools').then(function(r){ return r.json(); }).then(function(d){
@@ -1195,8 +1206,13 @@ function renderRooms(){
     else if(r.status==='lobby'||r.status==='waiting'){ stat='等开局'+(r.wait?' · 还差 '+r.wait+' 人':''); actTxt='加入 →'; }
     else if(over){ stat='出结果了'; actTxt='看结果 →'; }
     else { stat='对局中'; actTxt='观战 →'; }
-    var avs=r.avs||[];
-    var names=(r.names||[]).map(function(x,i){ return avImg(avs[i],x)+esc(x); }).join('、');
+    var avs=r.avs||[], pids=r.pids||[], nps=r.nps||[];
+    // 大厅行整行是「进房」，所以 data-pub 只挂在名字上（不挂 chip/行），并且在行处理器里先让路给档案；
+    // 匿名（pid=null）就是一段死文本，点了还是照常进房。
+    var names=(r.names||[]).map(function(x,i){
+      var p={name:x,av:avs[i],pid:pids[i]||null,np:nps[i]||null};
+      return avImg(p.av,p.name)+seatNameHtml(p);
+    }).join('、');
     var who=r.game==='hb'?('在线 '+n+' 人'):(!alive?'没人了':(n+'/'+cap+' 人在房'));
     var meta=who+' · '+stat;
     var main=(actTxt==='加入 →'||actTxt==='去蹲 →');
@@ -1211,6 +1227,9 @@ function renderRooms(){
   });
   box.innerHTML=html;
   box.onclick=function(e){
+    // 名字 span 在进房按钮（整行 roomrow-go）内部：点了戴铭牌 / 有通行证的人名，
+    // 应该只开档案，不能顺手把房也进了（全局 [data-pub] 委托在 document 层，比这里晚一步）。
+    if(e.target&&e.target.closest&&e.target.closest('[data-pub]')) return;
     var b=e.target.closest('[data-room-go]');
     if(!b) return;
     var code=b.getAttribute('data-room-go'), game=b.getAttribute('data-room-game');
@@ -1290,7 +1309,7 @@ function spyRender(){
       var mark='';
       if(playing&&st.phase==='describe'&&x.alive) mark=x.submitted?'（已交）':'（未交）';
       else if(playing&&st.phase==='vote'&&x.alive) mark=x.missed?'（上轮未提交）':(x.voted?'（已投）':'');
-      return '<span class="rchip '+c+'">'+avImg(x.av,x.name)+esc(x.name)+mark+'</span>';
+      return '<span class="rchip '+c+'"'+seatPubAttr(x)+'>'+avImg(x.av,x.name)+seatNameHtml(x)+mark+'</span>';
     }).join('');
   if(!playing){
     if(over){
