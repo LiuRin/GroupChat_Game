@@ -6,8 +6,18 @@ import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
-var MJ={room:null,token:null,view:null,poll:null,key:'',sel:null};
+var MJ={room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
 var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
+var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
+/* I-15 专属样式（js 注入，不动 index.html 的 923 行 CSS）：同型高亮 + 倒计时警示脉动 */
+(function(){
+  var s=document.createElement('style'); s.id='mj-extra-style';
+  s.textContent='.mtile.kin{box-shadow:0 0 0 2px var(--amber) inset;}'
+    +'.tbl-turn.mj-warn{color:var(--red);font-weight:600}'
+    +'@media (prefers-reduced-motion:no-preference){.tbl-turn.mj-warn{animation:mjWarnPulse 1s ease-in-out infinite}}'
+    +'@keyframes mjWarnPulse{50%{opacity:.5}}';
+  document.head.appendChild(s);
+})();
 var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
   'Pin1','Pin2','Pin3','Pin4','Pin5','Pin6','Pin7','Pin8','Pin9',
   'Sou1','Sou2','Sou3','Sou4','Sou5','Sou6','Sou7','Sou8','Sou9',
@@ -35,7 +45,31 @@ function mjMeldsHtml(list){
     return '<span class="mmeld">'+m.tiles.map(function(t){ return mjTile(t,'sm'); }).join('')+'</span>';
   }).join('')+'</div>';
 }
-function mjStopPoll(){ if(MJ.poll){ clearInterval(MJ.poll); MJ.poll=null; } }
+function mjStopPoll(){ if(MJ.poll){ clearInterval(MJ.poll); MJ.poll=null; } mjStopTick(); }
+function mjStopTick(){ if(MJ_TICK){ clearInterval(MJ_TICK); MJ_TICK=null; } }
+function mjStartTick(){
+  mjStopTick();
+  // I-15b：1s 心跳只更新秒数 span 与警示态，不整块重建（防 I-13 的滚动重置复发）
+  MJ_TICK=setInterval(function(){
+    if(document.hidden||S.view!=='mj') return;
+    Array.prototype.forEach.call(document.querySelectorAll('#mjGame .mjsecs'),function(el){
+      var dl=+el.getAttribute('data-dl');
+      if(!dl) return;
+      el.textContent=mjLiveSecs(dl)+'s';
+      var tt=el.closest('.tbl-turn');
+      if(tt) tt.classList.toggle('mj-warn',mjLiveSecs(dl)<=5&&mjLiveSecs(dl)>0);
+    });
+  },1000);
+}
+function mjLiveSecs(dl){
+  if(!dl) return null;
+  return Math.max(0, Math.ceil((dl-(Date.now()+MJ.skew))/1000));
+}
+function mjSecSpan(dl){
+  var n=mjLiveSecs(dl);
+  if(n==null) return '';
+  return ' · <span class="mjsecs" data-dl="'+dl+'">'+n+'s</span>';
+}
 function mjSave(){ try{ localStorage.setItem('gq-mj',JSON.stringify({room:MJ.room,token:MJ.token})); }catch(e){} }
 function mjLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-mj')||'null'); }catch(e){} MJ.room=(s&&s.room)||null; MJ.token=(s&&s.token)||null; }
 function mjFetch(){
@@ -53,6 +87,7 @@ function mjStartPoll(){
 }
 function mjApply(st){
   MJ.view=st;
+  MJ.skew=st.serverNow-Date.now();  // I-15b：本地时钟对齐，供 1s tick 实时算剩余秒数
   if(MJ_TOUCH) return;  // I-13：手势进行中只更新数据不重建 DOM，touchend 后下一拍跟上
   // 自己的手牌变了就清空选中（被代打/自动变化时防误打）
   var hand=(st.you&&st.you.hand)||[];
@@ -114,26 +149,30 @@ function mjRender(){
   var you=st.you||{}, mySeat=you.seat;
   var hasHand=(mySeat!=null&&you.hand);
   var secs=hasHand?mjTimerSec(you.turnEndsAt):null;
+  // I-15a：同型高亮基准——选中牌的型（t>>2），手牌 + 刚摸的那张都标
+  var kinBase=MJ.sel!=null?(MJ.sel>>2):null;
   // I-14①②：顶部文案按 phase 分语——call 窗口说「谁打出了什么在等鸣牌」，
   // 自己刚打完（指针停在这但 isTurn=false）不再显示矛盾的「等 你 行动」
   var turnTxt;
   if(st.phase==='call'&&st.claimFrom){
-    var c2=mjTimerSec(st.claimEndsAt);
+    // I-15b：鸣牌窗口秒数也走 live span，1s 递减
     turnTxt='<b>'+esc(st.claimFrom)+'</b> 打出 '+mjTileName(st.claimTile)+' · 等吃 / 碰 / 杠 / 荣'
-      +(c2!=null?(' · '+c2+'s 内'):'');
+      +mjSecSpan(st.claimEndsAt)+' 内';
   }else if(you.isTurn){
-    turnTxt='<b>你</b> 行动中'+(secs!=null?(' · '+secs+'s'):'')+(hasHand?'':'（观战位）');
+    turnTxt='<b>你</b> 行动中'+mjSecSpan(you.turnEndsAt)+(hasHand?'':'（观战位）');
   }else if(hasHand&&you.name&&st.turnName===you.name){
     turnTxt='你已打出牌，等其他人反应…';
   }else{
-    turnTxt='<b>'+esc(st.turnName||'')+'</b> 行动中'+(hasHand?'':'（观战位）');
+    // I-15b：非自己回合也显示行动者剩余秒数（discard 阶段 turnDeadline 全局有效）
+    turnTxt='<b>'+esc(st.turnName||'')+'</b> 行动中'
+      +(st.phase==='discard'?mjSecSpan(st.turnEndsAt):'')+(hasHand?'':'（观战位）');
   }
   var html=roomTopHtml('mj',st)
     +'<div class="tbl">'
     +'<div class="tbl-top"><span class="tbl-round">'+esc(st.handLabel||'')+'</span>'
     +'<div class="tbl-meta"><span>表宝牌</span>'+(st.dora||[]).map(function(t){ return mjTile(t,'sm'); }).join('')
     +'<span>供托 '+st.kyoutaku+' · 余 '+st.wallLeft+' 张</span></div></div>'
-    +'<div class="tbl-turn">'+turnTxt+'</div>'
+    +'<div class="tbl-turn'+((turnTxt.match(/data-dl="(\d+)"/)||[])[1]&&mjLiveSecs(+turnTxt.match(/data-dl="(\d+)"/)[1])<=5?' mj-warn':'')+'">'+turnTxt+'</div>'
     +'<div class="tbl-seats">'+st.seats.map(mjSeatLine).join('')+'</div>'
     +'<div class="mj-opps">';
   // 其他三家：并排三列；没牌可看时只留一条虚线，不画空框（P5）
@@ -152,9 +191,9 @@ function mjRender(){
         return mjTile(t,'river',st.seats[mySeat].riverRiichi.indexOf(j)>=0);
       }).join('')+'</div>'
       +'<div class="mhand">'+you.hand.map(function(t){
-        return mjTile(t,'hand'+(you.isTurn?'':' lock'),MJ.sel===t);
+        return mjTile(t,'hand'+(you.isTurn?'':' lock')+(kinBase!=null&&(t>>2)===kinBase?' kin':''),MJ.sel===t);
       }).join('')
-      +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock'),MJ.sel===you.drawn):'')
+      +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock')+(kinBase!=null&&(you.drawn>>2)===kinBase?' kin':''),MJ.sel===you.drawn):'')
       +'</div>'
       +'<div class="tbl-swipe">手牌可左右滑动 · 点一张再打</div>';
     // 行动条：主操作排最前，说明独占一行（P2/P3）
@@ -269,8 +308,11 @@ function mjBind(){
     el.onclick=function(){
       var t=parseInt(el.getAttribute('data-mtile'),10);
       MJ.sel=(MJ.sel===t)?null:t;
+      var kinBase=MJ.sel!=null?(MJ.sel>>2):null;
       Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile'),function(x){
-        x.classList.toggle('sel',parseInt(x.getAttribute('data-mtile'),10)===MJ.sel);
+        var v=parseInt(x.getAttribute('data-mtile'),10);
+        x.classList.toggle('sel',v===MJ.sel);
+        x.classList.toggle('kin',kinBase!=null&&(v>>2)===kinBase);  // I-15a：同型高亮跟随点选
       });
       var btn=document.querySelector('[data-mjact="discard"]');
       if(btn){ btn.disabled=(MJ.sel==null); btn.textContent='打 '+(MJ.sel!=null?mjTileName(MJ.sel):'…'); }
@@ -323,6 +365,7 @@ function renderMj(){
   p.innerHTML='<div id="mjGame"></div><div class="composer-status" id="mjStatus"></div>';
   mjFetch();
   mjStartPoll();
+  mjStartTick();
 }
 
 export { MJ, mjStopPoll, mjFetch, renderMj };

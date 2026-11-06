@@ -838,6 +838,8 @@ def mj_view(r, code, token, now=None, data=None):
           "kyoutaku": r.get("kyoutaku", 0),
           "seats": seats,
           "turnName": cur["name"] if cur else "",
+          # I-15b：行动者剩余时限全局下发——观战/等待回合也算得出倒计时（原来只藏在 you 里）
+          "turnEndsAt": int(r["turnDeadline"] * 1000) if r.get("turnDeadline") else None,
           "serverNow": int(now * 1000),
           "log": r["log"][-8:]}
     if r["phase"] == "call" and r.get("pending"):

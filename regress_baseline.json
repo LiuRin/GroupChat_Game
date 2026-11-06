@@ -1204,6 +1204,7 @@
     },
     "serverNow": "num",
     "status": "lobby",
+    "turnEndsAt": "null",
     "turnName": "回归房",
     "wallLeft": "num"
    },
