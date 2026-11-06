@@ -1,0 +1,304 @@
+/* mj.js — 璃魂麻将前端（前端拆分步 5 第一个拆出的游戏）
+ * 从 boot.js 逐字迁出（2026-11-06）：会话/轮询/渲染/绑定/开房进房。
+ * 依赖：core.js（$/esc）、store.js（S）、room.js（房壳全套） */
+import { $, esc } from './core.js';
+import { S } from './store.js';
+import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
+         avImg, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
+
+var MJ={room:null,token:null,view:null,poll:null,key:'',sel:null};
+var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
+  'Pin1','Pin2','Pin3','Pin4','Pin5','Pin6','Pin7','Pin8','Pin9',
+  'Sou1','Sou2','Sou3','Sou4','Sou5','Sou6','Sou7','Sou8','Sou9',
+  'Ton','Nan','Shaa','Pei','Haku','Hatsu','Chun'];
+var MJ_ZH={m:'万',p:'饼',s:'条'};
+function mjFile(t){
+  var red=(t===16||t===52||t===88), ty=t>>2;
+  var base=MJ_FILE[ty];
+  if(red) base=base.replace('5','-Dora');
+  return base+'.svg';
+}
+function mjTileName(t){
+  var ty=t>>2, red=(t===16||t===52||t===88);
+  var n=(ty<9)?(ty+1):(ty<18)?(ty-8):(ty<27)?(ty-17):['东','南','西','北','白','发','中'][ty-27];
+  if(ty>26) return n;
+  return n+(red?'0':MJ_ZH['mps'[Math.floor(ty/9)]]);
+}
+function mjTile(t,cls,riichi){
+  return '<span class="mtile '+(cls||'')+(riichi?' riichi':'')+'" data-mtile="'+t+'">'
+    +'<img src="vendor/mahjong/'+mjFile(t)+'" alt=""></span>';
+}
+function mjMeldsHtml(list){
+  if(!list||!list.length) return '';  /* P5：没有副露就别画一个空容器 */
+  return '<div class="mmelds">'+(list||[]).map(function(m){
+    return '<span class="mmeld">'+m.tiles.map(function(t){ return mjTile(t,'sm'); }).join('')+'</span>';
+  }).join('')+'</div>';
+}
+function mjStopPoll(){ if(MJ.poll){ clearInterval(MJ.poll); MJ.poll=null; } }
+function mjSave(){ try{ localStorage.setItem('gq-mj',JSON.stringify({room:MJ.room,token:MJ.token})); }catch(e){} }
+function mjLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-mj')||'null'); }catch(e){} MJ.room=(s&&s.room)||null; MJ.token=(s&&s.token)||null; }
+function mjFetch(){
+  roomPollSafe('/api/mj/state?room='+encodeURIComponent(MJ.room)+'&token='+encodeURIComponent(MJ.token||''),function(d,gone){
+    if(gone){ MJ.room=null;MJ.token=null;mjSave();awayClear('mj');renderMj();roomStatus('mjStatus','上次的房间已经过期了',true); return; }
+    if(d) mjApply(d.state);
+  });
+}
+function mjStartPoll(){
+  mjStopPoll();
+  MJ.poll=setInterval(function(){
+    if(S.view!=='mj'||document.hidden) return;
+    mjFetch();
+  },700);
+}
+function mjApply(st){
+  MJ.view=st;
+  // 自己的手牌变了就清空选中（被代打/自动变化时防误打）
+  var hand=(st.you&&st.you.hand)||[];
+  if(MJ.sel!=null&&hand.indexOf(MJ.sel)<0&&st.you&&st.you.drawn!==MJ.sel) MJ.sel=null;
+  mjRender();
+}
+function mjAct(body){
+  roomPost('/api/mj/act',Object.assign({room:MJ.room,token:MJ.token},body||{}),function(err,d){
+    if(err){ roomStatus('mjStatus',err,true); return; }
+    MJ.sel=null;
+    if(d.state) mjApply(d.state);
+  });
+}
+function mjSeatLine(s){
+  var bits=[];
+  if(s.isDealer) bits.push('<span class="mdealer">亲家</span>');
+  if(s.wind) bits.push(s.wind);
+  if(s.riichi) bits.push('<span style="color:#C0392B">立直</span>');
+  bits.push(s.pts+' 点');
+  return '<span class="rchip'+(s.left?' dead':(s.here?'':' off'))+'">'
+    +(s.here?'':'<i></i>')+avImg(s.av,s.name)+esc(s.name)
+    +(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
+}
+function mjTimerSec(ms){
+  var st=MJ.view;
+  if(!st||!ms) return null;
+  return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
+}
+function mjRender(){
+  var st=MJ.view, p=$('mjPanel');
+  if(!st||!p) return;
+  var host=$('mjGame');
+  if(!st.status||st.status==='lobby'){
+    var html=roomTopHtml('mj',st)
+      +'<div class="ddz-seatline">'+st.seats.map(mjSeatLine).join('')+'</div>';
+    if(st.host){
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-mjact="start">开局 →</button></div>';
+      if(st.seats.length<4) html+='<div class="hint" style="margin-bottom:14px">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友。</div>';
+    } else {
+      html+='<div class="hint" style="margin-bottom:14px">等房主开局（4 人齐了就能开）。</div>';
+    }
+    html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
+    host.innerHTML=html; mjBind(); return;
+  }
+  if(st.phase==='over'){
+    var html2=roomTopHtml('mj',st)
+      +'<div class="solo-result" style="text-align:left"><div class="tag">半庄终了 · '+esc(st.handLabel||'')+'</div>'
+      +st.standings.map(function(s){ return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+s.pts+' 点</div>'; }).join('')
+      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-mjact="start">再来一局 →</button></div>'
+               :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+      +'</div>'
+      +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
+    host.innerHTML=html2; mjBind(); return;
+  }
+  // ---- 对局中：一张牌桌，首焦=「轮到谁」，次焦=「我该点哪张」（P2/P13） ----
+  // turn 文本直接拼进 HTML，不再先查 DOM 再写：刷新 / 中途进房的首帧也能显示
+  var you=st.you||{}, mySeat=you.seat;
+  var hasHand=(mySeat!=null&&you.hand);
+  var secs=hasHand?mjTimerSec(you.turnEndsAt):null;
+  var turnTxt='<b>'+esc(st.turnName||'')+'</b> 行动中'
+    +(secs!=null&&you.isTurn?(' · '+secs+'s'):'')
+    +(hasHand?'':'（观战位）');
+  var html=roomTopHtml('mj',st)
+    +'<div class="tbl">'
+    +'<div class="tbl-top"><span class="tbl-round">'+esc(st.handLabel||'')+'</span>'
+    +'<div class="tbl-meta"><span>表宝牌</span>'+(st.dora||[]).map(function(t){ return mjTile(t,'sm'); }).join('')
+    +'<span>供托 '+st.kyoutaku+' · 余 '+st.wallLeft+' 张</span></div></div>'
+    +'<div class="tbl-turn">'+turnTxt+'</div>'
+    +'<div class="tbl-seats">'+st.seats.map(mjSeatLine).join('')+'</div>'
+    +'<div class="mj-opps">';
+  // 其他三家：并排三列；没牌可看时只留一条虚线，不画空框（P5）
+  st.seats.forEach(function(s,i){
+    if(i===mySeat) return;
+    var empty=!(s.melds&&s.melds.length)&&!(s.river&&s.river.length);
+    html+='<div class="mseat'+(empty?' is-empty':'')+'"><b>'+esc(s.name)+'</b><span class="hint"> · '+s.nHand+' 张</span>'
+      +mjMeldsHtml(s.melds)
+      +'<div class="mriver">'+s.river.map(function(t,j){ return mjTile(t,'river',s.riverRiichi.indexOf(j)>=0); }).join('')+'</div></div>';
+  });
+  html+='</div>';
+  if(hasHand){
+    html+='<div class="mj-self">'
+      +mjMeldsHtml(st.seats[mySeat].melds)
+      +'<div class="mriver">'+st.seats[mySeat].river.map(function(t,j){
+        return mjTile(t,'river',st.seats[mySeat].riverRiichi.indexOf(j)>=0);
+      }).join('')+'</div>'
+      +'<div class="mhand">'+you.hand.map(function(t){
+        return mjTile(t,'hand'+(you.isTurn?'':' lock'),MJ.sel===t);
+      }).join('')
+      +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock'),MJ.sel===you.drawn):'')
+      +'</div>'
+      +'<div class="tbl-swipe">手牌可左右滑动 · 点一张再打</div>';
+    // 行动条：主操作排最前，说明独占一行（P2/P3）
+    var bar='';
+    var o=you.opts||{};
+    if(st.phase==='call'&&st.myClaims){
+      var claims=st.myClaims||[];
+      if(claims.indexOf('ron')>=0) bar+='<button class="btn primary" data-mjcall="ron">荣和 →</button>';
+      if(claims.indexOf('kan')>=0) bar+='<button class="btn" data-mjcall="kan">杠</button>';
+      if(claims.indexOf('pon')>=0) bar+='<button class="btn" data-mjcall="pon">碰</button>';
+      if(claims.indexOf('chi')>=0) bar+='<button class="btn" data-mjcall="chi">吃</button>';
+      bar+='<button class="btn ghost small" data-mjcall="pass">过</button>';
+      var csecs=mjTimerSec(st.claimEndsAt);
+      bar+='<span class="hint">'+esc(st.claimFrom||'')+' 打出 '+mjTileName(st.claimTile)+' · '+(csecs!=null?csecs+'s':'')+' 内决定</span>';
+    } else if(you.isTurn){
+      var selName=MJ.sel!=null?mjTileName(MJ.sel):null;
+      bar+='<button class="btn primary" data-mjact="discard"'+(MJ.sel==null?' disabled':'')+'>打 '+(selName||'…')+'</button>';
+      if(o.riichi) bar+='<button class="btn" data-mjact="riichi"'+(MJ.sel==null?' disabled':'')+'>立直</button>';
+      if(o.tsumo) bar+='<button class="btn primary" data-mjact="tsumo">自摸！</button>';
+      (o.ankan||[]).forEach(function(t){ bar+='<button class="btn" data-mjkan="'+t+'">暗杠 '+mjTileName(t)+'</button>'; });
+      (o.kakan||[]).forEach(function(t){ bar+='<button class="btn" data-mjkakan="'+t+'">加杠 '+mjTileName(t)+'</button>'; });
+      if(o.nine) bar+='<button class="btn ghost small" data-mjact="nine">九种九牌</button>';
+      if(!selName&&!o.tsumo&&!(o.ankan||[]).length&&!(o.kakan||[]).length) bar+='<span class="hint">点一张牌再打（'+(secs!=null?secs+'s':'')+' 内超时自动摸切）</span>';
+    } else {
+      bar+='<span class="hint">等 '+esc(st.turnName)+' 行动。掉线超时有自动摸切，不用干等。</span>';
+    }
+    html+='<div class="tbl-actions">'+bar+'</div></div>';
+  } else {
+    html+='<div class="tbl-hint">观战位：看得到牌河，看不到任何人的手牌。</div>';
+  }
+  html+='</div>'
+    +'<div class="g-chat" id="mLog">'+(st.log||[]).map(function(l){ return '<div class="hint" style="display:block">'+esc(l)+'</div>'; }).join('')+'</div>';
+  html+='<div class="g-actions" style="justify-content:flex-start;align-items:center;gap:12px">'
+    +'<button class="btn ghost small" data-mjact="exit">暂离牌桌</button>'
+    +'<span class="hint" style="font-size:12px">座位和手牌留着，回来接着打</span></div>';
+  host.innerHTML=html;
+  mjBind();
+}
+function mjBind(){
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjact]'),function(b){
+    var act=b.getAttribute('data-mjact');
+    b.onclick=function(){
+      if(act==='start'){ roomPost('/api/mj/start',{room:MJ.room,token:MJ.token},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
+      else if(act==='discard'){ if(MJ.sel!=null) mjAct({kind:'discard',tile:MJ.sel}); }
+      else if(act==='riichi'){ if(MJ.sel!=null) mjAct({kind:'riichi',tile:MJ.sel}); }
+      else if(act==='tsumo'){ mjAct({kind:'tsumo'}); }
+      else if(act==='nine'){ mjAct({kind:'nine'}); }
+      else if(act==='exit'){
+        var lv=MJ.view||{}, live=(lv.status==='playing'&&lv.phase!=='over');
+        if(live){
+          /* 同 ddz：局中只暂离，不清 token、不放弃座位（I-07） */
+          roomPost('/api/room/leave',{game:'mj',room:MJ.room,token:MJ.token,mode:'passive'},function(){});
+          awaySave('mj',MJ.room,MJ.token,(lv.you&&lv.you.name)||'');
+          MJ.room=null; MJ.sel=null; MJ.view=null; mjSave(); renderMj();
+          roomStatus('mjStatus','已暂离，座位和手牌留着；上面点「回到牌桌」就能接着打');
+        } else {
+          roomPost('/api/room/leave',{game:'mj',room:MJ.room,token:MJ.token},function(){});
+          awayAbandon('mj',MJ.room);
+          MJ.room=null;MJ.token=null;MJ.sel=null;MJ.view=null;mjSave();renderMj();
+        }
+      }
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjcall]'),function(b){
+    var kind=b.getAttribute('data-mjcall');
+    b.onclick=function(){
+      if(kind==='pass'){ mjAct({kind:'pass'}); return; }
+      var body={kind:kind};
+      if(kind==='chi'){
+        // 自动凑顺子：从自己手牌里找与鸣牌相邻的同花色两张
+        var st=MJ.view, tile=st.claimTile, ty=tile>>2, base=ty-(ty%9);
+        var hand=(st.you&&st.you.hand)||[];
+        var found=null;
+        [ty-2,ty-1,ty].some(function(a){
+          if(a<base||a+2>base+8) return false;
+          var need=[a,a+1,a+2]; need.splice(need.indexOf(ty),1);
+          var pool=hand.filter(function(t){ return (t>>2)>=base&&(t>>2)<=base+8&&t!==tile; });
+          var pick=[];
+          for(var i=0;i<need.length;i++){
+            var hit=null;
+            for(var j=0;j<pool.length;j++){
+              if((pool[j]>>2)===need[i]&&pick.indexOf(pool[j])<0){ hit=pool[j]; break; }
+            }
+            if(hit==null){ return false; }
+            pick.push(hit);
+          }
+          found=pick; return true;
+        });
+        if(!found){ roomStatus('mjStatus','手牌凑不出吃的顺子',true); return; }
+        body.tiles=found;
+      }
+      mjAct(body);
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjkan]'),function(b){
+    b.onclick=function(){ mjAct({kind:'ankan',tile:parseInt(b.getAttribute('data-mjkan'),10)}); };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mjkakan]'),function(b){
+    b.onclick=function(){ mjAct({kind:'kakan',tile:parseInt(b.getAttribute('data-mjkakan'),10)}); };
+  });
+  // 点牌选中（手牌 + 摸牌）
+  Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile[data-mtile]'),function(el){
+    el.onclick=function(){
+      var t=parseInt(el.getAttribute('data-mtile'),10);
+      MJ.sel=(MJ.sel===t)?null:t;
+      Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile'),function(x){
+        x.classList.toggle('sel',parseInt(x.getAttribute('data-mtile'),10)===MJ.sel);
+      });
+      var btn=document.querySelector('[data-mjact="discard"]');
+      if(btn){ btn.disabled=(MJ.sel==null); btn.textContent='打 '+(MJ.sel!=null?mjTileName(MJ.sel):'…'); }
+    };
+  });
+}
+function mjCreate(){
+  var name=$('mjName').value.trim();
+  if(!name){ roomStatus('mjStatus','先起个名',true); return; }
+  roomPost('/api/mj/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
+    if(err){ roomStatus('mjStatus',err,true); return; }
+    MJ.room=d.room; MJ.token=d.token; MJ.sel=null; mjSave();
+    awayAbandon('mj'); renderMj();
+  });
+}
+function mjJoin(){
+  var name=$('mjName').value.trim(), code=$('mjCode').value.trim();
+  if(!name){ roomStatus('mjStatus','先起个名',true); return; }
+  if(!/^\d{4}$/.test(code)){ roomStatus('mjStatus','房间号是 4 位数字',true); return; }
+  roomPost('/api/mj/join',{room:code,name:name,token:MJ.token||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
+    if(err){ roomStatus('mjStatus',err,true); return; }
+    MJ.room=d.room; MJ.token=d.token||null; MJ.sel=null; mjSave(); renderMj();
+    if(d.spectator) roomStatus('mjStatus','局已经开了或人满了，你现在是观战位；之前暂离过可点「回到牌桌」');
+    else awayAbandon('mj',d.room);
+  });
+}
+function renderMj(){
+  var p=$('mjPanel');
+  mjLoad(); mjStopPoll(); MJ.key=''; MJ.sel=null;
+  var q=roomUrlCode('mj');
+  if(!MJ.room){
+    p.innerHTML=roomLobbyHtml({title:'璃魂麻将',pfx:'mj',
+      sub:'4 人半庄（东1–南4），25000 点起：立直、赤宝、里宝、供托、本场全都有。役种和点数由经过对局验证的开源引擎算，牌山只在服务端。掉线的座位自动摸切、鸣牌自动过，回来即接管。终局顺位 +10/+6/+3/+1，每天前 6 场记分。',
+      urlCode:q, backHtml:awayBanner('mj'),
+      lb:{rows:'mjRows',title:'璃魂头名榜',sub:'生涯半庄头名'}});
+    $('mjCreate').onclick=mjCreate; $('mjJoin').onclick=mjJoin;
+    if($('mjBack')) $('mjBack').onclick=function(){
+      awayBack('mj','mjStatus',function(r,t){ MJ.room=r;MJ.token=t;mjSave(); },renderMj);
+    };
+    if($('mjGiveUp')) $('mjGiveUp').onclick=function(){
+      awayAbandon('mj'); MJ.token=null;mjSave();renderMj();
+    };
+    if(q) $('mjCode').value=q;
+    if(presetName()) $('mjName').value=presetName();
+    loadLeaderboard('mj','mjRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>头名 '+x.firsts+' 次 · '+esc(x.tier)+'</div>';
+    });
+    return;
+  }
+  p.innerHTML='<div id="mjGame"></div><div class="composer-status" id="mjStatus"></div>';
+  mjFetch();
+  mjStartPoll();
+}
+
+export { MJ, mjStopPoll, mjFetch, renderMj };
