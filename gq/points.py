@@ -34,6 +34,18 @@ def avatar_of(data, pid):
     return av or ""
 
 
+def nameplate_of(data, pid):
+    """佩戴中的铭牌显示名（I-31③）：没戴 / 未登录返回 None（与 gomoku 侧字段约定一致）。
+    下发名字而不是 id：前端不必再带一份成就表才能上色，`np` 有值就代表「这是个铭牌玩家」。
+    能不能戴由 set_appearance 校验（只认已解锁的铭牌），这里只负责读出来。"""
+    if not pid:
+        return None
+    rec = data.get("passes", {}).get(pid)
+    if not rec:
+        return None
+    return _ACH_NAME.get((rec.get("cosmetics") or {}).get("nameplate") or "") or None
+
+
 def pass_record(data, pid):
     passes = data.setdefault("passes", {})
     rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
@@ -206,6 +218,8 @@ ACH_DEFS = [
     ("mj_tenhou", "天和", "亲家起手配牌天听即和"),
     ("mj_chiihou", "地和", "子家第一巡一发和牌"),
 ]
+
+_ACH_NAME = {key: name for key, name, _desc in ACH_DEFS}   # 铭牌 id → 显示名（nameplate_of 用）
 
 
 def st_inc(rec, key, n=1):

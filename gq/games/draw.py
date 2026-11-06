@@ -14,7 +14,7 @@ import time
 
 from gq.games import PRESENCE, beat, find_player, is_gone, prune_members
 from gq.playlog import log_play
-from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import load_words
 
 DRAW_ROUND_SECS = 90
@@ -237,7 +237,8 @@ def draw_view(r, code, token, since, data=None):
     st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
           "host": token == r["host"],
           "totalRounds": r.get("totalRounds"),
-          "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members,
+          "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "pid": p.get("pass") or None,
+                       "np": nameplate_of(data, p.get("pass")), "here": p["token"] in members,
                        "left": bool(p.get("left")), "score": p.get("score", 0)} for p in r["players"]],
           "painterName": r["players"][pi]["name"] if pi is not None else "",
           "roundEndsAt": int(r["roundEndsAt"] * 1000) if r.get("roundEndsAt") and r["phase"] == "draw" else None,

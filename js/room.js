@@ -8,10 +8,17 @@ import { apiPost, getKinv } from './http.js';
 
 /* ---------- rooms: spy / draw / duel ---------- */
 function roomPost(url,body,cb){
+  // I-32：以前 cb 里抛出的代码异常会顺着同一条 .catch 落进「连不上了，稍后再试」，
+  // 把 bug 伪装成网络故障（I-30 同根）。现在两段分开：回调异常单独记账到 console（真栈留着），
+  // 不再冒充网络错误；只有请求/解析真失败才说连不上。
   apiPost(url,body)
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
-    .then(function(res){ cb(res.ok?null:(res.d.error||'出了点问题'), res.d); })
-    .catch(function(){ cb('连不上了，稍后再试'); });
+    .then(function(res){
+      var err=res.ok?null:(res.d.error||'出了点问题');
+      try{ cb(err,res.d); }
+      catch(e){ console.error('[roomPost] 回调抛异常（代码 bug，不是网络）'+url, e); }
+    })
+    .catch(function(e){ console.error('[roomPost] 请求或解析失败 '+url, e); cb('连不上了，稍后再试'); });
 }
 function roomStatus(id,msg,isErr){
   var el=$(id); if(!el) return;
@@ -99,9 +106,23 @@ function avImg(av,name){
   if(av&&S.STK[av]) return '<img class="pav" src="'+S.STK[av].file+'" alt="">';
   return '<span class="pav pav-n">'+esc((name||'?').slice(0,1))+'</span>';
 }
+function seatPubAttr(p){
+  /* 整颗 chip 都能点（I-31②）：名字本身在手机上只有 ~28px 高，命中太小；
+     点头像 / 点名字 / 点「· 8 张」都该开档案。匿名通行证（pid=null）不加属性，
+     全局 [data-pub] 委托自然命不中 → 保持死文本，不显示手型。 */
+  return (p && p.pid) ? ' data-pub="' + esc(p.pid) + '"' : '';
+}
+function seatNameHtml(p){
+  /* 座位上的名字（I-31②③）：有 pid 就挂 data-pub —— 点开档案的全局委托早就在（boot.js 的 [data-pub]）；
+     戴了铭牌（np 有值，服务端只下发已解锁且已佩戴的那条）加金色。
+     匿名通行证 pid=null = 没有档案可看，保持死文本，不显示手型也不响应点击。 */
+  var t=esc(p.name||'无名氏');
+  if(p.pid) return '<span class="seat-nm pub'+(p.np?' np':'')+'" data-pub="'+esc(p.pid)+'" title="'+esc(p.np||'')+'">'+t+'</span>';
+  return '<span class="seat-nm'+(p.np?' np':'')+'">'+t+'</span>';
+}
 function roomPlayersHtml(list,cls){
   return '<div class="rchips">'+list.map(function(p){
-    return '<span class="rchip '+cls(p)+'">'+(p.here?'':'<i></i>')+avImg(p.av,p.name)+esc(p.name)+'</span>';
+    return '<span class="rchip '+cls(p)+'"'+seatPubAttr(p)+'">'+(p.here?'':'<i></i>')+avImg(p.av,p.name)+seatNameHtml(p)+'</span>';
   }).join('')+'</div>';
 }
 document.addEventListener('click',function(e){
@@ -135,4 +156,4 @@ function ptsSet(v){
 
 export { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
-         avImg, roomPlayersHtml, roomPollSafe, loadLeaderboard, ptsSet };
+         avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet };

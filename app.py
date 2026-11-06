@@ -24,9 +24,10 @@ from gq.registry import GAMES, ROOM_GAMES
 from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
                       PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, find_player, game_rooms, is_gone, last_active_token, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
-from gq.points import (ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, curve_award,
+from gq.points import (
+                     ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, curve_award,
                        curve_state, grant_daily,
-                       grant_solo, pass_display, pass_record, report_fix_names,
+                       grant_solo, pass_display, pass_record, nameplate_of, report_fix_names,
                        rx_tier, set_appearance, st_inc, st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
@@ -407,17 +408,21 @@ class Handler(BaseHTTPRequestHandler):
                     for code, room in rooms.items():
                         # gomoku 房没有 players 字段，座位名在 blackName/whiteName；
                         # 其余游戏用 players 列表，left+grace 到期的算已离开
+                        # I-31②③：names / avs / pids / nps 四个数组**按座位一一对齐**（原来 avs 把没设头像的
+                        # 人滤掉了，前端 avs[i] 与 names[i] 会串位）；头像缺就交空串，前端 avImg 自己兜底首字。
                         if game == "gomoku":
-                            names = [n for n in (room.get("blackName"),
-                                                 room.get("whiteName")) if n]
                             _sp = room.get("seatPass") or {}
-                            avs = [a for a in (avatar_of(data, _sp.get("black")),
-                                               avatar_of(data, _sp.get("white"))) if a]
+                            _sk = [k for k in ("black", "white") if room.get(k + "Name")]
+                            names = [room.get(k + "Name") for k in _sk]
+                            avs = [avatar_of(data, _sp.get(k)) for k in _sk]
+                            pids = [_sp.get(k) or None for k in _sk]
                         else:
                             _ps = [p for p in (room.get("players") or [])
                                    if not is_gone(p, now)]
                             names = [p.get("name", "?") for p in _ps]
-                            avs = [a for a in (avatar_of(data, p.get("pass")) for p in _ps) if a]
+                            avs = [avatar_of(data, p.get("pass")) for p in _ps]
+                            pids = [p.get("pass") or None for p in _ps]
+                        nps = [nameplate_of(data, x) for x in pids]
                         # 只有 PRESENCE 里有心跳才算「房里有人」：服务重启后内存态为空，
                         # 老 activity 不该把一个早散场的房伪装成活跃
                         pres = PRESENCE.get(code) or {}
@@ -435,9 +440,10 @@ class Handler(BaseHTTPRequestHandler):
                                     "alive": alive, "ended": ended,
                                     "wait": max(0, caps[game] - len(names)),
                                     "names": names if alive else [],
-                                    "avs": avs if alive else []})
+                                    "avs": avs if alive else [],
+                                    "pids": pids if alive else [], "nps": nps if alive else []})
                 out.append({"game": "hb", "code": "", "n": hb.online_count(), "cap": 0,
-                            "status": "official", "phase": None, "names": [],
+                            "status": "official", "phase": None, "names": [], "pids": [], "nps": [],
                             "alive": True, "ended": False, "wait": 0})
                 self._json({"rooms": out})
             return
