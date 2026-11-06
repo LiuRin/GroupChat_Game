@@ -58,7 +58,7 @@ MIME = {
 # static serving is a whitelist: state.json / app.py / validate.py / the word
 # banks must never be downloadable, so anything not listed here is a plain 404
 STATIC_EXACT = {"index.html"}
-STATIC_DIRS = {"vendor", "stickers"}
+STATIC_DIRS = {"vendor", "stickers", "js"}
 STATIC_DATA = {"questions.json", "personalities.json", "trivia.json"}
 
 

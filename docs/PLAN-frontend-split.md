@@ -1,0 +1,58 @@
+# PLAN · 前端拆分（index.html → 扁平 ESM）
+
+> 2026-11-06 由外部方案修订后落地施工。原方案体检数字有虚报，本文以实测为准并记录偏差。
+> 原则：strangler 分步，每步可独立上线、可回滚；原生 ESM、零构建、扁平目录。
+
+## 修正后的体检数字（2026-11-06 实测，HEAD=ab28c7d 前版本）
+
+| 项 | 原方案声称 | 实测 |
+|---|---|---|
+| index.html 行数 | 4,669 | 4,741（提交后） |
+| 裸 fetch | 47 | 30（其中 3 处已是 api() 形状辅助函数） |
+| esc( 调用 | 188 | 157 |
+| setInterval | 7 | 10 |
+| 顶层全局 | ~25 | 35 |
+| innerHTML | 104 | 104 ✓ |
+| HTML 内联 onclick | 0 | 0 ✓（.onclick 赋值 77 处） |
+| gjson 位置 | L4462 | ✓（gate-aware，2026-11-05 白屏修复热区） |
+
+**原方案编造的一处**：所谓「`/assets/*` immutable 缓存分支」不存在——本项目全站统一 `Cache-Control: no-store`（app.py `_send()`），无 assets 目录。缓存方面零工作、零风险。
+
+## 与原方案的偏差（已实施）
+
+1. **showView 不进 core.js**：它写 `view` 状态变量且依赖 6 个游戏 stop-poll + 十几个渲染函数，塞进 core.js 会造成 boot↔core 循环依赖 + ESM 只读绑定写不进去。留在 boot.js 当路由，后续随 store.js 处理。
+2. **步 0 改为「整体搬运」**：两个内联 script 块逐字合并进 js/boot.js（单 module），而不是建空壳——因为内联经典脚本无法 import 模块导出，必须先把全部代码搬进模块作用域，后续拆分才有立足点。
+3. **http.js 范围收窄**：只收 KINV 存取/自愈 + gjson + apiPost（POST 公共形状）。GET 的 404→gone 语义（roomPollSafe/gFetchState）属业务层，不收。原方案「一个 api() 吃掉所有请求」会改变各调用点不同的错误处理行为，不符合 strangler 原则。
+
+## 进度
+
+| 步 | 内容 | 状态 | 验证 |
+|---|---|---|---|
+| 0 | app.py 白名单加 `js`（L61 一行）；内联 JS（主块 L1233-4718 + UI 增强块 L4721-4738）逐字迁入 js/boot.js；index.html 4,741→1,234 行 | ✅ 完成 | /js/boot.js 200+正确 MIME、/state.json 与 /app.py 404、/ 与 /index.html 均 200、无 cookie 均 401、15 卡点击零异常、regress 164/164 |
+| 1 | js/core.js：`$`/`esc`/`pad`/`toast`/`toastPts` 迁出 + 新增 `tpl`（插值默认转义）/`raw`（显式逃生口） | ✅ 完成 | 首屏零异常、15 卡零异常 |
+| 2 | js/http.js：KINV 存取与自愈（`setKinv`/`getKinv`/`healGateCode`）、gjson、apiPost；boot.js 14 处 POST 全部走 apiPost，0 处裸 POST fetch 残留 | ✅ 完成 | 真实 UI 驱动：留言「已送达」+ 服务端落库、点赞 POST 发出、/api/pass/boot、/api/pass/profile、/api/message、/api/message/like 全部经 apiPost；15 卡零异常；regress 164/164；validate 全绿 |
+| 3 | store.js：35 个顶层全局收编 | ⬜ 未开始 | |
+| 4 | poll.js：10 处 setInterval 收编 + visibilitychange 自动暂停 | ⬜ 未开始 | |
+| 5 | 按游戏逐个抽文件（mines→hb→chimp/num/seq→gomoku→spy→duel→draw→ddz→mj） | ⬜ | 每个游戏完整一局 |
+| 6 | features：feed/quiz/board/gacha/profile | ⬜ | |
+| 7 | index.html 只剩 shell；评估 CSS 是否拆 | ⬜ | |
+
+## 已验证的坑（后续步骤必读）
+
+1. **部署顺序**：no-store 下先上新 index.html 而 app.py 白名单没生效 → `/js/boot.js` 404 → **整站白屏**。必须先重启服务再上 index.html，或同批完成。
+2. **验收必须覆盖直接绑定**：卡片切换走的是 document 级事件委托（`[data-go]`），委托活着不代表 `.onclick=` 绑定活着。15 卡点击全过 ≠ 绑定正常。要看 `btnHasHandler` 这类属性级探针。
+3. **隔离实例同步 js/ 必须无条件 `cp js/*.js`**：2026-11-06 实踩——`&&` 链在前置语法检查失败时中断，http.js 没拷进隔离实例，boot.js import 404、整个模块静默不执行（表现 = 所有直接绑定消失、modCount 停在静态文本「13 MODULES」、零 JS 异常）。排查耗了一小时；特征记牢：**模块加载失败是 console 404，不是 exception**。
+4. **vendored mahjong/ 也要拷进隔离实例**（mj.py import），漏了起不来。
+5. app.py 是 CRLF：改它只能用单行替换式编辑，别整文件重写。
+6. `bodyChildren` 差异勿慌：toast 的 #toastWrap 是动态节点，时机不同数量不同。
+
+## 冒烟清单（每步必跑）
+
+- HTTP：`/js/*.js` 200 + application/javascript；`/state.json`、`/app.py`、`/gq/*` 404；无 cookie 全 401；`/` 与 `/index.html` 都 200
+- 浏览器：首屏 modCount=15、daysLeft 有值、console 零异常零错误；15 卡逐张点击视图切换正确；**composerSend.onclick 存在**（绑定探针）；留言发送「已送达」且服务端落库
+- 命令：`py_compile`、`validate.py` 全绿、`regress.py --check` 164/164
+
+## 部署注意（未来上线这批时）
+
+- app.py（白名单）+ js/ + index.html 同批部署，**先重启服务再让 index.html 被拿到**（no-store 立即生效，无灰度窗口）
+- 8787 生产进程需 systemd restart group-quiz
