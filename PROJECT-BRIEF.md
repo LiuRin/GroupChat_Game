@@ -67,6 +67,7 @@
 
 - 功能：冻结。**不要再加游戏**（用户拍板）。
 - **冻结令更新（2026-11-05 晚，用户拍板）**：计划新增 6 个单人刷榜游戏（Chimp/Number 3命/Sequence/扫雷/贪吃蛇/俄罗斯方块；斗地主评估后砍掉记档不删）。**P0 重构步骤 0–3 与 P1 基建当日已完成入库**：`gq/` 包（store/auth/points/playlog）+ `regress.py` 110 条接口回归基线（每步全绿）+ plays.db 游玩日志（5 埋点 + ops.py plays）+ grant_solo 单人共享日预算 100 分 + st_max + 邀请链接统一（spy/draw/duel 自动进房+一次性 URL）。P0 步骤 4/5（搬旧游戏、路由表化）可后置。**P2 六游戏留给用户当晚用 ZCode 做，规格全在 docs/ROADMAP.md「2026-11-05 晚批」**（含每游戏防伪等级/接口/积分档/榜名）。改完不部署，部署时机用户定。
+- **2026-11-06：新批立项（用户拍板）**：UNO + 炸金花（积分下注，站内分首次可转移、可输赢）+ 偷菜农场（全站首个异步玩法，无房间不要求同时在线）。规格在 `docs/ROADMAP.md`「新一批」，默认挂牌桌批（麻将）之后未排期；标 ⚖ 的护栏数值（底注档/抽水/偷取上限等）开工前用户拍板。**分工口径：ISSUES.md 只记 bug，游戏批次规格归 ROADMAP。**
 - **已上线（2026-11-05 14:19）**：广州 Lighthouse `<CLOUD_INSTANCE_ID>`（公网 `<SERVER_IP>:8787`），systemd `group-quiz` 守护（User=www-data，开机自启、崩溃自动拉起），每日备份 systemd timer `gq-backup.timer`（04:30，TAT 策略禁写 cron 故用 timer）。正式口令 = 随机 16 位（`<ACCESS_CODE>`，app.py 与 start.cmd 两处已同步并入库）。传输方式 = AES 加密包经临时发布链接让服务器自拉（TAT 命令上限 2048 字符装不下 2.9MB 包），下载完成后链接已下线。部署坑：TAT 连接器策略**禁止命令含裸 IP `127.0.0.1` 与写 cron**，改用 `localhost` 与 systemd timer 绕开。30 天倒计时至 2026-12-04 实例到期，下架前备份拉回本机（清单见 `docs/DEPLOY.md` 第七、九节）。
 
 - 2026-11-05 15:23：**仓库上 GitHub**：私有仓库 `https://github.com/LiuRin/GroupChat_Game`（用户拍板：私有 + 群友做协作者；公开路线被否——SECRET/进站口令/服务器 IP 均已入库，公开前须脱敏且 SECRET 与口令必须换新值）。远程 main 与本地已同步（876dae0）。注意：私有仓库里 `docs/DEPLOY.md`、`docs/OPS.md` 含服务器 IP 与 SSH 命令，**协作者可见**，拉人时知悉。
