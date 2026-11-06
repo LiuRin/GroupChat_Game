@@ -299,6 +299,8 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .g-roomline{display:flex;align-items:center;gap:9px}
 .g-code{font-size:22px;color:var(--amber);letter-spacing:.18em}
 .g-players{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--muted)}
+.pav{width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:-5px;margin-right:4px;border:1px solid var(--line2);background:var(--surface)}
+.pav-n{display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted)}
 .g-p{transition:color .2s ease}
 .g-p.act{color:var(--amber)}
 .g-vs{font-family:var(--mono);font-size:10px;color:var(--hint)}
@@ -805,9 +807,14 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 /* 自己这一侧：牌河、手牌、行动条分区 */
 .mj-self{margin-top:12px;padding-top:10px;border-top:1px solid var(--felt-line)}
 .mj-self>.mriver{max-width:none;margin:6px 0 8px;justify-content:center}
-.mhand{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;
+.mhand{display:flex;flex-wrap:nowrap;justify-content:flex-start;align-items:flex-end;
   gap:0;min-height:84px;margin:8px 0 4px;padding:12px 2px 8px;
   overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+/* R-23：横向滚动容器禁用 justify-content:center —— 内容超出时会向左右两侧同时溢出，
+   scrollLeft 最小只能是 0，左半截永远滚不到（手机端「最左一张牌看不到」）。
+   两端 auto margin：不溢出时平分剩余空间 = 居中；溢出时 auto 归零 = 从左边缘开始。 */
+.mhand>.mtile:first-child{margin-left:auto}
+.mhand>.mtile:last-child{margin-right:auto}
 .mtile.hand{width:44px;height:60px;margin:0 2px;box-shadow:var(--tile-shadow)}
 .mtile.hand.sel{transform:translateY(-12px);border-color:var(--sky);box-shadow:0 6px 14px rgba(0,0,0,.5)}
 .mtile.river{width:24px;height:33px}
@@ -815,12 +822,13 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 /* 扑克手牌：叠成一行，20 张不折行也不撑破页面（R-23）
    尺寸由 ddzFit() 按可用宽度算；变量 fallback = 自适应前的尺寸。
    与扫雷 mnCellPx() / 翻牌 chimpFit() 同一套做法（P9 同类一致）。 */
-.pcards{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;
+.pcards{display:flex;flex-wrap:nowrap;justify-content:flex-start;align-items:flex-end;
   gap:0;min-height:calc(var(--ddzh,74px) + 30px);margin:6px 0 10px;padding:16px 4px 8px;
   overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
 .pcards>.pcard{width:var(--ddzw,52px);height:var(--ddzh,74px);
   margin-left:var(--ddzstep,-14px);position:relative;box-shadow:var(--tile-shadow);flex:none}
-.pcards>.pcard:first-child{margin-left:0}
+.pcards>.pcard:first-child{margin-left:auto}
+.pcards>.pcard:last-child{margin-right:auto}
 .pcards>.pcard b{position:absolute;top:var(--ddztop,6px);left:var(--ddzleft,7px);
   font-size:var(--ddzfs,18px);line-height:1}
 .pcards>.pcard i{position:absolute;top:var(--ddzsuittop,27px);left:var(--ddzleft,7px);
@@ -1011,10 +1019,11 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <div class="panel">
       <div class="section-title">表情包抽卡</div>
       <p class="section-sub">群里常用的 46 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
-      <div class="gacha-actions" style="margin-bottom:10px">
-        <button class="btn small primary" id="poolBase">常驻池</button>
-        <button class="btn small" id="poolUp1">UP池 · 群友头像第一弹 ★</button>
-        <span class="hint" id="poolHint" style="align-self:center"></span>
+      <div class="gacha-actions" style="margin-bottom:10px" id="poolChips"></div>
+      <div id="poolPreview"></div>
+      <div class="gacha-actions">
+        <button class="btn primary big" id="draw1">抽一张 · 20 分 →</button>
+        <button class="btn big" id="draw10">十连 · 180 分 · 保底 SR</button>
       </div>
       <div class="gacha-actions">
         <button class="btn primary big" id="draw1">抽一张 · 20 分 →</button>
@@ -1720,13 +1729,33 @@ function showPub(pid){
 $('boardRefresh').onclick=loadBoard;
 
 /* ---------- gacha ---------- */
-var GPOOL='base';
+var GPOOL='base', POOLS=null;
 function setPool(p){
   GPOOL=p;
-  var up=p==='up1';
-  $('poolBase').className='btn small'+(up?'':' primary');
-  $('poolUp1').className='btn small'+(up?' primary':'');
-  $('poolHint').textContent=up?'SSR 必出本弹 8 张头像，概率翻倍（10%）':'全图鉴 46 张按稀有度抽（SSR 5%）';
+  if(!POOLS) return;
+  var box=$('poolChips'), hint='', prev='';
+  box.innerHTML=POOLS.pools.map(function(x){
+    return '<button class="btn small'+(x.name===p?' primary':'')+'" data-pool="'+esc(x.name)+'">'+esc(x.label)+'</button>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('[data-pool]'),function(b){
+    b.onclick=function(){ setPool(b.getAttribute('data-pool')); };
+  });
+  var cur=POOLS.pools.filter(function(x){ return x.name===p; })[0]||{};
+  if(cur.ssr){
+    hint='SSR 必出本弹 '+cur.ssr.length+' 张（概率 '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
+    prev='<div class="gten" style="margin-top:10px">'+cur.ssr.map(function(id){
+      return STK[id]?stickerHtml(STK[id],true):'';
+    }).join('')+'</div>';
+  } else {
+    hint='全图鉴 '+STICKERS.length+' 张按稀有度抽（SSR '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
+  }
+  $('poolHint').textContent=hint;
+  $('poolPreview').innerHTML=prev;
+}
+function loadPools(){
+  fetch('/api/gacha/pools').then(function(r){ return r.json(); }).then(function(d){
+    POOLS=d; setPool(d.default||GPOOL);
+  }).catch(function(){});
 }
 function loadOwned(){
   try{ owned=JSON.parse(localStorage.getItem('gq-owned')||'{}')||{}; }catch(e){ owned={}; }
@@ -1812,9 +1841,7 @@ function renderDex(){
 }
 $('draw1').onclick=function(){ doDraw(1); };
 $('draw10').onclick=function(){ doDraw(10); };
-$('poolBase').onclick=function(){ setPool('base'); };
-$('poolUp1').onclick=function(){ setPool('up1'); };
-setPool('base');
+loadPools();
 
 /* ---------- gomoku ---------- */
 var G={room:null,token:null,color:null,name:null,view:null,urlCode:'',pollTimer:null,key:'',chromeKey:'',prevStatus:''};
@@ -2033,9 +2060,9 @@ function gRenderTop(){
     :'';
   el.innerHTML='<div class="g-roomline"><span class="tag">ROOM</span><b class="g-code mono">'+esc(st.code)+'</b>'
     +'<button class="btn small ghost" data-g="copy">复制邀请</button></div>'
-    +'<div class="g-players"><span class="g-p'+(st.turn==='black'&&!over?' act':'')+'">● '+esc(st.blackName||'虚位以待')+'</span>'
+    +'<div class="g-players"><span class="g-p'+(st.turn==='black'&&!over?' act':'')+'">● '+avImg(st.blackAv,st.blackName)+esc(st.blackName||'虚位以待')+'</span>'
     +'<span class="g-vs">VS</span>'
-    +'<span class="g-p'+(st.turn==='white'&&!over?' act':'')+'">○ '+esc(st.whiteName||'虚位以待')+'</span></div>'
+    +'<span class="g-p'+(st.turn==='white'&&!over?' act':'')+'">○ '+avImg(st.whiteAv,st.whiteName)+esc(st.whiteName||'虚位以待')+'</span></div>'
     +'<div class="g-turn'+cls+'">'+esc(txt)+'</div>'+specline+pres;
 }
 function gRenderActions(){
@@ -2728,7 +2755,8 @@ function renderRooms(){
     else if(r.status==='lobby'||r.status==='waiting'){ stat='等开局'+(r.wait?' · 还差 '+r.wait+' 人':''); actTxt='加入 →'; }
     else if(over){ stat='出结果了'; actTxt='看结果 →'; }
     else { stat='对局中'; actTxt='观战 →'; }
-    var names=(r.names||[]).map(function(x){ return esc(x); }).join('、');
+    var avs=r.avs||[];
+    var names=(r.names||[]).map(function(x,i){ return avImg(avs[i],x)+esc(x); }).join('、');
     var who=r.game==='hb'?('在线 '+n+' 人'):(!alive?'没人了':(n+'/'+cap+' 人在房'));
     var meta=who+' · '+stat;
     var main=(actTxt==='加入 →'||actTxt==='去蹲 →');
@@ -2827,9 +2855,14 @@ function roomTopHtml(game,st,copyLabel){
   return '<div class="g-roomline"><span class="tag">ROOM</span><b class="g-code mono">'+esc(st.code)+'</b>'
     +'<button class="btn small ghost" data-rcopy="'+game+'" data-rcode="'+esc(st.code)+'">'+(copyLabel||'复制邀请')+'</button></div>';
 }
+function avImg(av,name){
+  /* 对局/大厅的小头像（I-03）：av 是贴纸 id，没设就兜底昵称首字 */
+  if(av&&STK[av]) return '<img class="pav" src="'+STK[av].file+'" alt="">';
+  return '<span class="pav pav-n">'+esc((name||'?').slice(0,1))+'</span>';
+}
 function roomPlayersHtml(list,cls){
   return '<div class="rchips">'+list.map(function(p){
-    return '<span class="rchip '+cls(p)+'">'+(p.here?'':'<i></i>')+esc(p.name)+'</span>';
+    return '<span class="rchip '+cls(p)+'">'+(p.here?'':'<i></i>')+avImg(p.av,p.name)+esc(p.name)+'</span>';
   }).join('')+'</div>';
 }
 document.addEventListener('click',function(e){
@@ -2881,7 +2914,7 @@ function spyRender(){
       var mark='';
       if(playing&&st.phase==='describe'&&x.alive) mark=x.submitted?'（已交）':'（未交）';
       else if(playing&&st.phase==='vote'&&x.alive) mark=x.missed?'（上轮未提交）':(x.voted?'（已投）':'');
-      return '<span class="rchip '+c+'">'+esc(x.name)+mark+'</span>';
+      return '<span class="rchip '+c+'">'+avImg(x.av,x.name)+esc(x.name)+mark+'</span>';
     }).join('');
   if(!playing){
     if(over){
@@ -3494,7 +3527,7 @@ function ddzSeatChips(st){
     if(st.phase==='bidding'&&p.bid!=null) bits.push(p.bid>0?('叫'+p.bid):'不叫');
     if(st.phase==='playing'||st.phase==='over') bits.push(p.ncards+' 张');
     return '<span class="rchip'+(p.left?' dead':(p.here?'':' off'))+'">'
-      +(p.here?'':'<i></i>')+esc(p.name)+(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
+      +(p.here?'':'<i></i>')+avImg(p.av,p.name)+esc(p.name)+(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
   }).join('');
 }
 function ddzTimerSec(st,ms){
@@ -3750,7 +3783,7 @@ function mjSeatLine(s){
   if(s.riichi) bits.push('<span style="color:#C0392B">立直</span>');
   bits.push(s.pts+' 点');
   return '<span class="rchip'+(s.left?' dead':(s.here?'':' off'))+'">'
-    +(s.here?'':'<i></i>')+esc(s.name)
+    +(s.here?'':'<i></i>')+avImg(s.av,s.name)+esc(s.name)
     +(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
 }
 function mjTimerSec(ms){

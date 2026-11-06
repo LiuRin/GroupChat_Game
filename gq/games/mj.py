@@ -24,7 +24,7 @@ from gq.registry import register
 from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
                       prune_members, shared_room_shell)
 from gq.playlog import log_play
-from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state
 
 from mahjong.hand_calculating.hand import HandCalculator
@@ -751,7 +751,7 @@ def mj_tick(room, data, now):
 
 
 # ---------- 视图 ----------
-def mj_view(r, code, token, now=None):
+def mj_view(r, code, token, now=None, data=None):
     now = now or time.time()
     pres = PRESENCE.setdefault(code, {})
     if token:
@@ -765,7 +765,7 @@ def mj_view(r, code, token, now=None):
     seats = []
     for i, p in enumerate(r["players"]):
         seats.append({
-            "name": p["name"], "here": p["token"] in members, "left": bool(p.get("left")),
+            "name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members, "left": bool(p.get("left")),
             "pts": (r.get("points") or [START_PTS] * 4)[i],
             "wind": WIND_ZH[seat_wind(r, i)] if playing else "",
             "isDealer": playing and i == r.get("dealer"),
@@ -852,7 +852,7 @@ def mj_act_route(h, payload):
             return
         room["activity"] = now
         save_state(data)
-        h._json({"state": mj_view(room, code, token, now)})
+        h._json({"state": mj_view(room, code, token, now, data=data)})
     return
 
 

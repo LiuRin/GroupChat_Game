@@ -17,6 +17,15 @@ from gq.store import STICKER_IDS, today
 APPEARANCE_SLOTS = ("avatar",)
 
 
+def avatar_of(data, pid):
+    """玩家头像贴纸 id（I-03）：未登录 / 未设置返回 ""，前端兜底昵称首字。"""
+    if not pid:
+        return ""
+    rec = data.get("passes", {}).get(pid)
+    av = (rec.get("cosmetics") or {}).get("avatar") if rec else None
+    return av or ""
+
+
 def pass_record(data, pid):
     passes = data.setdefault("passes", {})
     rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",

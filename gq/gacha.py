@@ -60,3 +60,15 @@ def card_for(ent, rarity):
 
 def refund_for(ent, rarity):
     return int(ent.get("dupe_refund", {}).get(rarity, 2))
+
+
+def showcase():
+    """前端池列表与预览（/api/gacha/pools）：ssr = 锁池的 SSR 成员（UP 池预览用），
+    回落型池（常驻）为 null——前端只给说明不给列表。"""
+    out = []
+    for name, ent in CONF["pools"].items():
+        cards = ent.get("cards")
+        ssr = cards.get("SSR") if isinstance(cards, dict) else None
+        out.append({"name": name, "label": ent.get("label", name), "ssr": ssr,
+                    "rates": ent.get("rates", {})})
+    return {"default": CONF.get("default_pool", "base"), "pools": out}

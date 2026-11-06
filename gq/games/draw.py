@@ -14,7 +14,7 @@ import time
 
 from gq.games import PRESENCE, beat, find_player, is_gone, prune_members
 from gq.playlog import log_play
-from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import load_words
 
 DRAW_ROUND_SECS = 90
@@ -220,7 +220,7 @@ def draw_tick(room, data, now):
     return False
 
 
-def draw_view(r, code, token, since):
+def draw_view(r, code, token, since, data=None):
     """房间视图：thinking of it as "render what this token may see".
     strokes 增量、feed、选词候选（只给画师）、命中数。"""
     pres = PRESENCE.setdefault(code, {})
@@ -237,7 +237,7 @@ def draw_view(r, code, token, since):
     st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
           "host": token == r["host"],
           "totalRounds": r.get("totalRounds"),
-          "players": [{"name": p["name"], "here": p["token"] in members,
+          "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members,
                        "left": bool(p.get("left")), "score": p.get("score", 0)} for p in r["players"]],
           "painterName": r["players"][pi]["name"] if pi is not None else "",
           "roundEndsAt": int(r["roundEndsAt"] * 1000) if r.get("roundEndsAt") and r["phase"] == "draw" else None,
@@ -298,7 +298,7 @@ def draw_create(h, payload):
                        "correctToken": None, "correctName": None,
                        "players": [{"token": token, "name": name, "pass": pass_id(payload), "score": 0}]}
         save_state(data)
-    h._json({"room": code, "token": token, "state": draw_view(rooms[code], code, token, 0)})
+    h._json({"room": code, "token": token, "state": draw_view(rooms[code], code, token, 0, data=data)})
     return
 
 
@@ -323,16 +323,16 @@ def draw_join(h, payload):
                 if resume_player(me, room, now):
                     room["activity"] = now
                     save_state(data)
-                h._json({"room": code, "token": tok, "state": draw_view(room, code, tok, 0)})
+                h._json({"room": code, "token": tok, "state": draw_view(room, code, tok, 0, data=data)})
                 return
             if room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not me]
                 save_state(data)
             else:
-                h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0)})
+                h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0, data=data)})
                 return
         if room["status"] != "lobby" or len(room["players"]) >= 8:
-            h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0)})
+            h._json({"spectator": True, "room": code, "state": draw_view(room, code, None, 0, data=data)})
             return
         token = uuid.uuid4().hex
         pid0 = pass_id(payload)
@@ -341,7 +341,7 @@ def draw_join(h, payload):
         room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
         room["activity"] = time.time()
         save_state(data)
-        h._json({"room": code, "token": token, "state": draw_view(room, code, token, 0)})
+        h._json({"room": code, "token": token, "state": draw_view(room, code, token, 0, data=data)})
     return
 
 
@@ -366,7 +366,7 @@ def draw_word(h, payload):
             return
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": draw_view(room, code, token, 0)})
+        h._json({"state": draw_view(room, code, token, 0, data=data)})
     return
 
 
@@ -480,7 +480,7 @@ def draw_state(h):
         ticked = draw_tick(room, data, now)
         if room["phase"] != before or ticked or resumed or settled:
             save_state(data)
-        h._json({"state": draw_view(room, code, token, since)})
+        h._json({"state": draw_view(room, code, token, since, data=data)})
     return
 
 
@@ -522,21 +522,21 @@ def draw_start_next(h, payload):
             draw_advance(room, data)        # 打满轮数 → 收官而不是再开一轮
             room["activity"] = time.time()
             save_state(data)
-            h._json({"state": draw_view(room, code, token, 0)})
+            h._json({"state": draw_view(room, code, token, 0, data=data)})
             return
         idx = draw_next_painter(room)
         if idx is None:
             draw_advance(room, data)
             room["activity"] = time.time()
             save_state(data)
-            h._json({"state": draw_view(room, code, token, 0)})
+            h._json({"state": draw_view(room, code, token, 0, data=data)})
             return
         room["round"] += 1
         room["painterIdx"] = idx
         draw_begin_picking(room)
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": draw_view(room, code, token, 0)})
+        h._json({"state": draw_view(room, code, token, 0, data=data)})
     return
 
 

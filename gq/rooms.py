@@ -223,7 +223,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             rooms[code] = factory(code, token, name, pid0)
             save_state(data)
             h._json({"room": code, "token": token,
-                     "state": GAMES[game]["view"](rooms[code], code, token)})
+                     "state": GAMES[game]["view"](rooms[code], code, token, data=data)})
         return
 
     def join(h, payload):
@@ -246,17 +246,17 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                     if resume_player(me, room, now):
                         room["activity"] = now
                         save_state(data)
-                    h._json({"room": code, "token": tok, "state": GAMES[game]["view"](room, code, tok, now)})
+                    h._json({"room": code, "token": tok, "state": GAMES[game]["view"](room, code, tok, now, data=data)})
                     return
                 if room["status"] == "lobby":
                     room["players"] = [p for p in room["players"] if p is not me]
                     save_state(data)
                 else:
-                    h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, now)})
+                    h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, now, data=data)})
                     return
             # 满了或在局中进来 = 观战
             if room["status"] != "lobby" or len(room["players"]) >= seats:
-                h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None)})
+                h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, data=data)})
                 return
             token = uuid.uuid4().hex
             pid0 = pass_id(payload)
@@ -265,7 +265,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
             room["activity"] = time.time()
             save_state(data)
-            h._json({"room": code, "token": token, "state": GAMES[game]["view"](room, code, token)})
+            h._json({"room": code, "token": token, "state": GAMES[game]["view"](room, code, token, data=data)})
         return
 
     def start(h, payload):
@@ -299,7 +299,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             start_fn(room, now)
             room["activity"] = now
             save_state(data)
-            h._json({"state": GAMES[game]["view"](room, code, token, now)})
+            h._json({"state": GAMES[game]["view"](room, code, token, now, data=data)})
         return
 
     return {"create": create, "join": join, "start": start}
