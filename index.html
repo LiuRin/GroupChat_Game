@@ -42,14 +42,16 @@ header{height:66px;display:flex;align-items:center;justify-content:space-between
 .days{font-family:var(--mono);font-size:11px;color:var(--amber);border:1px solid rgba(242,181,68,.32);padding:4px 10px;border-radius:20px;background:rgba(242,181,68,.06)}
 
 .hero{position:relative;padding:62px 0 34px;min-height:430px;isolation:isolate}
-.dawn{position:absolute;inset:-10px -50px -10px;overflow:hidden;z-index:-1;pointer-events:none;
+/* 字符画背景（2026-11-06）：以 hero 元素自身的 100% 宽做底板（随内容列走，不铺到屏幕边）。
+   画布保持 2:1 原始比例：宽度顶满、水平居中、垂直也居中，上下超出部分由 .dawn overflow:hidden 裁掉 */
+.dawn{position:absolute;top:-10px;bottom:0;left:0;right:0;overflow:hidden;z-index:-1;pointer-events:none;
   -webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 9%,#000 86%,transparent 100%);
   mask-image:linear-gradient(180deg,transparent 0%,#000 9%,#000 86%,transparent 100%)}
-.dawn canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:1}
+.dawn canvas{position:absolute;top:50%;left:0;width:100%;height:auto;transform:translateY(-50%);opacity:1}
 .dawn-veil{position:absolute;inset:0;background:
   linear-gradient(90deg,rgba(11,15,23,.9) 0%,rgba(11,15,23,.72) 28%,rgba(11,15,23,.26) 60%,rgba(11,15,23,0) 100%),
   linear-gradient(180deg,rgba(11,15,23,.34) 0%,rgba(11,15,23,.04) 42%,rgba(11,15,23,.22) 76%,var(--bg) 100%)}
-.dawn-toggle{position:absolute;right:-52px;bottom:2px;background:rgba(11,15,23,.5);border:1px solid var(--line);
+.dawn-toggle{position:absolute;right:8px;bottom:8px;background:rgba(11,15,23,.5);border:1px solid var(--line);
   color:var(--hint);font-family:var(--mono);font-size:10px;letter-spacing:.08em;padding:5px 10px;border-radius:5px;cursor:pointer;z-index:3}
 .dawn-toggle:hover{color:var(--amber);border-color:var(--amber)}
 .hero-inner{position:relative;z-index:2;text-shadow:0 2px 22px rgba(11,15,23,.92),0 0 46px rgba(11,15,23,.7)}
@@ -414,8 +416,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 @media(max-width:760px){.modules{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){
   .shell{padding:0 16px 56px}
-  .dawn{inset:-10px -30px 0}
-  .dawn-toggle{right:0;bottom:-4px}
+  .dawn-toggle{right:0;bottom:-4px} /* 挪出 hero，避免和 hero-meta 换行后的末位 chip 相撞 */
   .hero{padding:46px 0 28px;min-height:380px}
   .panel{padding:19px 17px}
   .composer{padding:17px}
@@ -527,11 +528,8 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   :root{--shell:1024px;--side:340px;--cols:3}
   .home-grid{display:grid;grid-template-columns:minmax(0,1fr) var(--side);gap:24px;align-items:start}
   .home-side{position:static;max-height:none;overflow:visible;scroll-margin-top:74px;padding-bottom:8px}
-  .hero{min-height:0;padding:30px 0 24px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:center}
-  .hero-inner{grid-column:1;grid-row:1}
-  .dawn{position:relative;inset:auto;z-index:0;grid-column:2;grid-row:1;height:190px;border:1px solid var(--line);border-radius:12px;overflow:hidden;-webkit-mask-image:none;mask-image:none}
-  .dawn-veil{background:linear-gradient(90deg,rgba(11,15,23,.35),rgba(11,15,23,0) 75%)}
-  .dawn-toggle{right:8px;bottom:8px;background:rgba(11,15,23,.72)}
+  .hero{min-height:0;padding:30px 0 24px;display:block}
+  .dawn-toggle{background:rgba(11,15,23,.72)}
   h1{font-size:clamp(34px,3.4vw,50px)}
   .pc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
   .pc-tabs a{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:5px 12px}
@@ -545,8 +543,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 @media(min-width:1200px){:root{--shell:1240px;--side:380px;--cols:5}}
 @media(min-width:1600px){
   :root{--shell:1280px;--side:400px;--cols:4}
-  .hero{grid-template-columns:minmax(0,1fr) 360px;padding:40px 0 28px}
-  .dawn{height:220px}
+  .hero{padding:40px 0 28px}
 }
 @media(max-width:760px){
   #ptsPill,header .days:not(#authChip){display:none}
@@ -555,8 +552,9 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 }
 @media(max-width:640px){
   .hero{padding:26px 0 16px;min-height:0}
-  .dawn{inset:-10px -16px 0;opacity:.55}
-  .dawn-veil{background:linear-gradient(180deg,rgba(11,15,23,.82) 0%,rgba(11,15,23,.58) 55%,var(--bg) 100%)}
+  /* 2026-11-06 用户反馈「看不到」：画布 .4→.85 提亮、veil 减淡，文字可读性靠 hero-inner 的 text-shadow 兜底 */
+  .dawn{opacity:.85}
+  .dawn-veil{background:linear-gradient(180deg,rgba(11,15,23,.6) 0%,rgba(11,15,23,.32) 46%,rgba(11,15,23,.42) 72%,var(--bg) 100%)}
   .hero-inner{text-shadow:0 2px 16px rgba(11,15,23,.95)}
   h1{font-size:clamp(32px,9vw,44px);margin-bottom:14px}
   .lede{font-size:13.5px;margin-bottom:16px}
@@ -576,7 +574,6 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   h1 br{display:none}
   .lede{font-size:13.5px;margin-bottom:10px}
   .hero-meta{display:none}
-  .dawn{height:140px}
   .pc-tabs{margin:0 0 10px}
   .mod-group{margin-bottom:10px}
   .group-label{margin-bottom:6px;font-size:12.5px}
@@ -588,12 +585,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 @media(min-width:1600px){
   h1{font-size:clamp(34px,2.6vw,46px);margin-bottom:14px}
   .hero{padding:28px 0 20px}
-  .dawn{height:200px}
   .pc-tabs{margin:0 0 12px}
-}
-@media(max-width:640px){
-  .dawn{opacity:.4}
-  .dawn-veil{background:linear-gradient(180deg,rgba(11,15,23,.92) 0%,rgba(11,15,23,.7) 55%,var(--bg) 100%)}
 }
 /* 侧栏不做框中框：自然高度、随整页滚动 */
 @media(min-width:1024px){
@@ -730,8 +722,18 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mycard-guest b{font-size:13px;font-weight:500}
 .mycard-guest span{font-size:12px;color:var(--hint);line-height:1.6}
 .mycard-guest .btn{margin-top:8px;align-self:flex-start;display:inline-flex;width:auto}
-.days-track{height:5px;background:var(--bg2);border-radius:3px;overflow:hidden;margin-bottom:8px}
-.days-track span{display:block;height:5px;background:var(--amber);border-radius:3px}
+/* 只开 30 天：header 倒计时（「服务器生命剩余」胶囊 + 顶栏底边细进度条），换色见 CSS .days-early/mid/late */
+   配色随剩余天数换挡：>15 天薄荷 → 8-15 天琥珀 → ≤7 天红，条与字同步换色 */
+#daysPill{transition:color .5s ease,border-color .5s ease,background .5s ease}
+.days-strip{position:absolute;left:0;right:0;bottom:-1px;height:3px;background:rgba(126,147,170,.15);display:block;pointer-events:none}
+#daysStripFill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--mint);
+  box-shadow:0 0 9px rgba(70,214,176,.55);transition:width .8s ease,background .5s ease,box-shadow .5s ease}
+.days-early #daysPill{color:var(--mint);border-color:rgba(70,214,176,.35);background:rgba(70,214,176,.06)}
+.days-early #daysStripFill{background:var(--mint);box-shadow:0 0 9px rgba(70,214,176,.55)}
+.days-mid #daysPill{color:var(--amber);border-color:rgba(242,181,68,.4);background:rgba(242,181,68,.07)}
+.days-mid #daysStripFill{background:var(--amber);box-shadow:0 0 9px rgba(242,181,68,.55)}
+.days-late #daysPill{color:var(--red);border-color:rgba(240,115,111,.45);background:rgba(240,115,111,.08)}
+.days-late #daysStripFill{background:var(--red);box-shadow:0 0 10px rgba(240,115,111,.6)}
 /* 房间行在窄侧栏里别把名字折成两行 */
 .hb-roomrow span[style*="flex:1"]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .hb-roomrow .hint{white-space:nowrap;flex:none}
@@ -769,6 +771,12 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 /* 房间大厅：长说明限宽、表单区不再挤成一条 430px 窄柱（R-04） */
 .room-lobby-sub{max-width:760px}
 .g-lobby{max-width:480px}
+/* 暂离横幅：局中退出保留座位，给一条看得见的回桌路径（P6/P7） */
+.g-away{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:10px 12px;margin:0 0 12px;max-width:480px;border:1px solid var(--line);
+  border-left:3px solid var(--amber);border-radius:10px;background:rgba(242,181,68,.07)}
+.g-away .txt{flex:1 1 190px;font-size:12.5px;color:var(--muted);line-height:1.6}
+.g-away .txt b{color:var(--ink);font-weight:600}
 /* 牌桌：唯一台面（P13） */
 .tbl{background:radial-gradient(120% 100% at 50% 0%,var(--felt2) 0%,var(--felt) 68%);
   border:1px solid var(--felt-line);border-radius:14px;padding:16px;margin:14px 0 16px}
@@ -867,8 +875,9 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <span class="live">上班摸鱼群</span>
     <button class="days auth-chip" id="authChip" hidden>游客 · 登录</button>
     <span class="days" id="ptsPill" hidden>积分 <b id="ptsVal" class="mono">0</b></span>
-    <span class="days">D - <b id="daysLeft" class="mono">30</b></span>
+    <span class="days" id="daysPill">服务器生命剩余 <b id="daysLeft" class="mono">30</b> 天</span>
   </div>
+  <span class="days-strip" id="daysStrip" aria-hidden="true"><span id="daysStripFill"></span></span>
 </header>
 
 <main>
@@ -904,7 +913,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
       </button>
       <button class="module" data-go="gacha" style="--accent:var(--rose)">
         <span class="module-no">03 / GACHA</span><span class="module-title">表情包抽卡</span>
-        <span class="module-desc">38 张，抽到就发</span><span class="module-arrow">→</span>
+        <span class="module-desc">46 张，抽到就发</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="hb" style="--accent:var(--red)">
         <span class="module-no">08 / HONGBAO</span><span class="module-title">官方红包</span>
@@ -979,7 +988,6 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
       <div class="home-feed" id="roomsBox"></div>
       <div class="home-feed" id="ptsBoard"></div>
       <div id="reportStrip" class="home-feed" style="margin-bottom:22px"></div>
-      <div class="home-feed" id="daysCard"></div>
     </aside>
     </div><!-- /home-grid -->
   </section>
@@ -1021,10 +1029,6 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
       <p class="section-sub">群里常用的 46 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
       <div class="gacha-actions" style="margin-bottom:10px" id="poolChips"></div>
       <div id="poolPreview"></div>
-      <div class="gacha-actions">
-        <button class="btn primary big" id="draw1">抽一张 · 20 分 →</button>
-        <button class="btn big" id="draw10">十连 · 180 分 · 保底 SR</button>
-      </div>
       <div class="gacha-actions">
         <button class="btn primary big" id="draw1">抽一张 · 20 分 →</button>
         <button class="btn big" id="draw10">十连 · 180 分 · 保底 SR</button>
@@ -1231,7 +1235,7 @@ function showView(v){
     el.hidden=(k!==v);
     if(k===v){ el.style.animation='none'; void el.offsetWidth; el.style.animation=''; }
   });
-  if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); renderMyCard(); renderDaysCard(); fetchReports(); }
+  if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); renderMyCard(); fetchReports(); }
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
     return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
@@ -1749,7 +1753,8 @@ function setPool(p){
   } else {
     hint='全图鉴 '+STICKERS.length+' 张按稀有度抽（SSR '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
   }
-  $('poolHint').textContent=hint;
+  /* I-06：poolHint 元素已不在标记里（并行批次遗留），判空防炸整条 boot 链 */
+  var ph=$('poolHint'); if(ph) ph.textContent=hint;
   $('poolPreview').innerHTML=prev;
 }
 function loadPools(){
@@ -2833,11 +2838,49 @@ function copyInvite(code,game){
   if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done,fb); }
   else fb();
 }
+/* 局中暂离记录：独立于 gq-ddz / gq-mj 会话，退出后仍留一条回桌路径（I-07） */
+function awaySave(game,room,token,name){
+  try{ localStorage.setItem('gq-'+game+'-away',JSON.stringify({room:room,token:token,name:name||''})); }catch(e){}
+}
+function awayLoad(game){
+  try{ return JSON.parse(localStorage.getItem('gq-'+game+'-away')||'null'); }catch(e){ return null; }
+}
+function awayClear(game){ try{ localStorage.removeItem('gq-'+game+'-away'); }catch(e){} }
+function awayBanner(pfx){
+  var a=awayLoad(pfx==='ddz'?'ddz':'mj');
+  if(!a||!a.room||!a.token) return '';
+  return '<div class="g-away"><span class="txt">上一桌 <b>'+esc(a.room)+'</b> 还给你留着座位和手牌</span>'
+    +'<button class="btn small" id="'+pfx+'Back">回到牌桌 →</button>'
+    +'<button class="btn ghost small" id="'+pfx+'GiveUp">放弃座位</button></div>';
+}
+/* 开新桌 / 放弃座位：给旧座位补一个真正的离场，别留个永远被代打的幽灵 */
+function awayAbandon(game,keepRoom){
+  var a=awayLoad(game);
+  // keepRoom：刚从这一桌正常续坐回来，别再补一刀离场把 left 位重新打上
+  if(a&&a.room&&a.token&&String(a.room)!==String(keepRoom||''))
+    roomPost('/api/room/leave',{game:game,room:a.room,token:a.token},function(){});
+  awayClear(game);
+}
+/* 回桌：带原 token 走 join，服务端 force-resume 清掉 left 位并交还手牌（I-07） */
+function awayBack(game,statusId,setSession,render){
+  var a=awayLoad(game);
+  if(!a||!a.room||!a.token){ awayClear(game); render(); return; }
+  roomPost('/api/'+game+'/join',{
+    room:a.room,name:a.name||presetName()||'玩家',token:a.token,
+    pass:PASS&&PASS.id,sig:PASS&&PASS.sig
+  },function(err,d){
+    if(err){ awayClear(game); render(); roomStatus(statusId,'那桌已经散了：'+err,true); return; }
+    if(d.spectator){ awayClear(game); render(); roomStatus(statusId,'这桌已经结束，座位不再保留，可以观战',true); return; }
+    setSession(d.room||a.room,d.token||a.token);
+    awayClear(game); render();
+  });
+}
 function roomLobbyHtml(o){
   var lb=o.lb?'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>'+o.lb.title+'</b><span>'+o.lb.sub+'</span></div>'
     +'<div id="'+o.lb.rows+'"><div class="empty">加载中…</div></div></div>':'';
   return '<div class="section-title">'+o.title+'</div>'
     +'<p class="section-sub room-lobby-sub">'+o.sub+'</p>'
+    +(o.backHtml||'')
     +'<div class="g-lobby">'
     +'<input id="'+o.pfx+'Name" maxlength="12" placeholder="先起个名（12 字内）">'
     +'<div class="g-form-row"><button class="btn primary" id="'+o.pfx+'Create">开新房 →</button></div>'
@@ -3502,7 +3545,7 @@ function ddzCardHtml(c,small,sel){
 }
 function ddzFetch(){
   roomPollSafe('/api/ddz/state?room='+encodeURIComponent(DDZ.room)+'&token='+encodeURIComponent(DDZ.token||''),function(d,gone){
-    if(gone){ DDZ.room=null;DDZ.token=null;ddzSave();renderDdz();roomStatus('ddzStatus','上次的房间已经过期了',true); return; }
+    if(gone){ DDZ.room=null;DDZ.token=null;ddzSave();awayClear('ddz');renderDdz();roomStatus('ddzStatus','上次的房间已经过期了',true); return; }
     if(d) ddzApply(d.state);
   });
 }
@@ -3637,7 +3680,9 @@ function ddzRender(){
     }
   }
   html+=(inGame?'</div>':'')
-    +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
+    +'<div class="g-actions" style="justify-content:flex-start;align-items:center;gap:12px">'
+    +'<button class="btn ghost small" data-ddact="exit">暂离牌桌</button>'
+    +'<span class="hint" style="font-size:12px">座位和手牌留着，回来接着打</span></div>';
   host.innerHTML=html;
   ddzBindShell(); ddzFit();
 }
@@ -3649,7 +3694,21 @@ function ddzBindShell(){
       else if(act==='play'){ ddzPlayCards(); }
       else if(act==='pass'){ roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:[]},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
       else if(act==='clearsel'){ DDZ.sel=[]; ddzRender(); }
-      else if(act==='exit'){ roomPost('/api/room/leave',{game:'ddz',room:DDZ.room,token:DDZ.token},function(){}); DDZ.room=null;DDZ.token=null;DDZ.sel=[];ddzSave();renderDdz(); }
+      else if(act==='exit'){
+        var lv=DDZ.view||{}, live=(lv.status==='playing'&&lv.phase!=='over');
+        if(live){
+          /* 局中退出 = 暂离：passive 保住房主位，座位/手牌留在服务端，
+             只清 room 不清 token；凭原 token 回来 force-resume 续坐（I-07）。 */
+          roomPost('/api/room/leave',{game:'ddz',room:DDZ.room,token:DDZ.token,mode:'passive'},function(){});
+          awaySave('ddz',DDZ.room,DDZ.token,(lv.you&&lv.you.name)||'');
+          DDZ.room=null; DDZ.sel=[]; DDZ.view=null; ddzSave(); renderDdz();
+          roomStatus('ddzStatus','已暂离，座位和手牌留着；上面点「回到牌桌」就能接着打');
+        } else {
+          roomPost('/api/room/leave',{game:'ddz',room:DDZ.room,token:DDZ.token},function(){});
+          awayAbandon('ddz',DDZ.room);
+          DDZ.room=null;DDZ.token=null;DDZ.sel=[];DDZ.view=null;ddzSave();renderDdz();
+        }
+      }
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-ddbid]'),function(b){
@@ -3684,7 +3743,8 @@ function ddzCreate(){
   if(!name){ roomStatus('ddzStatus','先起个名',true); return; }
   roomPost('/api/ddz/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
     if(err){ roomStatus('ddzStatus',err,true); return; }
-    DDZ.room=d.room; DDZ.token=d.token; DDZ.sel=[]; ddzSave(); renderDdz();
+    DDZ.room=d.room; DDZ.token=d.token; DDZ.sel=[]; ddzSave();
+    awayAbandon('ddz'); renderDdz();
   });
 }
 function ddzJoin(){
@@ -3693,8 +3753,10 @@ function ddzJoin(){
   if(!/^\d{4}$/.test(code)){ roomStatus('ddzStatus','房间号是 4 位数字',true); return; }
   roomPost('/api/ddz/join',{room:code,name:name,token:DDZ.token||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
     if(err){ roomStatus('ddzStatus',err,true); return; }
-    DDZ.room=d.room; DDZ.token=d.token; DDZ.sel=[]; ddzSave(); renderDdz();
-    if(d.spectator) roomStatus('ddzStatus','局已经开了或人满了，你现在是观战位');
+    // 观战响应不带 token：旧代码写成 undefined 再存盘，token 就永久丢了（I-07）
+    DDZ.room=d.room; DDZ.token=d.token||null; DDZ.sel=[]; ddzSave(); renderDdz();
+    if(d.spectator) roomStatus('ddzStatus','局已经开了或人满了，你现在是观战位；之前暂离过可点「回到牌桌」');
+    else awayAbandon('ddz',d.room);
   });
 }
 function renderDdz(){
@@ -3704,8 +3766,15 @@ function renderDdz(){
   if(!DDZ.room){
     p.innerHTML=roomLobbyHtml({title:'斗地主',pfx:'ddz',
       sub:'经典 3 人局：叫分抢地主，底牌明示，炸弹王炸翻倍，春天再翻。掉线的座位由确定性规则代打（能不出就不出、必出打最小单张），回来即接管。地主胜 +8、农民胜 +4，每天前 10 局记分。',
-      urlCode:q, lb:{rows:'ddzRows',title:'斗地主段位榜',sub:'生涯胜场（地主+农民）'}});
+      urlCode:q, backHtml:awayBanner('ddz'),
+      lb:{rows:'ddzRows',title:'斗地主段位榜',sub:'生涯胜场（地主+农民）'}});
     $('ddzCreate').onclick=ddzCreate; $('ddzJoin').onclick=ddzJoin;
+    if($('ddzBack')) $('ddzBack').onclick=function(){
+      awayBack('ddz','ddzStatus',function(r,t){ DDZ.room=r;DDZ.token=t;ddzSave(); },renderDdz);
+    };
+    if($('ddzGiveUp')) $('ddzGiveUp').onclick=function(){
+      awayAbandon('ddz'); DDZ.token=null;ddzSave();renderDdz();
+    };
     if(q) $('ddzCode').value=q;
     if(presetName()) $('ddzName').value=presetName();
     loadLeaderboard('ddz','ddzRows',function(x){
@@ -3751,7 +3820,7 @@ function mjSave(){ try{ localStorage.setItem('gq-mj',JSON.stringify({room:MJ.roo
 function mjLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-mj')||'null'); }catch(e){} MJ.room=(s&&s.room)||null; MJ.token=(s&&s.token)||null; }
 function mjFetch(){
   roomPollSafe('/api/mj/state?room='+encodeURIComponent(MJ.room)+'&token='+encodeURIComponent(MJ.token||''),function(d,gone){
-    if(gone){ MJ.room=null;MJ.token=null;mjSave();renderMj();roomStatus('mjStatus','上次的房间已经过期了',true); return; }
+    if(gone){ MJ.room=null;MJ.token=null;mjSave();awayClear('mj');renderMj();roomStatus('mjStatus','上次的房间已经过期了',true); return; }
     if(d) mjApply(d.state);
   });
 }
@@ -3884,7 +3953,9 @@ function mjRender(){
   }
   html+='</div>'
     +'<div class="g-chat" id="mLog">'+(st.log||[]).map(function(l){ return '<div class="hint" style="display:block">'+esc(l)+'</div>'; }).join('')+'</div>';
-  html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
+  html+='<div class="g-actions" style="justify-content:flex-start;align-items:center;gap:12px">'
+    +'<button class="btn ghost small" data-mjact="exit">暂离牌桌</button>'
+    +'<span class="hint" style="font-size:12px">座位和手牌留着，回来接着打</span></div>';
   host.innerHTML=html;
   mjBind();
 }
@@ -3897,7 +3968,20 @@ function mjBind(){
       else if(act==='riichi'){ if(MJ.sel!=null) mjAct({kind:'riichi',tile:MJ.sel}); }
       else if(act==='tsumo'){ mjAct({kind:'tsumo'}); }
       else if(act==='nine'){ mjAct({kind:'nine'}); }
-      else if(act==='exit'){ roomPost('/api/room/leave',{game:'mj',room:MJ.room,token:MJ.token},function(){}); MJ.room=null;MJ.token=null;MJ.sel=null;mjSave();renderMj(); }
+      else if(act==='exit'){
+        var lv=MJ.view||{}, live=(lv.status==='playing'&&lv.phase!=='over');
+        if(live){
+          /* 同 ddz：局中只暂离，不清 token、不放弃座位（I-07） */
+          roomPost('/api/room/leave',{game:'mj',room:MJ.room,token:MJ.token,mode:'passive'},function(){});
+          awaySave('mj',MJ.room,MJ.token,(lv.you&&lv.you.name)||'');
+          MJ.room=null; MJ.sel=null; MJ.view=null; mjSave(); renderMj();
+          roomStatus('mjStatus','已暂离，座位和手牌留着；上面点「回到牌桌」就能接着打');
+        } else {
+          roomPost('/api/room/leave',{game:'mj',room:MJ.room,token:MJ.token},function(){});
+          awayAbandon('mj',MJ.room);
+          MJ.room=null;MJ.token=null;MJ.sel=null;MJ.view=null;mjSave();renderMj();
+        }
+      }
     };
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjcall]'),function(b){
@@ -3955,7 +4039,8 @@ function mjCreate(){
   if(!name){ roomStatus('mjStatus','先起个名',true); return; }
   roomPost('/api/mj/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
     if(err){ roomStatus('mjStatus',err,true); return; }
-    MJ.room=d.room; MJ.token=d.token; MJ.sel=null; mjSave(); renderMj();
+    MJ.room=d.room; MJ.token=d.token; MJ.sel=null; mjSave();
+    awayAbandon('mj'); renderMj();
   });
 }
 function mjJoin(){
@@ -3964,8 +4049,9 @@ function mjJoin(){
   if(!/^\d{4}$/.test(code)){ roomStatus('mjStatus','房间号是 4 位数字',true); return; }
   roomPost('/api/mj/join',{room:code,name:name,token:MJ.token||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
     if(err){ roomStatus('mjStatus',err,true); return; }
-    MJ.room=d.room; MJ.token=d.token; MJ.sel=null; mjSave(); renderMj();
-    if(d.spectator) roomStatus('mjStatus','局已经开了或人满了，你现在是观战位');
+    MJ.room=d.room; MJ.token=d.token||null; MJ.sel=null; mjSave(); renderMj();
+    if(d.spectator) roomStatus('mjStatus','局已经开了或人满了，你现在是观战位；之前暂离过可点「回到牌桌」');
+    else awayAbandon('mj',d.room);
   });
 }
 function renderMj(){
@@ -3975,8 +4061,15 @@ function renderMj(){
   if(!MJ.room){
     p.innerHTML=roomLobbyHtml({title:'璃魂麻将',pfx:'mj',
       sub:'4 人半庄（东1–南4），25000 点起：立直、赤宝、里宝、供托、本场全都有。役种和点数由经过对局验证的开源引擎算，牌山只在服务端。掉线的座位自动摸切、鸣牌自动过，回来即接管。终局顺位 +10/+6/+3/+1，每天前 6 场记分。',
-      urlCode:q, lb:{rows:'mjRows',title:'璃魂头名榜',sub:'生涯半庄头名'}});
+      urlCode:q, backHtml:awayBanner('mj'),
+      lb:{rows:'mjRows',title:'璃魂头名榜',sub:'生涯半庄头名'}});
     $('mjCreate').onclick=mjCreate; $('mjJoin').onclick=mjJoin;
+    if($('mjBack')) $('mjBack').onclick=function(){
+      awayBack('mj','mjStatus',function(r,t){ MJ.room=r;MJ.token=t;mjSave(); },renderMj);
+    };
+    if($('mjGiveUp')) $('mjGiveUp').onclick=function(){
+      awayAbandon('mj'); MJ.token=null;mjSave();renderMj();
+    };
     if(q) $('mjCode').value=q;
     if(presetName()) $('mjName').value=presetName();
     loadLeaderboard('mj','mjRows',function(x){
@@ -4029,7 +4122,7 @@ function renderPtsBoard(){
       var cls=i===0?' p1':(i===1?' p2':(i===2?' p3':''));
       var mine=!!(myId&&x.pid===myId);
       var nm=x.pid?'<span class="pub" data-pub="'+esc(x.pid)+'">'+esc(x.name)+'</span>':esc(x.name);
-      return '<div class="pts-row'+(mine?' mine':'')+'" title="图鉴 '+(x.cards||0)+' / 38 张">'
+      return '<div class="pts-row'+(mine?' mine':'')+'" title="图鉴 '+(x.cards||0)+' / 46 张">'
         +'<span class="pts-rank">'+pad(i+1,2)+'</span>'
         +'<div class="pts-main"><div class="pts-line"><span class="pts-name">'+nm
         +(mine?'<i class="pts-you">你</i>':'')+'</span><b class="pts-val">'+(x.pts||0)+'</b></div>'
@@ -4084,17 +4177,7 @@ function renderMyCard(){
     var go=$('myProfileGo'); if(go) go.onclick=function(){ showView('profile'); };
   });
 }
-/* 只开 30 天：把顶栏的数字变成一条进度 */
-function renderDaysCard(){
-  var box=$('daysCard'); if(!box) return;
-  var el=$('daysLeft'), left=parseInt((el&&el.textContent)||'30',10);
-  if(isNaN(left)) left=30;
-  var used=Math.max(0,Math.min(30,30-left)), pct=Math.round(used/30*100);
-  box.innerHTML='<div class="feed-head"><span class="tag">只开 30 天</span>'
-    +'<span class="hint">第 '+used+' / 30 天</span></div>'
-    +'<div class="days-track"><span style="width:'+pct+'%"></span></div>'
-    +'<div class="hint">还剩 '+left+' 天 · 到期关站，趁还在多攒点</div>';
-}
+/* 只开 30 天：进度条在 header（顶栏细条 + 「第 N / 30 天」胶囊），换色见 CSS .days-early/mid/late */
 function renderProfile(){
   var p=$('profPanel');
   if(!PASS){ p.innerHTML='<div class="empty">通行证还没就绪，刷新一下再试。</div>'; return; }
@@ -4237,7 +4320,16 @@ function renderBoards(d){
 function renderFoot(){
   var start=new Date('2026-11-04T00:00:00+08:00');
   var left=Math.max(0,30-Math.floor((Date.now()-start.getTime())/86400000));
-  $('daysLeft').textContent=left; $('daysLeft2').textContent=left;
+  var used=Math.max(0,Math.min(30,30-left)), pct=Math.round(used/30*100);
+  $('daysLeft2').textContent=left;
+  var u=$('daysLeft'); if(u) u.textContent=left;
+  var fill=$('daysStripFill');
+  if(fill){
+    fill.style.width=pct+'%';
+    document.body.classList.remove('days-early','days-mid','days-late');
+    document.body.classList.add(left<=7?'days-late':(left<=15?'days-mid':'days-early'));
+  }
+  var pill=$('daysPill'); if(pill) pill.title='服务器还剩 '+left+' 天 · '+pct+'% 已过，到期关站';
 }
 function gjson(r){
   // gate-aware json: 进站 cookie 丢了（换浏览器/清 cookie）时，用记住的口令自动重新进站
@@ -4257,6 +4349,7 @@ Promise.all([
   QS=res[0]; TYPES=res[1]; FEED=res[2].feed||[]; HIDDEN=res[2].hidden||[]; STICKERS=res[3]; TRIVIA=res[4]||[];
   if(res[2].hb){ HB.info=res[2].hb; }
   STICKERS.forEach(function(s){ STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
+  if(POOLS) setPool(GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
   TYPES.forEach(function(t){ scores[t.id]=0; });
   loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
   showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':'home'))))));

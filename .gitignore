@@ -39,3 +39,6 @@ tmp/
 # ── WorkBuddy 会话本地数据 ───────────────────
 .workbuddy/
 .wbapp_*.genie
+
+# ── 服务器备份本机副本（含 state 快照=密码哈希，同 state.json 不入库）──
+_backup/
