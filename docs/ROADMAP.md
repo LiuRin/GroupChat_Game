@@ -227,7 +227,7 @@ UNO ≈ ddz 六成（牌型判定 14 种降到 1 种「同色同数」，但多�
 
 ## 架构批：系统 / 游戏隔离（2026-11-06 拍板开工，细案与验收见 ISSUES I-04）
 
-**第四拍（2026-11-06）**：进程内模块 API（不拆微服务）+ 游戏注册表自注册，目标 = 新游戏后端零编辑系统文件。**批次 A/B/C 已全部于 2026-11-06 落地验收**（app.py 3017→1242 行；A/B/C 明细与教训见 ISSUES I-04 落地记录）：A = rooms/registry 收编 + ddz/mj 迁入；B = gomoku/duel/spy/draw 迁入 + regress 基线补盲区 158→163 条；C = 段位注册制（tier_fn 随游戏）+ 抽卡配置化（`data/gacha.json` 多池）+ 外观槽位首槽（I-02 avatar，只收贴纸）+ `points.transfer` 原语。全程 regress 零漂移（C 的 profile/pub 加字段已 --force 重存基线）+ 隔离实流（14/14、6/6、10/10 三轮）。**前端拆分仍随迭代**；新卡池内容 / 上传头像两个分叉保持待拍板。**老游戏搬迁（B 批）与前端拆分随迭代**；cosmetics / 卡池配置化 / 成就注册制 / 积分转移（C 批）是 I-02 与拼大小的前置。约束照旧：纯搬家批 regress 零漂移，`--check` 全对才算落地。
+**第四拍（2026-11-06）**：进程内模块 API（不拆微服务）+ 游戏注册表自注册，目标 = 新游戏后端零编辑系统文件。**批次 A/B/C 已全部于 2026-11-06 落地验收**（app.py 3017→1242 行；A/B/C 明细与教训见 ISSUES I-04 落地记录）：A = rooms/registry 收编 + ddz/mj 迁入；B = gomoku/duel/spy/draw 迁入 + regress 基线补盲区 158→163 条；C = 段位注册制（tier_fn 随游戏）+ 抽卡配置化（`data/gacha.json` 多池）+ 外观槽位首槽（I-02 avatar，只收贴纸）+ `points.transfer` 原语。全程 regress 零漂移（C 的 profile/pub 加字段已 --force 重存基线）+ 隔离实流（14/14、6/6、10/10 三轮）。**前端拆分步 0–4 已于 2026-11-06 落地**（index.html 4741→1234 行壳 + js/ 四模块，见 docs/PLAN-frontend-split.md）；**步 5 转 bug 驱动（2026-11-06 用户拍板）：修某游戏 bug 前若未拆分，先拆成 js/<game>.js 再修**——规则与流水线见 docs/ARCHITECTURE.md 第五节。；新卡池内容 / 上传头像两个分叉保持待拍板。**老游戏搬迁（B 批）与前端拆分随迭代**；cosmetics / 卡池配置化 / 成就注册制 / 积分转移（C 批）是 I-02 与拼大小的前置。约束照旧：纯搬家批 regress 零漂移，`--check` 全对才算落地。
 
 ---
 
