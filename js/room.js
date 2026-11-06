@@ -78,7 +78,7 @@ function roomLobbyHtml(o){
     +'<p class="section-sub room-lobby-sub">'+o.sub+'</p>'
     +(o.backHtml||'')
     +'<div class="g-lobby">'
-    +'<input id="'+o.pfx+'Name" maxlength="12" placeholder="先起个名（12 字内）">'
+    +'<input id="'+o.pfx+'Name" maxlength="16" placeholder="先起个名（16 字内）">'
     +'<div class="g-form-row"><button class="btn primary" id="'+o.pfx+'Create">开新房 →</button></div>'
     +'<div class="g-form-row"><input id="'+o.pfx+'Code" class="g-code-in" maxlength="4" inputmode="numeric" placeholder="房间号">'
     +'<button class="btn" id="'+o.pfx+'Join">进房 →</button></div>'
