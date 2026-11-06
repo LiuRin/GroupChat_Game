@@ -138,6 +138,7 @@ def click(handler, payload):
                 rec = pass_record(data, pid)
                 gain = grant_solo(data, pid, 1)
                 st_inc(rec, "mines_n")          # 踩雷也计一局（胜率分母）
+                st_inc(rec, "mines_n_" + s["diff"])  # I-18：分难度局数（榜单分口径用）
                 save_state(data)
         log_play("mines", pid, name, "lose-" + s["diff"],
                  int((time.time() - s["start"]) * 1000))
@@ -163,6 +164,8 @@ def click(handler, payload):
             st_min(rec, "mines_best_" + s["diff"], secs)
             st_inc(rec, "mines_n")              # 局数/胜数：胜率用
             st_inc(rec, "mines_w")
+            st_inc(rec, "mines_n_" + s["diff"])  # I-18：分难度局数/胜场
+            st_inc(rec, "mines_w_" + s["diff"])
             gain = grant_solo(data, pid, WIN_PTS[s["diff"]])
             if s["diff"] in ("inter", "exp") and (prev_best is None or secs < prev_best):
                 add_report(data, "{} 扫雷{}通关，{}秒".format(
