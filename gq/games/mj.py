@@ -187,6 +187,47 @@ def mj_eval(room, seat, win_tile, is_tsumo, is_rinshan=False, is_chankan=False,
     return res
 
 
+# 铭牌级稀有役：yaku_id -> 生涯计数键。id 对应 mahjong/hand_calculating/yaku_list/
+# （役满在 yakuman/ 子目录；112/114 是国士、九莲的双倍版，合并计同一成就）。
+# 清一色(39) 是 6 番大役不算役满，但用户点名与超稀有役同列铭牌。
+MJ_PLAQUE_YAKU = {
+    39: "mj_chinitsu", 100: "mj_kokushi", 112: "mj_kokushi",
+    101: "mj_chuuren", 114: "mj_chuuren", 108: "mj_chinroto",
+    105: "mj_ryuisou", 107: "mj_tsuisou", 103: "mj_daisangen",
+    102: "mj_suuankou", 113: "mj_suuankou", 115: "mj_tenhou", 116: "mj_chiihou",
+}
+
+
+def mj_record_win(room, data, seat, res, rinshan=False, chankan=False,
+                  houtei=False, haitei=False):
+    """和牌成交埋点（自摸 / 荣和各成交点调用一次）：稀有役与翻数档进生涯统计。
+    res.han >= 13 即役满级（多个役满叠加更高）；ippatsu 读成交瞬间的 room 状态，
+    必须在 mj_end_hand 重置之前调用。铭牌役按 res.yaku 里的 yaku_id 精确判定。"""
+    pid = (room["players"][seat] or {}).get("pass")
+    if not pid:
+        return
+    rec = pass_record(data, pid)
+    token = room["players"][seat]["token"]
+    st_inc(rec, "mj_wins")
+    if res.han >= 8:
+        st_inc(rec, "mj_han8")
+    if res.han >= 13:
+        st_inc(rec, "mj_yakuman")
+    if room["ippatsu"].get(token, False):
+        st_inc(rec, "mj_ippatsu")
+    if houtei or haitei:
+        st_inc(rec, "mj_last")
+    if rinshan:
+        st_inc(rec, "mj_rinshan")
+    if chankan:
+        st_inc(rec, "mj_chankan")
+    for y in (getattr(res, "yaku", None) or []):
+        key = MJ_PLAQUE_YAKU.get(getattr(y, "yaku_id", None))
+        if key:
+            st_inc(rec, key)
+    check_ach(data, pid, rec)
+
+
 def mj_is_tenpai(room, token):
     """听牌判定：门清部分向听 0（副露每组再减 2；四对/国士也算）。"""
     melds = room["melds"].get(token) or []
@@ -353,6 +394,9 @@ def mj_resolve_rons(room, data, now, is_chankan=False):
             room["players"][seat]["name"], res.han, res.fu, gain))
     for i, d in enumerate(deltas):
         room["points"][i] += d
+    for seat, res in winners:
+        mj_record_win(room, data, seat, res, rinshan=pending.get("rinshan", False),
+                      chankan=is_chankan, houtei=pending.get("houtei", False))
     room["kyoutaku"] = 0
     room["log"].append("{} 荣和 {} 的 {}（{}）".format(
         "、".join(room["players"][s]["name"] for s, _ in winners),
@@ -550,6 +594,8 @@ def mj_tsumo(room, data, me, now):
         deltas[seat] += dealer_pay + other_pay * 2 + cost["kyoutaku_bonus"]
     for i in range(4):
         room["points"][i] += deltas[i]
+    mj_record_win(room, data, seat, res, rinshan=room["rinshan"],
+                  houtei=False, haitei=not room["wall"])
     room["kyoutaku"] = 0
     room["log"].append("{} 自摸 {}（{}番{}符，{}点）".format(
         me["name"], tile_zh(tile), res.han, res.fu, deltas[seat]))

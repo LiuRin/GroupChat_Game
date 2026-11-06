@@ -267,7 +267,8 @@ def ddz_settle(room, data, winner_token, now):
             if is_winner:
                 st_inc(rec, "dz_w" if i == li else "dz_f")
                 if spring and p["token"] == winner_token:
-                    st_inc(rec, "dz_spring")
+                    # 正春（地主赢、两农民没出牌）与反春（地主只出过一手）分开记
+                    st_inc(rec, "dz_spring" if i == li else "dz_backspring")
             check_ach(data, p["pass"], rec)
             log_play("ddz", p["pass"], p["name"], "win" if is_winner else "lose", got)
         if is_winner:
@@ -330,6 +331,12 @@ def ddz_on_play(room, data, me, cards, now, auto=False):
     if t in ("bomb", "rocket"):
         room["mult"] *= 2
         room["bombCount"] += 1
+        if t == "rocket":
+            # 王炸稀有，单独记生涯次数（炸弹太常见不入成就）
+            rec = pass_record(data, me.get("pass")) if me.get("pass") else None
+            if rec:
+                st_inc(rec, "dz_rocket")
+                check_ach(data, me.get("pass"), rec)
         room["log"].append("{} 甩出{}！（{} 倍）".format(me["name"], TYPE_NAME[t], room["mult"]))
     elif not auto:
         room["log"].append("{}：{} {}".format(me["name"], TYPE_NAME[t], cards_label(cards)))
