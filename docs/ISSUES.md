@@ -26,6 +26,7 @@
 | **I-04** | 需求（架构重构） | 进行中 | 系统 / 游戏模块隔离：进程内服务面 + 游戏注册表，新游戏零碰系统文件 | 用户提出 2026-11-06，当日拍板开工 | ROADMAP「新一批」UNO / 拼大小 / 农场是注册表首批目标消费者；后续扩展落点见本条详情 |
 | **I-05** | bug 组（2 项） | 已完成 | 牌桌首帧空白 / 「谁在行动」丢失（同批做牌桌与首页视觉整理） | 2026-11-06 旧 AI 工作区 UI 调查 | 见下方 I-05 详情；同批含「雀魂麻将 → 璃魂麻将」改名 |
 | **I-06** | bug | 已完成 | 手机端横向手牌最左侧一张看不到 | 用户报障 2026-11-06 11:00 | 与 I-05 同批牌桌手牌布局；见下方 I-06 详情 |
+| **I-07** | bug | 已完成 | 斗地主局中点「退出房间」再进，自己的手牌没了且无法恢复 | 用户报障 2026-11-06 11:xx | 麻将同款；见下方 I-07 详情 |
 | L-01 | 遗留 | 待办 | 你画我猜：对局中进房的人拿不到 token | 2026-11-05 审查（从 ROADMAP 并入） | — |
 | L-02 | 遗留 | 待办 | 手速对决：挂机玩家把一轮拖满超时 | 2026-11-05 审查（从 ROADMAP 并入） | — |
 | L-03 | 遗留 | 已完成 | `state.json` 测试房间残留 | 2026-11-05 审查（从 ROADMAP 并入） | 2026-11-05 已清空，部署无需再清 |
@@ -198,6 +199,51 @@
 **怎么修**：改 `justify-content:flex-start`，首元素 `margin-left:auto` / 尾元素 `margin-right:auto`。剩余空间为正时两端 auto 平分 → 视觉仍居中；剩余为负时 auto 归零 → 内容从左边缘开始，滚动区覆盖完整内容。零 DOM、零接口改动。
 
 **怎么验（2026-11-06 实测，隔离实例 8811 + Chrome headless）**：改后 500 下 `firstLeft` 斗地主 **+4**、麻将 **+2**（完整可见）；斗地主 `scrollWidth 757 > clientWidth 399`，可向右滚到最后一张；1366 首末留白 51/51、1920 10/10（仍居中且不产生滚动）；页面 `scrollW 489 < vw 504` 无横向溢出。窄屏点最左一张牌 → 斗地主 `出牌（1 张）`、麻将 `打 1万` 按钮启用。`validate.py` 全绿、`regress.py --check` 163/163、三段内联 JS `node --check` 全过。**未做**：真机 390 触控与 iOS Safari（headless Chrome 最小窗口 500 CSS px）。
+
+---
+
+## I-07 · 牌桌局中退出后手牌丢失、无法恢复（2026-11-06，已修）
+
+**用户报障**：斗地主「点退出房间，再进来，自己的牌就没了，而且也无法恢复」。麻将共用同一套房间壳与前端写法，同款。
+
+**怎么复现（2026-11-06，隔离实例 8812 跑完整 HTTP 流程，改前实测）**：开 3 人房 → 开局 → 叫 3 分进 `playing` → 该座位 20 张手牌 → `POST /api/room/leave {game:'ddz', room, token}` → 大厅填房号 + 名字重进。结果：
+
+| 步骤 | 改前结果 |
+|---|---|
+| 退出前 | `you.hand` **20 张**、`isTurn` 正常 |
+| 点退出（active） | 服务端只把座位标 `left`，**手牌数据仍在**（旧 token 查还看到牌） |
+| 前端清 token 后重进 | `{"spectator":true}`、view 无 `you`，**牌没了** |
+| 带原 token 重进 | **仍判观战**；且观战响应不带 `token` |
+| 前端 `DDZ.token = d.token` | 写成 `undefined` 再存盘，**连原 token 一起丢 → 彻底无法恢复** |
+
+**根因（两层叠加，缺一不可）**：
+1. **服务端**：`gq/rooms.py::shared_room_shell.join` 对 `is_gone(me)` 为真的老座位一律回观战。`/api/room/leave` 默认 `mode=active` 不给宽限，`grace_until` 缺失 → `is_gone()` 立即为真。于是座位被永久卡成「只会被 `ddz_tick` / `mj_tick` 代打的幽灵」。本壳**只服务 ddz/mj**（spy/draw/duel 各有自己的 join），固定座位牌桌局中无法补人，手牌又跟着座位存在 `room["hands"]`，这个语义本身就不合理。
+2. **前端**：退出时 `DDZ.room=null; DDZ.token=null; ddzSave()` 把唯一凭证扔了；`ddzJoin` 又把观战响应里不存在的 `d.token` 写成 `undefined` 存盘。
+
+**怎么修**：
+- 服务端只改 `gq/rooms.py`（**不动 `app.py`**，避开并行会话）：`resume_player(..., force=False)` 加 `force` 参数；`shared_room_shell.join` 在 `status=='playing' && phase!='over'` 时允许 `force=True` 续坐，清掉 `left`/`left_at`/`grace_until`，房主位由既有 `was_host` 机制交还。`phase=over` / 非 playing / 无 token 的路人**保持原观战语义**；真正清座仍由 `start()` 的「再来一局」按 `left` 位处理，不留幽灵行。**零接口形状改动**。
+- 前端只改 `index.html` 的 ddz/mj：局中「退出房间」按钮改名「暂离牌桌」，leave 走 `mode:'passive'`（保房主位），把 `room/token/name` 写进 `gq-{game}-away`，**只清 `room` 不清 `token`**；大厅新增琥珀色横幅「回到牌桌 / 放弃座位」；`join` 回包守 `d.token||null`；`create/join` 换桌时给旧座位补一次真离场。spy/draw/duel/gomoku 语义完全未动。
+
+**怎么验（2026-11-06 实测）**：
+- HTTP 层 `verify_fix.py` **16/16 PASS**：active 退出后带原 token 重进 → 非观战、**20 张手牌逐张一致**、`left` 位清除、视图座位恢复在线；passive 暂离且把 `grace_until` 手工改成 0（模拟离开超过 60s）→ 仍可续坐、房主位恢复、`was_host` 已消费；`phase=over` 不复活座位；无 token 路人仍观战；麻将同款 13 张手牌恢复；`force=False/True` 单元行为符合预期。
+- 浏览器全链路（Chrome headless，1366）：种真房间 → 点「暂离牌桌」→ 大厅横幅/放弃按钮/表单都在、`room=null` 而 `token` 保留、away 记录落盘 → 点「回到牌桌」→ 斗地主 `hand 17→17 / you 17`、麻将 `hand 14→14 / you 13`，away 记录清空，**JS 错误 0**。
+- `validate.py` 全绿、`regress.py --check` **164/164**、`py_compile` 与三段内联 JS `node --check` 全过。
+
+**边界 / 没做的**：已经用旧版前端丢过 token 的历史座位无法找回（token 是唯一凭证，不做按名字认领，避免冒领）；未提交 git、未部署；真机触控与 iOS Safari 未实测。
+
+---
+
+## I-08 · setPool 引用不存在的 #poolHint，boot 整链炸掉（2026-11-06，已修）
+
+**怎么发现**：旧 AI 工作区 会话做「字符画全宽铺底 + header 倒计时进度条」时，隔离实例截图发现首页侧栏/feed 全空、header 日期不更新——boot 的 `Promise.all(...).then` 在 `setPool(GPOOL)`（index.html `if(POOLS) setPool(GPOOL)`）处抛 `TypeError: Cannot set properties of null (setting 'textContent')`，被 `.catch` 吞掉，`loadOwned/quizHome/renderR/renderFoot/renderDex/gInit/renderRooms/passBoot` 全部没有执行。**症状是"首页大部分动态区域静默失效"，不是报错弹窗，很容易漏。**
+
+**根因**：`setPool()` 写 `$('poolHint').textContent`，但标记里只有 `poolChips` / `poolPreview`，`#poolHint` 元素不存在（UP 池批次的标记与 JS 不同步）。任何一次 boot（每次刷新）都必炸。
+
+**修法（最小侵入，2026-11-06）**：`setPool` 里 poolHint 改判空守卫（`var ph=$('poolHint'); if(ph) ph.textContent=hint;`），hint 文案暂不显示（标记里本来就没有这个元素），不动并行批次的结构。
+
+**怎么验**：隔离实例（8893）Chrome headless 1366/1920/500 实测：boot 正常走完、侧栏档案/房间/积分榜渲染、header「第 N / 30 天」更新；`regress.py --check` 164/164、`validate.py` 全绿、py_compile / 内联 JS 语法 / HTML 配平全过。
+
+**教训**：`.catch(function(e){ $('quizMain').innerHTML=... })` 的兜底把 boot 全灭变成"看不见的静默失败"——下次批量改前端后，至少用一次 headless 截图确认动态区（侧栏/feed）真的渲染了，别只看接口回归。
 
 ---
 

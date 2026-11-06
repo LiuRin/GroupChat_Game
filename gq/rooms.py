@@ -155,11 +155,12 @@ def last_active_token(room, code):
     return max(online or cands, key=lambda p: members.get(p["token"], 0))["token"]
 
 
-def resume_player(p, room, now=None):
+def resume_player(p, room, now=None, force=False):
     # a token coming back inside the grace undoes a passive leave, host included.
-    # active exits carry no grace, so they never resume
+    # active exits carry no grace, so they never resume -- unless the caller passes
+    # force=True (fixed-seat card tables reclaiming a live hand, see I-07).
     now = now or time.time()
-    if not p or not p.get("left") or is_gone(p, now):
+    if not p or not p.get("left") or (is_gone(p, now) and not force):
         return False
     p.pop("left", None)
     p.pop("left_at", None)
@@ -242,8 +243,14 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             me = find_player(room, tok) if tok else None
             if me:
                 now = time.time()
-                if not is_gone(me, now):
-                    if resume_player(me, room, now):
+                # 本壳只服务固定座位牌桌（目前 ddz/mj）：本局手牌跟着座位存在
+                # room["hands"] 里，局中退出若不给重进宽限，人会永久卡成观战位、
+                # 座位从此只被代打（I-07）。凭原 token 回来一律续坐到本局结束，
+                # 真正清座交给 start() 的「再来一局」按 left 位处理。
+                # phase=over / status!=playing 时保持原语义，不复活已结束的对局。
+                live_hand = room["status"] == "playing" and room.get("phase") != "over"
+                if not is_gone(me, now) or live_hand:
+                    if resume_player(me, room, now, force=live_hand):
                         room["activity"] = now
                         save_state(data)
                     h._json({"room": code, "token": tok, "state": GAMES[game]["view"](room, code, tok, now, data=data)})
