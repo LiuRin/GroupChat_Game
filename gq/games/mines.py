@@ -78,12 +78,103 @@ def new(handler, payload):
 
 
 def _gen_mines(s, fx, fy):
-    """首击后才埋雷：首击及其 8 邻必安全。"""
+    """首击后才埋雷：首击及其 8 邻必安全（首开=0）。
+    I-09 免猜：随机布雷后用 _solvable 试推全盘，必须猜的重掷（上限兜底，
+    极端连败时退回纯随机，绝不卡死接口）。"""
     cols, rows, n = s["cols"], s["rows"], s["n"]
     safe = {(fx, fy)} | set(_neighbors(fx, fy, cols, rows))
     pool = [(x, y) for y in range(rows) for x in range(cols) if (x, y) not in safe]
-    s["mines"] = set(random.sample(pool, min(n, len(pool))))
+    k = min(n, len(pool))
+    tries = 0
+    for tries in range(1, 201):
+        mines = set(random.sample(pool, k))
+        if _solvable(cols, rows, mines, fx, fy):
+            s["mines"] = mines
+            s["start"] = time.time()
+            return
+    s["mines"] = set(random.sample(pool, k))  # 200 连败兜底（概率上几乎不可能走到）
     s["start"] = time.time()
+
+
+# ---------- I-09 免猜求解器（纯标准库；只认 100% 确定推理，卡住=判死） ----------
+def _solve_round(cols, rows, mines, opened, known):
+    """一轮推理：从已开格建约束，Tier0 基础计数 + Tier1 子集消元 + 全局雷数。
+    返回 (新安全格列表, 新雷格集合)；无进展返回 ([], set())。"""
+    # 建约束：每个已开的数字格 → (未知邻格集合, 剩余雷数)
+    cons = []
+    for (cx, cy) in opened:
+        unk, cnt = [], 0
+        for nx, ny in _neighbors(cx, cy, cols, rows):
+            if (nx, ny) in known:
+                cnt += 1
+            elif (nx, ny) not in opened:
+                unk.append((nx, ny))
+        if unk:
+            cons.append((frozenset(unk), cnt))
+    # 全局约束：所有未开未定格合计 = 剩余雷数（Tier3 思想的廉价版）
+    rest = [(x, y) for y in range(rows) for x in range(cols)
+            if (x, y) not in opened and (x, y) not in known]
+    if rest:
+        cons.append((frozenset(rest), len(mines) - len(known)))
+    safes, newmines = set(), set()
+    # Tier0：cnt==0 → 全安全；cnt==len → 全雷
+    for cells, cnt in cons:
+        if cnt == 0:
+            safes |= cells
+        elif cnt == len(cells):
+            newmines |= cells
+    # Tier1：成对子集消元（A ⊂ B → B-A 生成新约束，再走 Tier0 判定）
+    for i, (a_cells, a_cnt) in enumerate(cons):
+        if len(a_cells) > 24:      # 全局大集合只参与 Tier0，省 O(C²) 的集合运算
+            continue
+        for b_cells, b_cnt in cons:
+            if b_cells is a_cells or len(b_cells) > 24:
+                continue
+            if a_cells < b_cells:
+                d_cells, d_cnt = b_cells - a_cells, b_cnt - a_cnt
+                if d_cnt == 0:
+                    safes |= d_cells
+                elif d_cnt == len(d_cells):
+                    newmines |= d_cells
+    return safes, newmines
+
+
+def _solvable(cols, rows, mines, fx, fy):
+    """免猜判定：从首开起模拟一局，只用确定推理；推完全部安全格 = 免猜。"""
+    opened, known = set(), set()
+    # 首开必然是 0（3×3 保护），flood 展开用真实棋盘
+    stack = [(fx, fy)]
+    while stack:
+        cx, cy = stack.pop()
+        if (cx, cy) in opened or (cx, cy) in mines:
+            continue
+        opened.add((cx, cy))
+        if _adjacent_mines(mines, cols, rows, cx, cy) == 0:
+            stack.extend(_neighbors(cx, cy, cols, rows))
+    total_safe = cols * rows - len(mines)
+    while len(opened) < total_safe:
+        safes, newmines = _solve_round(cols, rows, mines, opened, known)
+        known |= newmines
+        progress = False
+        for (cx, cy) in safes:
+            if (cx, cy) in opened or (cx, cy) in mines:
+                continue
+            progress = True
+            stack = [(cx, cy)]
+            while stack:  # 安全格照游戏规则 flood 展开
+                px, py = stack.pop()
+                if (px, py) in opened or (px, py) in mines:
+                    continue
+                opened.add((px, py))
+                if _adjacent_mines(mines, cols, rows, px, py) == 0:
+                    stack.extend(_neighbors(px, py, cols, rows))
+        if not progress:
+            return len(opened) >= total_safe
+    return True
+
+
+def _adjacent_mines(mines, cols, rows, x, y):
+    return sum(1 for nx, ny in _neighbors(x, y, cols, rows) if (nx, ny) in mines)
 
 
 def _adjacent(s, x, y):
