@@ -43,7 +43,7 @@ def spy_check_over(room, data):
             pts = 8 if room["winner"] == "civilian" else (12 if room["winner"] == "spy" else 0)
             if not win:
                 pts = 2
-            granted = grant_daily(data, p.get("pass"), "sp", 5, pts)
+            granted = grant_daily(data, p.get("pass"), "sp", 15, pts)  # 次数墙 5×3，曲线批
             if granted and p.get("token"):
                 room.setdefault("_gains", {})[p["token"]] = granted
             if p.get("pass"):

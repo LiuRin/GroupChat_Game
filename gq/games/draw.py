@@ -116,11 +116,11 @@ def draw_on_guess(room, data, me):
         room["correctToken"] = me["token"]
         room["correctName"] = me["name"]
     gains = room.setdefault("_gains", {})
-    g1 = grant_daily(data, me.get("pass"), "dw", 15, 8 if n == 1 else 4)
+    g1 = grant_daily(data, me.get("pass"), "dw", 45, 8 if n == 1 else 4)  # 次数墙 15×3，曲线批
     if g1 and me.get("token"):
         gains[me["token"]] = gains.get(me["token"], 0) + g1
     if n == 1:
-        g2 = grant_daily(data, painter.get("pass"), "dw", 15, 6)
+        g2 = grant_daily(data, painter.get("pass"), "dw", 45, 6)
         if g2 and painter.get("token"):
             gains[painter["token"]] = gains.get(painter["token"], 0) + g2
         add_report(data, "{} 猜中了 {} 的画（词：{}）".format(

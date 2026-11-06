@@ -52,35 +52,77 @@ def set_appearance(rec, slot, value):
 
 def grant_daily(data, pid, key, cap, pts):
     # points with a per-day counter; returns what was actually granted
+    # （曲线批之后返回**实际到账**，可能小于 pts——次数 cap 照旧，衰减另算）
     if not pid:
         return 0
     rec = pass_record(data, pid)
     if rec.get(key, 0) >= cap:
         return 0
     rec[key] = rec.get(key, 0) + 1
-    rec["pts"] += pts
-    return pts
+    give = curve_award(rec, pts)
+    rec["pts"] += give
+    return give
 
 
-# ---------- 单人游戏共享积分预算（2026-11-05 晚用户拍板）----------
-# 全部单人游戏共用一个每日积分池：按"分"记账（不是按次），隔天清零。
-# 预算花完照样能玩、照常上榜，只是当天不再计分。多人游戏不进池子。
-SOLO_DAILY_PTS = 100
+# ---------- 收益递减曲线（2026-11-06 拍板机制，数值 ⚖ 可调）----------
+# 按**当日名义收入**（游戏原本该给的分）累计分五档发放：越拿越少，顶档之上每次固定 +1。
+# 普通玩家（≤150/天）全程 100% 无感；重度玩家名义 750 时到账约 490，比旧的硬 cap 略松，
+# 但永远"还有得拿"。全站铸分口都从 curve_award 过（grant_daily / grant_solo / 每日首访 /
+# 每周小测），消费返还（抽卡返分）、一次性（迎新 +180）、玩家间转移（下注）、在场奖励
+# （官方红包）**不进曲线**——理由见 docs/ISSUES.md 第一部分「收益递减曲线」。
+CURVE_BANDS = ((150, 1.0), (300, 0.8), (500, 0.6), (750, 0.4))
+CURVE_TAIL = 1            # 顶档（750）之上：每次结算固定发这么多
 
 
+def _curve_reset(rec):
+    day = today()
+    if rec.get("earn_day") != day:
+        rec["earn_day"] = day
+        rec["earn_nominal"] = 0
+    return rec
+
+
+def curve_award(rec, nominal):
+    """名义 pts → 实际到账（分段边际求和）。就地推进 earn_day/earn_nominal，
+    调用方负责 `rec["pts"] += 返回值`。pts<=0 不发、也不推进累计。"""
+    nominal = int(nominal)
+    if nominal <= 0:
+        return 0
+    _curve_reset(rec)
+    base = rec.get("earn_nominal", 0)
+    cur, left, give, tail = base, nominal, 0.0, False
+    for hi, rate in CURVE_BANDS:
+        if left <= 0 or cur >= hi:
+            continue
+        seg = min(left, hi - cur)
+        give += seg * rate
+        left -= seg
+        cur += seg
+    if left > 0:
+        tail = True
+    rec["earn_nominal"] = base + nominal
+    return int(round(give)) + (CURVE_TAIL if tail else 0)
+
+
+def curve_state(rec):
+    """(当日名义累计, 下一笔的边际发放率)；发放率 0 = 已在顶档之上，每次固定 +1。"""
+    _curve_reset(rec)
+    n = rec.get("earn_nominal", 0)
+    for hi, rate in CURVE_BANDS:
+        if n < hi:
+            return n, rate
+    return n, 0.0
+
+
+# ---------- 单人游戏发放（曲线批改造）----------
+# 原「全部单人游戏共享每日 100 分预算」（2026-11-05 晚拍板）已取消：硬顶会让曲线
+# 的二档以后全部失效，I-10「一天 100 来得太早」的诉求就落不了地。现在单人同走曲线，
+# 尾档每次 +1 就是新的顶——照样能一直玩、一直上榜。
 def grant_solo(data, pid, pts):
-    # 从当日单人预算里扣分发放；返回实际入账（预算尽返回 0）
-    if not pid or pts <= 0:
+    if not pid:
         return 0
     rec = pass_record(data, pid)
-    if rec.get("solo_day") != today():
-        rec["solo_day"] = today()
-        rec["solo_pts"] = 0
-    left = SOLO_DAILY_PTS - rec.get("solo_pts", 0)
-    if left <= 0:
-        return 0
-    give = min(left, int(pts))
-    rec["solo_pts"] = rec.get("solo_pts", 0) + give
+    give = curve_award(rec, pts)
     rec["pts"] += give
     return give
 

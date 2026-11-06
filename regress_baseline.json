@@ -21,6 +21,10 @@
   "status": 200,
   "body": {
    "bonus": "num",
+   "earn": {
+    "nominal": "num",
+    "rate": "num"
+   },
    "owned": {
     "list": null,
     "len": 0

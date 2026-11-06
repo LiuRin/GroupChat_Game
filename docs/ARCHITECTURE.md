@@ -91,7 +91,7 @@
 | 并行修 bug（未拆游戏） | 🟡 | 按第五节先拆再修；**拆分动作本身动 boot.js，两个 agent 不许同时拆** |
 | 并行加游戏（前端） | ❌ | 还要动 index.html（容器+CSS）和 boot.js（接线）→ 候选批「前端并行就绪」见 PLAN 文档 |
 | 改共享层（app.py/store/core/http/index.html） | ❌ 串行 | 永远串行，改前 `git log -1` 看时间戳 |
-| 并行改文档（BRIEF/ROADMAP/ISSUES） | 🟡 | 只许**追加式**登记；同一时刻只一个会话写 |
+| 并行改文档（BRIEF/ISSUES，原 ROADMAP 已并入） | 🟡 | 只许**追加式**登记；同一时刻只一个会话写 |
 | 重建 regress 基线 | ❌ 串行 | **只有主会话跑 `--save`**；agent 新增接口后报告主会话，由主会话统一重建。基线是跟踪文件，两人同时 --save 必冲突 |
 | 多实例本地调试 | ✅ | `GQ_STATE=<路径>` 换 state 文件（2026-11-06 落地）+ 同 state 启动锁防双写（`gq/store.py` `acquire_state_lock`，进程死锁自动释放）。工具进程（ops/regress/validate）不抢锁 |
 

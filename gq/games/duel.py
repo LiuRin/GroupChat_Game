@@ -49,7 +49,7 @@ def duel_finalize(room, data):
         elif rank:
             pts = 2
         if pts:
-            granted = grant_daily(data, e["pass"], "du", 10, pts)
+            granted = grant_daily(data, e["pass"], "du", 30, pts)  # 次数墙 10×3，曲线批
             if granted:
                 gains[e["token"]] = gains.get(e["token"], 0) + granted
     room["_gains"] = gains  # 结算入账，view 按 token 下发 myGain，前端只在状态转换时弹一次

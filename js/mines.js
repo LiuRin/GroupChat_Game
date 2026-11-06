@@ -215,7 +215,7 @@ function mnTap(el,flagToggle){
       var box2=document.createElement('div');
       box2.className='solo-result';
       box2.innerHTML='<div class="tag">'+DIFF_CN[MN.diff]+' CLEAR</div><div style="margin:10px 0">'+d.secs+'s · '+esc(d.tier||'')+'</div>'
-        +'<div class="hint">+'+d.gain+' 分（单人游戏共享每天 100 分）</div>'
+        +'<div class="hint">+'+d.gain+' 分（今天头 150 分全额，往后越玩越少）</div>'
         +'<div style="margin-top:14px"><button class="btn primary" id="mnAgain">再来一局</button></div>';
       s2.appendChild(box2);
       box2.scrollIntoView({behavior:'smooth',block:'nearest'});  /* I-01c：通关提示滚进视野，别停在棋盘下面 */

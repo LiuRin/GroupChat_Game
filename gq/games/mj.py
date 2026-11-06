@@ -34,7 +34,7 @@ from mahjong.shanten import Shanten
 
 CLAIM_SECS = 8          # 鸣牌窗口
 DISCARD_SECS = 20       # 摸牌后的思考时间
-MJ_BID_CAP = 6          # mj 每日限 6 局（按次）
+MJ_BID_CAP = 6          # mj 每日限 6 局（按次）；曲线批**没**跟着 ×3，同 ddz——它也是下注流量闸
 PLACE_PTS = (10, 6, 3, 1)
 START_PTS = 25000
 WIND34 = (27, 28, 29, 30)   # 东南西北（34 格式）
