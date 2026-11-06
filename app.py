@@ -537,7 +537,8 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "level": best, "tier": mem.tier(board, best)})
                     elif board == "mines" and st.get("mines_best_" + mdiff) is not None:
                         secs = st["mines_best_" + mdiff]
-                        mn_, mw = st.get("mines_n", 0), st.get("mines_w", 0)
+                        # I-18：榜单 n/w 取分难度计数（综合口径只在个人资料显示）
+                        mn_, mw = st.get("mines_n_" + mdiff, 0), st.get("mines_w_" + mdiff, 0)
                         rows.append({"name": nm, "secs": secs, "diff": mdiff, "tier": mn.tier(secs, mdiff),
                                      "n": mn_, "w": mw,
                                      "rate": round(mw * 100.0 / mn_) if mn_ else None})
@@ -1171,6 +1172,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tiers": tiers_view(st),
                 "luck": {"n": n, "ssr": ssr, "index": luck_idx},
                 "ach": achs, "quizCard": quiz_name,
+                "quizCardId": rec.get("quiz_card"),  # I-20：前端凭 id 画出完整特征卡恢复结果页
             })
             return
 
