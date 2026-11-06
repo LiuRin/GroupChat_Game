@@ -63,9 +63,15 @@ function showView(v){
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
     return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
   }); }
-  else if(v==='gacha'){ renderDex(); loadLeaderboard('luck','luckRows',function(x){
-    return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+'</div>';
-  }); }
+  else if(v==='gacha'){ renderDex();
+    loadLeaderboard('luck','luckRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+'</div>';
+    });
+    loadLeaderboard('luck','luckChouRows',function(x){   // I-27 非酋榜：服务端 idx 升序
+      var poor=(x.ssr===0)?' · 颗粒无收':'';
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+poor+'</div>';
+    },'&side=chou');
+  }
   else if(v==='gomoku') renderGomoku();
   else if(v==='spy') renderSpy();
   else if(v==='draw') renderDraw();

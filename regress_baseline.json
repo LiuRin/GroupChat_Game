@@ -860,6 +860,17 @@
  },
  {
   "m": "GET",
+  "p": "/api/leaderboard?board=luck&side=chou",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/leaderboard?board=chimp",
   "status": 200,
   "body": {
