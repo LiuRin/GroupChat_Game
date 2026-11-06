@@ -7,6 +7,7 @@ import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTop
          avImg, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
 var MJ={room:null,token:null,view:null,poll:null,key:'',sel:null};
+var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
   'Pin1','Pin2','Pin3','Pin4','Pin5','Pin6','Pin7','Pin8','Pin9',
   'Sou1','Sou2','Sou3','Sou4','Sou5','Sou6','Sou7','Sou8','Sou9',
@@ -52,6 +53,7 @@ function mjStartPoll(){
 }
 function mjApply(st){
   MJ.view=st;
+  if(MJ_TOUCH) return;  // I-13：手势进行中只更新数据不重建 DOM，touchend 后下一拍跟上
   // 自己的手牌变了就清空选中（被代打/自动变化时防误打）
   var hand=(st.you&&st.you.hand)||[];
   if(MJ.sel!=null&&hand.indexOf(MJ.sel)<0&&st.you&&st.you.drawn!==MJ.sel) MJ.sel=null;
@@ -83,6 +85,8 @@ function mjRender(){
   var st=MJ.view, p=$('mjPanel');
   if(!st||!p) return;
   var host=$('mjGame');
+  // I-13：对局中整块重建会重置 .mhand 横滚位置——重建前存、重建后回写
+  var prevMhand=host.querySelector('.mhand'), prevScroll=prevMhand?prevMhand.scrollLeft:0;
   if(!st.status||st.status==='lobby'){
     var html=roomTopHtml('mj',st)
       +'<div class="ddz-seatline">'+st.seats.map(mjSeatLine).join('')+'</div>';
@@ -110,9 +114,20 @@ function mjRender(){
   var you=st.you||{}, mySeat=you.seat;
   var hasHand=(mySeat!=null&&you.hand);
   var secs=hasHand?mjTimerSec(you.turnEndsAt):null;
-  var turnTxt='<b>'+esc(st.turnName||'')+'</b> 行动中'
-    +(secs!=null&&you.isTurn?(' · '+secs+'s'):'')
-    +(hasHand?'':'（观战位）');
+  // I-14①②：顶部文案按 phase 分语——call 窗口说「谁打出了什么在等鸣牌」，
+  // 自己刚打完（指针停在这但 isTurn=false）不再显示矛盾的「等 你 行动」
+  var turnTxt;
+  if(st.phase==='call'&&st.claimFrom){
+    var c2=mjTimerSec(st.claimEndsAt);
+    turnTxt='<b>'+esc(st.claimFrom)+'</b> 打出 '+mjTileName(st.claimTile)+' · 等吃 / 碰 / 杠 / 荣'
+      +(c2!=null?(' · '+c2+'s 内'):'');
+  }else if(you.isTurn){
+    turnTxt='<b>你</b> 行动中'+(secs!=null?(' · '+secs+'s'):'')+(hasHand?'':'（观战位）');
+  }else if(hasHand&&you.name&&st.turnName===you.name){
+    turnTxt='你已打出牌，等其他人反应…';
+  }else{
+    turnTxt='<b>'+esc(st.turnName||'')+'</b> 行动中'+(hasHand?'':'（观战位）');
+  }
   var html=roomTopHtml('mj',st)
     +'<div class="tbl">'
     +'<div class="tbl-top"><span class="tbl-round">'+esc(st.handLabel||'')+'</span>'
@@ -177,8 +192,17 @@ function mjRender(){
     +'<span class="hint" style="font-size:12px">座位和手牌留着，回来接着打</span></div>';
   host.innerHTML=html;
   mjBind();
+  // I-13：回写重建前的手牌横滚位置
+  if(prevScroll>0){ var mh=host.querySelector('.mhand'); if(mh) mh.scrollLeft=prevScroll; }
 }
 function mjBind(){
+  // I-13：手势护栏——触摸滚动期间推迟整块重绘（touchend/cancel 后下一拍自然跟上）
+  var mh0=document.querySelector('.mhand');
+  if(mh0){
+    mh0.addEventListener('touchstart',function(){ MJ_TOUCH=true; },{passive:true});
+    mh0.addEventListener('touchend',function(){ MJ_TOUCH=false; },{passive:true});
+    mh0.addEventListener('touchcancel',function(){ MJ_TOUCH=false; },{passive:true});
+  }
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjact]'),function(b){
     var act=b.getAttribute('data-mjact');
     b.onclick=function(){

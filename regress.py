@@ -26,7 +26,10 @@ import urllib.request
 import http.cookiejar
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-PORT = int(os.environ.get("REGRESS_PORT", "8799"))
+PORT = int(os.environ.get("REGRESS_PORT", "0"))  # 默认随机空闲端口：防上一次运行遗留的
+                                                  # 僵尸实例截胡健康检查（2026-11-06 实案：
+                                                  # 固定端口 + 进程被硬杀漏收尸 → 连续三次
+                                                  # baseline 全打在旧进程的累积状态上）
 BASE = "http://127.0.0.1:%d" % PORT
 TMP = os.path.join(ROOT, "_tmp_regress")
 BASELINE = os.path.join(ROOT, "regress_baseline.json")
@@ -133,6 +136,13 @@ def prepare_tmp():
 
 
 def start_server():
+    global PORT, BASE
+    if not PORT:  # 未显式指定就先挑一个空闲端口，杜绝僵尸实例截胡（见 PORT 处注释）
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        PORT = probe.getsockname()[1]
+        probe.close()
+    BASE = "http://127.0.0.1:%d" % PORT  # BASE 在导入期按初始 PORT 算过一次，必须重算
     env = dict(os.environ)
     env["PORT"] = str(PORT)
     env["HOST"] = "127.0.0.1"
