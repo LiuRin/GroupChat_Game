@@ -49,7 +49,7 @@ register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True)
 
 1. `gq/games/*` 只准 import：`gq.{auth,store,points,playlog,rooms,registry}` + `gq.games` 包内 + 标准库 + vendored `mahjong`。**禁止 import app.py**（循环依赖 + 越界）。
 2. 共享状态写操作必须 `with LOCK: data = load_state() → 改 → save_state(data)`（单锁读改写，别绕）。
-3. view 只带自己的私有数据（手牌 / 谜面 / 底牌按时点公开），防伪等级照 docs/ISSUES.md 第一部分（原 ROADMAP）分档。
+3. view 只带自己的私有数据（手牌 / 谜面 / 底牌按时点公开），防伪等级照 docs/ISSUES.md 第四节表格「防伪」列分档。
 4. 新游戏前端：独立 JS 文件（`STATIC_DIRS` 登记）+ index.html 挂载一小节，别往单文件深处堆（I-04 拍板）。
 5. 改系统层 = 改契约：动 `gq/*` 六模块的签名 / 语义时，同步本文件 + 全量验收（`regress.py --check` 158 条零漂移 + `validate.py` + py_compile）。
 
