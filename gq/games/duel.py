@@ -57,9 +57,14 @@ def duel_finalize(room, data):
         if e.get("pass") and e.get("rank") and not e["foul"]:
             st_min(pass_record(data, e["pass"]), "duel_best", e["ms"])
     champ = next((e for e in entries if e.get("rank") == 1), None)
-    if champ:
-        add_report(data, "{} 手速对决登顶（{}ms）".format(champ["name"], champ["ms"]),
-                   champ.get("pass"))
+    if champ and champ.get("pass"):
+        # 战报每人每天限一条：不然单人可开轮刷分时,首页战报流被同一个人刷满
+        rec = pass_record(data, champ["pass"])
+        day = time.strftime("%Y-%m-%d")
+        if rec.get("du_rep") != day:
+            rec["du_rep"] = day
+            add_report(data, "{} 手速对决登顶（{}ms）".format(champ["name"], champ["ms"]),
+                       champ.get("pass"))
     for e in entries:
         if e.get("pass"):
             check_ach(data, e["pass"], pass_record(data, e["pass"]))
@@ -188,8 +193,8 @@ def duel_arm(h, payload):
             return
         # a new round is the safe point to drop players who left
         room["players"] = [p for p in room["players"] if not is_gone(p)]
-        if not room["players"]:
-            h._json({"error": "房间里没人了"}, 400)
+        if len(room["players"]) < 2:
+            h._json({"error": "人不够，拉一位群友进来再开（单人刷不了手速）"}, 400)
             return
         if room["host"] not in [p["token"] for p in room["players"]]:
             room["host"] = room["players"][0]["token"]

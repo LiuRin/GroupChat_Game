@@ -23,6 +23,7 @@
 | 查聊天记录原文 / 统计素材 | `资料/聊天记录导出-2026-11-05/`（`fts_group.jsonl` 全文搜索） |
 | 找原始表情包原图 | `资料/群友表情包/`（文件名 = `stickers.json` 的 `src`） |
 | 部署上线 | `docs/DEPLOY.md` |
+| 看全站 UX 审计（10 份分游戏评审合并总表，149 条按根因去重） | `docs/AUDIT-ux-20261107.md`（会话工作文件；待搬 ISSUES 的候选在其第三节） |
 
 ---
 
@@ -75,13 +76,13 @@
 | 文件 | 内容 | 进 git | 改了要做什么 |
 |---|---|---|---|
 | `state.json` | 积分/图鉴/账号/房间（运行时） | ❌ | 部署前清 rooms |
-| `data/questions.json` | 小测 14 题 | ✅ | `validate.py` + 重启 |
+| `data/questions.json` | 小测 18 题 | ✅ | `validate.py` + 重启 |
 | `data/personalities.json` | 8 张群友特征卡 | ✅ | `validate.py` + 重启 |
 | `data/trivia.json` | 群史认证彩蛋 8 题 | ✅ | 重启（前端 fetch，浏览器缓存需强刷） |
-| `data/stickers.json` | 38 张表情包元数据（含 `src`） | ✅ | 重启 |
-| `data/spy_words.json` | 卧底词对 30 组 | ✅ | 无需重启（每次开局重读） |
-| `data/draw_words.json` | 画猜词库 60 个 | ✅ | 无需重启 |
-| `stickers/*.webp` | 网页用的 38 张图 | ✅ | 重启（大小写敏感，路径写死） |
+| `data/stickers.json` | 48 张表情包元数据（含 `src`） | ✅ | 重启 |
+| `data/spy_words.json` | 卧底词对 129 组 | ✅ | 无需重启（每次开局重读） |
+| `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
+| `stickers/*.webp` | 网页用的 48 张图 | ✅ | 重启（大小写敏感，路径写死） |
 | `vendor/*.js` | alpine-dawn 主题 | ✅ | 不改 |
 
 字段含义见 [DATA.md](DATA.md)。

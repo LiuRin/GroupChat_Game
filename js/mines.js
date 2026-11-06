@@ -61,8 +61,8 @@ function renderMines(){
     var b=e.target.closest('[data-d]');
     if(b) minesNew(b.getAttribute('data-d'));
   };
-  minesNew('beg');
-  minesRestore();
+  minesRestore();          // 先接旧局（有快照就别开新局,A-38:原来必被 auto-new 覆盖）
+  if(!MN.tok) minesNew('beg');
   minesLb();
 }
 /* 掉线/页面被回收后接回原局：本地存的已开格+旗重绘，token 服务端 30 分钟内仍认 */
@@ -141,8 +141,11 @@ function mnBuildStage(){
     },500);
   },{passive:true});
   $('mnGrid').addEventListener('touchend',function(e){
-    // 长按刚插完旗：拦掉合成 click，防止把刚标的旗又翻开
-    if(MN.lpAt&&Date.now()-MN.lpAt<800){ if(e.cancelable) e.preventDefault(); }
+    // 长按刚插完旗：拦掉合成 click，防止把刚标的旗又翻开。
+    // A-37：preventDefault 必须限定在刚长按的那格（lpEl）——原来拦全屏，
+    // 「长按 A 插旗 → 800ms 内点隔壁 B」被静默吞掉（I-01d 修复引入的回归）
+    var el=e.target.closest('.mn-cell');
+    if(MN.lpAt&&Date.now()-MN.lpAt<800&&el&&el===MN.lpEl){ if(e.cancelable) e.preventDefault(); }
     if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; }
   });
   $('mnGrid').addEventListener('touchmove',function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } },{passive:true});
@@ -185,7 +188,10 @@ function mnTap(el,flagToggle){
   mnClickReq(x,y,0,function(err,d){
     if(err){
       if(MN.tok===null) return;
-      if(/已经过期/.test(err)){ mnClear(); minesMsg('上一局已过期，开新一局',true); setTimeout(function(){ minesNew(MN.diff); },600); return; }
+      if(/已经过期/.test(err)){
+        if(MN.done) return;   // 终局后手快的第二发：结算画面留着,别自动开新局冲掉
+        mnClear(); minesMsg('上一局已过期，开新一局',true); setTimeout(function(){ minesNew(MN.diff); },600); return;
+      }
       minesMsg(err,true); return;
     }
     if(d.mine){

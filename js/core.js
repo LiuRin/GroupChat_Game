@@ -26,3 +26,16 @@ export function toastPts(n,label){
   if(!n) return;
   toast((label?esc(label)+' ':'')+'<b>+'+n+' 分</b>');
 }
+
+/* A-03:整壳重建后把焦点还给原输入框(手机软键盘不收)。container 内的
+   activeElement 带 id 时记录 id+光标位,重建完成后恢复 */
+export function restoreFocusAfter(container, rebuild){
+  var ae=document.activeElement;
+  var fid=ae&&container&&container.contains(ae)?ae.id:null;
+  var sel=(ae&&typeof ae.selectionStart==='number')?[ae.selectionStart,ae.selectionEnd]:null;
+  rebuild();
+  if(fid){
+    var el=document.getElementById(fid);
+    if(el){ el.focus(); if(sel&&typeof el.setSelectionRange==='function'){ try{ el.setSelectionRange(sel[0],sel[1]); }catch(e){} } }
+  }
+}

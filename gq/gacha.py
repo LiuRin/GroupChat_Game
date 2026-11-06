@@ -62,6 +62,19 @@ def refund_for(ent, rarity):
     return int(ent.get("dupe_refund", {}).get(rarity, 2))
 
 
+def luck_base(st):
+    """欧气指数的分母基准：按玩家实际抽各池的次数加权该池 SSR 面值。
+    硬编码 0.05 的话，纯抽 UP 池（SSR 10%）的玩家指数恒 ≈2.0，被系统盖章
+    「双倍欧皇」，欧非榜系统性失真；没分池记录的老账号回落 0.05。"""
+    num = den = 0.0
+    for name, ent in CONF["pools"].items():
+        pn = st.get("gacha_n_" + name, 0)
+        if pn:
+            num += pn
+            den += pn * float(ent.get("rates", {}).get("SSR", 0.05))
+    return den / num if num else 0.05
+
+
 def showcase():
     """前端池列表与预览（/api/gacha/pools）：ssr = 锁池的 SSR 成员（UP 池预览用），
     回落型池（常驻）为 null——前端只给说明不给列表。"""

@@ -111,10 +111,14 @@ function renderGomoku(){
   gFetchState();
   gStartPoll();
 }
+var G_JOIN_BUSY=false;   // 建房/进房 in-flight 防抖：双击会造两间房或把自己降成观战
 function gCreate(){
   var name=$('gName').value.trim();
   if(!name){ gStatus('先起个名',true); return; }
+  if(G_JOIN_BUSY) return;
+  G_JOIN_BUSY=true;
   gPost('/api/gomoku/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
+    G_JOIN_BUSY=false;
     if(err){ gStatus(err,true); return; }
     G.room=d.room; G.token=d.token; G.color=d.color;
     gSaveSession(); renderGomoku();
@@ -124,7 +128,10 @@ function gJoin(){
   var name=$('gName').value.trim(), code=$('gCode').value.trim();
   if(!name){ gStatus('先起个名',true); return; }
   if(!/^\d{4}$/.test(code)){ gStatus('房间号是 4 位数字',true); return; }
+  if(G_JOIN_BUSY) return;
+  G_JOIN_BUSY=true;
   gPost('/api/gomoku/join',{room:code,name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
+    G_JOIN_BUSY=false;
     if(err){ gStatus(err,true); return; }
     G.name=name;
     G.room=d.room; G.token=d.spectator?d.spec:d.token; G.color=d.spectator?null:d.color;
@@ -276,7 +283,9 @@ function gRenderActions(){
       ?'白方正在决定要不要换边（TA 可以吃掉你这手改执黑）。'
       :'白方正在决定要不要换边。')+'</div>';
   }
-  if(st.status==='over'&&G.token) h+='<button class="btn primary" data-g="rematch">再来一局 · 换先 →</button>';
+  // A-11：观战者 G.token 是 spec token 恒真，原条件让观战者看见主按钮、点下去 403
+  if(st.status==='over'&&G.color) h+='<button class="btn primary" data-g="rematch">再来一局 · 换先 →</button>';
+  else if(st.status==='over'&&!G.color&&G.token) h+='<div class="hint">你在观战。想下场：座位空出来时用「接盘」。</div>';
   if(!G.color&&st.takeable){
     if(st.takeable.black) h+='<button class="btn primary" data-g="take" data-seat="black">接盘执黑 →</button>';
     if(st.takeable.white) h+='<button class="btn primary" data-g="take" data-seat="white">接盘执白 →</button>';
@@ -405,6 +414,12 @@ function gFetchState(quiet){
       if(G.token&&G.color&&!d.state.you){
         G.color=null; gSaveSession(); G.chromeKey=''; G.key='';
         gStatus('你的座位被接管了，现在观战中，随时可以再接盘',true);
+      }
+      // 被接盘后服务端把原 token 转观战：you==='spec'（真值，上面的分支摸不到）
+      // → 必须显式清本地座位态，否则界面一直「轮到你落子」、点棋盘全是 403
+      if(G.token&&G.color&&d.state.you==='spec'){
+        G.color=null; gSaveSession(); G.chromeKey=''; G.key='';
+        gStatus('你的座位被接管了，现在观战中',true);
       }
       // spectator tag expired (SPEC_TTL / server restart): silently re-join
       if(G.room&&G.token&&!G.color&&!d.state.you){ gReSpec(); return; }

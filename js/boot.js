@@ -32,7 +32,7 @@ try{ setKinv(localStorage.getItem('gq-k')||''); }catch(e){}
 healGateCode();
 
 /* ---------- 基础工具（第 1 步迁至 js/core.js） / 请求层（第 2 步迁至 js/http.js） ---------- */
-import { $, esc, pad, toast, toastPts } from './core.js';
+import { $, esc, pad, toast, toastPts, restoreFocusAfter } from './core.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
 
 function poolOf(lane){ return S.TYPES.filter(function(t){ return t.lane===lane; }); }
@@ -82,7 +82,7 @@ function showView(v){
   else if(v==='quiz'){
     // I-20 补丁：进小测视图时重估一次——boot 时刻 quizHome 跑在 passBoot 之前
     //（PASS 未就绪），恢复结果卡的分支永远进不去。中途重测不重置（S.idx>0 = 进行中）
-    if(!S.idx) quizHome();
+    if(!S.idx&&!S.quizAnswers.length) quizHome();   // A-19：进行中不重进恢复
   }
   else if(v==='spy') renderSpy();
   else if(v==='draw') renderDraw();
@@ -265,9 +265,23 @@ function renderFeed(){
 }
 
 /* ---------- quiz ---------- */
+function quizResumeLocal(){
+  // A-17：答题进度落 localStorage，刷新/误关后续答（重做 15 题没人受得了）
+  var saved=null;
+  try{ saved=JSON.parse(localStorage.getItem('gq-quiz-progress')||'null'); }catch(e){}
+  if(!saved||!saved.answers||!saved.answers.length||saved.idx>=S.QS.length){ return false; }
+  S.idx=saved.idx; S.quizAnswers=saved.answers; S.scores=saved.scores||S.scores; S.lastByLane=saved.last||S.lastByLane;
+  renderQuestion();
+  return true;
+}
 function quizHome(){
   // I-20：已测且登录 → 直接恢复上次结果卡（首测固化），隐藏「开始」只留重测入口
-  if(S.PASS&&S.PASS.authed){
+  // A-19：重测进行中（已答 ≥1 题）不恢复——原 if(!S.idx) 在「点了开始还没答第 1 题」
+  // 与「重测到一半切走再回来」都会命中，把进行中的一局静默顶成旧结果卡
+  if(S.quizAnswers&&S.quizAnswers.length){ return; }
+  // A-18：匿名通行证的结果服务端也落库（app.py 只要求 pass 有效），恢复不该只给
+  // 登录态——不然同设备匿名二访被当新面孔从头测，与「结果存在通行证」文案矛盾
+  if(S.PASS&&S.PASS.id){
     roomPost('/api/pass/profile',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
       if(!err&&d&&d.quizCardId&&byId(d.quizCardId)){ quizRestored(byId(d.quizCardId)); return; }
       quizHomeStart();
@@ -294,9 +308,12 @@ function quizRestored(a){
     +'<div id="triviaMount"></div>';
   $('quizRedo').onclick=function(){
     S.idx=0; S.results={}; S.quizAnswers=[]; S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
-    S.lastByLane={main:null}; renderQuestion();
+    S.lastByLane={main:null};
+    try{ localStorage.removeItem('gq-quiz-progress'); }catch(e){}
+    renderQuestion();
   };
   $('triviaGo').onclick=renderTrivia;
+  wireCardActions('main', a.id);   // 恢复页同样接上「去留言区猜 / 收起」两颗按钮
 }
 function renderQuestion(){
   var q=S.QS[S.idx], enteringHook=q.lane==='hook'&&(S.idx===0||S.QS[S.idx-1].lane!=='hook');
@@ -317,6 +334,7 @@ function renderQuestion(){
       var dims=q.options[pick].dims;
       dims.forEach(function(d){ S.scores[d]+=1; });
       S.lastByLane[q.lane]=dims[0]; S.idx+=1;
+      try{ localStorage.setItem('gq-quiz-progress',JSON.stringify({idx:S.idx,answers:S.quizAnswers,scores:S.scores,last:S.lastByLane})); }catch(e){}
       if(S.idx<S.QS.length) renderQuestion(); else renderResult();
     };
   });
@@ -344,7 +362,21 @@ function renderCard(t,lane){
     +'<button class="btn ghost" id="hide-'+lane+'">'+(hidden?'已收起这张速写':'收起这张速写')+'</button></div>'
     +'</div>';
 }
+/* 结果卡的两颗社交按钮接线：renderResult（当场测完）和 quizRestored（老玩家恢复）
+   两条路径共用——I-20 改版后恢复页是老玩家默认首屏，只绑一条路径就是死按钮 */
+function wireCardActions(lane, id){
+  var claim=$('claim-'+lane), hide=$('hide-'+lane);
+  if(!claim||!hide||!id) return;
+  claim.onclick=function(){ goClaim(byId(id)); };
+  hide.onclick=function(){
+    var hiding=S.HIDDEN.indexOf(id)<0;
+    if(hiding&&!confirm('收起后全站都看不到这张速写（再点一次「已收起这张速写」就能恢复），确定？')) return;
+    apiPost('/api/hide',{id:id})
+      .then(function(r){ return r.json(); }).then(function(d){ S.HIDDEN=d.hidden||[]; renderResult(); });
+  };
+}
 function renderResult(){
+  try{ localStorage.removeItem('gq-quiz-progress'); }catch(e){}
   S.LANES.forEach(function(lane){ S.results[lane]=grade(lane); });
   var a=byId(S.results.main);
   $('quizMain').innerHTML='<div class="rc-label" style="margin-bottom:16px">测出来了 / 你的群友特征卡</div>'
@@ -365,7 +397,7 @@ function renderResult(){
           var foot=$('quizMain').querySelector('.q-foot');
           if(foot) foot.innerHTML='测完 <b class="mono">+'+d.gain+' 分</b>入账，下周再测还有。';
         }
-      }).catch(function(){});
+      }).catch(function(){ toast('测完了但没提交上（可能没网）：这周的分没到账，重测一次即可'); });
   }
   $('copyResult').onclick=function(){
     var txt='【群内小测】'+a.name+'\n'+a.flair+'\n30 天限定 · 不点真名';
@@ -375,15 +407,7 @@ function renderResult(){
     } else btn.textContent='复制失败，截图吧';
   };
   $('triviaGo').onclick=renderTrivia;
-  S.LANES.forEach(function(lane){
-    var id=S.results[lane];
-    $('claim-'+lane).onclick=function(){ goClaim(byId(id)); };
-    if(S.HIDDEN.indexOf(id)>=0) return;
-    $('hide-'+lane).onclick=function(){
-      apiPost('/api/hide',{id:id})
-        .then(function(r){ return r.json(); }).then(function(d){ S.HIDDEN=d.hidden||[]; renderResult(); });
-    };
-  });
+  S.LANES.forEach(function(lane){ wireCardActions(lane, S.results[lane]); });
 }
 
 /* ---------- trivia 群史认证 ---------- */
@@ -713,8 +737,12 @@ function loadOwned(){
   try{ S.owned=JSON.parse(localStorage.getItem('gq-owned')||'{}')||{}; }catch(e){ S.owned={}; }
 }
 function saveOwned(){ try{ localStorage.setItem('gq-owned',JSON.stringify(S.owned)); }catch(e){} }
+var DRWBUSY=false;
 function doDraw(n){
   if(!S.PASS){ $('drawResult').innerHTML='<div class="err">通行证还没就绪，刷新一下再抽。</div>'; return; }
+  if(DRWBUSY) return;   // in-flight 防抖：连点会并发扣分、响应乱序互相覆盖
+  DRWBUSY=true;
+  var b1=$('draw1'), b2=$('draw10'); if(b1) b1.disabled=true; if(b2) b2.disabled=true;
   $('drawResult').innerHTML='<div class="empty">卡池转着呢…</div>';
   apiPost('/api/gacha/draw',{pass:S.PASS.id,sig:S.PASS.sig,n:n,pool:S.GPOOL})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
@@ -890,11 +918,16 @@ function chimpFail(el){
     if(CH.cells[k]!==undefined&&!c.classList.contains('done')&&c!==el) c.classList.add('shown');
   }
   chimpMsg('点错了，看清楚正确位置',true);
-  setTimeout(chimpClear,1200);
+  var clicksSnapshot=CH.clicks;   // A-36：快照比对，切走/重开后旧一局的延迟交卷作废
+  setTimeout(function(){ if(CH.clicks===clicksSnapshot&&CH.busy) chimpClear(); },1200);
 }
 function chimpClear(){
   soloPost('/api/chimp/clear',{token:CH.tok,answer:CH.clicks},function(err,d){
-    if(err){ CH.busy=false; chimpMsg(err,true); return; }
+    if(err){
+      CH.busy=false;
+      if(/过期|重新开始/.test(err)){ chimpIdle(); chimpMsg('这一局过期了，点「开始」来一局新的',true); return; }
+      chimpMsg(err,true); return;
+    }
     if(d.ok){ CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('过！下一关 '+d.level+' 个'); }
     else if(d.over){ soloOver('chimpStage','chimp','数字翻牌记忆','个',d,d.gain); }
     else { CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('同关再来一题 · 剩 '+d.lives+' 命',true); }
@@ -917,8 +950,13 @@ function numIdle(){
   $('numGo0').onclick=numStart;
 }
 function numStart(){
+  if(NM.timer){ clearTimeout(NM.timer); NM.timer=null; }   // A-36：上一局的藏字 timer 不许串新局
+  NM.gen=(NM.gen||0)+1; var gen=NM.gen;
   soloPost('/api/num/start',{},function(err,d){
-    if(err){ numMsg(err,true); return; }
+    if(err){
+      if(/过期|重新开始/.test(err)){ numIdle(); numMsg('这一局过期了，点「开始」来一局新的',true); return; }
+      numMsg(err,true); return;
+    }
     NM.tok=d.token; NM.level=d.level; NM.lives=d.lives;
     numShow(d.view.digits);
   });
@@ -965,7 +1003,7 @@ function numSubmit(){
       numFlash('✗ 错了 · 正确答案 '+esc(d.truth||'?'),'var(--red)',1400);
       wait=1400;
     }
-    setTimeout(function(){ if(S.view==='num') numShow(d.view.digits); },wait);
+    NM.timer=setTimeout(function(){ if(S.view==='num'&&gen===NM.gen) numShow(d.view.digits); },wait);
   });
 }
 function numFlash(msg,color,ms){
@@ -1115,9 +1153,9 @@ function hbApply(info){
       if(HB.alerted&&HB.grabbed[HB.alerted]==null) toast('这轮红包结束了 · 没抢到就等下一包');
       HB.alerted='';
     }
-    var card=document.querySelector('.module[data-go="hb"]');
-    if(card) card.classList.toggle('hb-live',!!info.active);
   }
+  var card=document.querySelector('.module[data-go="hb"]');
+  if(card) card.classList.toggle('hb-live',!!(info.active&&(info.active.endsAt-Date.now())>0));
   if(S.view==='hb') renderHb();
 }
 function hbTick(){
@@ -1131,6 +1169,8 @@ function hbTick(){
     var as=$('hbAlertSec'); if(as) as.textContent=s;
   }
   if(act&&s<=0) hbAlertHide();
+  var hbCard=document.querySelector('.module[data-go="hb"]');
+  if(hbCard) hbCard.classList.toggle('hb-live',!!(act&&s>0));
   if(S.view==='hb'){
     var el=$('hbCount');
     if(el&&act) el.textContent=s+'s';
@@ -1303,13 +1343,19 @@ function dulRender(){
   var html=roomTopHtml('duel',st)
     +roomPlayersHtml(st.players,function(){ return ''; });
   if(st.status==='lobby'){
-    html+='<div class="hint" style="margin:14px 0">人到齐后，任何人点下面这块板：板子会随机在 1.5~4 秒内变绿，变绿瞬间抢点，服务端按到达顺序排名。前 10 轮/天记积分。</div>'
-      +'<div class="duel-panel is-idle" id="dulPanel"><div class="r-kicker">ready</div><div class="r-big">—</div><div class="r-tip">点这里开一轮</div></div>';
+    html+='<div class="hint" style="margin:14px 0">人到齐后，任何人点下面这块板：板子会随机在 1.5~4 秒内变绿，变绿瞬间抢点，服务端按到达顺序排名。前 30 轮/天记积分。</div>'
+      +(DUL.token
+        ?'<div class="duel-panel is-idle" id="dulPanel"><div class="r-kicker">ready</div><div class="r-big">—</div><div class="r-tip">点这里开一轮</div></div>'
+        :'<div class="duel-panel is-idle"><div class="r-kicker">ready</div><div class="r-big">观战中</div><div class="r-tip">人满进来的观战位点不了；坐下要等有人退场</div></div>');
   } else if(st.status==='armed'){
-    var cls=DUL.clicked?'is-done':(DUL.green?'is-go':'is-wait');
-    var big=DUL.clicked?'已出手':(DUL.green?'抢！':'···');
-    var tip=DUL.clicked?'等其他人交卷（3 秒内没动静就自动结算）':(DUL.green?'就是现在':'屏住呼吸，变绿再点');
-    html+='<div class="duel-panel '+cls+'" id="dulPanel"><div class="r-kicker">round '+st.round+'</div><div class="r-big">'+big+'</div><div class="r-tip">'+tip+'</div></div>';
+    if(!DUL.token){
+      html+='<div class="duel-panel is-idle"><div class="r-kicker">round '+st.round+'</div><div class="r-big">观战中</div><div class="r-tip">你在观战位，不能抢点；坐下要等有人退场</div></div>';
+    } else {
+      var cls=DUL.clicked?'is-done':(DUL.green?'is-go':'is-wait');
+      var big=DUL.clicked?'已出手':(DUL.green?'抢！':'···');
+      var tip=DUL.clicked?'等其他人交卷（3 秒内没动静就自动结算）':(DUL.green?'就是现在':'屏住呼吸，变绿再点');
+      html+='<div class="duel-panel '+cls+'" id="dulPanel"><div class="r-kicker">round '+st.round+'</div><div class="r-big">'+big+'</div><div class="r-tip">'+tip+'</div></div>';
+    }
   } else if(st.status==='results'){
     var rows=(st.results||[]).map(function(r){
       var line=r.rank?('#'+r.rank+' · '+r.ms+' ms'):(r.foul?'抢跑':'没点上');
@@ -1334,7 +1380,7 @@ function renderDuel(){
   var q=roomUrlCode('duel');
   if(!DUL.room){
     p.innerHTML=roomLobbyHtml({title:'手速对决',pfx:'duel',
-      sub:'2-8 人同一间房。板子随机变绿，变绿那瞬间抢点，服务端按到达顺序排名：第一名 +10，依次递减。每天前 10 轮记积分。',
+      sub:'2-8 人同一间房。板子随机变绿，变绿那瞬间抢点，服务端按到达顺序排名：第一名 +10，依次递减。每天前 30 轮记积分。',
       urlCode:q})
       +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>手速榜</b><span>生涯最快</span></div><div id="duelRows"><div class="empty">加载中…</div></div></div>';
     $('duelCreate').onclick=dulCreate; $('duelJoin').onclick=dulJoin;
@@ -1413,10 +1459,13 @@ function drwApply(st){
     for(var i=DRW.lastSeq-1;i>=0;i--){ if(!DRW.strokes[i]){ DRW.lastSeq=i; break; } }
     drwFullRedraw();
   }
-  var key=JSON.stringify([st.status,st.phase,st.round,st.players,st.painterName,st.feed.length,st.word,st.correctName,st.log.length,st.you&&st.you.done]);
+  // A-03:feed 用尾部指纹——feed 封顶 30 条后 length 永不变,新猜测集体隐身
+  var feedTail=st.feed&&st.feed.length?st.feed.length+'|'+(st.feed[st.feed.length-1].name||'')+'|'+(st.feed[st.feed.length-1].text||''):'';
+  var key=JSON.stringify([st.status,st.phase,st.round,st.players,st.painterName,feedTail,st.word,st.correctName,st.log.length,st.you&&st.you.done]);
   if(key!==DRW.key){
     DRW.key=key;
-    drwRenderShell();
+    var host=$('drawPanel');
+    restoreFocusAfter(host||document.body, drwRenderShell);
   }
   drwUpdateTimer();
   if(st.phase==='reveal'&&S.PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot(); }
@@ -1503,6 +1552,7 @@ function drwRenderShell(){
   if(!st||!p) return;
   var host=$('drawGame');
   var keepText=$('dGuess')?$('dGuess').value:null;
+  var keepWord=$('dWordIn')?$('dWordIn').value:null;   // A-03:画师打到一半的自定义词不许被重建抹掉
   var html=roomTopHtml('draw',st)
     +'<div class="g-turn" id="dTurn"></div>'
     +roomPlayersHtml(st.players,function(x){ return ''; });
@@ -1543,6 +1593,7 @@ function drwRenderShell(){
   html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-dract="exit">退出房间</button></div>';
   host.innerHTML=html;
   if(keepText!==null&&$('dGuess')) $('dGuess').value=keepText;
+  if(keepWord!==null&&$('dWordIn')) $('dWordIn').value=keepWord;
   var cv=$('dCanvas');
   if(cv){
     drwSetupCanvas();
@@ -1567,7 +1618,7 @@ function drwRenderShell(){
       } else if(st.you&&st.you.isPainter){
         card.innerHTML='<b>'+esc(st.word||'?')+'</b><span class="wrole">'+(roundTag?roundTag+' · ':'')+'画出来，别写字母</span>';
       } else {
-        card.innerHTML='<b>'+(roundTag?roundTag+' · ':'')+'你猜我画</b><span class="wrole">'+(st.wordLen?('这个词共 <b>'+st.wordLen+'</b> 个字 · '):'')+(iDone?'你已猜对（局内 +'+(st.hitCount<=3?[8,6,4][st.hitCount-1]:4)+'），等其他群友或等计时':'答案在下面输入，抢第一个（局内 +8）')+'</span>';
+        card.innerHTML='<b>'+(roundTag?roundTag+' · ':'')+'你猜我画</b><span class="wrole">'+(st.wordLen?('这个词共 <b>'+st.wordLen+'</b> 个字 · '):'')+(iDone?'你已猜对（局内 +'+(st.hitCount<=3?[8,6,4][st.hitCount-1]:2)+'），等其他群友或等计时':'答案在下面输入，抢第一个（局内 +8）')+'</span>';
         if(!iDone&&st.wordLen){ var gi=$('dGuess'); if(gi) gi.placeholder='共 '+st.wordLen+' 个字，直接输'; }
       }
     }
@@ -1864,7 +1915,14 @@ function renderProfile(){
 function renderR(){
   var p=$('rPanel'), h='';
   var prog=R.round?'<span class="r-round">'+R.round+' / '+R_ROUNDS+'</span>':'';
-  if(R.state==='idle') h='<div class="r-kicker">click to start</div><div class="r-big">'+(R.void?'作废':'—')+'</div><div class="r-tip">'+(R.void?'抢跑超过 5 次，这次成绩作废，点一下从头再来':'连测 '+R_ROUNDS+' 轮取平均，变亮了再点 · 抢跑 '+R.fouls+' 次内不罚')+'</div>';
+  if(R.state==='idle'){
+    var rxPrev=null;
+    try{ rxPrev=JSON.parse(localStorage.getItem('gq-rx-progress')||'null'); }catch(e){}
+    var prevTip=(rxPrev&&rxPrev.times&&rxPrev.times.length)?
+      ('上回没提交就走了：测了 '+rxPrev.times.length+' 轮、平均 '+Math.round(rxPrev.times.reduce(function(a,b){return a+b;},0)/rxPrev.times.length)+' ms（没算分）。重测一轮新的吧'):
+      ('连测 '+R_ROUNDS+' 轮取平均，变亮了再点 · 抢跑 '+R.fouls+' 次内不罚');
+    h='<div class="r-kicker">click to start</div><div class="r-big">'+(R.void?'作废':'—')+'</div><div class="r-tip">'+(R.void?'抢跑超过 5 次，这次成绩作废，点一下从头再来':prevTip)+'</div>';
+  }
   else if(R.state==='wait') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">···</div><div class="r-tip">等绿灯，别急</div>';
   else if(R.state==='go') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">点！</div><div class="r-tip">就是现在</div>';
   else if(R.state==='foul') h=prog+'<div class="r-kicker">foul '+R.fouls+'/5</div><div class="r-big">抢跑</div><div class="r-tip">点一下重测这一轮（累计 5 次后本次作废）</div>';
@@ -1910,7 +1968,14 @@ function submitScore(kind){
     });
 }
 $('rPanel').onclick=function(){
-  if(R.state==='idle'){ R.void=false; R.fouls=0; R.times=[]; R.round=1; rStart(); }
+  // 双击守卫：一次手势只算一下。否则「完成一轮」的双击会直接把下一轮开起来
+  // （绿灯毫无准备地到来），idle 双击还会并发两个 /start
+  var now=Date.now();
+  if(now-(R._lastClick||0)<350) return;
+  R._lastClick=now;
+  if(R.state==='idle'){ R.void=false; R.fouls=0; R.times=[]; R.round=1;
+    try{ localStorage.removeItem('gq-rx-progress'); }catch(e){}
+    rStart(); }
   else if(R.state==='foul') rStart();              // 抢跑：重测本轮，轮数不进（5 次内不罚）
   else if(R.state==='round'){ R.round++; rStart(); } // 完成一轮，进下一轮
   else if(R.state==='wait'){
@@ -1924,6 +1989,7 @@ $('rPanel').onclick=function(){
   else if(R.state==='go'){
     R.last=Math.round(performance.now()-R.t0);
     R.times.push(R.last);
+    try{ localStorage.setItem('gq-rx-progress',JSON.stringify({round:R.round,times:R.times})); }catch(e){}
     if(R.round>=R_ROUNDS){ R.ms=rAvg(); R.state='result'; renderR(); renderRForm(); }
     else { R.state='round'; renderR(); }
   }
@@ -1978,7 +2044,7 @@ Promise.all([
   S.STICKERS.forEach(function(s){ S.STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
   if(S.POOLS) setPool(S.GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
   S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
-  loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
+  loadOwned(); if(!quizResumeLocal()) quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
   showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':'home'))))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   passBoot();
@@ -2106,6 +2172,10 @@ function openPassModal(){
   };
 }
 
+function soloBeacon(path,obj){
+  if(!navigator.sendBeacon) return;
+  navigator.sendBeacon(path,new Blob([JSON.stringify(obj)],{type:'application/json'}));
+}
 function roomBeaconLeave(game,room,token){
   if(!room||!token||!navigator.sendBeacon) return;
   navigator.sendBeacon('/api/room/leave',
@@ -2115,6 +2185,13 @@ window.addEventListener('pagehide',function(){
   roomBeaconLeave('spy',SPY.room,SPY.token);
   roomBeaconLeave('duel',DUL.room,DUL.token);
   roomBeaconLeave('draw',DRW.room,DRW.token);
+  roomBeaconLeave('ddz',DDZ.room,DDZ.token);
+  roomBeaconLeave('mj',MJ.room,MJ.token);
+  // A-02:单人三件离页也补一记 end 收工结算——原来只有切视图才触发,
+  // 手滑关页 = 打到 level 8 一分没有
+  if(CH.tok){ soloBeacon('/api/chimp/end',{token:CH.tok}); }
+  if(NM.tok){ soloBeacon('/api/num/end',{token:NM.tok}); }
+  if(SQ.tok){ soloBeacon('/api/seq/end',{token:SQ.tok}); }
 });
 
 /* UI refresh 附加增强：不改既有业务流程 */

@@ -89,6 +89,8 @@ def ddz_parse(cards):
         return ("triple2", max(k for k, c2 in cnt.items() if c2 == 3), 5)
     if n == 6 and counts == [1, 1, 4]:
         return ("four2", max(k for k, c2 in cnt.items() if c2 == 4), 6)
+    if n == 6 and counts == [2, 4]:
+        return ("four2", max(k for k, c2 in cnt.items() if c2 == 4), 6)   # 四带一对（主流口径：4444+55）
     if n == 8 and counts == [2, 2, 4]:
         return ("four2p", max(k for k, c2 in cnt.items() if c2 == 4), 8)
     if n >= 5 and counts == [1] * n and _consecutive(vs) and vs[-1] <= 14:
@@ -110,6 +112,8 @@ def ddz_parse(cards):
                 del rest_cnt[k]
             if sorted(rest_cnt.values()) == [2] * (len(rest_cnt)):
                 return ("plane2", triples[0], n)
+        if n == 3 * m:
+            return ("plane", triples[0], n)   # 纯飞机不带翼（333444），TYPE_NAME/beats 早就登记了
     return None
 
 

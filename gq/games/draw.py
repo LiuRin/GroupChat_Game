@@ -202,7 +202,8 @@ def draw_tick(room, data, now):
         return False
     painter = room["players"][room["painterIdx"] % len(room["players"])]
     if room["phase"] == "picking":
-        if is_gone(painter, now) or now > room.get("pickingEndsAt", 0):
+        if (is_gone(painter, now) or heartbeat_stale(room, room["code"], painter["token"], now)
+                or now > room.get("pickingEndsAt", 0)):
             word = (room.get("candidates") or [None])[0]
             if not word:
                 cands = draw_candidates()
@@ -211,7 +212,10 @@ def draw_tick(room, data, now):
             return True
         return False
     if room["phase"] == "draw":
-        if is_gone(painter, now) or now > room["roundEndsAt"]:
+        # A-02:画师手机断网/杀后台不会置 left,原来全员干等满 90 秒;
+        # 心跳(state 轮询)超 20s 没动就收轮
+        if (is_gone(painter, now) or heartbeat_stale(room, room["code"], painter["token"], now)
+                or now > room["roundEndsAt"]):
             draw_end_round(room, data)
             return True
     if room["phase"] == "reveal":
@@ -270,7 +274,7 @@ def draw_view(r, code, token, since, data=None):
 import uuid
 from gq.auth import pass_id
 from gq.registry import register
-from gq.rooms import MAX_NAME, alloc_code, clean_game_rooms, game_rooms, live_shared_room, resume_player, settle_shared_room
+from gq.rooms import MAX_NAME, alloc_code, clean_game_rooms, game_rooms, heartbeat_stale, live_shared_room, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, save_state
 from urllib.parse import parse_qs, urlparse
 

@@ -3,7 +3,7 @@
  * 唯一非逐字处：结算后 passBoot() 改走 BOOT_REFRESH hook（boot.js spySetBootRefresh 注入），
  * 同 js/gomoku.js 先例——boot.js 已 import 本文件，反向 import 会成环。
  * 依赖：core.js（$/esc/toastPts）、store.js（S）、room.js（房壳全套 + seatPubAttr/seatNameHtml） */
-import { $, esc, toastPts } from './core.js';
+import { $, esc, toastPts, restoreFocusAfter } from './core.js';
 import { S } from './store.js';
 import { roomPost, roomStatus, roomPollSafe, roomTopHtml, roomLobbyHtml, roomUrlCode,
          loadLeaderboard, presetName, seatPubAttr, seatNameHtml, avImg } from './room.js';
@@ -75,7 +75,13 @@ function spyRender(){
       else html+='<div class="g-form-row" style="max-width:430px;margin-bottom:14px"><input id="spyText" maxlength="40" placeholder="一句话描述你的词（40 字内）"><button class="btn primary" data-sact="describe">交</button></div>';
       var cd=st.deadline?Math.max(0,Math.ceil((st.deadline-st.serverNow)/1000)):0;
       html+='<div class="hint" style="margin-bottom:10px">交齐 '+descCount(st)+'/全员 后同时亮出。'
-        +(cd?('⏱ '+cd+'s 后没交的标「未提交」并直接开投。'):'')+'</div>';
+        +(cd?('⏱ <span id="spyCd">'+cd+'s</span> 后没交的标「未提交」并直接开投。'):'')+'</div>';
+      if(st.host){
+        var idleD=st.players.filter(function(x){ return x.alive&&!x.submitted; });
+        if(idleD.length) html+='<div class="rchips">'+idleD.map(function(x){
+          return '<button class="rchip" data-sskip="'+x.num+'">替 '+esc(x.name)+' 跳过</button>';
+        }).join('')+'</div>';
+      }
     }
     if(st.desc&&st.desc.length&&(st.revealed||st.phase==='vote'||over)){
       html+='<div class="d-list">'+st.desc.map(function(d){
@@ -86,7 +92,7 @@ function spyRender(){
       var voted=st.you&&(st.players.filter(function(x){ return x.mine; })[0]||{}).voted;
       html+='<div class="hint" style="margin-bottom:8px">投一个你觉得像卧底的；交齐 '+voteCount(st)+'/全员 开票。'+(st.host?' 有人卡住可以跳过。':'')+'</div>';
       if(st.you&&st.you.alive&&!voted){
-        html+='<div class="rchips">'+st.players.filter(function(x){ return x.alive&&!x.mine; }).map(function(x){
+        html+='<div class="rchips">'+st.players.filter(function(x){ return x.alive&&!x.left&&!x.mine; }).map(function(x){
           return '<button class="rchip" data-svote="'+x.num+'">投 '+esc(x.name)+'</button>';
         }).join('')+'<button class="rchip" data-svote="abstain">弃票</button></div>';
       }
@@ -100,9 +106,18 @@ function spyRender(){
     if(st.log&&st.log.length) html+='<div class="d-list">'+st.log.map(function(l){ return '<div class="d-item">'+esc(l)+'</div>'; }).join('')+'</div>';
   }
   html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-sact="exit">退出房间</button></div>';
-  p.innerHTML=html;
+  // A-03:整壳重建包焦点保持——他人交稿触发重渲染时,描述框焦点/软键盘不丢
+  restoreFocusAfter(p, function(){ p.innerHTML=html; });
   if(keepText!==null&&$('spyText')) $('spyText').value=keepText;
 }
+/* A-03(spy):描述期倒计时原来只在重渲染时算一次,「⏱ 90s」永远不动像坏了。
+   独立 span + 500ms 只改这一个节点,不触发整壳重建 */
+setInterval(function(){
+  var st=SPY.view, el=$('spyCd');
+  if(!st||!el||st.status!=='playing'||st.phase!=='describe') return;
+  var cd=st.deadline?Math.max(0,Math.ceil((st.deadline-st.serverNow)/1000)):0;
+  el.textContent=cd+'s';
+},500);
 function descCount(st){ return st.players.filter(function(x){ return x.alive&&x.submitted; }).length; }
 function voteCount(st){
   var alive=st.players.filter(function(x){ return x.alive; }).length;

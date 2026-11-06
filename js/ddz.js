@@ -1,7 +1,7 @@
 /* ddz.js — 斗地主前端（前端拆分步 5 第二个游戏）
  * 从 boot.js 逐字迁出（2026-11-06）：会话/轮询/渲染/绑定/开房进房。
  * 依赖：core.js（$/esc）、store.js（S）、room.js（房壳全套） */
-import { $, esc } from './core.js';
+import { $, esc, toastPts } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
@@ -41,6 +41,10 @@ function ddzStartPoll(){
 }
 function ddzApply(st){
   DDZ.view=st;
+  // 站内实到分（服务端算好随 over 下发）：只在进入 over 的那一拍弹一次
+  if(st.phase==='over'){
+    if(st.myGain!=null&&st.myGain!==0&&!DDZ.gainToasted){ DDZ.gainToasted=true; toastPts(st.myGain,'斗地主'); }
+  } else if(DDZ.gainToasted){ DDZ.gainToasted=false; }
   if(DDZ_TOUCH||DDZ_DRAGSEL) return;  // I-13 触摸滚动 / I-16 鼠标拖选进行中：只更新数据不重建 DOM，手势结束后下一拍跟上
   // 选牌跟随手牌修剪：出的牌/被代打的牌自动从选中集里掉出去
   var hand=(st.you&&st.you.hand)||[];
@@ -387,7 +391,8 @@ function renderDdz(){
     });
     return;
   }
-  p.innerHTML='<div id="ddzGame"></div><div class="composer-status" id="ddzStatus"></div>';
+  // 报错条放牌桌前面：拼在 #ddzGame 之后时手机上报错在两屏开外，玩家以为点了没反应
+  p.innerHTML='<div class="composer-status" id="ddzStatus"></div><div id="ddzGame"></div>';
   ddzFetch();
   ddzStartPoll();
 }
