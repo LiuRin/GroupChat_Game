@@ -100,6 +100,9 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   border:1px solid var(--line);border-radius:8px;margin-bottom:7px}
 .feed-item .linkbtn{flex:none;margin-top:2px}
 .feed-text{flex:1;font-size:13.5px;line-height:1.7;word-break:break-word;white-space:pre-wrap}
+/* 署名/编号不许被长文挤瘪：flex:none + 不换行，挤不下时整行换行（见 ≤760 的 wrap） */
+.feed-item .msg-no{flex:none;white-space:nowrap}
+.feed-item .msg-by{flex:none;white-space:nowrap}
 .feed-empty{font-size:12.5px;color:var(--hint);padding:10px 2px}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 17px;border-radius:8px;
@@ -277,6 +280,9 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .gcard.small .galias{font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .gcard.small .gseries,.gcard.small .gscene,.gcard.small .mtag{display:none}
 .gcard.small .gmeta{margin-bottom:4px}
+/* UP 池预览条（gten-prev）：小卡自适应加密，PC 大屏不再 5 列 233px 巨卡；十连结果 .gten 不受影响 */
+.gten-prev{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:7px}
+@media(max-width:640px){.gten-prev{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .bulk-note{margin:0 0 14px;padding:9px 12px;border:1px solid rgba(242,181,68,.3);border-radius:6px;
   background:rgba(242,181,68,.06);font-family:var(--mono);font-size:11px;color:var(--amber);line-height:1.7}
 .dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px}
@@ -463,9 +469,14 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .seq-pad.bad{background:rgba(240,115,111,.28);border-color:var(--red)}
 .seq-pad:active{transform:scale(.93)}
 .mn-grid{display:grid;gap:2px;margin:14px auto;width:max-content;--mncell:34px}
+/* I-01b：插旗按钮两种文案宽度不同会让 .solo-head 位移，锁个最小宽 */
+#mnFlag{min-width:148px;text-align:center;flex:none}
+/* I-01c：结算块 scrollIntoView 时给 sticky 顶栏让位 */
+.solo-result{scroll-margin-top:74px}
 .mn-cell{width:var(--mncell);height:var(--mncell);border:1px solid var(--line);background:var(--surface2);
   border-radius:3px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:var(--mono);
-  font-size:13px;font-weight:500;color:var(--ink);user-select:none;padding:0}
+  font-size:13px;font-weight:500;color:var(--ink);user-select:none;padding:0;
+  -webkit-touch-callout:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .mn-cell:active{transform:scale(.86);background:var(--surface)}
 .mn-cell.open{background:var(--bg2);cursor:default}
 .mn-cell.boom{background:rgba(240,115,111,.3);border-color:var(--red);color:var(--red)}
@@ -549,6 +560,10 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   #ptsPill,header .days:not(#authChip){display:none}
   .hdr-right .live{display:none}
   .auth-chip{max-width:120px}
+  /* 留言卡防挤：正文按内容宽参与换行（长文占满首行），署名/赞/回复挤不下时整行落到下一行 */
+  .feed-item{flex-wrap:wrap;row-gap:5px}
+  .feed-item .feed-text{flex:1 1 auto;min-width:0}
+  .feed-item .msg-stk{max-width:70%}
 }
 @media(max-width:640px){
   .hero{padding:26px 0 16px;min-height:0}
@@ -749,11 +764,54 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
    母题=「一张暗色牌桌」：白牌落在台面上，全站只此一处强对比白。
    ================================================================== */
 :root{--felt:#101E1C;--felt2:#162A27;--felt-line:#28423E;--tile-shadow:0 2px 6px rgba(0,0,0,.42)}
-/* 首页：分组语义色取代每卡一色（P7/P9）；说明给两行，不再用省略号吞掉玩法（P3/P6）
-   三行 !important 压过卡片内联 --accent；不想要分组色时删这三行即可整组还原 */
+/* ── 首页配色 v3 · 有序光谱（2026-11-06，用户「可以花，但别乱、别死板」）──────
+   诊断：旧版的「乱」不在颜色多，在 ①六个手写色亮度/饱和度不等，视觉重量忽强忽弱；
+   ②分配随机，同组出现相邻同色（draw / duel 都是 amber）与重复红；③颜色无规律可归纳。
+   v2 把 15 张卡压成三组语义色，秩序有了，但个性全丢 → 死板。
+   本版把颜色退回每卡一个，但改成一条「可推导的序列」（R-20 序列色思路）：
+     · 锁死 S=64% L=68%，只让 H 变 → 15 种色相等视觉重量，谁也不抢戏（P7）；
+     · 全页按 DOM 顺序沿色环每次 +24°，15 张恰好走完 360°；三组从不同起点
+       出发、各占一段色带（暖 / 青绿 / 蓝紫），相邻永不撞色，组仍可辨（P9）；
+     · 顶边做成「本卡色 → 下一卡色」的渐变，整页连成一条彩虹；末张 +24°
+       正好绕回首张，序列闭合。眼睛能归纳出规律，就不判为乱。
+     · 彩色只占小面积：3px 顶边 + 编号 + 6.5% 角光晕；标题/正文/静止箭头
+       保持中性，彩色点由约 45 个降到约 30 个，hover 才让箭头亮起（R-15
+       不把整卡边框染同色）。分组锚点从卡片颜色挪到组标题前的小色条。
+   范围例外登记：P7「颜色不得仅为显得丰富而加入」面向工作台；此处是娱乐站
+   的封面 / 入口导航，属指南「个性放在封面、插画、品牌图形」允许的位置。
+   状态色、告警色与其它页面一律未动；这里的颜色不承担任何语义。
+   可逆：删掉下面 --accent 那行 !important = 回到旧版随机六色（内联样式留存）；
+        取消末尾注释里的三行 = 回到 v2 三组语义色。                        */
+.mod-grid > .module{
+  --i:0;
+  --hue:calc((var(--h0,350) + var(--i) * 24) * 1deg);
+  --accent:hsl(var(--hue) 64% 68%)!important;
+  --tint:hsl(var(--hue) 64% 68% / .065);
+  background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface)
+}
+.mod-grid > .module:nth-child(2){--i:1}
+.mod-grid > .module:nth-child(3){--i:2}
+.mod-grid > .module:nth-child(4){--i:3}
+.mod-grid > .module:nth-child(5){--i:4}
+.mod-grid > .module:nth-child(6){--i:5}
+#grp-daily{--h0:350}  /* 350/14/38/62   暖：日常 */
+#grp-solo{--h0:86}    /* 86/110/134/158/182  青绿：单人 */
+#grp-room{--h0:206}   /* 206/230/254/278/302/326  蓝紫粉：联机 */
+.mod-grid > .module::before{height:3px;opacity:1;
+  background:linear-gradient(90deg,hsl(var(--hue) 64% 68%),hsl(calc(var(--hue) + 24deg) 64% 68%))}
+.mod-grid > .module:hover{
+  background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface2)}
+.mod-grid > .module .module-arrow{color:var(--hint)}
+.mod-grid > .module:hover .module-arrow{color:var(--accent)}
+.mod-grid > .module:focus-visible{outline-color:var(--accent)}
+.group-label::before{content:"";display:inline-block;flex:none;align-self:center;
+  width:16px;height:3px;margin-right:-4px;border-radius:2px;
+  background:hsl(calc(var(--h0,350) * 1deg) 64% 68%);opacity:.9}
+/* v2 三组语义色（要回退就取消这三行注释）：
 #grp-daily .module{--accent:var(--amber)!important}
 #grp-solo .module{--accent:var(--mint)!important}
-#grp-room .module{--accent:var(--sky)!important}
+#grp-room .module{--accent:var(--sky)!important} */
+/* 说明给两行，不再用省略号吞掉玩法（P3/P6） */
 @media(min-width:1024px){
   .module-desc{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
     overflow:hidden;text-overflow:clip;line-height:1.45;min-height:2.9em;padding-right:6px}
@@ -1151,7 +1209,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   <div id="claimchip"></div>
   <div id="stkchip"></div>
   <div class="composer-row">
-    <textarea id="composerText" maxlength="140" placeholder="写点什么，不用留名字"></textarea>
+    <textarea id="composerText" maxlength="1000" placeholder="写点什么，不用留名字"></textarea>
     <button class="btn" id="composerStk" title="从你的图鉴里选一张">表情</button>
     <button class="btn primary" id="composerSend">送达 →</button>
   </div>
@@ -1398,12 +1456,13 @@ function renderFeed(){
   if(!FEED.length){ box.innerHTML=head+'<div class="feed-empty">还没有人闲聊，来写第一句吧。</div>'; return; }
   box.innerHTML=head+FEED.slice().reverse().map(function(m,i){
     var n=(m.comments||[]).length;
+    var likes=m.likes||[], liked=PASS&&likes.indexOf(PASS.id)>=0;
     // 表情图要放进 feed-text 里：它在外面时会被 flex:1 的文本框挤到整行最右边
     var fimg=(m.sticker&&STK[m.sticker])?'<img class="msg-stk sm" src="'+STK[m.sticker].file+'" alt="表情">':'';
     return '<div class="feed-item"><span class="msg-no">#'+pad(FEED.length-i,3)+'</span>'
       +'<span class="feed-text">'+esc(m.text)+fimg+'</span>'
       +nameHtml(m)
-      +(m.likes&&m.likes.length?'<span class="hint">赞 '+m.likes.length+'</span>':'')
+      +'<button class="linkbtn'+(liked?' liked':'')+'" data-like="'+esc(m.id)+'" title="点个赞">'+(liked?'已赞':'赞')+' '+likes.length+'</button>'
       +'<button class="linkbtn" data-open-reply="'+esc(m.id)+'">回复 ('+n+')</button></div>';
   }).join('');
 }
@@ -1591,7 +1650,7 @@ function msgCardHtml(m){
     +'<div class="reply-err" id="re-'+esc(m.id)+'"></div></div>':'';
   var mstk=(m.sticker&&STK[m.sticker])?'<img class="msg-stk" src="'+STK[m.sticker].file+'" alt="表情">':'';
   var mbody=(editingMsg===m.id)
-    ?'<div class="msg-text"><input class="reply-input" id="me-'+esc(m.id)+'" maxlength="140" value="'+esc(m.text)+'">'
+    ?'<div class="msg-text"><input class="reply-input" id="me-'+esc(m.id)+'" maxlength="1000" value="'+esc(m.text)+'">'
      +'<button class="btn small" data-save-msg="'+esc(m.id)+'">保存</button>'
      +'<button class="linkbtn" data-cancel-edit="1">取消</button></div>'
     :'<div class="msg-text">'+esc(m.text)+(m.edited?'<span class="hint">（已编辑）</span>':'')+mstk+'</div>';
@@ -1747,7 +1806,7 @@ function setPool(p){
   var cur=POOLS.pools.filter(function(x){ return x.name===p; })[0]||{};
   if(cur.ssr){
     hint='SSR 必出本弹 '+cur.ssr.length+' 张（概率 '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
-    prev='<div class="gten" style="margin-top:10px">'+cur.ssr.map(function(id){
+    prev='<div class="gten gten-prev" style="margin-top:10px">'+cur.ssr.map(function(id){
       return STK[id]?stickerHtml(STK[id],true):'';
     }).join('')+'</div>';
   } else {
@@ -2476,7 +2535,11 @@ function mnFit(){
   g.style.gridTemplateColumns='repeat('+MN.cols+','+px+'px)';
   g.style.setProperty('--mnfs',Math.max(14,Math.min(20,Math.round(px*0.42)))+'px');
 }
-window.addEventListener('resize',mnFit);
+/* I-01b：手机端地址栏收展只变高度，别跟着重算引起回流跳动——resize 只认宽度变化 */
+var _mnLastW=0;
+window.addEventListener('resize',function(){
+  if(innerWidth!==_mnLastW){ _mnLastW=innerWidth; mnFit(); }
+});
 function renderMines(){
   $('minesPanel').innerHTML='<div class="section-title">扫雷</div>'
     +'<p class="section-sub">经典规则：数字 = 周围 8 格的雷数，把所有没雷的格子翻开就赢。雷图和计时都在服务器上，首击必安全。长按（或先点「插旗模式」）标雷。</p>'
@@ -2531,8 +2594,30 @@ function minesNew(diff){
     };
     $('mnGrid').oncontextmenu=function(e){
       var el=e.target.closest('.mn-cell');
-      if(el&&!MN.done){ e.preventDefault(); mnTap(el,true); }
+      if(el&&!MN.done){
+        e.preventDefault();
+        // I-01d：触屏长按已由下面的计时器处理过，contextmenu 别再 toggle 一次（会互相抵消）
+        if(MN.lpAt&&Date.now()-MN.lpAt<1000&&el===MN.lpEl) return;
+        mnTap(el,true);
+      }
     };
+    // I-01d：iOS Safari 长按插旗——500ms 计时器兜底，不依赖 contextmenu
+    var lpTimer=null;
+    $('mnGrid').addEventListener('touchstart',function(e){
+      var el=e.target.closest('.mn-cell');
+      if(!el||MN.done) return;
+      lpTimer=setTimeout(function(){
+        lpTimer=null; MN.lpAt=Date.now(); MN.lpEl=el;
+        mnTap(el,true);
+      },500);
+    },{passive:true});
+    $('mnGrid').addEventListener('touchend',function(e){
+      // 长按刚插完旗：拦掉合成 click，防止把刚标的旗又翻开
+      if(MN.lpAt&&Date.now()-MN.lpAt<800){ if(e.cancelable) e.preventDefault(); }
+      if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; }
+    });
+    $('mnGrid').addEventListener('touchmove',function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } },{passive:true});
+    $('mnGrid').addEventListener('touchcancel',function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } });
   });
 }
 var DIFF_CN={beg:'初级',inter:'中级',exp:'高级'};
@@ -2563,6 +2648,7 @@ function mnTap(el,flagToggle){
       box.className='solo-result';
       box.innerHTML='<button class="btn primary" id="mnAgain">再来一局</button>';
       s.appendChild(box);
+      box.scrollIntoView({behavior:'smooth',block:'nearest'});  /* I-01c：结算别藏在棋盘下面等人滑 */
       $('mnAgain').onclick=function(){ minesNew(MN.diff); };
       return;
     }
@@ -2580,6 +2666,7 @@ function mnTap(el,flagToggle){
         +'<div class="hint">+'+d.gain+' 分（单人游戏共享每天 100 分）</div>'
         +'<div style="margin-top:14px"><button class="btn primary" id="mnAgain">再来一局</button></div>';
       s2.appendChild(box2);
+      box2.scrollIntoView({behavior:'smooth',block:'nearest'});  /* I-01c：通关提示滚进视野，别停在棋盘下面 */
       $('mnAgain').onclick=function(){ minesNew(MN.diff); };
       if(d.pts!=null) ptsSet(d.pts);
       minesLb();
