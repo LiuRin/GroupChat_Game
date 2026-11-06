@@ -122,4 +122,14 @@ def save_state(data):
     tmp = "%s.%d.tmp" % (STATE, threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, STATE)
+    # Windows 上目标文件被瞬时占用（读方正在开 / 杀毒索引）replace 会拒绝：
+    # 短重试三次，和 load_state 的读重试对偶
+    last_err = None
+    for attempt in range(3):
+        try:
+            os.replace(tmp, STATE)
+            return
+        except PermissionError as e:
+            last_err = e
+            time.sleep(0.01 * (attempt + 1))
+    raise last_err

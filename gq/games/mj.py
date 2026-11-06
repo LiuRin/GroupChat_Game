@@ -1,0 +1,822 @@
+# -*- coding: utf-8 -*-
+"""gq.games.mj -- 雀魂式四人麻将（半庄，硬防伪，服务端权威；2026-11-06 牌桌批二作）
+
+规则（用户拍板，见 docs/ROADMAP.md「牌桌批」）：
+  1. 4 人半庄（东1–南4），25000 点起，赤宝牌 + 食坦，立直 + 里宝 + 供托 + 本场。
+  2. 分工：役种/符翻/点数全由 vendored `mahjong` 库算（mahjong/VENDORED.md）；
+     本模块只做局流程：配牌、摸打、鸣牌窗口（荣和>杠碰>吃，8 秒）、连庄/供托/
+     本场、流局（九种九牌/四风连打/四杠散了/三家和/四家立直/荒牌流局）。
+  3. 断线代打（无 AI）：轮到掉线者自动摸切（摸啥打啥），鸣牌窗口自动过；回来即接管。
+  4. 积分：grant_daily("mj", 6 局/天)，终局顺位 1st +10 / 2nd +6 / 3rd +3 / 4th +1。
+
+v1 简化（都记在案）：
+  - 双响自动成立（有人荣和即连带所有能荣的，三家荣和=途中流局）；包牌/流し満貣/天和/人和不做；
+  - 杠（含加杠）一律立即翻新宝牌；立直后允许暗杠与明杠、禁加杠，打牌强制摸切；
+  - 途中流局一律连庄加本场（标准），荒牌流局听牌收费（3000 点由未听分摊）。
+
+牌 ID：136 格式 = mahjong 库原生（0..135，红五 16/52/88，字牌 108..135）；34 格式 = id//4。
+手牌存 token->list；任何 view 不带别人的手牌、里宝指示牌、牌墙内容。
+"""
+import random
+import time
+
+from gq.games import PRESENCE, beat, find_player, is_gone, prune_members
+from gq.playlog import log_play
+from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+
+from mahjong.hand_calculating.hand import HandCalculator
+from mahjong.hand_calculating.hand_config import HandConfig, OptionalRules
+from mahjong.meld import Meld
+from mahjong.shanten import Shanten
+
+CLAIM_SECS = 8          # 鸣牌窗口
+DISCARD_SECS = 20       # 摸牌后的思考时间
+MJ_BID_CAP = 6          # mj 每日限 6 局（按次）
+PLACE_PTS = (10, 6, 3, 1)
+START_PTS = 25000
+WIND34 = (27, 28, 29, 30)   # 东南西北（34 格式）
+WIND_ZH = ("东", "南", "西", "北")
+AKA = (16, 52, 88)
+TERMINALS = frozenset((0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33))
+# 雀魂规则：有赤宝牌、有食坦；其余可选规则保持库默认
+MJ_OPTIONS = OptionalRules(has_aka_dora=True, has_open_tanyao=True)
+
+
+def t34(t):
+    return t // 4
+
+
+def tile_zh(t):
+    """136 id -> 中文短名（3m / 0s=红5 / 中 / 东）。log 用。"""
+    ty = t34(t)
+    red = t in AKA
+    if ty < 9:
+        return ("0" if red else str(ty + 1)) + "m"
+    if ty < 18:
+        return ("0" if red else str(ty - 8)) + "p"
+    if ty < 27:
+        return ("0" if red else str(ty - 17)) + "s"
+    return ("东", "南", "西", "北", "白", "发", "中")[ty - 27]
+
+
+def tiles_zh(tiles):
+    return " ".join(tile_zh(t) for t in sorted(tiles, key=t34))
+
+
+def seat_wind(room, seat):
+    return (seat - room["dealer"]) % 4
+
+
+def round_wind(room):
+    return 0 if room["hand"] < 4 else 1
+
+
+def round_label(room):
+    return "{}{}局".format(WIND_ZH[round_wind(room)], room["hand"] % 4 + 1)
+
+
+# ---------- 房间与发牌 ----------
+def mj_room(code, token, name, pid):
+    return {"code": code, "created": time.time(), "activity": time.time(),
+            "host": token, "status": "lobby", "phase": None,
+            "players": [{"token": token, "name": name, "pass": pid, "score": 0}],
+            "gameNo": 0, "hand": 0, "honba": 0, "kyoutaku": 0, "dealer": 0,
+            "turn": 0, "drawn": None, "rinshan": False, "pending": None,
+            "turnDeadline": None, "doraCount": 1, "firstAround": 0, "kans": 0,
+            "wall": [], "deadwall": [], "dora": [],
+            "hands": {}, "melds": {}, "rivers": {}, "riichi": {}, "ippatsu": {},
+            "points": [START_PTS] * 4, "log": [], "standings": [], "_gains": {}}
+
+
+def mj_deal_hand(room, now, rng):
+    pool = list(range(136))
+    rng.shuffle(pool)
+    room["deadwall"] = pool[:14]
+    room["wall"] = pool[14:]
+    room["hands"] = {}
+    room["melds"] = {p["token"]: [] for p in room["players"]}
+    room["rivers"] = {p["token"]: [] for p in room["players"]}
+    room["riichi"] = {p["token"]: False for p in room["players"]}
+    room["ippatsu"] = {p["token"]: False for p in room["players"]}
+    room["daburu"] = {p["token"]: False for p in room["players"]}
+    room["doraCount"] = 1
+    room["kans"] = 0
+    room["firstAround"] = 0
+    room["firstDiscards"] = []
+    room["pending"] = None
+    room["drawn"] = None
+    room["rinshan"] = False
+    for p in room["players"]:
+        room["hands"][p["token"]] = sorted((room["wall"].pop() for _ in range(13)), key=t34)
+    room["turn"] = room["dealer"]
+    room["drawn"] = room["wall"].pop()      # 亲家先摸
+    room["phase"] = "discard"
+    room["turnDeadline"] = now + DISCARD_SECS
+    room["log"].append("{}{}本場：{} 亲家（余 {} 张）".format(
+        round_label(room), room["honba"], room["players"][room["dealer"]]["name"], len(room["wall"])))
+    del room["log"][:-60]
+
+
+def mj_start_game(room, now, rng=None):
+    for p in room["players"]:
+        p["score"] = 0
+    room["gameNo"] = room.get("gameNo", 0) + 1
+    room["status"] = "playing"
+    room["hand"] = 0
+    room["honba"] = 0
+    room["kyoutaku"] = 0
+    room["points"] = [START_PTS] * len(room["players"])
+    room["dealer"] = (room["gameNo"] - 1) % len(room["players"])
+    room["log"] = []
+    mj_deal_hand(room, now, rng or random.Random())
+
+
+def mj_current(room):
+    if 0 <= room["turn"] < len(room["players"]):
+        return room["players"][room["turn"]]
+    return None
+
+
+def mj_meld_objs(room, token):
+    return [Meld(meld_type=m["type"], tiles=m["tiles"], opened=m["opened"])
+            for m in (room["melds"].get(token) or [])]
+
+
+def mj_dora_indicators(room):
+    return room["deadwall"][:room["doraCount"]]
+
+
+def mj_is_menzen(room, token):
+    return all(m["opened"] for m in (room["melds"].get(token) or []))
+
+
+def mj_closed_34(room, token):
+    arr = [0] * 34
+    for t in (room["hands"].get(token) or []):
+        arr[t34(t)] += 1
+    return arr
+
+
+# ---------- 和了/听牌判定（全走库） ----------
+def mj_eval(room, seat, win_tile, is_tsumo, is_rinshan=False, is_chankan=False,
+            is_houtei=False, is_haitei=False):
+    """完整点数判定；役无/未和/型崩 -> None。"""
+    token = room["players"][seat]["token"]
+    tiles = (room["hands"].get(token) or []) + [win_tile]
+    riichi = room["riichi"].get(token, False)
+    config = HandConfig(
+        is_tsumo=is_tsumo, is_riichi=riichi,
+        is_ippatsu=room["ippatsu"].get(token, False),
+        is_rinshan=is_rinshan, is_chankan=is_chankan,
+        is_haitei=is_haitei, is_houtei=is_houtei,
+        is_daburu_riichi=room["daburu"].get(token, False),
+        player_wind=WIND34[seat_wind(room, seat)],
+        round_wind=WIND34[round_wind(room)],
+        kyoutaku_number=room["kyoutaku"], tsumi_number=room["honba"],
+        options=MJ_OPTIONS)
+    ura = mj_dora_indicators(room) if riichi else None
+    res = HandCalculator.estimate_hand_value(
+        tiles, win_tile, melds=mj_meld_objs(room, token),
+        dora_indicators=mj_dora_indicators(room), ura_dora_indicators=ura,
+        config=config)
+    if res.error is not None or not res.yaku:
+        return None
+    return res
+
+
+def mj_is_tenpai(room, token):
+    """听牌判定：门清部分向听 0（副露每组再减 2；四对/国士也算）。"""
+    melds = room["melds"].get(token) or []
+    sh = Shanten().calculate_shanten(mj_closed_34(room, token),
+                                     use_chiitoitsu=not melds, use_kokushi=not melds)
+    return sh - 2 * len(melds) <= 0
+
+
+# ---------- 鸣牌候选（服务端权威，只发"合法的"） ----------
+def mj_claims_for(room, tile, from_seat, now=None):
+    """对一张打出的牌，其余三家的合法鸣牌：ron > 杠 > 碰 > 吃（仅下家、门清限）。
+    掉线（宽限已过）的座位不参与鸣牌——自动过，不挡窗口。"""
+    offers = {}
+    d34 = t34(tile)
+    base = (d34 // 9) * 9
+    for i, p in enumerate(room["players"]):
+        if i == from_seat or is_gone(p, now):
+            continue
+        hand = room["hands"].get(p["token"]) or []
+        cnt = sum(1 for t in hand if t34(t) == d34)
+        kinds = []
+        if mj_eval(room, i, tile, False, is_houtei=not room["wall"]):
+            kinds.append("ron")
+        if cnt >= 3:
+            kinds.append("kan")
+        if cnt >= 2:
+            kinds.append("pon")
+        if (i == (from_seat + 1) % 4 and d34 < 27
+                and not room["riichi"].get(p["token"])):
+            for a in (d34 - 2, d34 - 1, d34):
+                if a < base or a + 2 > base + 8:
+                    continue
+                need = [a, a + 1, a + 2]
+                need.remove(d34)
+                pool = [t34(t) for t in hand]
+                if all(n in pool for n in need):
+                    kinds.append("chi")
+                    break
+        if kinds:
+            offers[i] = kinds
+    return offers
+
+
+# ---------- 行动：打牌 ----------
+def _open_call_window(room, data, me, tile, now):
+    """牌已进河。四风连打检查 -> 建鸣牌窗口 -> 或进 wait 等 tick 推进。"""
+    seat = room["players"].index(me)
+    room["drawn"] = None
+    room["firstDiscards"].append(t34(tile))
+    if (room["firstAround"] < 4 and len(room["firstDiscards"]) == 4
+            and len(set(room["firstDiscards"])) == 1):
+        return mj_abortive(room, data, "四风连打", now)
+    offers = mj_claims_for(room, tile, seat, now)
+    if offers:
+        room["pending"] = {"tile": tile, "from": seat, "offers": offers,
+                           "houtei": not room["wall"], "chankan": False,
+                           "deadline": now + CLAIM_SECS}
+        room["phase"] = "call"
+    else:
+        room["phase"] = "wait"
+    return None
+
+
+def mj_discard(room, data, me, tile, riichi=False, now=None):
+    """当前玩家打牌；riichi=True 同时宣言立直。tile 可以是手里的，也可以是刚摸的
+    （drawn 单独存放，不在手牌数组里）。返回错误文案或 None。"""
+    now = now or time.time()
+    if room["phase"] != "discard":
+        return "现在不能打牌"
+    if me["token"] != room["players"][room["turn"]]["token"]:
+        return "还没轮到你"
+    hand = room["hands"].get(me["token"]) or []
+    is_drawn = tile == room.get("drawn")
+    if not is_drawn and tile not in hand:
+        return "手牌里没有这张"
+    if room["riichi"].get(me["token"]) and not is_drawn:
+        return "立直后只能摸切"
+    seat = room["players"].index(me)
+    if riichi:
+        if room["riichi"].get(me["token"]):
+            return "你已经立直了"
+        if not mj_is_menzen(room, me["token"]):
+            return "副露过就不能立直了"
+        if room["points"][seat] < 1000:
+            return "点数不足 1000，立不了直"
+        if not mj_is_tenpai(room, me["token"]):
+            return "没听牌不能立直"
+        if not is_drawn:
+            hand.remove(tile)
+        room["riichi"][me["token"]] = True
+        room["ippatsu"][me["token"]] = True
+        room["daburu"][me["token"]] = room["firstAround"] < 4 and not any(
+            room["melds"][p["token"]] for p in room["players"])
+        room["points"][seat] -= 1000
+        room["kyoutaku"] += 1
+        room["rivers"][me["token"]].append({"t": tile, "riichi": True})
+        room["log"].append("{} 立直！（供托 {} 根）".format(me["name"], room["kyoutaku"]))
+        if sum(1 for p in room["players"] if room["riichi"][p["token"]]) == 4:
+            return mj_abortive(room, data, "四家立直", now)
+        return _open_call_window(room, data, me, tile, now)
+    if is_drawn:
+        room["drawn"] = None
+    else:
+        hand.remove(tile)
+    room["rivers"][me["token"]].append({"t": tile, "riichi": False})
+    return _open_call_window(room, data, me, tile, now)
+
+
+def mj_advance(room, data, now):
+    """无人鸣牌：下家摸牌（或荒牌流局）。"""
+    room["pending"] = None
+    if not room["wall"]:
+        return mj_ryuukyoku(room, data, now)
+    room["turn"] = (room["turn"] + 1) % len(room["players"])
+    room["ippatsu"][room["players"][room["turn"]]["token"]] = False   # 过了一巡，一发关窗
+    room["drawn"] = room["wall"].pop()
+    room["rinshan"] = False
+    room["phase"] = "discard"
+    room["turnDeadline"] = now + DISCARD_SECS
+    room["firstAround"] += 1
+    return None
+
+
+# ---------- 行动：鸣牌 ----------
+def _take_from_hand(hand, types_needed):
+    """按 34 型从手牌取牌，返回 136 id 列表。"""
+    taken = []
+    for ty in types_needed:
+        for t in hand:
+            if t34(t) == ty and t not in taken:
+                taken.append(t)
+                break
+    return taken
+
+
+def mj_resolve_rons(room, data, now, is_chankan=False):
+    """荣和结算：所有能荣的一起和（=三家则途中流局）。返回是否发生荣和。"""
+    pending = room.get("pending") or {}
+    winners = []
+    for seat, kinds in pending.get("offers", {}).items():
+        if "ron" not in kinds:
+            continue
+        res = mj_eval(room, seat, pending["tile"], False, is_chankan=is_chankan,
+                      is_rinshan=pending.get("rinshan", False),
+                      is_houtei=pending.get("houtei", False))
+        if res:
+            winners.append((seat, res))
+    if not winners:
+        return False
+    if len(winners) >= 3:
+        room["pending"] = None
+        mj_abortive(room, data, "三家和了", now)
+        return True
+    tile = pending["tile"]
+    from_seat = pending["from"]
+    deltas = [0] * len(room["players"])
+    parts = []
+    for idx, (seat, res) in enumerate(winners):
+        cost = res.cost
+        gain = cost["main"] + cost["main_bonus"] + (cost["kyoutaku_bonus"] if idx == 0 else 0)
+        deltas[seat] += gain
+        deltas[from_seat] -= gain
+        parts.append("{} {}番{}符 {}点".format(
+            room["players"][seat]["name"], res.han, res.fu, gain))
+    for i, d in enumerate(deltas):
+        room["points"][i] += d
+    room["kyoutaku"] = 0
+    room["log"].append("{} 荣和 {} 的 {}（{}）".format(
+        "、".join(room["players"][s]["name"] for s, _ in winners),
+        room["players"][from_seat]["name"], tile_zh(tile), "；".join(parts)))
+    mj_end_hand(room, data, renchan=from_seat == room["dealer"], now=now)
+    return True
+
+
+def mj_do_call(room, data, me, kind, tiles, now):
+    """执行吃/碰/明杠。tiles=组副露用手里的牌（吃 2 张、碰 2 张、明杠 3 张，136 id）。"""
+    now = now or time.time()
+    pending = room.get("pending")
+    if not pending or room["phase"] != "call":
+        return "现在没有可鸣的牌"
+    if pending.get("chankan"):
+        return "现在是抢杠窗口，只能荣或过"
+    seat = room["players"].index(me)
+    kinds = pending["offers"].get(seat) or []
+    if kind not in kinds:
+        return "你不能这样鸣"
+    if kind in ("chi", "pon") and room["riichi"].get(me["token"]):
+        return "立直后不能再吃碰"
+    tile = pending["tile"]
+    from_seat = pending["from"]
+    hand = room["hands"].get(me["token"]) or []
+    d34 = t34(tile)
+    if kind == "chi":
+        tys = sorted(t34(t) for t in tiles)
+        if len(tys) != 2 or tys[1] - tys[0] != 1 or tys[0] // 9 != tys[1] // 9 or tys[0] // 9 != d34 // 9:
+            return "吃的两张要能和这张连成同花色顺子"
+        taken = _take_from_hand(hand, tys)
+        if len(taken) != 2:
+            return "手牌凑不出这组顺子"
+        meld = {"type": "chi", "tiles": sorted(taken + [tile], key=t34),
+                "opened": True, "from": from_seat}
+    elif kind == "pon":
+        taken = _take_from_hand(hand, [t34(tile)] * 2)
+        if len(taken) != 2:
+            return "手牌凑不出这张的碰"
+        meld = {"type": "pon", "tiles": sorted(taken + [tile], key=t34),
+                "opened": True, "from": from_seat}
+    elif kind == "kan":
+        taken = _take_from_hand(hand, [t34(tile)] * 3)
+        if len(taken) != 3:
+            return "手牌凑不出这张的杠"
+        meld = {"type": "kan", "tiles": sorted(taken + [tile], key=t34),
+                "opened": True, "from": from_seat}
+    else:
+        return "不是能执行的鸣牌"
+    for t in taken:
+        hand.remove(t)
+    room["melds"][me["token"]].append(meld)
+    room["pending"] = None
+    room["firstAround"] = 99            # 有人鸣牌：第一巡相关（一发/四风连打）全关
+    for k in room["ippatsu"]:
+        room["ippatsu"][k] = False
+    room["turn"] = seat
+    room["drawn"] = None
+    if kind == "kan":
+        room["kans"] += 1
+        room["doraCount"] += 1
+        room["log"].append("{} 明杠 {} 的 {}".format(
+            me["name"], room["players"][from_seat]["name"], tile_zh(tile)))
+        if room["kans"] >= 4:
+            return mj_abortive(room, data, "四杠散了", now)
+        room["drawn"] = room["deadwall"].pop()   # 岭上补牌
+        room["rinshan"] = True
+    else:
+        room["log"].append("{} {} 了 {} 的 {}".format(
+            me["name"], "吃" if kind == "chi" else "碰",
+            room["players"][from_seat]["name"], tile_zh(tile)))
+        room["rinshan"] = False
+    room["phase"] = "discard"
+    room["turnDeadline"] = now + DISCARD_SECS
+    return None
+
+
+def mj_kakan(room, data, me, tile, now):
+    """加杠：碰过的刻子 + 手里第 4 张。先开抢杠窗口，无人抢才成立。"""
+    now = now or time.time()
+    if room["phase"] != "discard" or room["drawn"] is None:
+        return "现在不能加杠"
+    if me["token"] != room["players"][room["turn"]]["token"]:
+        return "还没轮到你"
+    if room["riichi"].get(me["token"]):
+        return "立直后不能加杠"
+    hand = room["hands"].get(me["token"]) or []
+    if tile not in hand and tile != room["drawn"]:
+        return "手牌里没有这张"
+    d34 = t34(tile)
+    if not any(m["type"] == "pon" and t34(m["tiles"][0]) == d34
+               for m in room["melds"].get(me["token"]) or []):
+        return "没碰过这张，加不了杠"
+    seat = room["players"].index(me)
+    offers = {i: ["ron"] for i, kinds in mj_claims_for(room, tile, seat, now).items() if "ron" in kinds}
+    if offers:
+        room["pending"] = {"tile": tile, "from": seat, "offers": offers,
+                           "houtei": False, "chankan": True,
+                           "kakanToken": me["token"], "deadline": now + CLAIM_SECS}
+        room["phase"] = "call"
+        room["drawn"] = None
+        return None
+    return _finish_kakan(room, data, me, tile, now)
+
+
+def _finish_kakan(room, data, me, token, tile, now):
+    d34 = t34(tile)
+    melds = room["melds"].get(token) or []
+    target = next((m for m in melds if m["type"] == "pon" and t34(m["tiles"][0]) == d34), None)
+    if target is None:
+        room["phase"] = "discard"
+        return "找不到要加杠的碰"
+    target["type"] = "shouminkan"
+    target["tiles"].append(tile)
+    hand = room["hands"].get(token) or []
+    if tile in hand:
+        hand.remove(tile)      # tile 也可能就是刚摸的那张（已不在手牌数组）
+    room["drawn"] = None
+    if room["kans"] >= 4:
+        return mj_abortive(room, data, "四杠散了", now)
+    room["drawn"] = room["deadwall"].pop()
+    room["rinshan"] = True
+    room["phase"] = "discard"
+    room["turnDeadline"] = now + DISCARD_SECS
+    return None
+
+
+def mj_ankan(room, data, me, tile, now):
+    """暗杠：手里 + 刚摸的牌凑齐 4 张同型。"""
+    now = now or time.time()
+    if room["phase"] != "discard" or room["drawn"] is None:
+        return "现在不能暗杠"
+    if me["token"] != room["players"][room["turn"]]["token"]:
+        return "还没轮到你"
+    hand = room["hands"].get(me["token"]) or []
+    d34 = t34(tile)
+    same = [t for t in hand if t34(t) == d34]
+    drawn_used = t34(room["drawn"]) == d34 and room["drawn"] not in same
+    if tile not in hand and tile != room["drawn"]:
+        return "手牌里没有这张"
+    if len(same) + (1 if drawn_used else 0) != 4:
+        return "暗杠要凑齐 4 张"
+    if drawn_used:
+        same.append(room["drawn"])
+    else:
+        if tile not in hand:
+            return "手牌里没有这张"
+    for t in same:
+        hand.remove(t)
+    room["drawn"] = None
+    room["melds"][me["token"]].append(
+        {"type": "kan", "tiles": sorted(same, key=t34), "opened": False, "from": -1})
+    room["kans"] += 1
+    room["doraCount"] += 1
+    room["log"].append("{} 暗杠 {}".format(me["name"], tile_zh(tile)))
+    room["drawn"] = None
+    if room["kans"] >= 4:
+        return mj_abortive(room, data, "四杠散了", now)
+    room["drawn"] = room["deadwall"].pop()
+    room["rinshan"] = True
+    room["phase"] = "discard"
+    room["turnDeadline"] = now + DISCARD_SECS
+    return None
+
+
+# ---------- 行动：自摸 / 九种九牌 ----------
+def mj_tsumo(room, data, me, now):
+    now = now or time.time()
+    if room["phase"] != "discard" or room["drawn"] is None:
+        return "现在不能自摸"
+    if me["token"] != room["players"][room["turn"]]["token"]:
+        return "还没轮到你"
+    seat = room["players"].index(me)
+    tile = room["drawn"]
+    res = mj_eval(room, seat, tile, True, is_rinshan=room["rinshan"],
+                  is_haitei=not room["wall"])
+    if not res:
+        return "这把还不能和"
+    cost = res.cost
+    deltas = [0] * len(room["players"])
+    dealer = seat == room["dealer"]
+    if dealer:
+        pay = cost["main"] + cost["main_bonus"]
+        for i in range(4):
+            if i != seat:
+                deltas[i] -= pay
+        deltas[seat] += pay * 3 + cost["kyoutaku_bonus"]
+    else:
+        dealer_pay = cost["main"] + cost["main_bonus"]
+        other_pay = cost["additional"] + cost["additional_bonus"]
+        for i in range(4):
+            if i == seat:
+                continue
+            deltas[i] -= dealer_pay if i == room["dealer"] else other_pay
+        deltas[seat] += dealer_pay + other_pay * 2 + cost["kyoutaku_bonus"]
+    for i in range(4):
+        room["points"][i] += deltas[i]
+    room["kyoutaku"] = 0
+    room["log"].append("{} 自摸 {}（{}番{}符，{}点）".format(
+        me["name"], tile_zh(tile), res.han, res.fu, deltas[seat]))
+    room["log"].append("和牌：" + tiles_zh(room["hands"][me["token"]] + [tile]))
+    mj_end_hand(room, data, renchan=dealer, now=now)
+    return None
+
+
+def mj_nine(room, data, me, now):
+    """九种九牌：自家第一巡且 ≥9 种幺九字牌。"""
+    now = now or time.time()
+    if room["phase"] != "discard" or room["drawn"] is None:
+        return "现在不能宣告九种九牌"
+    if me["token"] != room["players"][room["turn"]]["token"]:
+        return "还没轮到你"
+    if room["firstAround"] >= 4:
+        return "只有第一巡能宣告"
+    hand = (room["hands"].get(me["token"]) or []) + [room["drawn"]]
+    if len({t34(t) for t in hand if t34(t) in TERMINALS}) < 9:
+        return "幺九字牌不足 9 种"
+    return mj_abortive(room, data, "九种九牌", now)
+
+
+# ---------- 收尾：流局 / 换局 / 终局 ----------
+def mj_abortive(room, data, reason, now):
+    """途中流局：亲家连庄（同局重打）、本场+1、供托留在桌上。"""
+    room["pending"] = None
+    room["log"].append("{}——途中流局，{} 连庄".format(reason, room["players"][room["dealer"]]["name"]))
+    room["honba"] += 1
+    mj_deal_hand(room, now, random.Random())
+    return None
+
+
+def mj_ryuukyoku(room, data, now):
+    """荒牌流局：3000 点由未听分摊给听牌；亲听连庄。"""
+    room["pending"] = None
+    tenpai = [i for i in range(4)
+              if mj_is_tenpai(room, room["players"][i]["token"])]
+    room["log"].append("牌墙摸空，流局（听牌 {} 家）".format(len(tenpai)))
+    if 0 < len(tenpai) < 4:
+        share = {1: 3000, 2: 1500, 3: 1000}[len(tenpai)]
+        deltas = [0] * 4
+        for i in range(4):
+            if i in tenpai:
+                deltas[i] += share
+            else:
+                deltas[i] -= 3000 // (4 - len(tenpai))
+        for i in range(4):
+            room["points"][i] += deltas[i]
+        room["log"].append("听牌 {}（未听各付 {}）".format(
+            "、".join(room["players"][i]["name"] for i in tenpai), 3000 // (4 - len(tenpai))))
+    renchan = room["dealer"] in tenpai
+    room["honba"] += 1
+    room["hand"] += 1
+    if room["hand"] >= 8:
+        return mj_settle_game(room, data, now)
+    if not renchan:
+        room["dealer"] = (room["dealer"] + 1) % 4
+    mj_deal_hand(room, now, random.Random())
+    return None
+
+
+def mj_end_hand(room, data, renchan, now):
+    """有人和了：亲家和=连庄本场+1；否则换庄本场清零。终局判定。"""
+    room["pending"] = None
+    if renchan:
+        room["honba"] += 1
+        room["log"].append("亲家连庄（{} 本场）".format(room["honba"]))
+    else:
+        room["honba"] = 0
+        room["hand"] += 1
+        room["dealer"] = (room["dealer"] + 1) % 4
+        room["log"].append("换庄：下局 {} 亲家".format(room["players"][room["dealer"]]["name"]))
+    if room["hand"] >= 8:
+        return mj_settle_game(room, data, now)
+    mj_deal_hand(room, now, random.Random())
+    return None
+
+
+def mj_settle_game(room, data, now):
+    """半庄终了：顺位积分（1st+10/2nd+6/3rd+3/4th+1，日限 6 局）、战报、游玩日志。"""
+    order = sorted(range(len(room["players"])), key=lambda i: -room["points"][i])
+    room["phase"] = "over"
+    gains = {}
+    for rank, seat in enumerate(order):
+        p = room["players"][seat]
+        got = grant_daily(data, p.get("pass"), "mj", MJ_BID_CAP, PLACE_PTS[rank]) if p.get("pass") else 0
+        if got:
+            gains[p["token"]] = got
+        rec = pass_record(data, p.get("pass")) if p.get("pass") else None
+        if rec:
+            st_inc(rec, "mj_{}".format(rank + 1))
+            check_ach(data, p["pass"], rec)
+            log_play("mj", p["pass"], p["name"], "rank{}".format(rank + 1), got,
+                     extra={"final": room["points"][seat]})
+        if rank == 0 and p.get("pass"):
+            add_report(data, "{} 麻将半庄头名（{} 点）".format(p["name"], room["points"][seat]), p.get("pass"))
+        p["score"] = rank + 1
+    room["_gains"] = gains
+    room["standings"] = [{"name": room["players"][i]["name"],
+                          "pts": room["points"][i], "rank": order.index(i) + 1}
+                         for i in range(len(room["players"]))]
+    room["log"].append("半庄终了！头名 {}".format(room["players"][order[0]]["name"]))
+    return None
+
+
+# ---------- 行动总入口 ----------
+def mj_act(room, data, me, payload, now):
+    """统一行动分发。payload.kind: discard/riichi/tsumo/ankan/kakan/nine/
+    chi/pon/kan/ron/pass。返回错误文案或 None。"""
+    kind = str(payload.get("kind", ""))
+    now = now or time.time()
+    if room["status"] != "playing":
+        return "对局还没开始"
+    if kind in ("chi", "pon", "kan", "ron", "pass"):
+        pending = room.get("pending")
+        if not pending or room["phase"] != "call":
+            return "现在没有可鸣的牌"
+        seat = room["players"].index(me)
+        if seat not in pending["offers"] and kind != "pass":
+            return "轮不到你鸣"
+        if kind == "pass":
+            pending["offers"].pop(seat, None)
+            room["pending"] = pending
+            return None
+        if kind == "ron":
+            if pending.get("chankan"):
+                ok = mj_resolve_rons(room, data, now, is_chankan=True)
+                if not ok:
+                    return "抢杠没和成"
+                return None
+            ok = mj_resolve_rons(room, data, now)
+            if not ok:
+                return "荣和没成立"
+            return None
+        return mj_do_call(room, data, me, kind, payload.get("tiles") or [], now)
+    if kind == "discard":
+        return mj_discard(room, data, me, int(payload.get("tile", -1)), now=now)
+    if kind == "riichi":
+        return mj_discard(room, data, me, int(payload.get("tile", -1)), riichi=True, now=now)
+    if kind == "tsumo":
+        return mj_tsumo(room, data, me, now)
+    if kind == "ankan":
+        return mj_ankan(room, data, me, int(payload.get("tile", -1)), now)
+    if kind == "kakan":
+        return mj_kakan(room, data, me, int(payload.get("tile", -1)), now)
+    if kind == "nine":
+        return mj_nine(room, data, me, now)
+    return "不认识的行动"
+
+
+# ---------- 代打（tick） ----------
+def mj_auto(room, data, now):
+    """确定性代打：摸切 / 鸣牌窗口全过。"""
+    me = mj_current(room)
+    if me is None:
+        return False
+    if room["phase"] == "discard":
+        hand = room["hands"].get(me["token"]) or []
+        tile = room["drawn"] if room["drawn"] is not None else (sorted(hand, key=t34)[-1] if hand else None)
+        if tile is None:
+            return False
+        return mj_discard(room, data, me, tile, now=now) is None
+    if room["phase"] == "call":
+        pending = room.get("pending") or {}
+        if pending.get("chankan") and pending.get("kakanToken"):
+            kakan_me = next((p for p in room["players"] if p["token"] == pending["kakanToken"]), None)
+            room["pending"] = None
+            room["phase"] = "discard"
+            if kakan_me:
+                return _finish_kakan(room, data, kakan_me, pending["kakanToken"], pending["tile"], now) is None
+            return False
+        room["pending"] = None
+        room["phase"] = "wait"
+        return True
+    return False
+
+
+def mj_tick(room, data, now):
+    """state 轮询惰性推进：wait→下家摸牌；出牌超时/掉线→摸切；鸣牌超时→全过。"""
+    if room["status"] != "playing" or room["phase"] not in ("discard", "call", "wait"):
+        return False
+    if room["phase"] == "wait":
+        return mj_advance(room, data, now) is None
+    me = mj_current(room)
+    if me is None:
+        return False
+    gone = is_gone(me, now)
+    if room["phase"] == "discard":
+        timeout = now > (room.get("turnDeadline") or 0)
+        if gone or timeout:
+            return mj_auto(room, data, now)
+        return False
+    # call 窗口：没人行动且到点 -> 全过（或完成被抢杠拦下的加杠）
+    pending = room.get("pending") or {}
+    if now > (pending.get("deadline") or 0):
+        return mj_auto(room, data, now)
+    return False
+
+
+# ---------- 视图 ----------
+def mj_view(r, code, token, now=None):
+    now = now or time.time()
+    pres = PRESENCE.setdefault(code, {})
+    if token:
+        beat(pres, code, token)
+    prune_members(pres)
+    members = pres.get("members", {})
+    me = find_player(r, token) if token else None
+    my_seat = r["players"].index(me) if me in r["players"] else None
+    cur = mj_current(r)
+    playing = r["status"] == "playing"
+    seats = []
+    for i, p in enumerate(r["players"]):
+        seats.append({
+            "name": p["name"], "here": p["token"] in members, "left": bool(p.get("left")),
+            "pts": (r.get("points") or [START_PTS] * 4)[i],
+            "wind": WIND_ZH[seat_wind(r, i)] if playing else "",
+            "isDealer": playing and i == r.get("dealer"),
+            "riichi": bool(r.get("riichi", {}).get(p["token"])),
+            "nHand": len(r.get("hands", {}).get(p["token"]) or []),
+            "melds": r.get("melds", {}).get(p["token"]) or [],
+            "river": [d["t"] for d in r.get("rivers", {}).get(p["token"]) or []],
+            "riverRiichi": [j for j, d in enumerate(r.get("rivers", {}).get(p["token"]) or [])
+                            if d["riichi"]],
+        })
+    st = {"code": code, "status": r["status"], "phase": r["phase"],
+          "host": token == r["host"], "gameNo": r.get("gameNo", 0),
+          "handLabel": (round_label(r) + "{}本場".format(r["honba"])) if playing else "",
+          "wallLeft": len(r.get("wall") or []),
+          "dora": mj_dora_indicators(r) if playing else [],
+          "kyoutaku": r.get("kyoutaku", 0),
+          "seats": seats,
+          "turnName": cur["name"] if cur else "",
+          "serverNow": int(now * 1000),
+          "log": r["log"][-8:]}
+    if r["phase"] == "call" and r.get("pending"):
+        st["claimTile"] = r["pending"]["tile"]
+        st["claimFrom"] = r["players"][r["pending"]["from"]]["name"]
+        st["claimEndsAt"] = int(r["pending"]["deadline"] * 1000)
+        if me and my_seat is not None and my_seat in r["pending"]["offers"]:
+            st["myClaims"] = r["pending"]["offers"][my_seat]
+    if me and playing and my_seat is not None:
+        hand = sorted(r["hands"].get(token) or [], key=t34)
+        opts = {"tsumo": False, "riichi": False, "ankan": [], "kakan": [], "nine": False}
+        if my_seat == r["turn"] and r["phase"] == "discard" and r["drawn"] is not None:
+            opts["tsumo"] = bool(mj_eval(r, my_seat, r["drawn"], True,
+                                         is_rinshan=r["rinshan"], is_haitei=not r["wall"]))
+            opts["riichi"] = (not r["riichi"].get(token)) and mj_is_menzen(r, token) \
+                and mj_is_tenpai(r, token) and r["points"][my_seat] >= 1000
+            hand_all = hand + [r["drawn"]]
+            cnt = {}
+            for t in hand_all:
+                cnt.setdefault(t34(t), []).append(t)
+            opts["ankan"] = [v[0] for v in cnt.values() if len(v) == 4]
+            opts["kakan"] = [v[0] for v in cnt.values() if len(v) == 1 and any(
+                m["type"] == "pon" and t34(m["tiles"][0]) == v[0]
+                for m in r["melds"].get(token) or [])]
+            opts["nine"] = r["firstAround"] < 4 and len(
+                {t34(t) for t in hand_all if t34(t) in TERMINALS}) >= 9
+        st["you"] = {"name": me["name"], "hand": hand,
+                     "drawn": r["drawn"] if my_seat == r["turn"] else None,
+                     "seat": my_seat, "wind": WIND_ZH[seat_wind(r, my_seat)],
+                     "isDealer": my_seat == r.get("dealer"),
+                     "riichi": bool(r["riichi"].get(token)),
+                     "isTurn": my_seat == r["turn"] and r["phase"] == "discard",
+                     "opts": opts,
+                     "turnEndsAt": int(r["turnDeadline"] * 1000) if r.get("turnDeadline") else None}
+    if r["phase"] == "over":
+        st["standings"] = r.get("standings") or []
+        if me:
+            st["myGain"] = (r.get("_gains") or {}).get(token, 0)
+    return st
