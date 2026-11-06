@@ -1,18 +1,12 @@
-/* boot.js — 前端拆分第 0 步：index.html 内联 JS 逐字迁入（2026-11-06，来源 L1233-4718 主块 + L4721-4738 UI 增强块）
- * 原则：本步为纯搬运，内容与原内联脚本逐字节一致（仅外层从 <script> 改为 ESM module）。
- * 后续步骤见 docs/PLAN-frontend-split.md */
+/* boot.js — 应用主体：视图路由 + 各功能/游戏逻辑（前端拆分 0–3 步后的形状）
+ * 原始内容 = index.html 内联脚本逐字迁入（2026-11-06）；
+ * 步 1-2 抽出 core.js/http.js，步 3 共享状态收编 store.js（S.xxx，415 处限定替换）。
+ * 施工图与坑清单见 docs/PLAN-frontend-split.md */
 
-var QS=[], TYPES=[], HIDDEN=[], FEED=[], MESSAGES=[], SCORES=[], STICKERS=[], TRIVIA=[];
-var PASS=null, PTS=0, quizAnswers=[], STK={}, MY_COSMETICS={};
-var view='home', idx=0, scores={}, results={}, claimCard=null, owned={}, msgStk='';
-var lastByLane={main:null,hook:null}, openReplies={};
-var editingMsg=null, editingCmt=null;  // 留言/评论的行内编辑状态
-var replyStk={};  // 每条留言的回复框当前选中的表情（mid -> sticker id）
+import { S } from './store.js';
 var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false,done:{}};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
-var LANES=['main'], VIEWS=['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','mj','profile'];
-var RATES=[['SSR',.05],['SR',.18],['R',.32],['N',.45]];
 // invite code travels with the link (?k=); remembered so copied invites carry it
 // （第 2 步：KINV 存取与自愈收进 js/http.js，这里做 localStorage/URL 双路初始化）
 try{ setKinv(localStorage.getItem('gq-k')||''); }catch(e){}
@@ -29,8 +23,8 @@ healGateCode();
 import { $, esc, pad, toast, toastPts } from './core.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
 
-function poolOf(lane){ return TYPES.filter(function(t){ return t.lane===lane; }); }
-function byId(id){ return TYPES.filter(function(t){ return t.id===id; })[0]; }
+function poolOf(lane){ return S.TYPES.filter(function(t){ return t.lane===lane; }); }
+function byId(id){ return S.TYPES.filter(function(t){ return t.id===id; })[0]; }
 
 /* ---------- navigation ---------- */
 function mountComposer(where){
@@ -43,7 +37,7 @@ function mountComposer(where){
   renderClaimChip();
 }
 function showView(v){
-  var prev=view; view=v;
+  var prev=S.view; S.view=v;
   if(prev!==v) soloAbandon(prev);
   if(v!=='gomoku') gStopPoll();
   if(v!=='spy') spyStopPoll();
@@ -52,7 +46,7 @@ function showView(v){
   if(v!=='ddz') ddzStopPoll();
   if(v!=='mj') mjStopPoll();
   if(v!=='seq') seqStop();
-  VIEWS.forEach(function(k){
+  S.VIEWS.forEach(function(k){
     var el=$('view-'+k);
     el.hidden=(k!==v);
     if(k===v){ el.style.animation='none'; void el.offsetWidth; el.style.animation=''; }
@@ -86,7 +80,7 @@ document.addEventListener('click',function(e){
   var pb=e.target.closest('[data-pub]');
   if(pb){ showPub(pb.getAttribute('data-pub')); return; }
   var em=e.target.closest('[data-edit-msg]');
-  if(em){ editingMsg=em.getAttribute('data-edit-msg'); editingCmt=null; renderBoard(); return; }
+  if(em){ S.editingMsg=em.getAttribute('data-edit-msg'); S.editingCmt=null; renderBoard(); return; }
   var dm=e.target.closest('[data-del-msg]');
   if(dm){ msgDel(dm.getAttribute('data-del-msg')); return; }
   var lk=e.target.closest('[data-like]');
@@ -94,13 +88,13 @@ document.addEventListener('click',function(e){
   var sm=e.target.closest('[data-save-msg]');
   if(sm){ var bi=$('me-'+sm.getAttribute('data-save-msg')); msgEdit(sm.getAttribute('data-save-msg'), bi?bi.value:''); return; }
   var ec=e.target.closest('[data-edit-cmt]');
-  if(ec){ editingCmt=ec.getAttribute('data-edit-cmt'); editingMsg=null; renderBoard(); return; }
+  if(ec){ S.editingCmt=ec.getAttribute('data-edit-cmt'); S.editingMsg=null; renderBoard(); return; }
   var dc=e.target.closest('[data-del-cmt]');
   if(dc){ cmtDel(dc.getAttribute('data-del-cmt')); return; }
   var sc=e.target.closest('[data-save-cmt]');
   if(sc){ var bj=$('ce-'+sc.getAttribute('data-save-cmt')); cmtEdit(sc.getAttribute('data-save-cmt'), bj?bj.value:''); return; }
   var ce3=e.target.closest('[data-cancel-edit]');
-  if(ce3){ editingMsg=null; editingCmt=null; renderBoard(); return; }
+  if(ce3){ S.editingMsg=null; S.editingCmt=null; renderBoard(); return; }
   var g=e.target.closest('[data-go]');
   if(g){ showView(g.getAttribute('data-go')); return; }
   var gv=e.target.closest('[data-g]');
@@ -110,12 +104,12 @@ document.addEventListener('click',function(e){
   var st=e.target.closest('[data-sticker]');
   if(st){ showSticker(st.getAttribute('data-sticker')); return; }
   var or=e.target.closest('[data-open-reply]');
-  if(or){ claimCard=null; openReplies[or.getAttribute('data-open-reply')]=true; showView('board'); return; }
+  if(or){ S.claimCard=null; S.openReplies[or.getAttribute('data-open-reply')]=true; showView('board'); return; }
   var rp=e.target.closest('[data-reply]');
-  if(rp){ var rid=rp.getAttribute('data-reply'); openReplies[rid]=!openReplies[rid]; renderBoard(); return; }
+  if(rp){ var rid=rp.getAttribute('data-reply'); S.openReplies[rid]=!S.openReplies[rid]; renderBoard(); return; }
   var rkp=e.target.closest('[data-rstk-pick]');
   if(rkp){ var rkm=rkp.getAttribute('data-mid'), rks=rkp.getAttribute('data-rstk-pick');
-    replyStk[rkm]=(replyStk[rkm]===rks)?'':rks; replyStkPaint(rkm); return; }
+    S.replyStk[rkm]=(S.replyStk[rkm]===rks)?'':rks; replyStkPaint(rkm); return; }
   var rk=e.target.closest('[data-rstk]');
   if(rk){ replyStkToggle(rk.getAttribute('data-rstk')); return; }
   var sr=e.target.closest('[data-send-reply]');
@@ -129,7 +123,7 @@ document.addEventListener('keydown',function(e){
 /* ---------- type detail ---------- */
 function showTypeDetail(id){
   var t=byId(id); if(!t) return;
-  var hidden=HIDDEN.indexOf(id)>=0;
+  var hidden=S.HIDDEN.indexOf(id)>=0;
   $('typeModal').innerHTML='<div class="tm-card" style="--accent:'+t.color+'">'
     +'<button class="tm-close" id="tmClose">×</button>'
     +'<div class="rc-label">'+(t.lane==='hook'?'群像卡 / 时间被什么勾走':'签名卡 / 群里怎么发言')+'</div>'
@@ -149,26 +143,26 @@ function closeTypeDetail(){ $('typeModal').hidden=true; }
 /* ---------- composer / feed ---------- */
 function renderClaimChip(){
   var el=$('claimchip');
-  el.innerHTML = claimCard
-    ? '<span class="chip">认领：'+esc(claimCard.name)+'<button type="button" id="claimClear">×</button></span>' : '';
-  $('composerText').placeholder = claimCard
-    ? '关于「'+claimCard.name+'」，你想说点什么？（名字自动带上）' : '写点什么，名字自动带上';
+  el.innerHTML = S.claimCard
+    ? '<span class="chip">认领：'+esc(S.claimCard.name)+'<button type="button" id="claimClear">×</button></span>' : '';
+  $('composerText').placeholder = S.claimCard
+    ? '关于「'+S.claimCard.name+'」，你想说点什么？（名字自动带上）' : '写点什么，名字自动带上';
   var c=$('claimClear');
-  if(c) c.onclick=function(){ claimCard=null; renderClaimChip(); };
+  if(c) c.onclick=function(){ S.claimCard=null; renderClaimChip(); };
 }
-function goClaim(t){ claimCard=t; showView('board'); setTimeout(function(){ $('composerText').focus(); },420); }
+function goClaim(t){ S.claimCard=t; showView('board'); setTimeout(function(){ $('composerText').focus(); },420); }
 function toggleStkPick(){
   var p=$('stkPick'); if(!p) return;
   if(!p.hidden){ p.hidden=true; return; }
-  var ids=Object.keys(owned||{}).filter(function(id){ return STK[id]; });
+  var ids=Object.keys(S.owned||{}).filter(function(id){ return S.STK[id]; });
   if(!ids.length){ setStatus('composerStatus','图鉴还是空的，先去抽一张','err'); return; }
   p.innerHTML=ids.map(function(id){
-    return '<img src="'+STK[id].file+'" data-stk="'+id+'" title="'+esc(STK[id].name||('No.'+id))+'">';
+    return '<img src="'+S.STK[id].file+'" data-stk="'+id+'" title="'+esc(S.STK[id].name||('No.'+id))+'">';
   }).join('');
   Array.prototype.forEach.call(p.querySelectorAll('img'),function(img){
     img.onclick=function(){
       var id=img.getAttribute('data-stk');
-      msgStk=(msgStk===id)?'':id;
+      S.msgStk=(S.msgStk===id)?'':id;
       renderStkChip();
     };
   });
@@ -177,13 +171,13 @@ function toggleStkPick(){
 function renderStkChip(){
   var p=$('stkPick');
   if(p) Array.prototype.forEach.call(p.querySelectorAll('img'),function(img){
-    img.style.outline=(img.getAttribute('data-stk')===msgStk)?'2px solid var(--text, #fff)':'';
+    img.style.outline=(img.getAttribute('data-stk')===S.msgStk)?'2px solid var(--text, #fff)':'';
   });
   var chip=$('stkchip');
-  if(chip) chip.innerHTML=msgStk
-    ?'<span class="chip">表情：'+esc(STK[msgStk].name||('No.'+msgStk))+'<button type="button" id="stkClear">×</button></span>'
+  if(chip) chip.innerHTML=S.msgStk
+    ?'<span class="chip">表情：'+esc(S.STK[S.msgStk].name||('No.'+S.msgStk))+'<button type="button" id="stkClear">×</button></span>'
     :'';
-  var c=$('stkClear'); if(c) c.onclick=function(){ msgStk=''; renderStkChip(); };
+  var c=$('stkClear'); if(c) c.onclick=function(){ S.msgStk=''; renderStkChip(); };
 }
 function setStatus(id,msg,kind){
   var el=$(id); el.textContent=msg; el.className='composer-status'+(kind?' '+kind:'');
@@ -191,17 +185,17 @@ function setStatus(id,msg,kind){
 $('composerSend').onclick=function(){
   var box=$('composerText'), text=box.value.trim();
   setStatus('composerStatus','');
-  if(!text && !msgStk){ setStatus('composerStatus','写点文字或选张表情再发。','err'); return; }
+  if(!text && !S.msgStk){ setStatus('composerStatus','写点文字或选张表情再发。','err'); return; }
   var btn=this; btn.disabled=true;
-  apiPost('/api/message',{text:text,sticker:msgStk,card:claimCard?claimCard.id:null,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})
+  apiPost('/api/message',{text:text,sticker:S.msgStk,card:S.claimCard?S.claimCard.id:null,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       btn.disabled=false;
       if(!res.ok){ setStatus('composerStatus',res.d.error||'发送失败','err'); return; }
-      box.value=''; claimCard=null; renderClaimChip(); msgStk=''; renderStkChip();
-      FEED=res.d.feed||[]; renderFeed();
-      setStatus('composerStatus',view==='home'?'已送达 · 闲聊会直接出现在下面':'已送达','ok');
-      if(view==='board') loadBoard();
+      box.value=''; S.claimCard=null; renderClaimChip(); S.msgStk=''; renderStkChip();
+      S.FEED=res.d.feed||[]; renderFeed();
+      setStatus('composerStatus',S.view==='home'?'已送达 · 闲聊会直接出现在下面':'已送达','ok');
+      if(S.view==='board') loadBoard();
     })
     .catch(function(){ btn.disabled=false; setStatus('composerStatus','发送失败，稍后再试','err'); });
 };
@@ -215,14 +209,14 @@ function nameHtml(x, cls){
 function renderFeed(){
   var box=$('homeFeed');
   var head='<div class="feed-head"><span class="tag">随便聊聊 / 没认领任何角色</span>'
-    +'<span class="hint">'+FEED.length+' 条 · 角色认领在留言板里</span></div>';
-  if(!FEED.length){ box.innerHTML=head+'<div class="feed-empty">还没有人闲聊，来写第一句吧。</div>'; return; }
-  box.innerHTML=head+FEED.slice().reverse().map(function(m,i){
+    +'<span class="hint">'+S.FEED.length+' 条 · 角色认领在留言板里</span></div>';
+  if(!S.FEED.length){ box.innerHTML=head+'<div class="feed-empty">还没有人闲聊，来写第一句吧。</div>'; return; }
+  box.innerHTML=head+S.FEED.slice().reverse().map(function(m,i){
     var n=(m.comments||[]).length;
-    var likes=m.likes||[], liked=PASS&&likes.indexOf(PASS.id)>=0;
+    var likes=m.likes||[], liked=S.PASS&&likes.indexOf(S.PASS.id)>=0;
     // 表情图要放进 feed-text 里：它在外面时会被 flex:1 的文本框挤到整行最右边
-    var fimg=(m.sticker&&STK[m.sticker])?'<img class="msg-stk sm" src="'+STK[m.sticker].file+'" alt="表情">':'';
-    return '<div class="feed-item"><span class="msg-no">#'+pad(FEED.length-i,3)+'</span>'
+    var fimg=(m.sticker&&S.STK[m.sticker])?'<img class="msg-stk sm" src="'+S.STK[m.sticker].file+'" alt="表情">':'';
+    return '<div class="feed-item"><span class="msg-no">#'+pad(S.FEED.length-i,3)+'</span>'
       +'<span class="feed-text">'+esc(m.text)+fimg+'</span>'
       +nameHtml(m)
       +'<button class="linkbtn'+(liked?' liked':'')+'" data-like="'+esc(m.id)+'" title="点个赞">'+(liked?'已赞':'赞')+' '+likes.length+'</button>'
@@ -237,14 +231,14 @@ function quizHome(){
     +'<div class="rules"><span>不登录也能测</span><span>不点真名</span><span>结果存在通行证</span><span>可以重测</span></div>'
     +'<button class="btn primary big" id="quizStart">开始 →</button>';
   $('quizStart').onclick=function(){
-    idx=0; results={}; quizAnswers=[]; TYPES.forEach(function(t){ scores[t.id]=0; });
-    lastByLane={main:null}; renderQuestion();
+    S.idx=0; S.results={}; S.quizAnswers=[]; S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
+    S.lastByLane={main:null}; renderQuestion();
   };
 }
 function renderQuestion(){
-  var q=QS[idx], enteringHook=q.lane==='hook'&&(idx===0||QS[idx-1].lane!=='hook');
-  var pct=Math.round(idx/QS.length*100);
-  var html='<div class="q-meta"><span>'+pad(idx+1,2)+' / '+QS.length+'</span><span>'
+  var q=S.QS[S.idx], enteringHook=q.lane==='hook'&&(S.idx===0||S.QS[S.idx-1].lane!=='hook');
+  var pct=Math.round(S.idx/S.QS.length*100);
+  var html='<div class="q-meta"><span>'+pad(S.idx+1,2)+' / '+S.QS.length+'</span><span>'
     +(q.lane==='hook'?'TIME / WHERE IT GOES':'HOW YOU TALK')+'</span></div>'
     +'<div class="progress"><i style="width:'+pct+'%"></i></div>'
     +'<div class="q-text">'+esc(q.q)+'</div>';
@@ -256,24 +250,24 @@ function renderQuestion(){
   Array.prototype.forEach.call($('quizMain').querySelectorAll('.opt'),function(b){
     b.onclick=function(){
       var pick=parseInt(b.getAttribute('data-i'),10);
-      quizAnswers.push(pick);
+      S.quizAnswers.push(pick);
       var dims=q.options[pick].dims;
-      dims.forEach(function(d){ scores[d]+=1; });
-      lastByLane[q.lane]=dims[0]; idx+=1;
-      if(idx<QS.length) renderQuestion(); else renderResult();
+      dims.forEach(function(d){ S.scores[d]+=1; });
+      S.lastByLane[q.lane]=dims[0]; S.idx+=1;
+      if(S.idx<S.QS.length) renderQuestion(); else renderResult();
     };
   });
 }
 function grade(lane){
   var pool=poolOf(lane), best=0, winners=[];
-  pool.forEach(function(t){ if(scores[t.id]>best) best=scores[t.id]; });
-  pool.forEach(function(t){ if(scores[t.id]===best) winners.push(t.id); });
-  var last=lastByLane[lane];
+  pool.forEach(function(t){ if(S.scores[t.id]>best) best=S.scores[t.id]; });
+  pool.forEach(function(t){ if(S.scores[t.id]===best) winners.push(t.id); });
+  var last=S.lastByLane[lane];
   if(winners.length>1&&last&&winners.indexOf(last)>=0) return last;
   return winners[0];
 }
 function renderCard(t,lane){
-  var hidden=HIDDEN.indexOf(t.id)>=0;
+  var hidden=S.HIDDEN.indexOf(t.id)>=0;
   return '<div class="result-card" style="--accent:'+t.color+'">'
     +'<div class="rc-label">群友特征卡 · 只描述特征，不点真名</div>'
     +'<div class="rc-head"><span class="rc-dot"></span><span class="rc-name">'+esc(t.name)+'</span></div>'
@@ -288,8 +282,8 @@ function renderCard(t,lane){
     +'</div>';
 }
 function renderResult(){
-  LANES.forEach(function(lane){ results[lane]=grade(lane); });
-  var a=byId(results.main);
+  S.LANES.forEach(function(lane){ S.results[lane]=grade(lane); });
+  var a=byId(S.results.main);
   $('quizMain').innerHTML='<div class="rc-label" style="margin-bottom:16px">测出来了 / 你的群友特征卡</div>'
     +renderCard(a,'main')
     +'<div class="result-actions"><button class="btn primary" id="again">好像不太像我 · 重测</button>'
@@ -298,8 +292,8 @@ function renderResult(){
     +'<div id="triviaMount"></div>'
     +'<div class="q-foot">卡只描述特征，不点真名。「收起」只作用于这一张，不需要说明理由。</div>';
   $('again').onclick=quizHome;
-  if(PASS&&quizAnswers.length===QS.length){
-    apiPost('/api/quiz/done',{pass:PASS.id,sig:PASS.sig,answers:quizAnswers})
+  if(S.PASS&&S.quizAnswers.length===S.QS.length){
+    apiPost('/api/quiz/done',{pass:S.PASS.id,sig:S.PASS.sig,answers:S.quizAnswers})
       .then(function(r){ return r.json(); })
       .then(function(d){
         if(d.ok&&d.gain){
@@ -318,25 +312,25 @@ function renderResult(){
     } else btn.textContent='复制失败，截图吧';
   };
   $('triviaGo').onclick=renderTrivia;
-  LANES.forEach(function(lane){
-    var id=results[lane];
+  S.LANES.forEach(function(lane){
+    var id=S.results[lane];
     $('claim-'+lane).onclick=function(){ goClaim(byId(id)); };
-    if(HIDDEN.indexOf(id)>=0) return;
+    if(S.HIDDEN.indexOf(id)>=0) return;
     $('hide-'+lane).onclick=function(){
       apiPost('/api/hide',{id:id})
-        .then(function(r){ return r.json(); }).then(function(d){ HIDDEN=d.hidden||[]; renderResult(); });
+        .then(function(r){ return r.json(); }).then(function(d){ S.HIDDEN=d.hidden||[]; renderResult(); });
     };
   });
 }
 
 /* ---------- trivia 群史认证 ---------- */
-var TRIVIA=[], trScore=0, trDone=false;
+var trScore=0, trDone=false;
 function renderTrivia(){
   var mount=$('triviaMount');
-  if(!TRIVIA.length){ mount.innerHTML='<div class="hint">群史题加载失败，刷新试试。</div>'; return; }
+  if(!S.TRIVIA.length){ mount.innerHTML='<div class="hint">群史题加载失败，刷新试试。</div>'; return; }
   var html='<div class="panel" style="margin-top:16px"><div class="section-title">群史认证 · 八题</div>'
     +'<p class="section-sub">都有正确答案，出处是群里真发生过的场面。答完亮出处，答错也当听个乐。</p>';
-  TRIVIA.forEach(function(t,ti){
+  S.TRIVIA.forEach(function(t,ti){
     html+='<div class="tr-block" data-t="'+ti+'"><div class="q-text" style="font-size:15px">'+pad(ti+1,2)+'. '+esc(t.q)+'</div>';
     t.options.forEach(function(o,oi){
       html+='<button class="opt tr-opt" data-ti="'+ti+'" data-oi="'+oi+'"><span class="opt-key">'+'ABCD'[oi]+'</span><span>'+esc(o)+'</span><span class="opt-arrow"></span></button>';
@@ -353,7 +347,7 @@ function renderTrivia(){
       var ti=parseInt(b.getAttribute('data-ti'),10), oi=parseInt(b.getAttribute('data-oi'),10);
       if(answered[ti]!==undefined) return;
       answered[ti]=oi;
-      var t=TRIVIA[ti], block=mount.querySelector('[data-t="'+ti+'"]');
+      var t=S.TRIVIA[ti], block=mount.querySelector('[data-t="'+ti+'"]');
       block.querySelectorAll('.tr-opt').forEach(function(bb,j){
         if(j===t.answer) bb.classList.add('tr-good');
         else if(j===oi) bb.classList.add('tr-bad');
@@ -363,11 +357,11 @@ function renderTrivia(){
       note.hidden=false;
       note.innerHTML='<b>'+(oi===t.answer?'答对了 ✓':'答错了，正确答案是 '+'ABCD'[t.answer])+'</b> · '+esc(t.note);
       var total=Object.keys(answered).length, right=0;
-      Object.keys(answered).forEach(function(k){ if(answered[k]===TRIVIA[k].answer) right+=1; });
+      Object.keys(answered).forEach(function(k){ if(answered[k]===S.TRIVIA[k].answer) right+=1; });
       var v=$('trVerdict');
-      if(total===TRIVIA.length){
+      if(total===S.TRIVIA.length){
         v.innerHTML='<div class="rc-label" style="margin-bottom:8px">认证结果</div>'
-          +'<div class="tr-title">'+trTitle(right)+'（答对 '+right+' / '+TRIVIA.length+'）</div>'
+          +'<div class="tr-title">'+trTitle(right)+'（答对 '+right+' / '+S.TRIVIA.length+'）</div>'
           +'<div class="q-foot">结果只是好玩，答错说明你潜水有功。</div>';
       }
     };
@@ -386,19 +380,19 @@ function trTitle(n){
 /* ---------- board ---------- */
 function loadBoard(){
   fetch('/api/board').then(function(r){ return r.json(); }).then(function(d){
-    MESSAGES=d.messages||[]; renderBoard();
+    S.MESSAGES=d.messages||[]; renderBoard();
   }).catch(function(){ $('boardList').innerHTML='<div class="err">留言加载失败，点刷新再试。</div>'; });
 }
 function msgCardHtml(m){
-  var t=m.card?byId(m.card):null, num=MESSAGES.indexOf(m)+1;
-  var mine=PASS&&m.pid&&m.pid===PASS.id;
+  var t=m.card?byId(m.card):null, num=S.MESSAGES.indexOf(m)+1;
+  var mine=S.PASS&&m.pid&&m.pid===S.PASS.id;
   var tag=t?'<button class="mtag" data-type="'+t.id+'" style="--tag:'+t.color+'">'+esc(t.name)+' ?</button>':'';
-  var cs=m.comments||[], open=!!openReplies[m.id];
+  var cs=m.comments||[], open=!!S.openReplies[m.id];
   var replies=open?'<div class="replies">'
     +(cs.length?cs.map(function(c,j){
-        var cmine=PASS&&c.pid&&c.pid===PASS.id;
-        var cimg=(c.sticker&&STK[c.sticker])?'<img class="msg-stk sm" src="'+STK[c.sticker].file+'" alt="表情">':'';
-        var cbody=(editingCmt===c.id)
+        var cmine=S.PASS&&c.pid&&c.pid===S.PASS.id;
+        var cimg=(c.sticker&&S.STK[c.sticker])?'<img class="msg-stk sm" src="'+S.STK[c.sticker].file+'" alt="表情">':'';
+        var cbody=(S.editingCmt===c.id)
           ?'<input class="reply-input" id="ce-'+esc(c.id)+'" maxlength="140" value="'+esc(c.text)+'">'
            +'<button class="btn small" data-save-cmt="'+esc(c.id)+'">存</button>'
            +'<button class="linkbtn" data-cancel-edit="1">取消</button>'
@@ -407,16 +401,16 @@ function msgCardHtml(m){
                   +'<button class="linkbtn" data-del-cmt="'+esc(c.id)+'">删</button>':'');
         return '<div class="reply"><span class="reply-no">'+pad(j+1,2)+'</span>'+cbody+nameHtml(c)+'</div>';
       }).join(''):'<div class="hint">还没有回复</div>')
-    +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，名字自动带上"><button class="btn small" data-rstk="'+esc(m.id)+'" type="button">'+(replyStk[m.id]?'表情 ✓':'表情')+'</button><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
+    +'<div class="reply-row"><input class="reply-input" id="ri-'+esc(m.id)+'" maxlength="140" placeholder="回一句，名字自动带上"><button class="btn small" data-rstk="'+esc(m.id)+'" type="button">'+(S.replyStk[m.id]?'表情 ✓':'表情')+'</button><button class="btn small" data-send-reply="'+esc(m.id)+'">回复</button></div>'
     +'<div class="stk-pick" id="rsp-'+esc(m.id)+'" hidden></div>'
     +'<div class="reply-err" id="re-'+esc(m.id)+'"></div></div>':'';
-  var mstk=(m.sticker&&STK[m.sticker])?'<img class="msg-stk" src="'+STK[m.sticker].file+'" alt="表情">':'';
-  var mbody=(editingMsg===m.id)
+  var mstk=(m.sticker&&S.STK[m.sticker])?'<img class="msg-stk" src="'+S.STK[m.sticker].file+'" alt="表情">':'';
+  var mbody=(S.editingMsg===m.id)
     ?'<div class="msg-text"><input class="reply-input" id="me-'+esc(m.id)+'" maxlength="1000" value="'+esc(m.text)+'">'
      +'<button class="btn small" data-save-msg="'+esc(m.id)+'">保存</button>'
      +'<button class="linkbtn" data-cancel-edit="1">取消</button></div>'
     :'<div class="msg-text">'+esc(m.text)+(m.edited?'<span class="hint">（已编辑）</span>':'')+mstk+'</div>';
-  var likes=m.likes||[], liked=PASS&&likes.indexOf(PASS.id)>=0;
+  var likes=m.likes||[], liked=S.PASS&&likes.indexOf(S.PASS.id)>=0;
   var acts='<div class="msg-actions"><button class="linkbtn" data-reply="'+esc(m.id)+'">'+(open?'收起回复':'回复 ('+cs.length+')')+'</button>'
     +'<button class="linkbtn'+(liked?' liked':'')+'" data-like="'+esc(m.id)+'">'+(liked?'已赞':'赞')+' '+likes.length+'</button>'
     +(mine?'<button class="linkbtn" data-edit-msg="'+esc(m.id)+'">编辑</button>'
@@ -427,12 +421,12 @@ function msgCardHtml(m){
 }
 function renderBoard(){
   // 未知卡 id 的留言降级进闲聊区，绝不让认领墙整墙崩掉（历史脏数据防御）
-  var claimed=MESSAGES.filter(function(m){ return m.card && byId(m.card); });
-  var casual=MESSAGES.filter(function(m){ return !claimed.includes(m); });
+  var claimed=S.MESSAGES.filter(function(m){ return m.card && byId(m.card); });
+  var casual=S.MESSAGES.filter(function(m){ return !claimed.includes(m); });
   var groups={};
   claimed.forEach(function(m){ (groups[m.card]=groups[m.card]||[]).push(m); });
   var order=Object.keys(groups).sort(function(a,b){
-    return TYPES.findIndex(function(t){return t.id===a;})-TYPES.findIndex(function(t){return t.id===b;});
+    return S.TYPES.findIndex(function(t){return t.id===a;})-S.TYPES.findIndex(function(t){return t.id===b;});
   });
   var html='<div class="board-section"><div class="section-title">角色认领</div>'
     +'<span class="hint">这些留言认领了某个类型 · 点类型名看说明</span>'
@@ -452,10 +446,10 @@ function replyStkToggle(mid){
   // 回复框自己的表情选择器：和主 composer 的 stkPick 同款交互
   var p=$('rsp-'+mid); if(!p) return;
   if(!p.hidden){ p.hidden=true; return; }
-  var ids=Object.keys(owned||{}).filter(function(id){ return STK[id]; });
+  var ids=Object.keys(S.owned||{}).filter(function(id){ return S.STK[id]; });
   if(!ids.length){ setStatus('composerStatus','图鉴还是空的，先去抽一张','err'); return; }
   p.innerHTML=ids.map(function(id){
-    return '<img src="'+STK[id].file+'" data-rstk-pick="'+id+'" data-mid="'+mid+'" title="'+esc(STK[id].name||('No.'+id))+'">';
+    return '<img src="'+S.STK[id].file+'" data-rstk-pick="'+id+'" data-mid="'+mid+'" title="'+esc(S.STK[id].name||('No.'+id))+'">';
   }).join('');
   p.hidden=false;
   replyStkPaint(mid);
@@ -463,22 +457,22 @@ function replyStkToggle(mid){
 function replyStkPaint(mid){
   var p=$('rsp-'+mid); if(!p) return;
   Array.prototype.forEach.call(p.querySelectorAll('img'),function(img){
-    img.style.outline=(replyStk[mid]===img.getAttribute('data-rstk-pick'))?'2px solid var(--text, #fff)':'';
+    img.style.outline=(S.replyStk[mid]===img.getAttribute('data-rstk-pick'))?'2px solid var(--text, #fff)':'';
   });
   var b=document.querySelector('[data-rstk="'+mid+'"]');
-  if(b) b.textContent=replyStk[mid]?'表情 ✓':'表情';
+  if(b) b.textContent=S.replyStk[mid]?'表情 ✓':'表情';
 }
 function submitReply(id){
   var input=$('ri-'+id), err=$('re-'+id), text=input?input.value.trim():'';
   if(err) err.textContent='';
-  if(!text && !replyStk[id]){ if(err) err.textContent='写点文字或选张表情再发。'; return; }
-  apiPost('/api/comment',{id:id,text:text,sticker:replyStk[id]||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig})
+  if(!text && !S.replyStk[id]){ if(err) err.textContent='写点文字或选张表情再发。'; return; }
+  apiPost('/api/comment',{id:id,text:text,sticker:S.replyStk[id]||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ if(err) err.textContent=res.d.error||'发送失败'; return; }
-      replyStk[id]='';
-      MESSAGES=res.d.messages||[]; openReplies[id]=true; renderBoard();
-      FEED=MESSAGES.filter(function(m){ return !m.card; });
+      S.replyStk[id]='';
+      S.MESSAGES=res.d.messages||[]; S.openReplies[id]=true; renderBoard();
+      S.FEED=S.MESSAGES.filter(function(m){ return !m.card; });
     });
 }
 function boardPost(path,body){
@@ -487,27 +481,27 @@ function boardPost(path,body){
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ setStatus('composerStatus',res.d.error||'操作失败','err'); return false; }
-      editingMsg=null; editingCmt=null;
-      MESSAGES=res.d.messages||[]; renderBoard();
-      FEED=MESSAGES.filter(function(m){ return !m.card; }); renderFeed();
+      S.editingMsg=null; S.editingCmt=null;
+      S.MESSAGES=res.d.messages||[]; renderBoard();
+      S.FEED=S.MESSAGES.filter(function(m){ return !m.card; }); renderFeed();
       return true;
     });
 }
-function msgEdit(id,text){ boardPost('/api/message/edit',{id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
-function msgDel(id){ if(confirm('删掉这条留言和它下面的回复？')) boardPost('/api/message/del',{id:id,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+function msgEdit(id,text){ boardPost('/api/message/edit',{id:id,text:text,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
+function msgDel(id){ if(confirm('删掉这条留言和它下面的回复？')) boardPost('/api/message/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
 function likePost(id){
   // 一人一赞可取消；匿名没有通行证身份，服务端会拒，前端提前拦给个提示
-  if(!PASS||!PASS.id){ setStatus('composerStatus','登录通行证才能点赞','err'); return; }
-  apiPost('/api/message/like',{id:id,pass:PASS.id,sig:PASS.sig})
+  if(!S.PASS||!S.PASS.id){ setStatus('composerStatus','登录通行证才能点赞','err'); return; }
+  apiPost('/api/message/like',{id:id,pass:S.PASS.id,sig:S.PASS.sig})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ setStatus('composerStatus',res.d.error||'点赞失败','err'); return; }
-      MESSAGES=res.d.messages||[]; renderBoard();
-      FEED=MESSAGES.filter(function(m){ return !m.card; }); renderFeed();
+      S.MESSAGES=res.d.messages||[]; renderBoard();
+      S.FEED=S.MESSAGES.filter(function(m){ return !m.card; }); renderFeed();
     });
 }
-function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
-function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:PASS&&PASS.id,sig:PASS&&PASS.sig}); }
+function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
+function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
 /* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_）→ 其它。铭牌 id 必须与服务端
    gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（双倍役满两个 id 共用一条成就）。 */
 var NP_ACH=['mj_chinitsu','mj_kokushi','mj_chuuren','mj_chinroto','mj_ryuisou',
@@ -590,25 +584,25 @@ function showPub(pid){
 $('boardRefresh').onclick=loadBoard;
 
 /* ---------- gacha ---------- */
-var GPOOL='base', POOLS=null;
+/* GPOOL/POOLS（抽卡池状态）与 ROOMS（大厅房间）在 store.js */
 function setPool(p){
-  GPOOL=p;
-  if(!POOLS) return;
+  S.GPOOL=p;
+  if(!S.POOLS) return;
   var box=$('poolChips'), hint='', prev='';
-  box.innerHTML=POOLS.pools.map(function(x){
+  box.innerHTML=S.POOLS.pools.map(function(x){
     return '<button class="btn small'+(x.name===p?' primary':'')+'" data-pool="'+esc(x.name)+'">'+esc(x.label)+'</button>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('[data-pool]'),function(b){
     b.onclick=function(){ setPool(b.getAttribute('data-pool')); };
   });
-  var cur=POOLS.pools.filter(function(x){ return x.name===p; })[0]||{};
+  var cur=S.POOLS.pools.filter(function(x){ return x.name===p; })[0]||{};
   if(cur.ssr){
     hint='SSR 必出本弹 '+cur.ssr.length+' 张（概率 '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
     prev='<div class="gten gten-prev" style="margin-top:10px">'+cur.ssr.map(function(id){
-      return STK[id]?stickerHtml(STK[id],true):'';
+      return S.STK[id]?stickerHtml(S.STK[id],true):'';
     }).join('')+'</div>';
   } else {
-    hint='全图鉴 '+STICKERS.length+' 张按稀有度抽（SSR '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
+    hint='全图鉴 '+S.STICKERS.length+' 张按稀有度抽（SSR '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
   }
   /* I-06：poolHint 元素已不在标记里（并行批次遗留），判空防炸整条 boot 链 */
   var ph=$('poolHint'); if(ph) ph.textContent=hint;
@@ -616,25 +610,25 @@ function setPool(p){
 }
 function loadPools(){
   fetch('/api/gacha/pools').then(function(r){ return r.json(); }).then(function(d){
-    POOLS=d; setPool(d.default||GPOOL);
+    S.POOLS=d; setPool(d.default||S.GPOOL);
   }).catch(function(){});
 }
 function loadOwned(){
-  try{ owned=JSON.parse(localStorage.getItem('gq-owned')||'{}')||{}; }catch(e){ owned={}; }
+  try{ S.owned=JSON.parse(localStorage.getItem('gq-owned')||'{}')||{}; }catch(e){ S.owned={}; }
 }
-function saveOwned(){ try{ localStorage.setItem('gq-owned',JSON.stringify(owned)); }catch(e){} }
+function saveOwned(){ try{ localStorage.setItem('gq-owned',JSON.stringify(S.owned)); }catch(e){} }
 function doDraw(n){
-  if(!PASS){ $('drawResult').innerHTML='<div class="err">通行证还没就绪，刷新一下再抽。</div>'; return; }
+  if(!S.PASS){ $('drawResult').innerHTML='<div class="err">通行证还没就绪，刷新一下再抽。</div>'; return; }
   $('drawResult').innerHTML='<div class="empty">卡池转着呢…</div>';
-  apiPost('/api/gacha/draw',{pass:PASS.id,sig:PASS.sig,n:n,pool:GPOOL})
+  apiPost('/api/gacha/draw',{pass:S.PASS.id,sig:S.PASS.sig,n:n,pool:S.GPOOL})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ $('drawResult').innerHTML='<div class="err">'+esc(res.d.error||'抽卡失败')+'</div>'; return; }
       ptsSet(res.d.pts);
-      owned={}; res.d.owned.forEach(function(id){ owned[id]=1; }); saveOwned();
+      S.owned={}; res.d.owned.forEach(function(id){ S.owned[id]=1; }); saveOwned();
       var dupes=res.d.cards.filter(function(c){ return c.dupe; });
       var refund=dupes.reduce(function(a,c){ return a+c.refund; },0);
-      var arr=res.d.cards.map(function(c){ return STK[c.id]; }).filter(Boolean);
+      var arr=res.d.cards.map(function(c){ return S.STK[c.id]; }).filter(Boolean);
       $('drawResult').innerHTML=(refund?'<div class="bulk-note">重复 x'+dupes.length+'，按稀有度返还 '+refund+' 分。</div>':'')
         +bulkNote(arr)+(n===1
           ? '<div class="gsingle">'+stickerHtml(arr[0])+'</div>'
@@ -658,25 +652,25 @@ function stickerHtml(s,small){
     +'</div>';
 }
 function showSticker(id){
-  var s=STICKERS.filter(function(x){ return x.id===id; })[0];
+  var s=S.STICKERS.filter(function(x){ return x.id===id; })[0];
   if(!s) return;
   $('drawResult').innerHTML='<div class="gsingle">'+stickerHtml(s)+'</div>';
   // 换装入口（I-02/I-04 批次 C）：已拥有的贴纸可设为头像/摘下
-  if(PASS&&PASS.id&&owned[id]){
-    var isAv=MY_COSMETICS&&MY_COSMETICS.avatar===id;
+  if(S.PASS&&S.PASS.id&&S.owned[id]){
+    var isAv=S.MY_COSMETICS&&S.MY_COSMETICS.avatar===id;
     var bar=document.createElement('div');
     bar.style.cssText='display:flex;gap:8px;justify-content:center;margin:8px 0 4px';
     bar.innerHTML='<button class="btn small" id="avToggle">'+(isAv?'摘下头像':'设为头像')+'</button>'
       +'<span class="hint" style="align-self:center">'+(isAv?'当前头像就是它':'头像会在首页小档案和完整档案显示')+'</span>';
     $('drawResult').appendChild(bar);
     $('avToggle').onclick=function(){
-      roomPost('/api/pass/appearance',{pass:PASS.id,sig:PASS.sig,slot:'avatar',value:isAv?null:id},function(err,d){
+      roomPost('/api/pass/appearance',{pass:S.PASS.id,sig:S.PASS.sig,slot:'avatar',value:isAv?null:id},function(err,d){
         if(err){ toast('<span class="err">'+esc(err)+'</span>'); return; }
-        MY_COSMETICS=d.cosmetics||{};
+        S.MY_COSMETICS=d.cosmetics||{};
         toast(isAv?'头像摘下了':'头像换好了 ✓');
         showSticker(id);   // 重画按钮态
         if($('myCard')) renderMyCard();
-        if(view==='profile') renderProfile();
+        if(S.view==='profile') renderProfile();
       });
     };
   }
@@ -693,9 +687,9 @@ function bulkNote(arr){
     : '';
 }
 function renderDex(){
-  $('dexCount').textContent=Object.keys(owned).length+' / '+STICKERS.length;
-  $('dexGrid').innerHTML=STICKERS.map(function(s){
-    return owned[s.id]
+  $('dexCount').textContent=Object.keys(S.owned).length+' / '+S.STICKERS.length;
+  $('dexGrid').innerHTML=S.STICKERS.map(function(s){
+    return S.owned[s.id]
       ? '<button class="dex-cell got" data-sticker="'+s.id+'" title="No.'+s.id+' · '+s.rarity+' · '+esc(s.label)+'（群里叫「'+esc(s.alias)+'」）"><img src="'+s.file+'" loading="lazy"><span class="dex-rar">'+s.rarity+'</span></button>'
       : '<div class="dex-cell"><span class="dex-no">'+s.id+'</span></div>';
   }).join('');
@@ -778,7 +772,7 @@ function renderGomoku(){
     $('gCreate').onclick=gCreate;
     $('gJoin').onclick=gJoin;
     if(G.urlCode) $('gCode').value=G.urlCode;
-    if(PASS&&PASS.authed&&PASS.name&&!$('gName').value) $('gName').value=PASS.name;
+    if(S.PASS&&S.PASS.authed&&S.PASS.name&&!$('gName').value) $('gName').value=S.PASS.name;
     loadLeaderboard('gomoku','gkRows',function(x){
       return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.wins+' 胜 · '+esc(x.tier)+'</div>';
     });
@@ -805,7 +799,7 @@ function renderGomoku(){
 function gCreate(){
   var name=$('gName').value.trim();
   if(!name){ gStatus('先起个名',true); return; }
-  gPost('/api/gomoku/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  gPost('/api/gomoku/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ gStatus(err,true); return; }
     G.room=d.room; G.token=d.token; G.color=d.color;
     gSaveSession(); renderGomoku();
@@ -815,7 +809,7 @@ function gJoin(){
   var name=$('gName').value.trim(), code=$('gCode').value.trim();
   if(!name){ gStatus('先起个名',true); return; }
   if(!/^\d{4}$/.test(code)){ gStatus('房间号是 4 位数字',true); return; }
-  gPost('/api/gomoku/join',{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  gPost('/api/gomoku/join',{room:code,name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ gStatus(err,true); return; }
     G.name=name;
     G.room=d.room; G.token=d.spectator?d.spec:d.token; G.color=d.spectator?null:d.color;
@@ -862,9 +856,9 @@ function gToggleStickers(){
   var pick=$('gStickerPick'), btn=$('gStickerBtn');
   if(!pick) return;
   if(!pick.hidden){ pick.hidden=true; return; }
-  var ids=Object.keys(owned||{}).filter(function(id){ return STK[id]; });
+  var ids=Object.keys(S.owned||{}).filter(function(id){ return S.STK[id]; });
   if(!ids.length){ gStatus('图鉴还是空的，先去抽两张再来甩',true); return; }
-  pick.innerHTML=STICKERS.filter(function(s){ return owned[s.id]; }).map(function(s){
+  pick.innerHTML=S.STICKERS.filter(function(s){ return S.owned[s.id]; }).map(function(s){
     return '<img src="'+s.file+'" data-st="'+s.id+'" title="No.'+s.id+'">';
   }).join('');
   Array.prototype.forEach.call(pick.querySelectorAll('img'),function(img){
@@ -888,7 +882,7 @@ function gRenderChat(){
   var st=G.view, log=$('gChatLog'); if(!st||!log) return;
   var ch=st.chat||[];
   log.innerHTML=ch.length?ch.map(function(m){
-    var img=m.st&&STK[m.st]?'<img class="g-bubble-img" src="'+STK[m.st].file+'" alt="表情 No.'+esc(m.st)+'">':'';
+    var img=m.st&&S.STK[m.st]?'<img class="g-bubble-img" src="'+S.STK[m.st].file+'" alt="表情 No.'+esc(m.st)+'">':'';
     return '<div class="g-bubble"><b>'+esc(m.n)+'</b>'+(m.t?esc(m.t):'')+img+'</div>';
   }).join(''):'<div class="g-chat-empty">还没人说话，来句场面话</div>';
   log.scrollTop=log.scrollHeight;
@@ -954,7 +948,7 @@ function gApply(st){
   if(chatKey!==G.chatKey){ G.chatKey=chatKey; gRenderChat(); }
   if(chromeKey!==G.chromeKey){
     if(G.prevStatus==='waiting'&&st.status==='playing') gStatus('对手进来了，黑先走');
-    if(G.prevStatus&&G.prevStatus!=='over'&&st.status==='over'&&PASS) passBoot(); // settle rated points
+    if(G.prevStatus&&G.prevStatus!=='over'&&st.status==='over'&&S.PASS) passBoot(); // settle rated points
     G.prevStatus=st.status;
     G.chromeKey=chromeKey; gRenderTop(); gRenderActions();
   }
@@ -1029,7 +1023,7 @@ function gTap(e){
 function gStartPoll(){
   gStopPoll();
   G.pollTimer=setInterval(function(){
-    if(view!=='gomoku'||document.hidden) return;
+    if(S.view!=='gomoku'||document.hidden) return;
     gFetchState(true);
   },1500);
 }
@@ -1063,7 +1057,7 @@ function gFetchState(quiet){
 }
 /* ---------- P2 单人游戏：记忆三件 + 扫雷 ---------- */
 function soloPost(url,body,cb){
-  var p=body||{}; p.pass=PASS&&PASS.id; p.sig=PASS&&PASS.sig;
+  var p=body||{}; p.pass=S.PASS&&S.PASS.id; p.sig=S.PASS&&S.PASS.sig;
   roomPost(url,p,cb);
 }
 function livesStr(n){ var s=''; for(var i=0;i<3;i++) s+=(i<n?'●':'<i>○</i>'); return s; }
@@ -1120,17 +1114,17 @@ function chimpStart(){
   });
 }
 function chimpMsg(msg,isErr){ roomStatus('chimpStatus',msg,isErr); }
-function chimpBoard(view){
+function chimpBoard(vb){
   var g='<div class="solo-head"><span class="tag">LEVEL '+CH.level+'</span>'
-    +'<span class="solo-lives">命 '+livesStr(CH.lives)+'</span></div><div class="mem-grid" id="chimpGrid" style="grid-template-columns:repeat('+view.cols+',1fr)">';
-  for(var i=0;i<view.cols*view.rows;i++) g+='<div class="mem-cell" data-i="'+i+'"></div>';
+    +'<span class="solo-lives">命 '+livesStr(CH.lives)+'</span></div><div class="mem-grid" id="chimpGrid" style="grid-template-columns:repeat('+vb.cols+',1fr)">';
+  for(var i=0;i<vb.cols*vb.rows;i++) g+='<div class="mem-cell" data-i="'+i+'"></div>';
   g+='</div><div class="composer-status" id="chimpStatus"></div>';
   $('chimpStage').innerHTML=g;
   CH.next=1; CH.cells={}; CH.clicks=[]; CH.busy=false;
   var grid=$('chimpGrid');
-  grid.setAttribute('data-cols',view.cols);
+  grid.setAttribute('data-cols',vb.cols);
   chimpFit();
-  view.cells.forEach(function(c){ CH.cells[c.i]=c.n; grid.children[c.i].textContent=c.n; grid.children[c.i].classList.add('shown'); });
+  vb.cells.forEach(function(c){ CH.cells[c.i]=c.n; grid.children[c.i].textContent=c.n; grid.children[c.i].classList.add('shown'); });
   grid.onclick=function(e){
     var el=e.target.closest('.mem-cell');
     if(el&&!CH.busy) chimpTap(el);
@@ -1236,7 +1230,7 @@ function numSubmit(){
       numFlash('✗ 错了 · 正确答案 '+esc(d.truth||'?'),'var(--red)',1400);
       wait=1400;
     }
-    setTimeout(function(){ if(view==='num') numShow(d.view.digits); },wait);
+    setTimeout(function(){ if(S.view==='num') numShow(d.view.digits); },wait);
   });
 }
 function numFlash(msg,color,ms){
@@ -1543,16 +1537,15 @@ function mnCell(x,y,cls,text){
 var HB={info:null,grabbed:{},lastId:'',alerted:'',alertTimer:null};
 try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }catch(e){}
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
-var ROOMS=[];
 /* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
 var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'璃魂麻将',hb:'官方红包'};
 function hbLoop(){
-  var q=(PASS&&PASS.id)?('?pass='+encodeURIComponent(PASS.id)+'&sig='+encodeURIComponent(PASS.sig)):'';
+  var q=(S.PASS&&S.PASS.id)?('?pass='+encodeURIComponent(S.PASS.id)+'&sig='+encodeURIComponent(S.PASS.sig)):'';
   fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
     if(d.hb) hbApply(d.hb);
   }).catch(function(){});
   fetch('/api/rooms').then(function(r){ return r.json(); }).then(function(d){
-    ROOMS=d.rooms||[]; if(view==='home') renderRooms();
+    S.ROOMS=d.rooms||[]; if(S.view==='home') renderRooms();
   }).catch(function(){});
 }
 function hbBindOnce(){
@@ -1619,7 +1612,7 @@ function hbApply(info){
     var card=document.querySelector('.module[data-go="hb"]');
     if(card) card.classList.toggle('hb-live',!!info.active);
   }
-  if(view==='hb') renderHb();
+  if(S.view==='hb') renderHb();
 }
 function hbTick(){
   var act=HB.info&&HB.info.active;
@@ -1632,7 +1625,7 @@ function hbTick(){
     var as=$('hbAlertSec'); if(as) as.textContent=s;
   }
   if(act&&s<=0) hbAlertHide();
-  if(view==='hb'){
+  if(S.view==='hb'){
     var el=$('hbCount');
     if(el&&act) el.textContent=s+'s';
   }
@@ -1641,9 +1634,9 @@ setInterval(hbTick,500);
 function hbGrabDirect(){
   // 任意视图一键抢：单人游戏玩到一半点悬浮球/播报条，绝不跳页打断
   if(!HB.info||!HB.info.active) return;
-  if(!PASS||!PASS.id){ toast('登录通行证才能抢红包'); return; }
+  if(!S.PASS||!S.PASS.id){ toast('登录通行证才能抢红包'); return; }
   if(HB.grabbed[HB.info.active.id]!=null){ toast('这轮已经抢过了 · +'+HB.grabbed[HB.info.active.id]+' 分'); return; }
-  roomPost('/api/hb/grab',{pass:PASS.id,sig:PASS.sig},function(err,d){
+  roomPost('/api/hb/grab',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
     if(err){ toast(err); return; }
     if(HB.info&&HB.info.active){ HB.grabbed[HB.info.active.id]=d.amt; hbSaveGrabbed(); }
     toastPts(d.amt,'抢红包');
@@ -1687,7 +1680,7 @@ function renderHb(){
 }
 function renderRooms(){
   var box=$('roomsBox'); if(!box) return;
-  var rows=(ROOMS||[]).filter(function(r){
+  var rows=(S.ROOMS||[]).filter(function(r){
     return r.game==='hb'||r.alive!==false||r.ended||r.status==='over'||r.status==='results'||r.phase==='over';
   });
   var html='<div class="feed-head"><span class="tag">活跃房间 · 点一行就进</span><span class="hint">只显示还有人的房，整行都能点（加入 / 观战 / 看结果）</span></div>';
@@ -1749,7 +1742,7 @@ function gInit(){
   }
   window.addEventListener('pagehide',function(){ gBeaconLeave('passive'); });
   window.addEventListener('resize',function(){
-    if(view==='gomoku'&&G.view) gSetupCanvas();
+    if(S.view==='gomoku'&&G.view) gSetupCanvas();
   });
 }
 
@@ -1765,7 +1758,7 @@ function roomStatus(id,msg,isErr){
   el.textContent=msg||'';
   el.className='composer-status'+(isErr?' err':(msg?' ok':''));
 }
-function presetName(){ return (PASS&&PASS.authed&&PASS.name)?PASS.name:''; }
+function presetName(){ return (S.PASS&&S.PASS.authed&&S.PASS.name)?S.PASS.name:''; }
 function copyInvite(code,game){
   var link=location.protocol==='file:'?'':location.origin+location.pathname+'?'+game+'='+code+(getKinv()?'&k='+encodeURIComponent(getKinv()):'');
   var text='来玩个游戏，房间号 '+code+(link?' · 点这个直接进：'+link:'');
@@ -1810,7 +1803,7 @@ function awayBack(game,statusId,setSession,render){
   if(!a||!a.room||!a.token){ awayClear(game); render(); return; }
   roomPost('/api/'+game+'/join',{
     room:a.room,name:a.name||presetName()||'玩家',token:a.token,
-    pass:PASS&&PASS.id,sig:PASS&&PASS.sig
+    pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig
   },function(err,d){
     if(err){ awayClear(game); render(); roomStatus(statusId,'那桌已经散了：'+err,true); return; }
     if(d.spectator){ awayClear(game); render(); roomStatus(statusId,'这桌已经结束，座位不再保留，可以观战',true); return; }
@@ -1843,7 +1836,7 @@ function roomTopHtml(game,st,copyLabel){
 }
 function avImg(av,name){
   /* 对局/大厅的小头像（I-03）：av 是贴纸 id，没设就兜底昵称首字 */
-  if(av&&STK[av]) return '<img class="pav" src="'+STK[av].file+'" alt="">';
+  if(av&&S.STK[av]) return '<img class="pav" src="'+S.STK[av].file+'" alt="">';
   return '<span class="pav pav-n">'+esc((name||'?').slice(0,1))+'</span>';
 }
 function roomPlayersHtml(list,cls){
@@ -1871,7 +1864,7 @@ function spyFetch(quiet){
 function spyStartPoll(){
   spyStopPoll();
   SPY.poll=setInterval(function(){
-    if(view!=='spy'||document.hidden) return;
+    if(S.view!=='spy'||document.hidden) return;
     spyFetch(true);
   },2000);
 }
@@ -1884,7 +1877,7 @@ function spyApply(st){
   if(key===SPY.key) return;
   SPY.key=key;
   spyRender();
-  if(st.status==='over'&&PASS&&!SPY.booted){ SPY.booted=true; toastPts(st.myGain,'卧底结算'); passBoot(); }
+  if(st.status==='over'&&S.PASS&&!SPY.booted){ SPY.booted=true; toastPts(st.myGain,'卧底结算'); passBoot(); }
   if(st.status!=='over') SPY.booted=false;
 }
 function spyRender(){
@@ -2003,7 +1996,7 @@ function renderSpy(){
 function spyCreate(){
   var name=$('spyName').value.trim();
   if(!name){ roomStatus('spyStatus','先起个名',true); return; }
-  roomPost('/api/spy/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/spy/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('spyStatus',err,true); return; }
     SPY.room=d.room; SPY.token=d.token; spySave(); renderSpy();
   });
@@ -2012,7 +2005,7 @@ function spyJoin(){
   var name=$('spyName').value.trim(), code=$('spyCode').value.trim();
   if(!name){ roomStatus('spyStatus','先起个名',true); return; }
   if(!/^\d{4}$/.test(code)){ roomStatus('spyStatus','房间号是 4 位数字',true); return; }
-  roomPost('/api/spy/join',{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/spy/join',{room:code,name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('spyStatus',err,true); return; }
     SPY.room=d.room; SPY.token=d.token; spySave(); renderSpy();
     if(d.spectator) roomStatus('spyStatus','局已经开了或人满了，你现在是观战位');
@@ -2025,8 +2018,8 @@ function dulStopPoll(){ if(DUL.poll){ clearInterval(DUL.poll); DUL.poll=null; } 
 function dulClearTimer(){ if(DUL.goTimer){ clearTimeout(DUL.goTimer); DUL.goTimer=null; } }
 function dulSave(){ try{ localStorage.setItem('gq-duel',JSON.stringify({room:DUL.room,token:DUL.token})); }catch(e){} }
 function dulLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-duel')||'null'); }catch(e){} DUL.room=(s&&s.room)||null; DUL.token=(s&&s.token)||null; }
-function dulPollFast(){ if(DUL.poll){ clearInterval(DUL.poll); } DUL.poll=setInterval(function(){ if(view!=='duel'||document.hidden) return; dulFetch(true); },600); }
-function dulPollSlow(){ if(DUL.poll){ clearInterval(DUL.poll); } DUL.poll=setInterval(function(){ if(view!=='duel'||document.hidden) return; dulFetch(true); },2000); }
+function dulPollFast(){ if(DUL.poll){ clearInterval(DUL.poll); } DUL.poll=setInterval(function(){ if(S.view!=='duel'||document.hidden) return; dulFetch(true); },600); }
+function dulPollSlow(){ if(DUL.poll){ clearInterval(DUL.poll); } DUL.poll=setInterval(function(){ if(S.view!=='duel'||document.hidden) return; dulFetch(true); },2000); }
 function dulFetch(quiet){
   roomPollSafe('/api/duel/state?room='+encodeURIComponent(DUL.room)+'&token='+encodeURIComponent(DUL.token||''),function(d,gone){
     if(gone){ DUL.room=null;DUL.token=null;dulSave();renderDuel();roomStatus('duelStatus','上次的房间已经过期了',true); return; }
@@ -2051,7 +2044,7 @@ function dulApply(st){
   if(key===DUL.key) return;
   DUL.key=key;
   dulRender();
-  if(st.status==='results'&&PASS&&!DUL.booted){ DUL.booted=true; toastPts(st.myGain,'手速对决'); passBoot(); }
+  if(st.status==='results'&&S.PASS&&!DUL.booted){ DUL.booted=true; toastPts(st.myGain,'手速对决'); passBoot(); }
   if(st.status!=='results') DUL.booted=false;
 }
 function dulRender(){
@@ -2109,7 +2102,7 @@ function renderDuel(){
 function dulCreate(){
   var name=$('duelName').value.trim();
   if(!name){ roomStatus('duelStatus','先起个名',true); return; }
-  roomPost('/api/duel/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/duel/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('duelStatus',err,true); return; }
     DUL.room=d.room; DUL.token=d.token; dulSave(); renderDuel();
   });
@@ -2118,7 +2111,7 @@ function dulJoin(){
   var name=$('duelName').value.trim(), code=$('duelCode').value.trim();
   if(!name){ roomStatus('duelStatus','先起个名',true); return; }
   if(!/^\d{4}$/.test(code)){ roomStatus('duelStatus','房间号是 4 位数字',true); return; }
-  roomPost('/api/duel/join',{room:code,name:name,token:DUL.token||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/duel/join',{room:code,name:name,token:DUL.token||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('duelStatus',err,true); return; }
     DUL.room=d.room; DUL.token=d.token; dulSave(); renderDuel();
     if(d.spectator) roomStatus('duelStatus','局已经开了或人满了，你现在是观战位');
@@ -2150,7 +2143,7 @@ function drwFetch(){
 function drwStartPoll(){
   drwStopPoll();
   DRW.poll=setInterval(function(){
-    if(view!=='draw'||document.hidden) return;
+    if(S.view!=='draw'||document.hidden) return;
     drwFetch();
   },500);
 }
@@ -2176,7 +2169,7 @@ function drwApply(st){
     drwRenderShell();
   }
   drwUpdateTimer();
-  if(st.phase==='reveal'&&PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot(); }
+  if(st.phase==='reveal'&&S.PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot(); }
   if(st.phase!=='reveal') DRW.booted=false;
 }
 function drwSetupCanvas(){
@@ -2447,11 +2440,11 @@ function renderDraw(){
   drwFetch();
   drwStartPoll();
 }
-function drwResize(){ if(view==='draw'&&DRW.cv){ drwSetupCanvas(); } }
+function drwResize(){ if(S.view==='draw'&&DRW.cv){ drwSetupCanvas(); } }
 function drwCreate(){
   var name=$('drawName').value.trim();
   if(!name){ roomStatus('drawStatus','先起个名',true); return; }
-  roomPost('/api/draw/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/draw/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('drawStatus',err,true); return; }
     DRW.room=d.room; DRW.token=d.token; drwSave(); renderDraw();
   });
@@ -2460,7 +2453,7 @@ function drwJoin(){
   var name=$('drawName').value.trim(), code=$('drawCode').value.trim();
   if(!name){ roomStatus('drawStatus','先起个名',true); return; }
   if(!/^\d{4}$/.test(code)){ roomStatus('drawStatus','房间号是 4 位数字',true); return; }
-  roomPost('/api/draw/join',{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/draw/join',{room:code,name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('drawStatus',err,true); return; }
     DRW.room=d.room; DRW.token=d.token; drwSave(); renderDraw();
     if(d.spectator) roomStatus('drawStatus','局已经开了或人满了，你现在是观战位');
@@ -2495,7 +2488,7 @@ function ddzFetch(){
 function ddzStartPoll(){
   ddzStopPoll();
   DDZ.poll=setInterval(function(){
-    if(view!=='ddz'||document.hidden) return;
+    if(S.view!=='ddz'||document.hidden) return;
     ddzFetch();
   },1000);
 }
@@ -2684,7 +2677,7 @@ function ddzPlayCards(){
 function ddzCreate(){
   var name=$('ddzName').value.trim();
   if(!name){ roomStatus('ddzStatus','先起个名',true); return; }
-  roomPost('/api/ddz/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/ddz/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('ddzStatus',err,true); return; }
     DDZ.room=d.room; DDZ.token=d.token; DDZ.sel=[]; ddzSave();
     awayAbandon('ddz'); renderDdz();
@@ -2694,7 +2687,7 @@ function ddzJoin(){
   var name=$('ddzName').value.trim(), code=$('ddzCode').value.trim();
   if(!name){ roomStatus('ddzStatus','先起个名',true); return; }
   if(!/^\d{4}$/.test(code)){ roomStatus('ddzStatus','房间号是 4 位数字',true); return; }
-  roomPost('/api/ddz/join',{room:code,name:name,token:DDZ.token||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/ddz/join',{room:code,name:name,token:DDZ.token||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('ddzStatus',err,true); return; }
     // 观战响应不带 token：旧代码写成 undefined 再存盘，token 就永久丢了（I-07）
     DDZ.room=d.room; DDZ.token=d.token||null; DDZ.sel=[]; ddzSave(); renderDdz();
@@ -2770,7 +2763,7 @@ function mjFetch(){
 function mjStartPoll(){
   mjStopPoll();
   MJ.poll=setInterval(function(){
-    if(view!=='mj'||document.hidden) return;
+    if(S.view!=='mj'||document.hidden) return;
     mjFetch();
   },700);
 }
@@ -2980,7 +2973,7 @@ function mjBind(){
 function mjCreate(){
   var name=$('mjName').value.trim();
   if(!name){ roomStatus('mjStatus','先起个名',true); return; }
-  roomPost('/api/mj/create',{name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/mj/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('mjStatus',err,true); return; }
     MJ.room=d.room; MJ.token=d.token; MJ.sel=null; mjSave();
     awayAbandon('mj'); renderMj();
@@ -2990,7 +2983,7 @@ function mjJoin(){
   var name=$('mjName').value.trim(), code=$('mjCode').value.trim();
   if(!name){ roomStatus('mjStatus','先起个名',true); return; }
   if(!/^\d{4}$/.test(code)){ roomStatus('mjStatus','房间号是 4 位数字',true); return; }
-  roomPost('/api/mj/join',{room:code,name:name,token:MJ.token||'',pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost('/api/mj/join',{room:code,name:name,token:MJ.token||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus('mjStatus',err,true); return; }
     MJ.room=d.room; MJ.token=d.token||null; MJ.sel=null; mjSave(); renderMj();
     if(d.spectator) roomStatus('mjStatus','局已经开了或人满了，你现在是观战位；之前暂离过可点「回到牌桌」');
@@ -3058,7 +3051,7 @@ function renderPtsBoard(){
   fetch('/api/leaderboard?board=pts').then(function(r){ return r.json(); }).then(function(d){
     var rows=d.rows||[], box=$('ptsRows'); if(!box) return;
     if(!rows.length){ box.innerHTML='<div class="empty">还没有数据，等着被写上第一批。</div>'; return; }
-    var top=Math.max(1,rows[0].pts||1), myId=PASS&&PASS.id, myRank=-1, myPts=0;
+    var top=Math.max(1,rows[0].pts||1), myId=S.PASS&&S.PASS.id, myRank=-1, myPts=0;
     rows.forEach(function(x,i){ if(myId&&x.pid===myId){ myRank=i+1; myPts=x.pts||0; } });
     var html=rows.map(function(x,i){
       var w=Math.max(6,Math.round((x.pts||0)/top*100));
@@ -3085,21 +3078,21 @@ function renderPtsBoard(){
 /* 我的小档案：复用 /api/pass/profile，不新增接口 */
 function renderMyCard(){
   var box=$('myCard'); if(!box) return;
-  if(!PASS||!PASS.id){
+  if(!S.PASS||!S.PASS.id){
     box.innerHTML='<div class="mycard-guest"><b>还没登录通行证</b>'
       +'<span>登录后积分、图鉴、段位都攒在你名下，换设备也不丢。</span>'
       +'<button class="btn small" id="myLogin">登录 / 注册 →</button></div>';
     var lb=$('myLogin'); if(lb) lb.onclick=openPassModal;
     return;
   }
-  roomPost('/api/pass/profile',{pass:PASS.id,sig:PASS.sig},function(err,d){
+  roomPost('/api/pass/profile',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
     if(err){ box.innerHTML='<div class="hint">档案加载失败，刷新再试</div>'; return; }
-    MY_COSMETICS=d.cosmetics||{};
+    S.MY_COSMETICS=d.cosmetics||{};
     var total=d.total||38, have=d.owned||0;
     var pct=Math.max(0,Math.min(100,Math.round(have/total*100)));
-    var ids=Object.keys(owned||{}).filter(function(k){ return STK[k]; });
-    var avId=MY_COSMETICS.avatar;
-    var st=(avId&&STK[avId])?STK[avId]:(ids.length?STK[ids[0]]:null);
+    var ids=Object.keys(S.owned||{}).filter(function(k){ return S.STK[k]; });
+    var avId=S.MY_COSMETICS.avatar;
+    var st=(avId&&S.STK[avId])?S.STK[avId]:(ids.length?S.STK[ids[0]]:null);
     var av=st?'<img src="'+esc(st.file)+'" alt="">':esc((d.name||'群').slice(0,1));
     var t=d.tiers||{};
     // 用户要求首页小档案亮牌桌段位：斗地主/璃魂麻将排前，再补老牌位，最多 3 个
@@ -3131,15 +3124,15 @@ function renderMyCard(){
 /* 只开 30 天：进度条在 header（顶栏细条 + 「第 N / 30 天」胶囊），换色见 CSS .days-early/mid/late */
 function renderProfile(){
   var p=$('profPanel');
-  if(!PASS){ p.innerHTML='<div class="empty">通行证还没就绪，刷新一下再试。</div>'; return; }
-  roomPost('/api/pass/profile',{pass:PASS.id,sig:PASS.sig},function(err,d){
+  if(!S.PASS){ p.innerHTML='<div class="empty">通行证还没就绪，刷新一下再试。</div>'; return; }
+  roomPost('/api/pass/profile',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
     if(err){ p.innerHTML='<div class="err">'+esc(err)+'</div>'; return; }
-    MY_COSMETICS=d.cosmetics||{};
+    S.MY_COSMETICS=d.cosmetics||{};
     var st=d.st||{};
     var luckTxt=(d.luck&&d.luck.n>=10)?('欧气指数 '+d.luck.index+'（'+d.luck.n+' 抽 '+d.luck.ssr+' SSR）'):'抽满 10 次解锁非欧鉴定';
     var unlocked=d.ach.filter(function(a){ return a.unlocked; }).length;
-    var avTxt=MY_COSMETICS.avatar
-      ? ('头像 No.'+MY_COSMETICS.avatar+'（去图鉴页点贴纸可换）')
+    var avTxt=S.MY_COSMETICS.avatar
+      ? ('头像 No.'+S.MY_COSMETICS.avatar+'（去图鉴页点贴纸可换）')
       : '头像还没选（图鉴页点已拥有的贴纸可设）';
     p.innerHTML='<div class="rc-label">个人战绩 / 通行证</div>'
       +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
@@ -3207,13 +3200,13 @@ function renderRForm(){
   $('rSubmitAvg').onclick=function(){ submitScore('avg'); };
   $('rSubmitBest').onclick=function(){ submitScore('best'); };
   $('rAgain').onclick=function(){ $('rForm').innerHTML=''; R.round=0; R.times=[]; R.fouls=0; R.void=false; R.done={}; R.round=1; rStart(); };
-  if(PASS&&PASS.authed&&PASS.name) $('rName').value=PASS.name;
+  if(S.PASS&&S.PASS.authed&&S.PASS.name) $('rName').value=S.PASS.name;
 }
 function submitScore(kind){
   var name=$('rName').value.trim();
   if(!name){ setStatus('rStatus','先起个名。','err'); return; }
   var ms=kind==='avg'?rAvg():Math.min.apply(null,R.times);
-  apiPost('/api/reaction',{token:R.token,name:name,ms:ms,board:kind,pass:PASS&&PASS.id,sig:PASS&&PASS.sig})
+  apiPost('/api/reaction',{token:R.token,name:name,ms:ms,board:kind,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
       if(!res.ok){ setStatus('rStatus',res.d.error||'没上成榜','err'); return; }
@@ -3290,11 +3283,11 @@ Promise.all([
   fetch('/api/stickers').then(gjson),
   fetch('data/trivia.json').then(gjson).catch(function(){ return []; })
 ]).then(function(res){
-  QS=res[0]; TYPES=res[1]; FEED=res[2].feed||[]; HIDDEN=res[2].hidden||[]; STICKERS=res[3]; TRIVIA=res[4]||[];
+  S.QS=res[0]; S.TYPES=res[1]; S.FEED=res[2].feed||[]; S.HIDDEN=res[2].hidden||[]; S.STICKERS=res[3]; S.TRIVIA=res[4]||[];
   if(res[2].hb){ HB.info=res[2].hb; }
-  STICKERS.forEach(function(s){ STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
-  if(POOLS) setPool(GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
-  TYPES.forEach(function(t){ scores[t.id]=0; });
+  S.STICKERS.forEach(function(s){ S.STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
+  if(S.POOLS) setPool(S.GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
+  S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
   loadOwned(); quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
   showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':'home'))))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
@@ -3311,23 +3304,23 @@ function passBoot(){
     .then(function(r){ return r.json(); })
     .then(function(d){
       var same=(p&&p.id)===d.pass;
-      PASS={id:d.pass,sig:d.sig,name:same&&p.name,uid:same&&p.uid,authed:!!(same&&p.authed)};
-      try{ localStorage.setItem('gq-pass',JSON.stringify(PASS)); }catch(e){}
+      S.PASS={id:d.pass,sig:d.sig,name:same&&p.name,uid:same&&p.uid,authed:!!(same&&p.authed)};
+      try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){}
       ptsSet(d.pts||0);
       if(d.bonus) toastPts(d.bonus,'每日签到');
-      if(d.owned){ owned={}; d.owned.forEach(function(id){ owned[id]=1; }); saveOwned(); renderDex(); }
+      if(d.owned){ S.owned={}; d.owned.forEach(function(id){ S.owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();
-      if(view==='home'){ renderMyCard(); renderPtsBoard(); }  // PASS 就绪后重画档案卡与「你」的名次
+      if(S.view==='home'){ renderMyCard(); renderPtsBoard(); }  // PASS 就绪后重画档案卡与「你」的名次
       hbLoop();  // 通行证就绪：立刻带上心跳拉一次红包情报和房间大厅
-      if(view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
+      if(S.view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
       autoRoomJoin();  // spy/draw/duel 邀请链接同款：boot 完自动进房
     })
-    .catch(function(){ if(!PASS) PASS={id:null,sig:null,name:null,uid:null,authed:false}; authChip(); });  // boot 挂了也要把顶栏按钮亮出来
+    .catch(function(){ if(!S.PASS) S.PASS={id:null,sig:null,name:null,uid:null,authed:false}; authChip(); });  // boot 挂了也要把顶栏按钮亮出来
 }
 function autoRoomJoin(){
   // spy/draw/duel 邀请链接：boot 完成后自动进房（一次性的 RINV 已被 gInit 清出地址栏）
   ['spy','draw','duel'].some(function(g){
-    if(RINV[g] && view===g){ roomAutoJoin(g, RINV[g]); delete RINV[g]; return true; }
+    if(RINV[g] && S.view===g){ roomAutoJoin(g, RINV[g]); delete RINV[g]; return true; }
     return false;
   });
 }
@@ -3345,7 +3338,7 @@ function roomAutoJoin(game, code){
           if(d.spectator) roomStatus('mjStatus','局已经开了或人满了，你现在是观战位'); }}
   };
   var cfg=map[game];
-  roomPost(cfg.url,{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  roomPost(cfg.url,{room:code,name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ roomStatus(game+'Status','自动进房失败：'+err,true); return; }
     cfg.ok(d);
   });
@@ -3354,8 +3347,8 @@ function gAutoJoin(code){
   gLoadSession();
   if(G.room===code){ renderGomoku(); return; }  // 本机会话就是这个房：直接回到对局
   if(G.room) gClearSession();                   // 在别的房里：退掉再进新房
-  var name=(PASS&&PASS.authed&&PASS.name)?PASS.name:('群友'+(10+Math.floor(Math.random()*90)));
-  gPost('/api/gomoku/join',{room:code,name:name,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  var name=(S.PASS&&S.PASS.authed&&S.PASS.name)?S.PASS.name:('群友'+(10+Math.floor(Math.random()*90)));
+  gPost('/api/gomoku/join',{room:code,name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err){ renderGomoku(); gStatus('自动进房失败：'+err,true); return; }
     G.name=name;
     G.room=d.room; G.token=d.spectator?d.spec:d.token; G.color=d.spectator?null:d.color;
@@ -3368,7 +3361,7 @@ function gReSpec(){
   // 观战身份是 20 秒 TTL 的内存标签：去别的页/切后台/服务重启都会弄丢它。
   // 轮询发现 token 查无此人就静默重进（spec:1 保证只落观战位，不误占座位）。
   var name=G.name||('群友'+(10+Math.floor(Math.random()*90)));
-  gPost('/api/gomoku/join',{room:G.room,name:name,spec:1,pass:PASS&&PASS.id,sig:PASS&&PASS.sig},function(err,d){
+  gPost('/api/gomoku/join',{room:G.room,name:name,spec:1,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
     if(err) return;  // 房间可能整个没了：留给下一轮 404 清理
     G.name=name;
     G.token=d.spectator?d.spec:d.token;
@@ -3377,31 +3370,31 @@ function gReSpec(){
   });
 }
 function ptsSet(v){
-  PTS=v;
+  S.PTS=v;
   var pill=$('ptsPill');
-  if(pill){ pill.hidden=false; $('ptsVal').textContent=PTS; }
+  if(pill){ pill.hidden=false; $('ptsVal').textContent=S.PTS; }
 }
 function authChip(){
   var el=$('authChip'); if(!el) return;
   el.hidden=false;
-  el.textContent=(PASS&&PASS.authed)?PASS.name:'游客 · 登录';
+  el.textContent=(S.PASS&&S.PASS.authed)?S.PASS.name:'游客 · 登录';
 }
 $('authChip').onclick=openPassModal;
-function passSave(){ try{ localStorage.setItem('gq-pass',JSON.stringify(PASS)); }catch(e){} }
+function passSave(){ try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){} }
 function openPassModal(){
   var m=$('typeModal');
-  if(PASS&&PASS.authed){
+  if(S.PASS&&S.PASS.authed){
     m.innerHTML='<div class="tm-card"><button class="tm-close" id="pmClose">×</button>'
       +'<div class="rc-label">通行证 / 已登录</div>'
-      +'<div class="tm-title"><span class="rc-dot"></span>'+esc(PASS.name||'')+'</div>'
-      +'<div class="tm-sub">ID：'+esc(PASS.uid||'')+' · 积分 '+PTS+' · 图鉴 '+Object.keys(owned).length+' / '+STICKERS.length+' 张</div>'
+      +'<div class="tm-title"><span class="rc-dot"></span>'+esc(S.PASS.name||'')+'</div>'
+      +'<div class="tm-sub">ID：'+esc(S.PASS.uid||'')+' · 积分 '+S.PTS+' · 图鉴 '+Object.keys(S.owned).length+' / '+S.STICKERS.length+' 张</div>'
       +'<div class="tm-foot">同一 ID 在别的浏览器登录，积分和图鉴都会跟过去。</div>'
       +'<div class="result-actions"><button class="btn" id="pmProfile">查看我的战绩</button><button class="btn" id="pmLogout">退出登录（积分留在这台浏览器）</button></div></div>';
     m.hidden=false;
     $('pmClose').onclick=closeTypeDetail;
     $('pmProfile').onclick=function(){ closeTypeDetail(); showView('profile'); };
     $('pmLogout').onclick=function(){
-      PASS.authed=false; PASS.name=null; PASS.uid=null; passSave(); authChip();
+      S.PASS.authed=false; S.PASS.name=null; S.PASS.uid=null; passSave(); authChip();
       closeTypeDetail();
     };
     return;
@@ -3435,13 +3428,13 @@ function openPassModal(){
     if(reg){
       body.name=name;
       body.link=true;
-      if(PASS){ body.pass=PASS.id; body.sig=PASS.sig; }
+      if(S.PASS){ body.pass=S.PASS.id; body.sig=S.PASS.sig; }
     }
     apiPost(reg?'/api/auth/register':'/api/auth/login',body)
       .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
       .then(function(res){
         if(!res.ok){ setStatus('pmStatus',res.d.error||'没成','err'); return; }
-        PASS={id:res.d.pass,sig:res.d.sig,name:res.d.name,uid:res.d.id,authed:true};
+        S.PASS={id:res.d.pass,sig:res.d.sig,name:res.d.name,uid:res.d.id,authed:true};
         passSave(); authChip(); closeTypeDetail(); passBoot();
         setStatus('pmStatus','','ok');
       })
