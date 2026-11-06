@@ -15,9 +15,12 @@
 import random
 import time
 
-from gq.games import PRESENCE, beat, find_player, is_gone, prune_members
+from gq.registry import register
+from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
+                      prune_members, shared_room_shell)
 from gq.playlog import log_play
 from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.store import LOCK, load_state, save_state
 
 BID_SECS = 15
 TURN_SECS = 30
@@ -429,3 +432,55 @@ def ddz_view(r, code, token, now=None):
         if r["phase"] == "over":
             st["myGain"] = (r.get("_gains") or {}).get(token, 0)
     return st
+
+
+# ---------- 路由（I-04 批次 A 自 app.py if-chain 迁入；create/join/start 走 gq.rooms 牌桌壳） ----------
+
+def ddz_bid(h, payload):
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "ddz", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        now = time.time()
+        err = ddz_on_bid(room, data, me, payload.get("score", 0), now)
+        if err:
+            h._json({"error": err}, 400)
+            return
+        room["activity"] = now
+        save_state(data)
+        h._json({"state": ddz_view(room, code, token, now)})
+    return
+
+
+def ddz_play(h, payload):
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    cards = payload.get("cards")
+    if not isinstance(cards, list):
+        h._json({"error": "cards 得是牌号数组"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "ddz", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        now = time.time()
+        err = ddz_on_play(room, data, me, cards, now)
+        if err:
+            h._json({"error": err}, 400)
+            return
+        room["activity"] = now
+        save_state(data)
+        h._json({"state": ddz_view(room, code, token, now)})
+    return
+
+
+_routes = shared_room_shell("ddz", "斗地主", 3, ddz_room, ddz_start)
+_routes["bid"] = ddz_bid
+_routes["play"] = ddz_play
+register("ddz", routes=_routes, view=ddz_view, tick=ddz_tick, room_game=True)

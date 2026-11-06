@@ -1,0 +1,61 @@
+# 系统面契约（gq 系统层 ↔ 游戏层）
+
+> I-04 批次 A 产物（2026-11-06）。目标一句话：**开发游戏不动系统文件，改系统不碰游戏文件**，多 agent 可并行。细案与验收记录：[ISSUES.md](ISSUES.md) I-04。
+
+## 分层
+
+```
+app.py            HTTP 路由骨架 + 系统端点（auth/board/gacha/大厅…）+ 老游戏路由（B 批迁出）
+gq/*.py           系统层（六个模块，游戏只准 import 这层）
+gq/games/*.py     游戏层（一个游戏一个文件，import 即自注册）
+```
+
+| 系统模块 | 职责（游戏视角的 API 面） |
+|---|---|
+| `gq/auth.py` | 通行证：`pass_id(payload)` 取 pid、`sign`、门禁 `gate_*` |
+| `gq/store.py` | 存储：`LOCK` / `load_state` / `save_state` / `normalize` / 静态数据缓存 |
+| `gq/points.py` | 经济与档案：`grant_daily` `grant_solo` `pass_record` `st_inc/st_max/st_min` `check_ach` `add_report` `pass_display` |
+| `gq/playlog.py` | 对局流水 `log_play`（plays.db） |
+| `gq/rooms.py` | 连接 + 房间：`PRESENCE` 心跳、`game_rooms`/`alloc_code`/`live_shared_room`/`clean_game_rooms`、断线宽限 `resume_player`/`settle_shared_room`、房主移交 `last_active_token`、**牌桌路由壳 `shared_room_shell`** |
+| `gq/registry.py` | 注册表：`register()` + `GAMES` + `ROOM_GAMES`（房号分配 / room/leave / 大厅的名单源） |
+
+## 游戏接入协议（注册表）
+
+新游戏 = `gq/games/` 下落一个 py 文件，模块底部一次 `register()`，**app.py 零编辑**（app.py 用 pkgutil 扫描 gq.games 包，import 即注册）。
+
+```python
+from gq.registry import register
+from gq.rooms import shared_room_shell
+
+def uno_play(h, payload): ...          # 玩法专属路由，fn(h, payload)，回包 h._json
+
+_routes = shared_room_shell("uno", "UNO", 4, uno_room, uno_start)  # create/join/start 白给
+_routes["play"] = uno_play
+register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True)
+```
+
+- `register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None)`
+- `routes`：`{action: fn(h, payload)}`，自动挂到 `POST /api/{name}/{action}`（app.py 末尾兜底查表分发）
+- `view` + `tick` 双全时，`GET /api/{name}/state` 自动获得通用处理器：进房鉴权 → 惰性 tick（轮询即心跳，不建后台线程）→ 断线结算 → 返回 `{"state": view(...)}`
+- 无房间 / 无回合的异步游戏（如农场）：只填 `routes`，`view/tick` 留空，state 自理
+- `room_game=True`：进 `ROOM_GAMES`，房号分配、`/api/room/leave`、大厅自动覆盖
+- `playing_ttl`：对局中房间回收 TTL 覆盖（默认 5 分钟，duel 特例已内建）
+- 纯单人游戏（mem/mn/hb 先例）：不用注册表也行，路由仍走 app.py 显式分支——注册表是**多人/新游戏**的接入面
+
+## 铁律（validate.py「架构卫生」强制）
+
+1. `gq/games/*` 只准 import：`gq.{auth,store,points,playlog,rooms,registry}` + `gq.games` 包内 + 标准库 + vendored `mahjong`。**禁止 import app.py**（循环依赖 + 越界）。
+2. 共享状态写操作必须 `with LOCK: data = load_state() → 改 → save_state(data)`（单锁读改写，别绕）。
+3. view 只带自己的私有数据（手牌 / 谜面 / 底牌按时点公开），防伪等级照 ROADMAP 分档。
+4. 新游戏前端：独立 JS 文件（`STATIC_DIRS` 登记）+ index.html 挂载一小节，别往单文件深处堆（I-04 拍板）。
+5. 改系统层 = 改契约：动 `gq/*` 六模块的签名 / 语义时，同步本文件 + 全量验收（`regress.py --check` 158 条零漂移 + `validate.py` + py_compile）。
+
+## 以后可换远程（facade 预留）
+
+系统/游戏边界已收在 `gq/` 六模块的方法签名上。哪天真要拆进程（跨机器 / 异构语言），把这六个模块对游戏的暴露面换成 HTTP client，游戏代码零改动——这是 I-04「进程内模块 API」拍板时预留的逃生口，现在不付微服务的成本。
+
+## 批次状态
+
+- **批次 A（本批，2026-11-06 完成）**：rooms/registry 收编 + ddz/mj 迁入 + 架构卫生检查。验收：regress 158 条零漂移 + validate 全绿 + ddz/mj 实流抽查。
+- **批次 B（随迭代）**：gomoku/duel/spy/draw 内联路由迁 `gq/games/` + register()；迁移时收敛 ROOM_GAMES 占位名单。
+- **批次 C（随迭代）**：cosmetics 外观槽位（I-02）、抽卡卡池配置化、成就/段位注册制、积分转移（拼大小前置）、ctx 回包对象替代裸 handler。
