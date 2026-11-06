@@ -41,7 +41,7 @@ for _mod in _pkgutil.iter_modules(_games_path):
 
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8787"))
-MAX_MESSAGE = 140
+MAX_MESSAGE = 1000
 MAX_COMMENT = 140
 MAX_BOARD = 200
 MAX_SCORES = 300
@@ -620,7 +620,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "写点文字或选张表情再发"}, 400)
                 return
             if len(text) > MAX_MESSAGE:
-                self._json({"error": "留言超过 140 字"}, 400)
+                self._json({"error": "留言超过 1000 字"}, 400)
                 return
             if sticker and sticker not in STICKER_IDS:
                 self._json({"error": "没这张图"}, 400)
@@ -703,7 +703,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "通行证无效，刷新页面重来"}, 403)
                 return
             if not text or len(text) > MAX_MESSAGE:
-                self._json({"error": "留言为空或超过 140 字"}, 400)
+                self._json({"error": "留言为空或超过 1000 字"}, 400)
                 return
             with LOCK:
                 data = load_state()
