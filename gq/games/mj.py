@@ -229,9 +229,15 @@ def mj_record_win(room, data, seat, res, rinshan=False, chankan=False,
 
 
 def mj_is_tenpai(room, token):
-    """听牌判定：门清部分向听 0（副露每组再减 2；四对/国士也算）。"""
+    """听牌判定：门清部分向听 0（副露每组再减 2；四对/国士也算）。
+    中间态守卫（I-22）：Shanten 只吃完整手形——闭手 + 副露×3 必须 =13/14 张，
+    鸣牌结算/打牌进行中的过渡张数（如 12 张）直接判非听牌，喂库会 raise。"""
     melds = room["melds"].get(token) or []
-    sh = Shanten().calculate_shanten(mj_closed_34(room, token),
+    closed = mj_closed_34(room, token)
+    n = sum(closed)
+    if n not in (13 - 3 * len(melds), 14 - 3 * len(melds)):
+        return False
+    sh = Shanten().calculate_shanten(closed,
                                      use_chiitoitsu=not melds, use_kokushi=not melds)
     return sh - 2 * len(melds) <= 0
 
@@ -770,6 +776,8 @@ def mj_auto(room, data, now):
             return False
         room["pending"] = None
         room["phase"] = "wait"
+        # I-14③：全过与下家摸牌并在同一次 tick 连做，砍掉「再等一次轮询」的 ~700ms
+        mj_advance(room, data, now)
         return True
     return False
 
