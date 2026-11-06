@@ -32,6 +32,7 @@ def pass_record(data, pid):
                                   "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0,
                                   "name": "", "ach": [], "st": {}, "cosmetics": {}})
     rec.setdefault("cosmetics", {})     # 老记录自愈：没有装扮位的补空槽表
+    rec.setdefault("owned", [])         # 老记录自愈：缺图鉴表的补空表（boot 直接 rec["owned"]，缺了就 500）
     if rec.get("day") != today():
         rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0})
     return rec

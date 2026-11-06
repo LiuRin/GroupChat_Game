@@ -74,6 +74,12 @@ function showView(v){
   }
   else if(v==='gomoku') renderGomoku();
   else if(v==='spy') renderSpy();
+  else if(v==='quiz'){
+    // I-20 补丁：进小测视图时重估一次——boot 时刻 quizHome 跑在 passBoot 之前
+    //（PASS 未就绪），恢复结果卡的分支永远进不去。中途重测不重置（S.idx>0 = 进行中）
+    if(!S.idx) quizHome();
+  }
+  else if(v==='spy') renderSpy();
   else if(v==='draw') renderDraw();
   else if(v==='duel') renderDuel();
   else if(v==='seq'){ seqStop(); renderSeq(); }
