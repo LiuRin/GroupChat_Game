@@ -31,8 +31,8 @@
 | 0 | app.py 白名单加 `js`（L61 一行）；内联 JS（主块 L1233-4718 + UI 增强块 L4721-4738）逐字迁入 js/boot.js；index.html 4,741→1,234 行 | ✅ 完成 | /js/boot.js 200+正确 MIME、/state.json 与 /app.py 404、/ 与 /index.html 均 200、无 cookie 均 401、15 卡点击零异常、regress 164/164 |
 | 1 | js/core.js：`$`/`esc`/`pad`/`toast`/`toastPts` 迁出 + 新增 `tpl`（插值默认转义）/`raw`（显式逃生口） | ✅ 完成 | 首屏零异常、15 卡零异常 |
 | 2 | js/http.js：KINV 存取与自愈（`setKinv`/`getKinv`/`healGateCode`）、gjson、apiPost；boot.js 14 处 POST 全部走 apiPost，0 处裸 POST fetch 残留 | ✅ 完成 | 真实 UI 驱动：留言「已送达」+ 服务端落库、点赞 POST 发出、/api/pass/boot、/api/pass/profile、/api/message、/api/message/like 全部经 apiPost；15 卡零异常；regress 164/164；validate 全绿 |
-| 3 | store.js：35 个顶层全局收编 | ⬜ 未开始 | |
-| 4 | poll.js：10 处 setInterval 收编 + visibilitychange 自动暂停 | ⬜ 未开始 | |
+| 3 | store.js：28 个跨模块共享状态收编 `S` 对象（acorn AST 级限定替换 415 处；chimpBoard 参数遮蔽改名；游戏私有状态对象不动） | ✅ 完成 | node --check；15 MODULES 零异常；15 卡零错误；留言/点赞实测；**codemod 二次反跑零残留**；regress 164/164 |
+| 4 | ~~poll.js 工厂~~ → **收缩为 visibilitychange 回前台立即拉取**（查证：六处房间轮询早已各自带 `document.hidden` 守卫，切后台零流量，工厂无收益反增冲突面） | ✅ 完成 | 真实 UI 建房后 dispatch visibilitychange → /api/gomoku/state 立即发出；15 卡零异常；regress 164/164 |
 | 5 | 按游戏逐个抽文件（mines→hb→chimp/num/seq→gomoku→spy→duel→draw→ddz→mj） | ⬜ | 每个游戏完整一局 |
 | 6 | features：feed/quiz/board/gacha/profile | ⬜ | |
 | 7 | index.html 只剩 shell；评估 CSS 是否拆 | ⬜ | |
@@ -45,6 +45,8 @@
 4. **vendored mahjong/ 也要拷进隔离实例**（mj.py import），漏了起不来。
 5. app.py 是 CRLF：改它只能用单行替换式编辑，别整文件重写。
 6. `bodyChildren` 差异勿慌：toast 的 #toastWrap 是动态节点，时机不同数量不同。
+7. **module 作用域后 console 摸不到 G/S**：CDP 探针无法直接设模块内状态，验证要走真实 UI（如建房先填 `#gName`，`gCreate` 空名会静默 return）。
+8. **codemod 类工具的 Property 分支必须「跳过键就不 walk 键」**——首版只计数没 return，把 6 处对象字面量的 `view:` 键误改（node --check 立刻抓到，git 恢复重跑，零损失）。
 
 ## 冒烟清单（每步必跑）
 

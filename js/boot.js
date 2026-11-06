@@ -73,6 +73,20 @@ function showView(v){
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
 }
+
+/* 步 4（收缩版）：切回前台立刻拉一次当前房态，消除回屏后最长一个轮询周期（0.5–2s）的状态盲区。
+ * 原方案的 poll.js 工厂不做——查证：六处房间轮询均已自带 `S.view!=='x'||document.hidden` 守卫
+ * （切后台零网络流量），统一工厂只会新增一个六游戏共用的编辑冲突面，与多 agent 并行目标相反。
+ * 心跳 hbLoop 不暂停（在线人数语义）；MN 计时器/hbTick 是本地逻辑，与网络无关。 */
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden) return;
+  if(S.view==='gomoku'&&G.room) gFetchState(true);
+  else if(S.view==='spy'&&SPY.room) spyFetch(true);
+  else if(S.view==='draw'&&DRW.room) drwFetch();
+  else if(S.view==='duel'&&DUL.room) dulFetch(true);
+  else if(S.view==='ddz'&&DDZ.room) ddzFetch();
+  else if(S.view==='mj'&&MJ.room) mjFetch();
+});
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest) return;
   if(e.target.id==='typeModal'){ closeTypeDetail(); return; }
