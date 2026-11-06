@@ -14,7 +14,15 @@ from gq.store import STICKER_IDS, today
 # 外观槽位（I-02/I-04 批次 C）：按 slot 建模，**别写死成单个 avatar 字段**——
 # 头像框 / 名片背景 / 聊天气泡 / 称号样式以后各占一个槽，模型不用动。
 # 素材来源现只开了贴纸（I-02 决策分叉①），上传图片是后续批次。
-APPEARANCE_SLOTS = ("avatar",)
+# I-12 加两个佩戴槽：nameplate=铭牌（稀有役成就），badge=普通成就。
+APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
+
+# 铭牌清单：与 gq/games/mj.py 的 MJ_PLAQUE_YAKU.values()、前端 boot.js 的 NP_ACH 三处必须一致。
+# 系统层不能 import 游戏层（validate.py 的架构卫生只管单向，反向依赖同样不许），所以在这里显式列；
+# 一致性由 .tmp 单测与 docs 兜住（改动任一处都要同步另两处）。
+NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_chuuren", "mj_chinroto",
+                           "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
+                           "mj_tenhou", "mj_chiihou"))
 
 
 def avatar_of(data, pid):
@@ -39,13 +47,24 @@ def pass_record(data, pid):
 
 
 def set_appearance(rec, slot, value):
-    """设置外观槽位；返回 None=成功 或错误文案。value=None 清空该槽。
-    avatar 只准从已拥有的贴纸里选（I-02 决策分叉①；上传图另批）。"""
+    """设置装扮 / 佩戴槽；返回 None=成功 或错误文案。value=None 清空该槽。
+    avatar = 已拥有的贴纸（I-02 决策分叉①；上传图另批）；
+    nameplate = 已解锁的铭牌（稀有役成就）；
+    badge = 已解锁的普通成就——铭牌不占这格，两槽不能戴同一张（I-12 拍板：双槽）。"""
     if slot not in APPEARANCE_SLOTS:
         return "没有这个装扮位"
     if value is not None:
-        if not isinstance(value, str) or value not in rec.get("owned", []):
-            return "得先拥有这张贴纸才能戴上"
+        if not isinstance(value, str):
+            return "这个槽只认 id 或 null"
+        if slot == "avatar":
+            if value not in rec.get("owned", []):
+                return "得先拥有这张贴纸才能戴上"
+        else:
+            if (value in NAMEPLATE_IDS) != (slot == "nameplate"):
+                return ("铭牌是稀有役成就，戴在铭牌位上" if slot == "nameplate"
+                        else "这一格戴普通成就，铭牌走铭牌位")
+            if value not in rec.get("ach", []):
+                return "得先解锁这条成就才能戴上"
     rec.setdefault("cosmetics", {})[slot] = value
     return None
 

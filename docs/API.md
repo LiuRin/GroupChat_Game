@@ -43,7 +43,7 @@
 | POST | `/api/message/del` | 删自己的留言（连同其回复） |
 | POST | `/api/comment/edit` | 改自己的评论（同上） |
 | POST | `/api/comment/del` | 删自己的评论 |
-| POST | `/api/pass/appearance` | 换装（外观槽位制）：`slot`（现仅 avatar）+ `value`（已拥有的贴纸 id 或 null 摘下） |
+| POST | `/api/pass/appearance` | 装扮 / 佩戴（槽位制，`gq/points.py::APPEARANCE_SLOTS`）：`slot` = `avatar`（已拥有的贴纸 id 或 null）｜`nameplate`（**已解锁的铭牌 · 稀有役成就**）｜`badge`（**已解锁的普通成就**，铭牌不能进这格）；`value` = 对应 id 或 `null` 摘下。跨槽/未解锁一律 400 带人话文案，合法性只在服务端判 |
 | POST | `/api/pass/pub` | 他人公开档案：积分/图鉴/称号/段位/成就，只出展示字段 |
 | POST | `/api/hide` | 隐藏首页模块（站长行为，无鉴权，靠口令 gate 挡） |
 

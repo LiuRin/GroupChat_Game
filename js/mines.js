@@ -1,9 +1,9 @@
 /* mines.js — 扫雷前端（前端拆分步 5 第三个游戏）
  * 从 boot.js 逐字迁出（2026-11-06）：会话/恢复/三难度/棋盘渲染/点击/长插旗/榜单。
- * 依赖：core.js（$/esc）、store.js（S）、room.js（roomStatus/loadLeaderboard）、solo.js（soloPost） */
+ * 依赖：core.js（$/esc）、store.js（S）、room.js（roomStatus/loadLeaderboard/ptsSet）、solo.js（soloPost） */
 import { $, esc } from './core.js';
 import { S } from './store.js';
-import { roomStatus, loadLeaderboard } from './room.js';
+import { roomStatus, loadLeaderboard, ptsSet } from './room.js';
 import { soloPost } from './solo.js';
 
 /* ---- mines ---- */
@@ -210,6 +210,7 @@ function mnTap(el,flagToggle){
     mnSave();
     if(d.over&&d.win){
       MN.done=true; mnClear(); clearInterval(MN.timer);
+      mnWave(x,y);   /* I-17：棋盘本身要有反馈——赢了不能只靠下面那行小字 */
       minesMsg('通关！'+d.secs+'s · +'+d.gain+' 分'+((d.best==null||d.secs<d.best)?'（新纪录）':''));
       var s2=$('minesStage');
       var box2=document.createElement('div');
@@ -218,12 +219,25 @@ function mnTap(el,flagToggle){
         +'<div class="hint">+'+d.gain+' 分（今天头 150 分全额，往后越玩越少）</div>'
         +'<div style="margin-top:14px"><button class="btn primary" id="mnAgain">再来一局</button></div>';
       s2.appendChild(box2);
-      box2.scrollIntoView({behavior:'smooth',block:'nearest'});  /* I-01c：通关提示滚进视野，别停在棋盘下面 */
+      box2.scrollIntoView({behavior:'smooth',block:'center'});  /* I-01c 通关要看得见；I-17 配光波改 center，让棋盘和结算同屏 */
       $('mnAgain').onclick=function(){ minesNew(MN.diff); };
       if(d.pts!=null) ptsSet(d.pts);
       minesLb();
     }
   });
+}
+/* I-17 通关光波：以最后一击为原点，按曼哈顿距离给每格排延迟，一波从落点向外扫亮。
+   只写 --wd + 挂一个类，动画本体在 index.html（reduced-motion 下整段不定义 = 不播）。
+   高级 30×16 对角 44 格，步长压到 14ms 免得波要跑一秒多才收尾。 */
+function mnWave(ox,oy){
+  var g=$('mnGrid'); if(!g) return;
+  var step=(MN.cols*MN.rows>200)?14:26;
+  for(var y=0;y<MN.rows;y++) for(var x=0;x<MN.cols;x++){
+    var el=g.children[y*MN.cols+x];
+    if(!el) continue;
+    el.style.setProperty('--wd',((Math.abs(x-ox)+Math.abs(y-oy))*step)+'ms');
+    el.classList.add('waved');
+  }
 }
 function mnCell(x,y,cls,text){
   var el=$('mnGrid').children[y*MN.cols+x];

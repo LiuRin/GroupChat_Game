@@ -125,6 +125,14 @@ function loadLeaderboard(board,elId,fmt,extra){
   }).catch(function(){ el.innerHTML='<div class="hint">榜单加载失败</div>'; });
 }
 
+/* 顶栏积分药丸：全站唯一的写 S.PTS + 刷顶栏入口（原先只在 boot.js 里，
+   扫雷拆出去后调不到 → 通关分支 ReferenceError 被 roomPost 的 catch 吞成「连不上了」） */
+function ptsSet(v){
+  S.PTS=v;
+  var pill=$('ptsPill');
+  if(pill){ pill.hidden=false; $('ptsVal').textContent=S.PTS; }
+}
+
 export { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
-         avImg, roomPlayersHtml, roomPollSafe, loadLeaderboard };
+         avImg, roomPlayersHtml, roomPollSafe, loadLeaderboard, ptsSet };
