@@ -24,7 +24,7 @@ from gq.registry import register
 from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
                       prune_members, shared_room_shell, settle_bets)
 from gq.playlog import log_play
-from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state
 
 from mahjong.hand_calculating.hand import HandCalculator
@@ -838,6 +838,8 @@ def mj_view(r, code, token, now=None, data=None):
     for i, p in enumerate(r["players"]):
         seats.append({
             "name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members, "left": bool(p.get("left")),
+            # I-31②③：pid 给「点名字看档案」，np 给「铭牌玩家名字金色」；匿名（无 pid）前端降级为纯文本
+            "pid": p.get("pass") or None, "np": nameplate_of(data, p.get("pass")),
             "pts": (r.get("points") or [START_PTS] * 4)[i],
             "wind": WIND_ZH[seat_wind(r, i)] if playing else "",
             "isDealer": playing and i == r.get("dealer"),

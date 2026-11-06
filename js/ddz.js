@@ -4,7 +4,7 @@
 import { $, esc } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
-         avImg, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
+         avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
 var DDZ={room:null,token:null,view:null,poll:null,key:'',sel:[]};
 var DDZ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
@@ -53,9 +53,57 @@ function ddzSeatChips(st){
     if(p.isLandlord) bits.push('👑地主');
     if(st.phase==='bidding'&&p.bid!=null) bits.push(p.bid>0?('叫'+p.bid):'不叫');
     if(st.phase==='playing'||st.phase==='over') bits.push(p.ncards+' 张');
-    return '<span class="rchip'+(p.left?' dead':(p.here?'':' off'))+'">'
-      +(p.here?'':'<i></i>')+avImg(p.av,p.name)+esc(p.name)+(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
+    return '<span class="rchip'+(p.left?' dead':(p.here?'':' off'))+'"'+seatPubAttr(p)+'">'
+      +(p.here?'':'<i></i>')+avImg(p.av,p.name)+seatNameHtml(p)+(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
   }).join('');
+}
+/* ─── 牌桌 v2 展示件（2026-11-06 夜，与 mj.js 同一套视觉语言） ───
+   仪表 / 对手牌背卡 / 行动条侧信息 / 台面下方战报；纯展示，零接口改动。 */
+function ddzDashCell(k,v,cls){
+  return '<div class="dash-cell"><div class="dash-k">'+k+'</div>'
+    +'<div class="dash-v'+(cls?' '+cls:'')+'">'+v+'</div></div>';
+}
+function ddzCbacks(n){
+  var k=Math.max(1,Math.min(8,Math.ceil((n||0)/2))), s='<div class="cbacks ddzbacks">';
+  for(var i=0;i<k;i++) s+='<i></i>';
+  return s+'</div>';
+}
+function ddzHeadHtml(st){
+  var bottom=(st.bottom||[]).map(function(c){ return ddzCardHtml(c,true); }).join('');
+  return '<div class="tbl-head"><span class="tbl-round">第 '+esc(String(st.gameNo||1))+' 局</span>'
+    +'<div class="tbl-dash">'
+    +ddzDashCell('地主',st.landlordName?esc(st.landlordName):'<em>叫分中</em>')
+    +ddzDashCell('底牌',bottom||'—','tiles')
+    +ddzDashCell('倍数','<em>×'+esc(String(st.mult||1))+'</em>')
+    +ddzDashCell('炸弹','<em>'+esc(String(st.bombCount||0))+'</em> 炸')
+    +'</div></div>';
+}
+function ddzOppsHtml(st){
+  var meName=(st.you&&st.you.name)||'';
+  return '<div class="tbl-opps">'+st.players.map(function(p){
+    var isMe=!!(meName&&p.name===meName), tags=[];
+    if(p.isLandlord) tags.push('👑 地主');
+    if(st.phase==='bidding'&&p.bid!=null) tags.push(p.bid>0?('叫 '+p.bid):'不叫');
+    if(!tags.length) tags.push(isMe?'你':'农民');
+    return '<div class="opp'+(isMe?' me':'')+'">'
+      +'<div class="opp-head">'+avImg(p.av,p.name)+'<span class="opp-name">'+seatNameHtml(p)+'</span>'
+      +'<span class="opp-tag'+(p.left?' off':'')+'">'+(p.left?'离线':(p.here?'在线':'暂离'))+'</span></div>'
+      +'<div class="opp-sub">'+esc(tags.join(' · '))+' · '+(p.ncards||0)+' 张</div>'
+      +ddzCbacks(p.ncards)+'</div>';
+  }).join('')+'</div>';
+}
+function ddzActBar(inner,secs,note){
+  return '<div class="tbl-actions"><div class="act-btns">'+inner+'</div>'
+    +'<div class="act-side"><span class="act-timer">'+(secs!=null?secs+'s':'—')+'</span>'
+    +'<span class="act-note">'+esc(note)+'</span></div></div>';
+}
+function tableLogHtml(log,title){
+  var L=(log||[]).slice(-6).reverse();
+  if(!L.length) return '';
+  return '<div class="tbl-log"><div class="tbl-log-h">'+esc(title||'本局战报')+'</div>'
+    +'<div class="tbl-log-grid">'+L.map(function(l){
+      return '<div class="log-item"><span class="log-dot"></span><span>'+esc(l)+'</span></div>';
+    }).join('')+'</div></div>';
 }
 function ddzTimerSec(st,ms){
   if(!ms) return null;
@@ -102,8 +150,9 @@ function ddzRender(){
     :'';
   var html=roomTopHtml('ddz',st)
     +(st.bet?'<div class="hint" style="display:block;margin:4px 0 0">本局底注 <b>'+st.bet+'</b> 分 · 地主 1:1:2</div>':'')
-    +(inGame?'<div class="tbl"><div class="tbl-turn">'+turnTxt+'</div>':'')
-    +'<div class="'+(inGame?'tbl-seats':'ddz-seatline')+'">'+ddzSeatChips(st)+'</div>';
+    +(inGame?'<div class="tbl">'+ddzHeadHtml(st)+'<div class="tbl-turn">'+turnTxt+'</div>'
+      +ddzOppsHtml(st)+'<div class="ddz-self">':'')
+    +(inGame?'':'<div class="ddz-seatline">'+ddzSeatChips(st)+'</div>');
   if(st.status!=='playing'){
     if(st.host&&st.status==='lobby'){
       html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0;align-items:center;gap:10px;flex-wrap:wrap">'
@@ -133,11 +182,6 @@ function ddzRender(){
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
     host.innerHTML=html; ddzBindShell(); ddzFit(); return;
   }
-  if(st.landlordName){
-    html+='<div class="tbl-meta" style="margin:2px 0 10px"><span>地主 <b>'+esc(st.landlordName)+'</b></span>'
-      +'<span>底牌</span>'+(st.bottom||[]).map(function(c){ return ddzCardHtml(c,true); }).join('')
-      +'<span>×'+st.mult+' 倍'+(st.bombCount?(' · '+st.bombCount+' 炸'):'')+'</span></div>';
-  }
   if(bidding){
     html+='<div class="ddz-last">'+(st.bids&&st.bids.length?st.bids.map(function(b){
       return '<span class="rchip">'+esc(b.name)+' · '+(b.score>0?('叫'+b.score):'不叫')+'</span>'; }).join('')
@@ -148,12 +192,13 @@ function ddzRender(){
       +'<div class="tbl-swipe">先看牌再叫分 · 手牌可左右滑动</div>';
     if(myTurn){
       var best=0; (st.bids||[]).forEach(function(b){ if(b.score>best) best=b.score; });
-      html+='<div class="tbl-actions">'
-        +'<button class="btn" data-ddbid="0">不叫</button>'
+      // 主次：3 分主按钮、1/2 分普通、不叫退成 ghost（P2）
+      var bidBtns='<button class="btn ghost small" data-ddbid="0">不叫</button>'
         +[1,2,3].map(function(n){ return '<button class="btn'+(n===3?' primary':'')+'" data-ddbid="'+n+'"'
-          +((best>0&&n<=best)?' disabled':'')+'>'+n+' 分</button>'; }).join('')+'</div>';
+          +((best>0&&n<=best)?' disabled':'')+'>'+n+' 分</button>'; }).join('');
+      html+=ddzActBar(bidBtns,secs,'叫分阶段 · 看牌再叫');
     } else {
-      html+='<div class="tbl-hint">等其他人叫分（15 秒不叫自动过）。</div>';
+      html+=ddzActBar('<span class="hint">等其他人叫分（15 秒不叫自动过）。</span>',secs,'叫分阶段 · 看牌再叫');
     }
   } else {
     var last=st.last;
@@ -165,16 +210,17 @@ function ddzRender(){
       return ddzCardHtml(c,false,DDZ.sel.indexOf(c)>=0); }).join('')+'</div>'
       +'<div class="tbl-swipe">手牌可左右滑动 · 点牌选中，再按出牌</div>';
     if(myTurn){
-      html+='<div class="tbl-actions">'
-        +'<button class="btn primary" data-ddact="play"'+(DDZ.sel.length?'':' disabled')+'>出牌（'+DDZ.sel.length+' 张）</button>'
+      html+=ddzActBar(
+        '<button class="btn primary" data-ddact="play"'+(DDZ.sel.length?'':' disabled')+'>出牌（'+DDZ.sel.length+' 张）</button>'
         +(last?'<button class="btn" data-ddact="pass">不出</button>':'')
-        +(DDZ.sel.length?'<button class="btn ghost small" data-ddact="clearsel">重选</button>':'')
-        +'</div>';
+        +(DDZ.sel.length?'<button class="btn ghost small" data-ddact="clearsel">重选</button>':''),
+        secs,'出牌阶段 · 点牌选中');
     } else {
-      html+='<div class="tbl-hint">等 <b>'+esc(st.turnName||'')+'</b> 出牌。掉线超时有规则代打，不用干等。</div>';
+      html+=ddzActBar('<span class="hint">等 <b>'+esc(st.turnName||'')+'</b> 出牌。掉线超时有规则代打，不用干等。</span>',
+        secs,'出牌阶段 · 等对手');
     }
   }
-  html+=(inGame?'</div>':'')
+  html+=(inGame?'</div></div>':'')+tableLogHtml(st.log,'本局战报')
     +'<div class="g-actions" style="justify-content:flex-start;align-items:center;gap:12px">'
     +'<button class="btn ghost small" data-ddact="exit">暂离牌桌</button>'
     +'<span class="hint" style="font-size:12px">座位和手牌留着，回来接着打</span></div>';
@@ -244,7 +290,8 @@ document.addEventListener('click',function(e){
    ② 鼠标这一次 click 必须吞掉，否则锚点被二次切换；③ 拖拽期间挂起重绘，防 1s 轮询整块重建掐断手势。 */
 function ddzSelBtn(){
   var btn=document.querySelector('[data-ddact="play"]');
-  if(btn) btn.textContent='出牌（'+DDZ.sel.length+' 张）';
+  /* 文字与禁用态必须同批更新：只改文字会出现「出牌（1 张）」却仍禁用的死按钮 */
+  if(btn){ btn.textContent='出牌（'+DDZ.sel.length+' 张）'; btn.disabled=!DDZ.sel.length; }
 }
 var DDZ_DRAG={on:false,mode:false,last:null,box:null,sw:false};
 function ddzCardAt(x,y){
@@ -347,4 +394,7 @@ function renderDdz(){
 /* ---------- mj 璃魂麻将（役种/点数在服务端走库，前端只管贴牌面和发行动） ---------- */
 /* ---------- profile / leaderboards / reports ---------- */
 
-export { DDZ, ddzStopPoll, ddzFetch, renderDdz };
+/* ddzSave 也得出：boot.js 的大厅/邀请链接自动进房（roomAutoJoin）要落盘房号+token。
+   拆分时只带了 renderDdz，ddzSave 留在本模块私有 → 引用它是 ReferenceError，
+   再被 roomPost 的 .catch 吞成「连不上了」（I-32）。 */
+export { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave };

@@ -227,6 +227,13 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .stk-pick img{width:100%;border-radius:6px;cursor:pointer;background:rgba(255,255,255,.04)}
 .msg-by.pub{cursor:pointer;border-bottom:1px dotted var(--hint)}
 .feed-text.pub{cursor:pointer;border-bottom:1px dotted var(--hint)}
+/* I-31②③ 座位：整颗 chip 可点开档案（data-pub 挂在 chip 上，头像/名字/张数都算命中），
+   I-31③ 铭牌佩戴者名字金色。匿名通行证没有 data-pub，自然既无手型也不响应。 */
+.rchip[data-pub]{cursor:pointer}
+.rchip[data-pub]:hover{border-color:var(--line2);background:var(--surface)}
+.seat-nm.pub{cursor:pointer}  /* 大厅行里 data-pub 只挂名字（整行是进房按钮），手型也得只给名字 */
+@media(max-width:760px){.rchip[data-pub]{padding:9px 12px}}  /* 手机端把可点 chip 抬到 ~40px 命中高 */
+.seat-nm.np{color:var(--amber)}
 .mtag{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:4px;
   color:var(--tag,var(--amber));border:1px solid currentColor;background:transparent;cursor:pointer;opacity:.9}
 .mtag:hover{background:rgba(255,255,255,.07);opacity:1}
@@ -249,6 +256,10 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .tm-close:hover{color:var(--amber)}
 .tm-title{display:flex;align-items:center;gap:11px;font-size:24px;font-weight:500;margin:4px 0 2px}
 .tm-sub{font-size:12.5px;color:var(--muted);margin-bottom:18px}
+/* I-31③ 群友档案弹窗的铭牌行：沿用档案页 .ach-tile.np 的金框口径，不加动效（弹窗里安静点） */
+.tm-plaque{display:inline-block;font-size:12.5px;color:var(--amber);margin:2px 0 8px;padding:3px 10px;
+  border:1px solid rgba(242,181,68,.45);border-radius:12px;
+  background:linear-gradient(160deg,rgba(242,181,68,.10),rgba(242,181,68,.02))}
 .tm-foot{font-size:11px;color:var(--hint);margin-top:16px}
 
 .gacha-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px}
@@ -965,6 +976,100 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 @media(prefers-reduced-motion:reduce){
   .tbl{background:var(--felt)}
   .pcards>.pcard,.mtile.hand{transition:none}
+}
+/* ═══ 牌桌 v2（2026-11-06 夜）：把留白变成信息，牌仍是唯一焦点 ═══
+   审美取舍：不做会挤压主区的右侧双栏——下午刚把斗地主牌放大到 72×102，
+   再切走 240px 等于把牌缩回去。改为「顶部四格仪表 + 对手卡 + 行动条侧信息
+   + 台面下方战报卡」四层填白，主区宽度一像素不减（P2/P5/P7/P13）。
+   mjFit() 把 --mj* 变量写到 .tbl 上，手牌/河牌/宝牌一起同比缩放（P9）。 */
+.mtile.hand{width:var(--mjw,44px);height:var(--mjh,60px)}
+.mtile.river{width:var(--mjrw,24px);height:var(--mjrh,33px)}
+.mtile.sm{width:var(--mjsmw,26px);height:var(--mjsmh,36px)}
+.mhand{min-height:calc(var(--mjh,60px) + 26px)}
+/* 顶部：局况 + 四格仪表，一行把台面右半的空填掉 */
+.tbl-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+.tbl-head .tbl-round{font-size:15px;font-weight:600;color:var(--ink);letter-spacing:.03em;white-space:nowrap}
+.tbl-dash{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:1 1 520px;max-width:none}
+.dash-cell{background:rgba(0,0,0,.2);border:1px solid var(--felt-line);border-radius:9px;
+  padding:7px 10px;min-width:0}
+.dash-k{font-size:10.5px;color:var(--hint);letter-spacing:.08em;white-space:nowrap}
+.dash-v{font-size:15px;font-weight:600;color:var(--ink);margin-top:2px;line-height:1.35;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-v em{color:var(--amber);font-style:normal}
+.dash-v .mtile{margin:0 1px;vertical-align:middle}
+.dash-v .pcard.sm{width:22px;height:31px;margin:0 1px;vertical-align:middle}
+.dash-v .pcard.sm b{font-size:10px}
+.dash-v .pcard.sm i{font-size:8px;margin:0}
+/* 多张牌的格子（宝牌 / 底牌）横排，别在窄格里上下叠 */
+.dash-v.tiles{display:flex;align-items:center;gap:2px;min-height:34px}
+.dash-v.tiles .mtile,.dash-v.tiles .pcard{flex:none}
+/* 斗地主牌背用冷蓝，和麻将的墨绿区分 */
+.cbacks.ddzbacks i{background:linear-gradient(140deg,#2B3B52,#16202E)}
+/* 对手区：三张等宽卡，牌背 + 状态 + 牌河。空河给占位格而不是虚线大框 */
+.tbl-opps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 6px}
+.opp{background:rgba(255,255,255,.025);border:1px solid var(--felt-line);border-radius:10px;
+  padding:9px 11px;min-width:0;overflow:hidden}
+.opp.me{border-color:rgba(242,181,68,.35);background:rgba(242,181,68,.045)}
+.opp-head{display:flex;align-items:center;gap:6px;min-width:0}
+.opp-head .pav{width:20px;height:20px;font-size:11px}
+.opp-name{font-size:12.5px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opp-tag{margin-left:auto;flex:none;font-size:10px;padding:2px 7px;border-radius:10px;
+  color:var(--amber);background:rgba(242,181,68,.1);border:1px solid rgba(242,181,68,.28)}
+.opp-tag.off{color:var(--hint);background:transparent;border-color:var(--felt-line)}
+.opp-sub{font-size:11px;color:var(--hint);margin-top:3px}
+.cbacks{display:flex;align-items:center;height:18px;margin:7px 0 5px}
+.cbacks i{display:block;width:9px;height:16px;margin-right:-3px;border-radius:2px;
+  border:1px solid rgba(255,255,255,.32);box-shadow:1px 0 2px rgba(0,0,0,.35);
+  background:linear-gradient(140deg,#2E4A46,#162724)}
+.cbacks i:last-child{margin-right:0}
+.opp-river{display:flex;flex-wrap:nowrap;gap:2px;overflow:hidden;min-height:calc(var(--mjrh,33px) + 2px);margin-top:4px}
+.river-slot{flex:none;width:var(--mjrw,24px);height:var(--mjrh,33px);border-radius:3px;
+  border:1px dashed rgba(255,255,255,.11);background:rgba(255,255,255,.012)}
+.opp-river .mtile.river{flex:none}
+/* 自己这一侧：内凹托盘，白牌落在台面上 */
+.mj-self,.ddz-self{margin-top:12px;padding:12px 12px 4px;border:1px solid var(--felt-line);
+  border-radius:11px;background:linear-gradient(180deg,rgba(0,0,0,.14),rgba(0,0,0,.04))}
+.mj-self{border-top:1px solid var(--felt-line);padding-top:10px}
+.mj-self>.opp-river{flex-wrap:wrap;overflow:visible;justify-content:center;margin:6px 0 8px}
+.mj-self>.mriver,.ddz-self>.ddz-last{justify-content:center}
+/* 行动条：左按钮组 / 右状态胶囊，孤按钮时右半不再空 */
+.tbl-actions{justify-content:space-between}
+.act-btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+.act-side{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none;text-align:right}
+.act-note{font-size:11.5px;color:var(--hint);max-width:230px;line-height:1.5}
+.act-timer{font-family:var(--mono);font-size:12px;color:var(--amber);white-space:nowrap;
+  padding:5px 10px;border-radius:14px;border:1px solid rgba(242,181,68,.32);
+  background:rgba(242,181,68,.08)}
+.tbl-actions .hint{flex:1 1 100%;order:9;font-size:12.5px;color:var(--muted);margin:0}
+/* 台面下方：本局战报卡，宽屏三列把页面下半的留白接住 */
+.tbl-log{margin:12px 0 14px}
+.tbl-log-h{font-size:11px;color:var(--hint);letter-spacing:.12em;margin:0 0 8px;
+  display:flex;align-items:center;gap:8px}
+.tbl-log-h::after{content:"";flex:1;height:1px;background:var(--line)}
+.tbl-log-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.log-item{display:flex;gap:8px;align-items:baseline;min-width:0;background:var(--surface);
+  border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12px;
+  color:var(--muted);line-height:1.5}
+.log-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--felt-line);margin-top:6px}
+.log-item:first-child .log-dot{background:var(--amber);box-shadow:0 0 6px rgba(242,181,68,.5)}
+.log-item span:last-child{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+@media(max-width:1100px){ .tbl-log-grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media(max-width:760px){
+  .tbl-head{gap:8px}
+  .tbl-dash{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;flex:1 1 100%;max-width:none}
+  .dash-v{font-size:13px}
+  .tbl-opps{gap:6px;margin:8px 0 4px}
+  .opp{padding:6px 6px;border-radius:8px}
+  .opp-name{font-size:11px}
+  .opp-tag{display:none}
+  .opp-sub{font-size:10px}
+  .cbacks{height:14px;margin:5px 0 3px}
+  .cbacks i{width:7px;height:13px}
+  .opp-river{min-height:calc(var(--mjrh,33px) + 2px)}
+  .tbl-log-grid{grid-template-columns:1fr}
+  .act-side{width:100%;justify-content:flex-start;text-align:left;margin-left:0;order:8}
+  .act-note{max-width:none}
+  .mj-self,.ddz-self{padding:9px 8px 4px}
 }
 </style>
 </head>

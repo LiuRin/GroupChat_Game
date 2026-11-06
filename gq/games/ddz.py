@@ -19,7 +19,7 @@ from gq.registry import register
 from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
                       prune_members, shared_room_shell, settle_bets)
 from gq.playlog import log_play
-from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state
 
 BID_SECS = 15
@@ -424,7 +424,8 @@ def ddz_view(r, code, token, now=None, data=None):
     st = {"code": code, "status": r["status"], "phase": r["phase"],
           "host": token == r["host"], "gameNo": r.get("gameNo", 0),
           "bet": r.get("bet", 0),
-          "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members,
+          "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "pid": p.get("pass") or None,
+                       "np": nameplate_of(data, p.get("pass")), "here": p["token"] in members,
                        "left": bool(p.get("left")), "score": p.get("score", 0),
                        "isLandlord": i == li,
                        "ncards": len((r.get("hands") or {}).get(p["token"]) or []),
