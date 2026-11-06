@@ -23,7 +23,7 @@ from gq.registry import GAMES, ROOM_GAMES
 from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
                       PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, find_player, game_rooms, is_gone, last_active_token, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
-from gq.points import (ACH_DEFS, RXR_TIERS, add_report, check_ach, grant_daily,
+from gq.points import (ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, grant_daily,
                        grant_solo, pass_display, pass_record, report_fix_names,
                        rx_tier, set_appearance, st_inc, st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
@@ -408,9 +408,14 @@ class Handler(BaseHTTPRequestHandler):
                         if game == "gomoku":
                             names = [n for n in (room.get("blackName"),
                                                  room.get("whiteName")) if n]
+                            _sp = room.get("seatPass") or {}
+                            avs = [a for a in (avatar_of(data, _sp.get("black")),
+                                               avatar_of(data, _sp.get("white"))) if a]
                         else:
-                            names = [p.get("name", "?") for p in (room.get("players") or [])
-                                     if not is_gone(p, now)]
+                            _ps = [p for p in (room.get("players") or [])
+                                   if not is_gone(p, now)]
+                            names = [p.get("name", "?") for p in _ps]
+                            avs = [a for a in (avatar_of(data, p.get("pass")) for p in _ps) if a]
                         # 只有 PRESENCE 里有心跳才算「房里有人」：服务重启后内存态为空，
                         # 老 activity 不该把一个早散场的房伪装成活跃
                         pres = PRESENCE.get(code) or {}
@@ -427,7 +432,8 @@ class Handler(BaseHTTPRequestHandler):
                                     "status": status, "phase": room.get("phase"),
                                     "alive": alive, "ended": ended,
                                     "wait": max(0, caps[game] - len(names)),
-                                    "names": names if alive else []})
+                                    "names": names if alive else [],
+                                    "avs": avs if alive else []})
                 out.append({"game": "hb", "code": "", "n": hb.online_count(), "cap": 0,
                             "status": "official", "phase": None, "names": [],
                             "alive": True, "ended": False, "wait": 0})
@@ -459,6 +465,10 @@ class Handler(BaseHTTPRequestHandler):
                     c.pop("src", None)
             self._json(cards)
             return
+        if path == "/api/gacha/pools":
+            # 池列表 + UP 池预览（配置驱动：加池即出现，前端零改动）
+            self._json(gacha.showcase())
+            return
         # ---------- registry: /api/{game}/state 通用形态（I-04 批次 A，B 批起全部游戏走这里） ----------
         # 两种形态：state_fn 自定义（gomoku/duel/spy/draw，各有结算/清理逻辑），
         # 或 view+tick 通用形态（ddz/mj 及牌桌壳游戏）。惰性 tick：轮询即心跳。
@@ -485,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
                     ticked = bool(_ent["tick"] and _ent["tick"](room, data, now))
                     if ticked or resumed or settled:
                         save_state(data)
-                    self._json({"state": _ent["view"](room, code, token, now)})
+                    self._json({"state": _ent["view"](room, code, token, now, data=data)})
                 return
         if path == "/api/leaderboard":
             qs = parse_qs(urlparse(self.path).query)

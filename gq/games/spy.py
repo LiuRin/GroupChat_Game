@@ -8,7 +8,7 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 import random, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.registry import register
 from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, find_player, game_rooms, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, load_words, save_state
@@ -134,7 +134,7 @@ def spy_tick(room, data):
 
 
 
-def spy_view(r, code, token):
+def spy_view(r, code, token, data=None):
     pres = PRESENCE.setdefault(code, {})
     if token:
         beat(pres, code, token)
@@ -148,7 +148,7 @@ def spy_view(r, code, token):
           "deadline": int(r["deadline"] * 1000) if (r.get("phase") == "describe" and r.get("deadline")) else 0,
           "players": [], "desc": [], "serverNow": int(time.time() * 1000)}
     for i, p in enumerate(r["players"]):
-        row = {"num": i, "name": p["name"], "alive": p["alive"], "here": p["token"] in members,
+        row = {"num": i, "name": p["name"], "av": avatar_of(data, p.get("pass")), "alive": p["alive"], "here": p["token"] in members,
                "left": bool(p.get("left")),
                "submitted": (p["token"] in r.get("desc", {})) if r.get("phase") == "describe" else None,
                "voted": (p["token"] in r.get("votes", {})) if r.get("phase") == "vote" else None,
@@ -202,7 +202,7 @@ def spy_create(h, payload):
                        "desc": {}, "revealed": False, "votes": {},
                        "log": [], "winner": None, "spyCount": 0}
         save_state(data)
-    h._json({"room": code, "token": token, "state": spy_view(rooms[code], code, token)})
+    h._json({"room": code, "token": token, "state": spy_view(rooms[code], code, token, data=data)})
     return
 
 
@@ -227,16 +227,16 @@ def spy_join(h, payload):
                 if resume_player(me, room, now):
                     room["activity"] = now
                     save_state(data)
-                h._json({"room": code, "token": tok, "state": spy_view(room, code, tok)})
+                h._json({"room": code, "token": tok, "state": spy_view(room, code, tok, data=data)})
                 return
             if room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not me]
                 save_state(data)
             else:
-                h._json({"spectator": True, "room": code, "state": spy_view(room, code, None)})
+                h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
                 return
         if room["status"] != "lobby" or len(room["players"]) >= 8:
-            h._json({"spectator": True, "room": code, "state": spy_view(room, code, None)})
+            h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
             return
         token = uuid.uuid4().hex
         pid0 = pass_id(payload)
@@ -246,7 +246,7 @@ def spy_join(h, payload):
                                 "alive": True, "role": None, "word": None})
         room["activity"] = time.time()
         save_state(data)
-        h._json({"room": code, "token": token, "state": spy_view(room, code, token)})
+        h._json({"room": code, "token": token, "state": spy_view(room, code, token, data=data)})
     return
 
 
@@ -284,7 +284,7 @@ def spy_describe(h, payload):
         spy_advance(room, data)
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": spy_view(room, code, token)})
+        h._json({"state": spy_view(room, code, token, data=data)})
     return
 
 
@@ -322,7 +322,7 @@ def spy_vote(h, payload):
         spy_advance(room, data)
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": spy_view(room, code, token)})
+        h._json({"state": spy_view(room, code, token, data=data)})
     return
 
 
@@ -356,7 +356,7 @@ def spy_skip(h, payload):
         spy_advance(room, data)
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": spy_view(room, code, token)})
+        h._json({"state": spy_view(room, code, token, data=data)})
     return
 
 
@@ -378,7 +378,7 @@ def spy_state(h):
             settled = True  # 倒计时强制推进 / 人数不足散局
         if settled or (me and resume_player(me, room, now)):
             save_state(data)
-        h._json({"state": spy_view(room, code, token)})
+        h._json({"state": spy_view(room, code, token, data=data)})
     return
 
 
@@ -443,7 +443,7 @@ def spy_start_again(h, payload):
         room["log"] = ["第 1 轮描述开始，每人一句（{} 个卧底在这局里）".format(spy_n)]
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": spy_view(room, code, token)})
+        h._json({"state": spy_view(room, code, token, data=data)})
     return
 
 

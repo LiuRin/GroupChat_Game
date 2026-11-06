@@ -8,7 +8,7 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 import math, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import add_report, check_ach, pass_display, pass_record, st_inc
+from gq.points import avatar_of, add_report, check_ach, pass_display, pass_record, st_inc
 from gq.registry import register
 from gq.rooms import MAX_NAME, PRESENCE, all_taken_codes, alloc_code, room_last_seen
 from gq.store import LOCK, STICKER_IDS, load_state, save_state
@@ -120,13 +120,16 @@ def seat_takeable(room, pres, color, now):
 
 
 
-def room_view(r, code, token=""):
+def room_view(r, code, token="", data=None):
     # one shape for every gomoku response: public state + live presence extras.
     # an authenticated token (seat or spectator tag) doubles as heartbeat here
     now = time.time()
     pres = PRESENCE.setdefault(code, {})
     specs = pres.setdefault("specs", {})
     st = public_room(r)
+    _spass = r.get("seatPass") or {}
+    st["blackAv"] = avatar_of(data, _spass.get("black"))
+    st["whiteAv"] = avatar_of(data, _spass.get("white"))
     if token and token == r["black"]:
         pres["black"] = now
         pres["leftB"] = 0
@@ -213,7 +216,7 @@ def gomoku_create(h, payload):
         rooms[code] = room
         save_state(data)
     h._json({"room": code, "token": room["black"], "color": "black",
-                "state": room_view(room, code, room["black"])})
+                "state": room_view(room, code, room["black"], data=data)})
     return
 
 
@@ -235,7 +238,7 @@ def gomoku_join(h, payload):
         if token and token in (room["black"], room["white"]):
             color = "black" if token == room["black"] else "white"
             h._json({"room": code, "token": token, "color": color,
-                        "state": room_view(room, code, token)})
+                        "state": room_view(room, code, token, data=data)})
             return
         # spec:1 = spectator-only join: never claim a vacant seat
         if room["white"] is None and not payload.get("spec"):
@@ -252,7 +255,7 @@ def gomoku_join(h, payload):
             room["activity"] = time.time()
             save_state(data)
             h._json({"room": code, "token": room["white"], "color": "white",
-                        "state": room_view(room, code, room["white"])})
+                        "state": room_view(room, code, room["white"], data=data)})
             return
         # room full: spectator tag (memory-only), still named so chat works
         spec = uuid.uuid4().hex[:12]
@@ -260,7 +263,7 @@ def gomoku_join(h, payload):
         pres.setdefault("specs", {})[spec] = {"name": name, "seen": time.time(),
                                               "pass": pass_id(payload)}
         h._json({"spectator": True, "room": code, "spec": spec,
-                    "state": room_view(room, code, spec)})
+                    "state": room_view(room, code, spec, data=data)})
     return
 
 
@@ -357,7 +360,7 @@ def gomoku_move(h, payload):
                 log_play("gomoku", l_pid, pass_display(data, l_pid), "draw", GK_AWARD["draw"])
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": room_view(room, code, token), "ptsGain": gain})
+        h._json({"state": room_view(room, code, token, data=data), "ptsGain": gain})
     return
 
 
@@ -394,7 +397,7 @@ def gomoku_rematch(h, payload):
         room["activity"] = time.time()
         save_state(data)
         color = "black" if token == room["black"] else "white"
-        h._json({"state": room_view(room, code, token), "color": color})
+        h._json({"state": room_view(room, code, token, data=data), "color": color})
     return
 
 
@@ -539,7 +542,7 @@ def gomoku_takeover(h, payload):
         room["activity"] = time.time()
         save_state(data)
         color = "black" if token == room["black"] else "white"
-        h._json({"state": room_view(room, code, token), "color": color, "token": token})
+        h._json({"state": room_view(room, code, token, data=data), "color": color, "token": token})
     return
 
 
@@ -576,7 +579,7 @@ def gomoku_stepdown(h, payload):
             room["status"] = "waiting"
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": room_view(room, code, token)})
+        h._json({"state": room_view(room, code, token, data=data)})
     return
 
 
@@ -592,7 +595,7 @@ def gomoku_state(h):
             PRESENCE.pop(code, None)
             h._json({"error": "房间不存在，或已经过期"}, 404)
             return
-        h._json({"state": room_view(room, code, token)})
+        h._json({"state": room_view(room, code, token, data=data)})
     return
 
 

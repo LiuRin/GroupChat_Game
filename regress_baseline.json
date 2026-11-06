@@ -414,6 +414,28 @@
  },
  {
   "m": "GET",
+  "p": "/api/gacha/pools",
+  "status": 200,
+  "body": {
+   "default": "base",
+   "pools": {
+    "list": {
+     "label": "群友原声",
+     "name": "base",
+     "rates": {
+      "N": "num",
+      "R": "num",
+      "SR": "num",
+      "SSR": "num"
+     },
+     "ssr": "null"
+    },
+    "len": 2
+   }
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/gomoku/create",
   "status": 404,
   "body": {
@@ -910,6 +932,7 @@
    "color": "black",
    "room": "ID",
    "state": {
+    "blackAv": "",
     "blackLeft": "num",
     "blackName": "回归房",
     "blackSeen": "num",
@@ -937,6 +960,7 @@
      "white": "bool"
     },
     "turn": "black",
+    "whiteAv": "",
     "whiteIn": "bool",
     "whiteLeft": "num",
     "whiteName": "",
@@ -959,6 +983,7 @@
     "goAt": "null",
     "players": {
      "list": {
+      "av": "",
       "here": "bool",
       "left": "bool",
       "name": "回归房"
@@ -999,6 +1024,7 @@
     "players": {
      "list": {
       "alive": "bool",
+      "av": "",
       "here": "bool",
       "left": "bool",
       "mine": "bool",
@@ -1053,6 +1079,7 @@
     "pickingEndsAt": "null",
     "players": {
      "list": {
+      "av": "",
       "here": "bool",
       "left": "bool",
       "name": "回归房",
@@ -1101,6 +1128,7 @@
     "phase": "null",
     "players": {
      "list": {
+      "av": "",
       "bid": "null",
       "here": "bool",
       "isLandlord": "bool",
@@ -1150,6 +1178,7 @@
     "phase": "null",
     "seats": {
      "list": {
+      "av": "",
       "here": "bool",
       "isDealer": "bool",
       "left": "bool",

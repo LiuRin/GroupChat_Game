@@ -8,7 +8,7 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 import random, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import add_report, check_ach, grant_daily, pass_record, st_min
+from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_min
 from gq.registry import register
 from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, find_player, game_rooms, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, save_state
@@ -71,7 +71,7 @@ def duel_finalize(room, data):
 
 
 
-def duel_view(r, code, token):
+def duel_view(r, code, token, data=None):
     now = time.time()
     pres = PRESENCE.setdefault(code, {})
     if token:
@@ -80,7 +80,7 @@ def duel_view(r, code, token):
     members = pres.get("members", {})
     st = {"code": r["code"], "status": r["status"], "round": r["round"],
           "results": r.get("results"),
-          "players": [{"name": p["name"], "here": p["token"] in members,
+          "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members,
                        "left": bool(p.get("left"))} for p in r["players"]],
           "serverNow": int(now * 1000),
           "goAt": int(r["goAt"] * 1000) if r["status"] == "armed" else None}
@@ -117,7 +117,7 @@ def duel_create(h, payload):
                        "players": [{"token": token, "name": name, "pass": pass_id(payload)}],
                        "clicks": {}, "results": None}
         save_state(data)
-    h._json({"room": code, "token": token, "state": duel_view(rooms[code], code, token)})
+    h._json({"room": code, "token": token, "state": duel_view(rooms[code], code, token, data=data)})
     return
 
 
@@ -142,19 +142,19 @@ def duel_join(h, payload):
                 if resume_player(me, room, now):
                     room["activity"] = now
                     save_state(data)
-                h._json({"room": code, "token": tok, "state": duel_view(room, code, tok)})
+                h._json({"room": code, "token": tok, "state": duel_view(room, code, tok, data=data)})
                 return
             if room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not me]
                 save_state(data)
             else:
-                h._json({"spectator": True, "room": code, "state": duel_view(room, code, None)})
+                h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
                 return
         if room["status"] != "lobby":
-            h._json({"spectator": True, "room": code, "state": duel_view(room, code, None)})
+            h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
             return
         if len(room["players"]) >= 8:
-            h._json({"spectator": True, "room": code, "state": duel_view(room, code, None)})
+            h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
             return
         token = uuid.uuid4().hex
         pid0 = pass_id(payload)
@@ -163,7 +163,7 @@ def duel_join(h, payload):
         room["players"].append({"token": token, "name": name, "pass": pid0})
         room["activity"] = time.time()
         save_state(data)
-        h._json({"room": code, "token": token, "state": duel_view(room, code, token)})
+        h._json({"room": code, "token": token, "state": duel_view(room, code, token, data=data)})
     return
 
 
@@ -197,7 +197,7 @@ def duel_arm(h, payload):
         room["results"] = None
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": duel_view(room, code, token)})
+        h._json({"state": duel_view(room, code, token, data=data)})
     return
 
 
@@ -224,7 +224,7 @@ def duel_click(h, payload):
         duel_finalize(room, data)
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": duel_view(room, code, token)})
+        h._json({"state": duel_view(room, code, token, data=data)})
     return
 
 
@@ -247,7 +247,7 @@ def duel_state(h):
         duel_finalize(room, data)
         if room["status"] != before or resumed or settled:
             save_state(data)
-        h._json({"state": duel_view(room, code, token)})
+        h._json({"state": duel_view(room, code, token, data=data)})
     return
 
 

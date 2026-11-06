@@ -19,7 +19,7 @@ from gq.registry import register
 from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
                       prune_members, shared_room_shell)
 from gq.playlog import log_play
-from gq.points import add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state
 
 BID_SECS = 15
@@ -383,7 +383,7 @@ def ddz_start(room, now):
     ddz_begin_bid(room, now)
 
 
-def ddz_view(r, code, token, now=None):
+def ddz_view(r, code, token, now=None, data=None):
     """房间视图：只带自己的手牌；底牌/地主在叫分结束才公开；bid 是公开信息。"""
     now = now or time.time()
     pres = PRESENCE.setdefault(code, {})
@@ -397,7 +397,7 @@ def ddz_view(r, code, token, now=None):
     cur = ddz_current(r)
     st = {"code": code, "status": r["status"], "phase": r["phase"],
           "host": token == r["host"], "gameNo": r.get("gameNo", 0),
-          "players": [{"name": p["name"], "here": p["token"] in members,
+          "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")), "here": p["token"] in members,
                        "left": bool(p.get("left")), "score": p.get("score", 0),
                        "isLandlord": i == li,
                        "ncards": len((r.get("hands") or {}).get(p["token"]) or []),
@@ -452,7 +452,7 @@ def ddz_bid(h, payload):
             return
         room["activity"] = now
         save_state(data)
-        h._json({"state": ddz_view(room, code, token, now)})
+        h._json({"state": ddz_view(room, code, token, now, data=data)})
     return
 
 
@@ -476,7 +476,7 @@ def ddz_play(h, payload):
             return
         room["activity"] = now
         save_state(data)
-        h._json({"state": ddz_view(room, code, token, now)})
+        h._json({"state": ddz_view(room, code, token, now, data=data)})
     return
 
 
