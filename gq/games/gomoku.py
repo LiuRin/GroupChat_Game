@@ -8,7 +8,7 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 import math, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_display, pass_record, st_inc
+from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_display, pass_record, st_inc
 from gq.registry import register
 from gq.rooms import MAX_NAME, PRESENCE, all_taken_codes, alloc_code, room_last_seen
 from gq.store import LOCK, STICKER_IDS, load_state, save_state
@@ -67,6 +67,8 @@ def new_room(name):
         "board": [[0] * GOMOKU_N for _ in range(GOMOKU_N)],
         "last": None, "status": "waiting",
         "winner": None, "winline": None, "moves": 0,
+        # I-29 一手交换（pie rule）：黑下第 1 手后白方获得换边权；swapped 记白方是否行使
+        "swapOffer": False, "swapped": False,
     }
 
 
@@ -79,6 +81,8 @@ def public_room(r):
         "winline": r["winline"], "moves": r["moves"],
         "blackName": r["blackName"], "whiteName": r["whiteName"],
         "whiteIn": bool(r["white"]),
+        # I-29：swapOffer=白方换边窗开着；swapped=本局已经换过边
+        "swapOffer": bool(r.get("swapOffer")), "swapped": bool(r.get("swapped")),
     }
 
 
@@ -130,6 +134,12 @@ def room_view(r, code, token="", data=None):
     _spass = r.get("seatPass") or {}
     st["blackAv"] = avatar_of(data, _spass.get("black"))
     st["whiteAv"] = avatar_of(data, _spass.get("white"))
+    # I-31②/③（B 路消费）：座位通行证 id + 佩戴中的铭牌显示名；匿名 / 未佩戴均为 None。
+    # 字段口径与 duel 等 view 的 players[].pid/.np 一致（nameplate_of 下发名字而非 id）。
+    st["blackPid"] = _spass.get("black") or None
+    st["whitePid"] = _spass.get("white") or None
+    st["blackNp"] = nameplate_of(data, _spass.get("black"))
+    st["whiteNp"] = nameplate_of(data, _spass.get("white"))
     if token and token == r["black"]:
         pres["black"] = now
         pres["leftB"] = 0
@@ -267,6 +277,37 @@ def gomoku_join(h, payload):
     return
 
 
+def _settle_rated(data, room, winner, report):
+    """rated 胜/负结算（gomoku_move 五连终局与 I-31④ resign 投降共用）：按 seatPass
+    记账发分、gk_w/gk_l、战报、成就、plays.db；返回 (胜方到账, 负方到账)。
+    必须在 LOCK 内、room 已置 status=over/winner 之后调用（winline 由调用方决定）。
+    积分/段位归属跟着座位走，所以 I-29 换边后（seatPass 已对调）账记给新主人，语义正确。"""
+    sp = room.setdefault("seatPass", {})
+    loser = "white" if winner == "black" else "black"
+
+    def grant(pid, pts):
+        # 曲线批：五子棋原先自己记账发分，现改走 points 漏斗——日 15 局 cap（曲线批 ×3），
+        # 到账按当日名义累计分五档衰减。
+        return grant_daily(data, pid, "gk", GK_DAILY, pts)
+
+    w_gain = grant(sp.get(winner), GK_AWARD["win"])
+    l_gain = grant(sp.get(loser), GK_AWARD["lose"])
+    w_pid, l_pid = sp.get(winner), sp.get(loser)
+    if w_pid:
+        st_inc(pass_record(data, w_pid), "gk_w")
+    if l_pid:
+        st_inc(pass_record(data, l_pid), "gk_l")
+    add_report(data, report, w_pid)
+    for pid2 in (sp.get("black"), sp.get("white")):
+        if pid2:
+            check_ach(data, pid2, pass_record(data, pid2))
+    # I-29 数据验收口径：extra 带胜方颜色 + 本局是否换边，上线后按 plays.db 分段算黑方胜率
+    extra = {"winner": winner, "swap": bool(room.get("swapped"))}
+    log_play("gomoku", w_pid, pass_display(data, w_pid), "win", GK_AWARD["win"], extra)
+    log_play("gomoku", l_pid, pass_display(data, l_pid), "lose", GK_AWARD["lose"], extra)
+    return w_gain, l_gain
+
+
 def gomoku_move(h, payload):
     """(I-04 批次 B 自 app.py 原样迁入)"""
     code = str(payload.get("room", ""))
@@ -316,43 +357,33 @@ def gomoku_move(h, payload):
             room["winner"] = None
         else:
             room["turn"] = "white" if color == "black" else "black"
+            # I-29 pie rule：黑方第 1 手落地后给白方开换边窗；白方直接落第 2 手 = 默示不换
+            if room["moves"] == 1 and color == "black":
+                room["swapOffer"] = True
+            elif color == "white" and room.get("swapOffer"):
+                room["swapOffer"] = False
         if room["status"] == "over":
             # rated win/loss/draw, first GK_DAILY games per pass per day
             sp = room.setdefault("seatPass", {})
             other = "white" if color == "black" else "black"
 
-            def grant(pid, pts):
-                # 曲线批：五子棋原先自己记账发分，现改走 points 漏斗——日 5 局 cap 不变，
-                # 到账按当日名义累计分五档衰减。
-                return grant_daily(data, pid, "gk", GK_DAILY, pts)
-
             if line:
-                gain = grant(sp.get(color), GK_AWARD["win"])
-                grant(sp.get(other), GK_AWARD["lose"])
+                gain, _lgain = _settle_rated(
+                    data, room, color,
+                    "{} 五子棋战胜了 {}".format(
+                        pass_display(data, sp.get(color)),
+                        pass_display(data, sp.get(other))))
             else:
-                gain = grant(sp.get(color), GK_AWARD["draw"])
-                grant(sp.get(other), GK_AWARD["draw"])
-            w_pid, l_pid = sp.get(color), sp.get(other)
-            if line:
-                if w_pid:
-                    st_inc(pass_record(data, w_pid), "gk_w")
-                if l_pid:
-                    st_inc(pass_record(data, l_pid), "gk_l")
-                add_report(data, "{} 五子棋战胜了 {}".format(
-                    pass_display(data, w_pid), pass_display(data, l_pid)), w_pid)
-            else:
+                # 平局：双方同档安慰分 + gk_d（胜负结算走 _settle_rated，这里保持原样内联）
+                gain = grant_daily(data, sp.get(color), "gk", GK_DAILY, GK_AWARD["draw"])
+                grant_daily(data, sp.get(other), "gk", GK_DAILY, GK_AWARD["draw"])
+                w_pid, l_pid = sp.get(color), sp.get(other)
                 for pid2 in (w_pid, l_pid):
                     if pid2:
                         st_inc(pass_record(data, pid2), "gk_d")
-            for pid2 in (sp.get("black"), sp.get("white")):
-                if pid2:
-                    check_ach(data, pid2, pass_record(data, pid2))
-            if line:
-                log_play("gomoku", w_pid, pass_display(data, w_pid), "win", GK_AWARD["win"])
-                log_play("gomoku", l_pid, pass_display(data, l_pid), "lose", GK_AWARD["lose"])
-            else:
-                log_play("gomoku", w_pid, pass_display(data, w_pid), "draw", GK_AWARD["draw"])
-                log_play("gomoku", l_pid, pass_display(data, l_pid), "draw", GK_AWARD["draw"])
+                extra = {"winner": None, "swap": bool(room.get("swapped"))}
+                log_play("gomoku", w_pid, pass_display(data, w_pid), "draw", GK_AWARD["draw"], extra)
+                log_play("gomoku", l_pid, pass_display(data, l_pid), "draw", GK_AWARD["draw"], extra)
         room["activity"] = time.time()
         save_state(data)
         h._json({"state": room_view(room, code, token, data=data), "ptsGain": gain})
@@ -388,11 +419,105 @@ def gomoku_rematch(h, payload):
         room["winner"] = None
         room["winline"] = None
         room["moves"] = 0
+        room["swapOffer"] = False   # I-29：换边窗/换边记录不跨局
+        room["swapped"] = False
         room["status"] = "playing" if room["white"] else "waiting"
         room["activity"] = time.time()
         save_state(data)
         color = "black" if token == room["black"] else "white"
         h._json({"state": room_view(room, code, token, data=data), "color": color})
+    return
+
+
+def gomoku_swap(h, payload):
+    """I-29 一手交换（pie rule，2026-11-06 拍板方案 b）：黑下第 1 手后，白方选择
+    「吃掉这手改执黑」（act=swap）或「继续执白」（act=keep）。换边 = 座位/名字/seatPass
+    整体对调、棋盘不动——那颗黑子随座位归新黑方（原白方），轮到新黑方下第 2 手。
+    白方直接落子也等于默示不换（gomoku_move 顺带关窗）；不设专用超时——本游戏
+    本来就没有回合时钟，白方离场走既有接管线，窗口跟着座位给下一位白方。"""
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    act = str(payload.get("act", "swap")).strip().lower()
+    if act not in ("swap", "keep"):
+        act = "swap"
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        if token != room["white"]:
+            h._json({"error": "换边权在白方手上，看着就好"}, 403)
+            return
+        if room["status"] != "playing":
+            h._json({"error": "这局不在进行中"}, 400)
+            return
+        if not room.get("swapOffer"):
+            h._json({"error": "现在没有换边窗口（黑方第 1 手后才有）"}, 400)
+            return
+        room["swapOffer"] = False
+        if act == "swap":
+            room["black"], room["white"] = room["white"], room["black"]
+            room["blackName"], room["whiteName"] = room["whiteName"], room["blackName"]
+            sp = room.setdefault("seatPass", {})
+            sp["black"], sp["white"] = sp.get("white"), sp.get("black")
+            room["swapped"] = True
+            room["turn"] = "black"   # 新黑方（原白方）接着下第 2 手
+        room["activity"] = time.time()
+        save_state(data)
+        color = "black" if token == room["black"] else "white"
+        h._json({"room": code, "token": token, "color": color,
+                    "state": room_view(room, code, token, data=data)})
+    return
+
+
+def gomoku_resign(h, payload):
+    """I-31④ 投降：立即判负，走与五连终局同一套 rated 结算（己方 gk_l+安慰分、
+    对手 gk_w+胜分、段位、战报「XX 投降认负」）。与 leave（让座位）严格区分；
+    对面不在场时拒绝——那种局面走接管/超时线，投降没有对手收分就成刷分口。
+    防连点靠幂等：第二发进来 status 已是 over，400 挡住。"""
+    code = str(payload.get("room", ""))
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        room = live_gomoku_room(data, code)
+        if room is None:
+            h._json({"error": "房间不存在，或已经过期"}, 404)
+            return
+        if token == room["black"]:
+            color, other = "black", "white"
+        elif token == room["white"]:
+            color, other = "white", "black"
+        else:
+            h._json({"error": "这个房间没有你的座位，看着就好"}, 403)
+            return
+        if room["status"] == "waiting":
+            h._json({"error": "对手还没进来，退出房间就行，不用投降"}, 400)
+            return
+        if room["status"] == "over":
+            h._json({"error": "这局已经结束了"}, 400)
+            return
+        # 对手在场才允许投降：左跑旗标、或心跳距今超过 TAKEOVER_STALE 都算不在
+        pres = PRESENCE.setdefault(code, {})
+        now = time.time()
+        opp_seen = pres.get(other)
+        opp_left = pres.get("leftB" if other == "black" else "leftW")
+        if opp_left or opp_seen is None or now - opp_seen >= TAKEOVER_STALE:
+            h._json({"error": "对面已经不在了，不用投降——退出房间就行"}, 400)
+            return
+        room["status"] = "over"
+        room["winner"] = other
+        room["winline"] = None
+        room["swapOffer"] = False
+        sp = room.setdefault("seatPass", {})
+        _w_gain, gain = _settle_rated(
+            data, room, other,
+            "{} 投降认负，{} 五子棋获胜".format(
+                pass_display(data, sp.get(color)),
+                pass_display(data, sp.get(other))))
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": room_view(room, code, token, data=data), "ptsGain": gain})
     return
 
 
@@ -594,7 +719,9 @@ def gomoku_state(h):
     return
 
 
-_routes = {"create": gomoku_create, "join": gomoku_join, "move": gomoku_move, "rematch": gomoku_rematch, "leave": gomoku_leave, "chat": gomoku_chat, "takeover": gomoku_takeover, "stepdown": gomoku_stepdown}
+_routes = {"create": gomoku_create, "join": gomoku_join, "move": gomoku_move, "swap": gomoku_swap,
+           "resign": gomoku_resign, "rematch": gomoku_rematch, "leave": gomoku_leave, "chat": gomoku_chat,
+           "takeover": gomoku_takeover, "stepdown": gomoku_stepdown}
 
 
 # ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------

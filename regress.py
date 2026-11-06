@@ -51,6 +51,7 @@ API_PATHS = [
     "/api/pass/boot", "/api/pass/appearance", "/api/quiz/done", "/api/gacha/draw",
     "/api/gacha/pools",
     "/api/gomoku/create", "/api/gomoku/join", "/api/gomoku/move", "/api/gomoku/rematch",
+    "/api/gomoku/swap", "/api/gomoku/resign",
     "/api/gomoku/leave", "/api/gomoku/chat", "/api/gomoku/takeover", "/api/gomoku/stepdown",
     "/api/duel/create", "/api/duel/join", "/api/duel/arm", "/api/duel/click",
     "/api/spy/create", "/api/spy/join", "/api/spy/start", "/api/spy/again",
