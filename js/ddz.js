@@ -1,0 +1,286 @@
+/* ddz.js — 斗地主前端（前端拆分步 5 第二个游戏）
+ * 从 boot.js 逐字迁出（2026-11-06）：会话/轮询/渲染/绑定/开房进房。
+ * 依赖：core.js（$/esc）、store.js（S）、room.js（房壳全套） */
+import { $, esc } from './core.js';
+import { S } from './store.js';
+import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
+         avImg, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
+
+var DDZ={room:null,token:null,view:null,poll:null,key:'',sel:[]};
+var DDZ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
+var DDZ_RN=['3','4','5','6','7','8','9','10','J','Q','K','A','2'];
+var DDZ_ST=['♠','♥','♣','♦'];
+var DDZ_TYPE={single:'单张',pair:'对子',triple:'三张',triple1:'三带一',triple2:'三带对',
+  straight:'顺子',pairseq:'连对',plane:'飞机',plane1:'飞机带小翼',plane2:'飞机带大翼',
+  four2:'四带二',four2p:'四带两对',bomb:'炸弹',rocket:'王炸'};
+function ddzStopPoll(){ if(DDZ.poll){ clearInterval(DDZ.poll); DDZ.poll=null; } }
+function ddzSave(){ try{ localStorage.setItem('gq-ddz',JSON.stringify({room:DDZ.room,token:DDZ.token})); }catch(e){} }
+function ddzLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-ddz')||'null'); }catch(e){} DDZ.room=(s&&s.room)||null; DDZ.token=(s&&s.token)||null; }
+function ddzCardMeta(c){
+  if(c===52||c===53) return {joker:true,big:c===53};
+  var su=c%4; return {r:DDZ_RN[Math.floor(c/4)], s:DDZ_ST[su], red:(su===1||su===3)};
+}
+function ddzCardHtml(c,small,sel){
+  var m=ddzCardMeta(c), cls='pcard'+(small?' sm':'')+(m.red||m.big?' red':'')+(sel?' sel':'');
+  var rank=m.joker?'王':m.r, suit=m.joker?(m.big?'大':'小'):m.s;
+  return '<span class="'+cls+'" data-card="'+c+'"><b>'+rank+'</b><i>'+suit+'</i></span>';
+}
+function ddzFetch(){
+  roomPollSafe('/api/ddz/state?room='+encodeURIComponent(DDZ.room)+'&token='+encodeURIComponent(DDZ.token||''),function(d,gone){
+    if(gone){ DDZ.room=null;DDZ.token=null;ddzSave();awayClear('ddz');renderDdz();roomStatus('ddzStatus','上次的房间已经过期了',true); return; }
+    if(d) ddzApply(d.state);
+  });
+}
+function ddzStartPoll(){
+  ddzStopPoll();
+  DDZ.poll=setInterval(function(){
+    if(S.view!=='ddz'||document.hidden) return;
+    ddzFetch();
+  },1000);
+}
+function ddzApply(st){
+  DDZ.view=st;
+  if(DDZ_TOUCH) return;  // I-13：手势进行中只更新数据不重建 DOM，touchend 后下一拍跟上
+  // 选牌跟随手牌修剪：出的牌/被代打的牌自动从选中集里掉出去
+  var hand=(st.you&&st.you.hand)||[];
+  DDZ.sel=DDZ.sel.filter(function(c){ return hand.indexOf(c)>=0; });
+  ddzRender();
+}
+function ddzSeatChips(st){
+  return st.players.map(function(p){
+    var bits=[];
+    if(p.isLandlord) bits.push('👑地主');
+    if(st.phase==='bidding'&&p.bid!=null) bits.push(p.bid>0?('叫'+p.bid):'不叫');
+    if(st.phase==='playing'||st.phase==='over') bits.push(p.ncards+' 张');
+    return '<span class="rchip'+(p.left?' dead':(p.here?'':' off'))+'">'
+      +(p.here?'':'<i></i>')+avImg(p.av,p.name)+esc(p.name)+(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
+  }).join('');
+}
+function ddzTimerSec(st,ms){
+  if(!ms) return null;
+  return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
+}
+/* 牌宽按可用宽度自适应：大屏放大、窄屏守住可点尺寸（与 mnCellPx / chimpFit 同思路，P9/R-23）。
+   叠放总宽 = w + (n-1)*step，step ≈ w*0.73；反解 w = 可用宽 / (1+(n-1)*0.73)。
+   角标字号 / 位置按牌宽同比缩放，避免牌放大了字还小小的。 */
+function ddzFit(){
+  var box=document.querySelector('.pcards'); if(!box) return;
+  var n=0;
+  Array.prototype.forEach.call(box.children,function(e){ if(e.classList&&e.classList.contains('pcard')) n++; });
+  if(!n) return;
+  var W=Math.max(240,box.clientWidth-10);
+  var small=(innerWidth<=760);
+  var lo=small?46:52;
+  var hi=small?52:((innerWidth>=1600&&innerHeight>=900)?72:(innerWidth>=1200?64:58));
+  var w=Math.min(hi,Math.max(lo,Math.round(W/(1+(n-1)*0.73))));
+  box.style.setProperty('--ddzw',w+'px');
+  box.style.setProperty('--ddzh',Math.round(w*1.42)+'px');
+  box.style.setProperty('--ddzstep',-Math.round(w*0.27)+'px');
+  box.style.setProperty('--ddzfs',Math.round(w*0.35)+'px');
+  box.style.setProperty('--ddzsuit',Math.round(w*0.23)+'px');
+  box.style.setProperty('--ddztop',Math.round(w*0.115)+'px');
+  box.style.setProperty('--ddzleft',Math.round(w*0.135)+'px');
+  box.style.setProperty('--ddzsuittop',Math.round(w*0.52)+'px');
+}
+window.addEventListener('resize',ddzFit);
+function ddzRender(){
+  var st=DDZ.view, p=$('ddzPanel');
+  if(!st||!p) return;
+  var host=$('ddzGame');
+  // I-13：整块重建会重置 .pcards 横滚位置——重建前存、重建后回写
+  var prevPc=host.querySelector('.pcards'), prevScroll=prevPc?prevPc.scrollLeft:0;
+  // 首帧就把「轮到谁」拼进 HTML。原实现在 host.innerHTML 赋值之前写
+  // $('dTurn').innerHTML，刷新 / 中途进房时节点尚不存在 → TypeError → 整桌空白。
+  var inGame=(st.status==='playing'&&st.phase!=='over');
+  var bidding=inGame&&st.phase==='bidding';
+  var myTurn=inGame&&!!(st.you&&st.you.isTurn);
+  var secs=inGame?ddzTimerSec(st, bidding?st.bidEndsAt:st.turnEndsAt):null;
+  var turnTxt=inGame
+    ?('<b>'+esc(bidding?(st.bidTurnName||''):(st.turnName||''))+'</b> '+(bidding?'叫分中':'出牌中')
+       +(secs!=null?(' · '+secs+'s'):''))
+    :'';
+  var html=roomTopHtml('ddz',st)
+    +(inGame?'<div class="tbl"><div class="tbl-turn">'+turnTxt+'</div>':'')
+    +'<div class="'+(inGame?'tbl-seats':'ddz-seatline')+'">'+ddzSeatChips(st)+'</div>';
+  if(st.status!=='playing'){
+    if(st.host&&st.status==='lobby'){
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-ddact="start">开局 →</button></div>';
+      if(st.players.length<3) html+='<div class="hint" style="margin-bottom:14px">斗地主要 3 个人，还差 '+(3-st.players.length)+' 位。甩房号给群友。</div>';
+    } else if(st.status==='lobby'){
+      html+='<div class="hint" style="margin-bottom:14px">等房主开局（3 人齐了就能开）。</div>';
+    }
+    html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
+    host.innerHTML=html; ddzBindShell(); ddzFit(); return;
+  }
+  if(st.phase==='over'){
+    var sgs=st.standings||[];
+    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · '+(st.spring?'春天！':'')+st.mult+' 倍</div>'
+      +sgs.map(function(s){ return '<div class="d-item"><b>'+esc(s.name)+(s.role==='地主'?' 👑':'')+'</b>'
+        +(s.win?'胜':'负')+' · 局内 '+s.score+' 分</div>'; }).join('')
+      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-ddact="start">再来一局 →</button></div>'
+               :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+      +'</div>';
+    html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
+    host.innerHTML=html; ddzBindShell(); ddzFit(); return;
+  }
+  if(st.landlordName){
+    html+='<div class="tbl-meta" style="margin:2px 0 10px"><span>地主 <b>'+esc(st.landlordName)+'</b></span>'
+      +'<span>底牌</span>'+(st.bottom||[]).map(function(c){ return ddzCardHtml(c,true); }).join('')
+      +'<span>×'+st.mult+' 倍'+(st.bombCount?(' · '+st.bombCount+' 炸'):'')+'</span></div>';
+  }
+  if(bidding){
+    html+='<div class="ddz-last">'+(st.bids&&st.bids.length?st.bids.map(function(b){
+      return '<span class="rchip">'+esc(b.name)+' · '+(b.score>0?('叫'+b.score):'不叫')+'</span>'; }).join('')
+      :'<span class="hint">还没人表态</span>')+'</div>';
+    // 叫分必须看着手牌：同一副牌面渲染成只读，点不中、也不进 DDZ.sel（P2）
+    html+='<div class="pcards pcards-ro">'+((st.you&&st.you.hand)||[]).map(function(c){
+      return ddzCardHtml(c,false,false); }).join('')+'</div>'
+      +'<div class="tbl-swipe">先看牌再叫分 · 手牌可左右滑动</div>';
+    if(myTurn){
+      var best=0; (st.bids||[]).forEach(function(b){ if(b.score>best) best=b.score; });
+      html+='<div class="tbl-actions">'
+        +'<button class="btn" data-ddbid="0">不叫</button>'
+        +[1,2,3].map(function(n){ return '<button class="btn'+(n===3?' primary':'')+'" data-ddbid="'+n+'"'
+          +((best>0&&n<=best)?' disabled':'')+'>'+n+' 分</button>'; }).join('')+'</div>';
+    } else {
+      html+='<div class="tbl-hint">等其他人叫分（15 秒不叫自动过）。</div>';
+    }
+  } else {
+    var last=st.last;
+    html+='<div class="ddz-last">'+(last
+      ?('<span class="rchip">'+esc(last.name)+' · '+esc(DDZ_TYPE[last.type]||last.type)+'</span>'
+        +(last.cards||[]).map(function(c){ return ddzCardHtml(c,true); }).join(''))
+      :'<span class="hint">新一手，想怎么出就怎么出</span>')+'</div>';
+    html+='<div class="pcards">'+((st.you&&st.you.hand)||[]).map(function(c){
+      return ddzCardHtml(c,false,DDZ.sel.indexOf(c)>=0); }).join('')+'</div>'
+      +'<div class="tbl-swipe">手牌可左右滑动 · 点牌选中，再按出牌</div>';
+    if(myTurn){
+      html+='<div class="tbl-actions">'
+        +'<button class="btn primary" data-ddact="play"'+(DDZ.sel.length?'':' disabled')+'>出牌（'+DDZ.sel.length+' 张）</button>'
+        +(last?'<button class="btn" data-ddact="pass">不出</button>':'')
+        +(DDZ.sel.length?'<button class="btn ghost small" data-ddact="clearsel">重选</button>':'')
+        +'</div>';
+    } else {
+      html+='<div class="tbl-hint">等 <b>'+esc(st.turnName||'')+'</b> 出牌。掉线超时有规则代打，不用干等。</div>';
+    }
+  }
+  html+=(inGame?'</div>':'')
+    +'<div class="g-actions" style="justify-content:flex-start;align-items:center;gap:12px">'
+    +'<button class="btn ghost small" data-ddact="exit">暂离牌桌</button>'
+    +'<span class="hint" style="font-size:12px">座位和手牌留着，回来接着打</span></div>';
+  host.innerHTML=html;
+  ddzBindShell(); ddzFit();
+  // I-13：回写重建前的手牌横滚位置
+  if(prevScroll>0){ var pc=host.querySelector('.pcards'); if(pc) pc.scrollLeft=prevScroll; }
+}
+function ddzBindShell(){
+  // I-13：手势护栏——触摸滚动期间推迟整块重绘（touchend/cancel 后下一拍自然跟上）
+  var pc0=document.querySelector('.pcards');
+  if(pc0){
+    pc0.addEventListener('touchstart',function(){ DDZ_TOUCH=true; },{passive:true});
+    pc0.addEventListener('touchend',function(){ DDZ_TOUCH=false; },{passive:true});
+    pc0.addEventListener('touchcancel',function(){ DDZ_TOUCH=false; },{passive:true});
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ddact]'),function(b){
+    var act=b.getAttribute('data-ddact');
+    b.onclick=function(){
+      if(act==='start'){ roomPost('/api/ddz/start',{room:DDZ.room,token:DDZ.token},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
+      else if(act==='play'){ ddzPlayCards(); }
+      else if(act==='pass'){ roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:[]},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
+      else if(act==='clearsel'){ DDZ.sel=[]; ddzRender(); }
+      else if(act==='exit'){
+        var lv=DDZ.view||{}, live=(lv.status==='playing'&&lv.phase!=='over');
+        if(live){
+          /* 局中退出 = 暂离：passive 保住房主位，座位/手牌留在服务端，
+             只清 room 不清 token；凭原 token 回来 force-resume 续坐（I-07）。 */
+          roomPost('/api/room/leave',{game:'ddz',room:DDZ.room,token:DDZ.token,mode:'passive'},function(){});
+          awaySave('ddz',DDZ.room,DDZ.token,(lv.you&&lv.you.name)||'');
+          DDZ.room=null; DDZ.sel=[]; DDZ.view=null; ddzSave(); renderDdz();
+          roomStatus('ddzStatus','已暂离，座位和手牌留着；上面点「回到牌桌」就能接着打');
+        } else {
+          roomPost('/api/room/leave',{game:'ddz',room:DDZ.room,token:DDZ.token},function(){});
+          awayAbandon('ddz',DDZ.room);
+          DDZ.room=null;DDZ.token=null;DDZ.sel=[];DDZ.view=null;ddzSave();renderDdz();
+        }
+      }
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ddbid]'),function(b){
+    b.onclick=function(){
+      roomPost('/api/ddz/bid',{room:DDZ.room,token:DDZ.token,score:parseInt(b.getAttribute('data-ddbid'),10)},function(err,d){
+        if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state);
+      });
+    };
+  });
+}
+document.addEventListener('click',function(e){
+  if(!e.target||!e.target.closest) return;
+  var card=e.target.closest('.pcards:not(.pcards-ro) [data-card]');
+  if(!card) return;
+  var c=parseInt(card.getAttribute('data-card'),10);
+  var i=DDZ.sel.indexOf(c);
+  if(i>=0) DDZ.sel.splice(i,1); else DDZ.sel.push(c);
+  card.classList.toggle('sel',i<0);
+  var btn=document.querySelector('[data-ddact="play"]');
+  if(btn) btn.textContent='出牌（'+DDZ.sel.length+' 张）';
+});
+function ddzPlayCards(){
+  if(!DDZ.sel.length){ roomStatus('ddzStatus','先点牌再出',true); return; }
+  roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:DDZ.sel.slice().sort(function(a,b){ return a-b; })},function(err,d){
+    if(err){ roomStatus('ddzStatus',err,true); return; }
+    DDZ.sel=[];
+    if(d.state) ddzApply(d.state);
+  });
+}
+function ddzCreate(){
+  var name=$('ddzName').value.trim();
+  if(!name){ roomStatus('ddzStatus','先起个名',true); return; }
+  roomPost('/api/ddz/create',{name:name,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
+    if(err){ roomStatus('ddzStatus',err,true); return; }
+    DDZ.room=d.room; DDZ.token=d.token; DDZ.sel=[]; ddzSave();
+    awayAbandon('ddz'); renderDdz();
+  });
+}
+function ddzJoin(){
+  var name=$('ddzName').value.trim(), code=$('ddzCode').value.trim();
+  if(!name){ roomStatus('ddzStatus','先起个名',true); return; }
+  if(!/^\d{4}$/.test(code)){ roomStatus('ddzStatus','房间号是 4 位数字',true); return; }
+  roomPost('/api/ddz/join',{room:code,name:name,token:DDZ.token||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},function(err,d){
+    if(err){ roomStatus('ddzStatus',err,true); return; }
+    // 观战响应不带 token：旧代码写成 undefined 再存盘，token 就永久丢了（I-07）
+    DDZ.room=d.room; DDZ.token=d.token||null; DDZ.sel=[]; ddzSave(); renderDdz();
+    if(d.spectator) roomStatus('ddzStatus','局已经开了或人满了，你现在是观战位；之前暂离过可点「回到牌桌」');
+    else awayAbandon('ddz',d.room);
+  });
+}
+function renderDdz(){
+  var p=$('ddzPanel');
+  ddzLoad(); ddzStopPoll(); DDZ.key=''; DDZ.sel=[];
+  var q=roomUrlCode('ddz');
+  if(!DDZ.room){
+    p.innerHTML=roomLobbyHtml({title:'斗地主',pfx:'ddz',
+      sub:'经典 3 人局：叫分抢地主，底牌明示，炸弹王炸翻倍，春天再翻。掉线的座位由确定性规则代打（能不出就不出、必出打最小单张），回来即接管。地主胜 +8、农民胜 +4，每天前 10 局记分。',
+      urlCode:q, backHtml:awayBanner('ddz'),
+      lb:{rows:'ddzRows',title:'斗地主段位榜',sub:'生涯胜场（地主+农民）'}});
+    $('ddzCreate').onclick=ddzCreate; $('ddzJoin').onclick=ddzJoin;
+    if($('ddzBack')) $('ddzBack').onclick=function(){
+      awayBack('ddz','ddzStatus',function(r,t){ DDZ.room=r;DDZ.token=t;ddzSave(); },renderDdz);
+    };
+    if($('ddzGiveUp')) $('ddzGiveUp').onclick=function(){
+      awayAbandon('ddz'); DDZ.token=null;ddzSave();renderDdz();
+    };
+    if(q) $('ddzCode').value=q;
+    if(presetName()) $('ddzName').value=presetName();
+    loadLeaderboard('ddz','ddzRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.wins+' 胜 · '+esc(x.tier)+'</div>';
+    });
+    return;
+  }
+  p.innerHTML='<div id="ddzGame"></div><div class="composer-status" id="ddzStatus"></div>';
+  ddzFetch();
+  ddzStartPoll();
+}
+/* ---------- mj 璃魂麻将（役种/点数在服务端走库，前端只管贴牌面和发行动） ---------- */
+/* ---------- profile / leaderboards / reports ---------- */
+
+export { DDZ, ddzStopPoll, ddzFetch, renderDdz };
