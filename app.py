@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SIG,
-                     PBKDF2_ITERS, SECRET, gate_cookie_ok, gate_note_fail,
+                     PBKDF2_ITERS, REG_CAP, SECRET, gate_cookie_ok, gate_note_fail,
                      gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
 from gq.games import memory as mem
 from gq.games import mines as mn
@@ -604,6 +604,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         scan_count_ok()
 
+        # I-11 护栏：注册名额满（50）后，匿名（无有效通行证）不能再玩/加分。
+        # 只在「没带有效 pass 签名」时才查一次 users 数，已登录请求零额外 IO。
+        # 放行清单 = 登录（拿身份）与 boot（会话初始化），其余一律 403。
+        if not pass_id(payload) and path not in ("/api/auth/login", "/api/pass/boot"):
+            with LOCK:
+                anon_blocked = len(load_state().get("users", {})) >= REG_CAP
+            if anon_blocked:
+                self._json({"error": "注册名额已满（50/50），请登录已注册的账号再玩",
+                            "full": True}, 403)
+                return
+
         if path == "/api/hide":
             tid = str(payload.get("id", ""))
             if tid not in VALID_CARDS:
@@ -966,6 +977,10 @@ class Handler(BaseHTTPRequestHandler):
                 users = data.setdefault("users", {})
                 if key in users:
                     self._json({"error": "这个 ID 已经被占用了"}, 400)
+                    return
+                # I-11 护栏：注册名额上限 50（含 link 绑定，users 计数）
+                if len(users) >= REG_CAP:
+                    self._json({"error": "注册名额已满（50/50），暂时无法注册新账号"}, 403)
                     return
                 new_pass = old_pid or uuid.uuid4().hex
                 salt = os.urandom(16).hex()

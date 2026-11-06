@@ -100,25 +100,34 @@ function ddzRender(){
        +(secs!=null?(' · '+secs+'s'):''))
     :'';
   var html=roomTopHtml('ddz',st)
+    +(st.bet?'<div class="hint" style="display:block;margin:4px 0 0">本局底注 <b>'+st.bet+'</b> 分 · 地主 1:1:2</div>':'')
     +(inGame?'<div class="tbl"><div class="tbl-turn">'+turnTxt+'</div>':'')
     +'<div class="'+(inGame?'tbl-seats':'ddz-seatline')+'">'+ddzSeatChips(st)+'</div>';
   if(st.status!=='playing'){
     if(st.host&&st.status==='lobby'){
-      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-ddact="start">开局 →</button></div>';
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0;align-items:center;gap:10px;flex-wrap:wrap">'
+        +'<label class="hint" style="display:inline">底注</label>'
+        +'<input id="ddzBet" class="g-code-in" type="number" min="0" step="10" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<span class="hint">0=纯玩 · 最低 10 · 最多可能输 2×底注</span>'
+        +'<button class="btn primary" data-ddact="start">开局 →</button></div>';
       if(st.players.length<3) html+='<div class="hint" style="margin-bottom:14px">斗地主要 3 个人，还差 '+(3-st.players.length)+' 位。甩房号给群友。</div>';
     } else if(st.status==='lobby'){
-      html+='<div class="hint" style="margin-bottom:14px">等房主开局（3 人齐了就能开）。</div>';
+      html+='<div class="hint" style="margin-bottom:14px">等房主开局（3 人齐了就能开）'+(st.bet?(' · 底注 <b>'+st.bet+'</b>'):' · 无积分纯玩')+'。</div>';
     }
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
     host.innerHTML=html; ddzBindShell(); ddzFit(); return;
   }
   if(st.phase==='over'){
     var sgs=st.standings||[];
-    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · '+(st.spring?'春天！':'')+st.mult+' 倍</div>'
-      +sgs.map(function(s){ return '<div class="d-item"><b>'+esc(s.name)+(s.role==='地主'?' 👑':'')+'</b>'
-        +(s.win?'胜':'负')+' · 局内 '+s.score+' 分</div>'; }).join('')
-      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-ddact="start">再来一局 →</button></div>'
-               :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · '+(st.spring?'春天！':'')+st.mult+' 倍'+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
+      +sgs.map(function(s){ var chg=s.chg?(' · <b>'+(s.chg>0?'+':'')+s.chg+' 分</b>'):'';
+        return '<div class="d-item"><b>'+esc(s.name)+(s.role==='地主'?' 👑':'')+'</b>'
+        +(s.win?'胜':'负')+' · 局内 '+s.score+' 分'+chg+'</div>'; }).join('')
+      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap">'
+        +'<label class="hint" style="display:inline">底注</label>'
+        +'<input id="ddzBet" class="g-code-in" type="number" min="0" step="10" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<button class="btn primary" data-ddact="start">再来一局 →</button></div>'
+        :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
       +'</div>';
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-ddact="exit">退出房间</button></div>';
     host.innerHTML=html; ddzBindShell(); ddzFit(); return;
@@ -184,7 +193,8 @@ function ddzBindShell(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-ddact]'),function(b){
     var act=b.getAttribute('data-ddact');
     b.onclick=function(){
-      if(act==='start'){ roomPost('/api/ddz/start',{room:DDZ.room,token:DDZ.token},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
+      if(act==='start'){ var bEl=document.getElementById('ddzBet');
+        roomPost('/api/ddz/start',{room:DDZ.room,token:DDZ.token,bet:bEl?Math.max(0,parseInt(bEl.value,10)||0):undefined},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
       else if(act==='play'){ ddzPlayCards(); }
       else if(act==='pass'){ roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:[]},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
       else if(act==='clearsel'){ DDZ.sel=[]; ddzRender(); }

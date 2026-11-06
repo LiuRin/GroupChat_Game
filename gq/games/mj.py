@@ -22,7 +22,7 @@ import time
 
 from gq.registry import register
 from gq.rooms import (PRESENCE, beat, find_player, is_gone, live_shared_room,
-                      prune_members, shared_room_shell)
+                      prune_members, shared_room_shell, settle_bets)
 from gq.playlog import log_play
 from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state
@@ -686,6 +686,20 @@ def mj_settle_game(room, data, now):
     order = sorted(range(len(room["players"])), key=lambda i: -room["points"][i])
     room["phase"] = "over"
     gains = {}
+    # I-11 下注结算：每人按（最终点数−25000)×底注÷25000 换算积分变动。
+    # 麻将点数全为 100 的整数倍、底注强制 250 的倍数 → 每人变动恒为整数，无四舍五入。
+    # 但供托（立直棒）余棒不回到点数池，四人变动之和 ≠ 0——余差由头名找平，保证守恒。
+    bet = room.get("bet") or 0
+    bets = {}
+    if bet:
+        changes = [((room["points"][i] - START_PTS) * bet) // 25000
+                   for i in range(len(room["players"]))]
+        changes[order[0]] -= sum(changes)   # 头名找平：总和归零
+        pays = [(room["players"][i].get("pass"), -changes[i])
+                for i in range(len(room["players"])) if changes[i] < 0]
+        recv = [(room["players"][i].get("pass"), changes[i])
+                for i in range(len(room["players"])) if changes[i] > 0]
+        bets = settle_bets(data, pays, recv)
     for rank, seat in enumerate(order):
         p = room["players"][seat]
         got = grant_daily(data, p.get("pass"), "mj", MJ_BID_CAP, PLACE_PTS[rank]) if p.get("pass") else 0
@@ -701,10 +715,14 @@ def mj_settle_game(room, data, now):
             add_report(data, "{} 麻将半庄头名（{} 点）".format(p["name"], room["points"][seat]), p.get("pass"))
         p["score"] = rank + 1
     room["_gains"] = gains
+    room["_bets"] = bets
     room["standings"] = [{"name": room["players"][i]["name"],
-                          "pts": room["points"][i], "rank": order.index(i) + 1}
+                          "pts": room["points"][i], "rank": order.index(i) + 1,
+                          "chg": bets.get(room["players"][i].get("pass"), 0)}
                          for i in range(len(room["players"]))]
-    room["log"].append("半庄终了！头名 {}".format(room["players"][order[0]]["name"]))
+    room["log"].append("半庄终了！头名 {}{}".format(
+        room["players"][order[0]]["name"],
+        " · 底注 {}".format(bet) if bet else ""))
     return None
 
 
@@ -832,6 +850,7 @@ def mj_view(r, code, token, now=None, data=None):
         })
     st = {"code": code, "status": r["status"], "phase": r["phase"],
           "host": token == r["host"], "gameNo": r.get("gameNo", 0),
+          "bet": r.get("bet", 0),
           "handLabel": (round_label(r) + "{}本場".format(r["honba"])) if playing else "",
           "wallLeft": len(r.get("wall") or []),
           "dora": mj_dora_indicators(r) if playing else [],

@@ -31,6 +31,11 @@ AUTH_FAILS = {}  # id_lower -> [fail count, locked-until ts]
 ACCESS_CODE = "<ACCESS_CODE>"
 GATE_SIG = hmac.new(SECRET.encode(), b"gate-v1", hashlib.sha256).hexdigest()[:32]
 
+# I-11 护栏（2026-11-06 用户拍板）：注册名额上限 50。满员后新注册拒绝，
+# 匿名（无有效通行证签名的请求）也不能再玩/加分——小号互倒分的收益被
+# 「总账号数有硬顶」锁死，正常群规模（当前个位数注册）永远碰不到这个数。
+REG_CAP = 50
+
 # brute-force throttle for ?k= guessing: per-IP counter of wrong codes. after
 # GATE_FAIL_LIMIT wrong tries within GATE_FAIL_WINDOW seconds, the k parameter
 # is ignored entirely for the rest of the window. responses stay byte-identical

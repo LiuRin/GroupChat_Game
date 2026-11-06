@@ -17,12 +17,94 @@ import time
 import uuid
 
 from gq.auth import pass_id
-from gq.points import pass_record
+from gq.points import pass_record, transfer_clamped
 from gq.registry import GAMES, ROOM_GAMES
 from gq.store import LOCK, load_state, save_state
 
 # ---------- 常量（原 app.py 顶部常量区，随函数一起搬家） ----------
 MAX_NAME = 16  # I-24：12→16（群友吐槽放不下名字；服务端截断与前端 maxlength 同步）
+
+# ---------- I-11 牌桌下注 ----------
+# 底注由房主开局时输入（0 = 无积分纯玩），全员在房间里可见。
+# min/step 的用途：麻将按（最终点数−25000)×底注÷25000 换算，麻将点数全是 100 的
+# 整数倍——底注是 250 的倍数时乘除全程整数，**永不出现四舍五入**；斗地主 1:1:2
+# 任何整数都整除，给个下限防手滑。
+# maxloss = 开局余额门槛的倍数（斗地主地主侧最多输 2×底注；麻将最多输 1×底注）。
+BET_RULES = {
+    "ddz": {"min": 10, "step": 1, "maxloss": 2},
+    "mj": {"min": 250, "step": 250, "maxloss": 1},
+}
+
+
+def parse_bet(game, payload, room=None):
+    """解析并校验房主输入的底注。返回 (bet, None) 或 (None, 错误文案)。"""
+    rule = BET_RULES.get(game)
+    if rule is None:
+        return 0, None
+    raw = payload.get("bet")
+    if raw is None or str(raw).strip() == "":
+        return (room or {}).get("bet", 0) or 0, None   # 老客户端/没填：沿用上局
+    try:
+        bet = int(raw)
+    except (ValueError, TypeError):
+        return None, "底注得是整数"
+    if bet < 0:
+        return None, "底注不能是负数（0 = 无积分纯玩）"
+    if bet == 0:
+        return 0, None
+    if bet < rule["min"]:
+        return None, "底注最低 {} 分".format(rule["min"])
+    if bet % rule["step"] != 0:
+        return None, "底注得是 {} 的倍数（保证结算全是整数，不四舍五入）".format(rule["step"])
+    return bet, None
+
+
+def check_bet_wealth(data, game, bet, players):
+    """开局前余额门槛：积分不足以覆盖最大可能损失的人，这局开不了（I-11 护栏）。"""
+    if bet <= 0:
+        return None
+    need = BET_RULES[game]["maxloss"] * bet
+    for p in players:
+        if not p.get("pass"):
+            return "有积分下注的局，{} 得先登录通行证才能上桌".format(p["name"])
+        if pass_record(data, p["pass"]).get("pts", 0) < need:
+            return "{} 积分不够（底注 {}，最多可能输 {}）".format(p["name"], bet, need)
+    return None
+
+
+def settle_bets(data, pays, receives):
+    """下注守恒分账（I-11）。pays = [(pid, 应付)]，receives = [(pid, 应收)]，
+    两边按结算公式先算好、这里只负责搬运。
+
+    余额不足按余额扣（transfer_clamped，输家不欠账）；实际流入的池子按应收
+    比例分给收方（整数，余数给第一位）——全程只做转移，总量守恒。
+    返回 {pid: 实际净变动}（正收负付，只有实际动了的人才在表里）。
+    """
+    net = {}
+    table = data.get("passes", {})
+    pays = [(pid, min(int(amt), max((table.get(pid) or {}).get("pts", 0), 0)))
+            for pid, amt in pays if pid and int(amt) > 0]
+    pays = [(pid, amt) for pid, amt in pays if amt > 0]
+    receives = [(pid, int(amt)) for pid, amt in receives if pid and amt > 0]
+    if not pays or not receives:
+        return net
+    pool = sum(a for _, a in pays)
+    want_sum = sum(w for _, w in receives) or 1
+    shares = [pool * w // want_sum for _, w in receives]
+    shares[0] += pool - sum(shares)          # 整数余数归第一位（顺位最前）
+    remaining = {rpid: share for (rpid, _), share in zip(receives, shares)}
+    for ppid, amt in pays:
+        left = amt
+        for rpid, _ in receives:
+            if left <= 0 or remaining.get(rpid, 0) <= 0:
+                continue
+            take = transfer_clamped(data, ppid, rpid, min(left, remaining[rpid]))
+            if take > 0:
+                net[ppid] = net.get(ppid, 0) - take
+                net[rpid] = net.get(rpid, 0) + take
+                left -= take
+                remaining[rpid] -= take
+    return net
 # lifecycle: polls are heartbeats, so a room only dies after everyone has been
 # away for the TTL. gomoku keeps its board longer (turn-based, worth resuming);
 # the synchronous games reclaim a dead match instead of reviving ghosts.
@@ -291,6 +373,17 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                 h._json({"error": "等房主开局"}, 403)
                 return
             now = time.time()
+            # I-11：房主开局时定底注（0 = 无积分纯玩），全员可见；余额门槛不达标拒开
+            bet, berr = parse_bet(game, payload, room)
+            if berr:
+                h._json({"error": berr}, 400)
+                return
+            alive_early = [p for p in room["players"] if not p.get("left")]
+            werr = check_bet_wealth(data, game, bet, alive_early)
+            if werr:
+                h._json({"error": werr}, 400)
+                return
+            room["bet"] = bet
             if room.get("phase") == "over":
                 # 再来一局：真正离开的人不再占座
                 room["players"] = [p for p in room["players"] if not p.get("left")]
