@@ -7,15 +7,15 @@
 
 | 我想…… | 去哪 |
 |---|---|
-| 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=<OLD_ACCESS_CODE>；Windows 也可以直接双击 `start.cmd` |
+| 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=<ACCESS_CODE>（口令在 `gq/auth.py`，见 README 快速开始）；Windows 也可以直接双击 `start.cmd` |
 | 改一道题 / 换一张卡 | `data/questions.json` / `data/personalities.json` → 跑 `validate.py` → **重启服务** |
-| 加一张表情包 | `data/stickers.json` 加一条 + 放一张 webp 到 `stickers/` → **重启服务**（现 46 张） |
+| 加一张表情包 | `data/stickers.json` 加一条 + 放一张 webp 到 `stickers/` → **重启服务**（现 48 张） |
 | 开新卡池 / 调 UP 概率 | `data/gacha.json` 的 `pools` 加一节（`cards` 可按稀有度锁池，如 up1 的 SSR=头像组）→ **重启服务** |
 | 调卡池 / 抽卡概率 / 价格 / 重复返分 | `data/gacha.json`（**重启生效**），引擎 `gq/gacha.py`；加卡池 = 配置加一节，代码零改动 |
 | 换头像 / 外观装扮 | 数据模型 = pass 记录 `cosmetics` 槽位（`gq/points.py` `APPEARANCE_SLOTS`），接口 `/api/pass/appearance`，入口在图鉴页点已拥有的贴纸 |
-| 改进站口令 | `app.py` 的 `ACCESS_CODE` |
+| 改进站口令 | `gq/auth.py` 的 `ACCESS_CODE`（**与 `start.cmd` 两处同步改**；SECRET / GATE_SIG 也都在 `gq/auth.py`） |
 | 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
-| 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（老游戏/系统端点显式分支）；ddz/mj 及之后的新游戏走注册表分发，路由在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
+| 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（系统端点显式分支，43 处）；**全部游戏路由**走注册表分发，在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
 | 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
 | 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
@@ -28,18 +28,18 @@
 
 ## 二、代码地图
 
-### `app.py`（服务端，约 2230 行，单文件）
+### `app.py`（服务端入口，约 1270 行；游戏逻辑已迁 `gq/games/*.py`）
 
 | 区域 | 位置 | 内容 |
 |---|---|---|
-| 常量区 | 1–170 | 路径、端口、上限、静态白名单、`SECRET`、`ACCESS_CODE`、`GATE_HTML` |
+| 常量与配置 | 文件头 | 静态白名单 `STATIC_EXACT/STATIC_DIRS/STATIC_DATA`、数据缓存；**`SECRET` / `ACCESS_CODE` / 鉴权在 `gq/auth.py`** |
 | 需要重启才生效的缓存 | 95–160 | `VALID_CARDS` `TYPES_DATA` `QUESTIONS_DATA` `STICKER_DATA` `STICKER_POOL` `STICKER_IDS` `RATES` |
 | 鉴权 / 通行证 | `gate_cookie_ok` `sign` `pass_id` `pass_record` `valid_uid` `hash_pw` | 口令 cookie、HMAC 签名、PBKDF2 |
 | 判卷 | `pick_rarity` `grade_quiz` | 抽卡稀有度、小测判卷（服务端权威） |
 | 状态读写 | `normalize` `load_state` `save_state` | **带并发重试 + 线程唯一 tmp 名**，别改 |
 | 五子棋核心 | `clean_rooms` `new_room` `win_line` `seat_takeable` `room_view` | 五连判定、座位可接盘、统一响应视图 |
 | 多游戏共享 | **`gq/rooms.py`**（I-04 批次 A 上移）：`game_rooms` `all_taken_codes` `alloc_code` `clean_game_rooms` `find_player` `beat` `prune_members` `resume_player` `settle_shared_room` + 牌桌路由壳 `shared_room_shell` | 跨游戏房号去重、过期清理、心跳、断线宽限；`app.py` 只 import 使用 |
-| 游戏模块 | `gq/games/*.py` | 一个游戏一个文件，模块底部 `register()` 自注册（`gq/registry.py`）；ddz/mj 已迁入，gomoku/duel/spy/draw 在 app.py 待迁（B 批） |
+| 游戏模块 | `gq/games/*.py` | 一个游戏一个文件，模块底部 `register()` 自注册（`gq/registry.py`）；gomoku/duel/spy/draw/ddz/mj 已全部迁入，`app.py` 只剩系统路由 |
 | 积分 / 生涯 / 成就 | `grant_daily` `st_inc` `st_min` `pass_display` `add_report` `check_ach` `gomoku_tier` `duel_tier` `spy_tier` `draw_tier` `rx_tier` | 每日额度、终身统计、22 个成就、五套段位 |
 | 手速对决 | `duel_finalize` `duel_view` | 按到达时间排名、抢跑判定 |
 | 谁是卧底 | `spy_alive` `spy_check_over` `spy_advance` `spy_view` | 放逐结算、平票跳过、轮转 |
@@ -48,20 +48,20 @@
 
 **改任何 `data/*.json` 之后必须重启** —— 上面那批缓存只在进程启动时读一次。例外：`spy_words.json` / `draw_words.json` 每次开局重读。
 
-### `index.html`（前端，约 2190 行，单文件）
+### 前端（`index.html` 壳 ~1230 行 + `js/` ES 模块，零构建）
 
-| 区域 | 位置 | 内容 |
+**改动前先读 [ARCHITECTURE.md](ARCHITECTURE.md)（架构与多 agent 修改守则）**。文件职责：
+
+| 文件 | 职责 | 什么时候动它 |
 |---|---|---|
-| 样式 | 4–400 | 主题变量 + 各视图样式 |
-| 视图容器 | 401–570 | `#view-home` `#view-quiz` `#view-reaction` `#view-gacha` `#view-profile` `#view-board` `#view-gomoku` `#view-spy` `#view-draw` `#view-duel` |
-| 邀请口令 | 571–576 | `KINV`：从 `?k=` 读、存 `localStorage.gq-k`、复制分享链接时自动拼回 |
-| 工具 / 路由 | `$` `esc` `showView` `showTypeDetail` | **`esc()` 是 XSS 防线，所有用户输入走它** |
-| 小测 | `renderQuestion` `grade` `renderCard` `renderResult` `renderTrivia` | 14 题流程、8 张卡、群史认证彩蛋 |
-| 留言板 | `loadBoard` `renderBoard` `submitReply` | |
-| 图鉴 / 抽卡 | `loadOwned` `doDraw` `renderDex` `stickerHtml` | |
-| 五子棋 | `gFetchState` `gApply` `gSetupCanvas` `gDraw` `gTap` `gStartPoll` + `gRender*` | **`gApply` 里颜色以服务端 `you` 为准**，别改成本地判断 |
-| 手速 / 卧底 / 画猜 | `renderDuel` `renderSpy` `renderDraw` + `drw*` 系列 | `drwPostStroke` 是**串行队列**，别改并发 |
-| 战绩页 | `renderProfile` | 段位 + 成就 + 生涯统计 |
+| `index.html` | head + CSS + 视图容器 + 两个 module 引用，**无业务 JS** | 加视图容器 / 改样式（CSS 全在这里，~920 行） |
+| `js/store.js` | 共享状态 `S` 对象（view/PASS/PTS/数据列表/留言板交互态/常量） | 加跨模块共享字段时 |
+| `js/core.js` | `$` `esc` `tpl`（插值默认转义）/`raw`/`toast` | 加全站基础工具时 |
+| `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
+| `js/boot.js` | 应用主体：`showView` 路由 + 小测/留言板/图鉴/红包 + 未拆游戏逻辑 | **多 agent 冲突面**——只加 import 行和 showView 分支，别大改 |
+| `js/<game>.js` | 已拆分的游戏（bug 驱动逐个外拆，见 ARCHITECTURE「修 bug 先拆分」规则） | 改该游戏的一切 |
+
+行号不写进表——**按函数名搜索**（`gApply` 里颜色以服务端 `you` 为准；`drwPostStroke` 是串行队列别改并发；`esc()` 是 XSS 防线，新渲染代码用 `tpl` 模板）。
 
 ### `validate.py`（题库自检）
 
@@ -96,8 +96,9 @@
 | `docs/INDEX.md` | **本文件**，总索引 | 新增文件时 |
 | `docs/RULES.md` | 修改规则（硬约束） | 定新规矩时 |
 | `docs/DATA.md` | 数据字段 | 改数据结构时 |
-| `docs/API.md` | 52 个接口 | 加/改接口时 |
+| `docs/API.md` | 接口清单（数量随版本增长，以它为准） | 加/改接口时 |
 | `docs/SYSTEM.md` | 系统层↔游戏层契约（模块清单、游戏注册表协议、架构铁律） | 加新游戏 / 改 `gq/*` 系统模块时 |
+| `docs/ARCHITECTURE.md` | 当前架构总览 + **多 agent 修改守则**（防撞车）+「修游戏 bug 先拆分」规则 | 改架构 / 开工前 |
 | `docs/DEPLOY.md` | 部署清单 | 换服务器/改部署方式时 |
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |

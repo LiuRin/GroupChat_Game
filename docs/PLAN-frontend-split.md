@@ -33,9 +33,9 @@
 | 2 | js/http.js：KINV 存取与自愈（`setKinv`/`getKinv`/`healGateCode`）、gjson、apiPost；boot.js 14 处 POST 全部走 apiPost，0 处裸 POST fetch 残留 | ✅ 完成 | 真实 UI 驱动：留言「已送达」+ 服务端落库、点赞 POST 发出、/api/pass/boot、/api/pass/profile、/api/message、/api/message/like 全部经 apiPost；15 卡零异常；regress 164/164；validate 全绿 |
 | 3 | store.js：28 个跨模块共享状态收编 `S` 对象（acorn AST 级限定替换 415 处；chimpBoard 参数遮蔽改名；游戏私有状态对象不动） | ✅ 完成 | node --check；15 MODULES 零异常；15 卡零错误；留言/点赞实测；**codemod 二次反跑零残留**；regress 164/164 |
 | 4 | ~~poll.js 工厂~~ → **收缩为 visibilitychange 回前台立即拉取**（查证：六处房间轮询早已各自带 `document.hidden` 守卫，切后台零流量，工厂无收益反增冲突面） | ✅ 完成 | 真实 UI 建房后 dispatch visibilitychange → /api/gomoku/state 立即发出；15 卡零异常；regress 164/164 |
-| 5 | 按游戏逐个抽文件（mines→hb→chimp/num/seq→gomoku→spy→duel→draw→ddz→mj） | ⬜ | 每个游戏完整一局 |
-| 6 | features：feed/quiz/board/gacha/profile | ⬜ | |
-| 7 | index.html 只剩 shell；评估 CSS 是否拆 | ⬜ | |
+| 5 | 按游戏逐个抽文件 | **转为 bug 驱动**（2026-11-06 用户拍板）：不整批迁移；**修某游戏 bug 时该游戏若未拆分，先按第五节流水线拆分再修**。顺序建议 chimp→num→seq→mines→duel→spy→hb→ddz→mj→draw→gomoku。守则见 ARCHITECTURE.md 第五节 | 每个游戏完整一局 |
+| 6 | features：feed/quiz/board/gacha/profile | ⬜ 同上，bug 驱动 | 对应链路 |
+| 7 | index.html 只剩 shell；评估 CSS 是否拆 | ⬜ 游戏拆完自然达成；CSS 维持不拆 | |
 
 ## 已验证的坑（后续步骤必读）
 

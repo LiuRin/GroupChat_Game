@@ -51,7 +51,7 @@
 
 ```python
 STATIC_EXACT = {"index.html"}
-STATIC_DIRS  = {"vendor", "stickers"}
+STATIC_DIRS  = {"vendor", "stickers", "js"}
 STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 ```
 
@@ -67,9 +67,9 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 
 | 东西 | 位置 | 规矩 |
 |---|---|---|
-| `SECRET` | `app.py` | 通行的 HMAC 密钥 + 口令 cookie 的签名源。**改它 = 全群通行证失效**（积分、图鉴、账号绑定全断）。非改不可时，同一批提交里写迁移代码，并在 `ROADMAP.md` 留记录 |
-| `ACCESS_CODE` | `app.py` | 进站口令。**部署前必须换掉**，且不要和群里公开过的任何字符串相同 |
-| `GATE_SIG` | `app.py` | 由 `SECRET` 派生，别手写死值 |
+| `SECRET` | `gq/auth.py` | 通行的 HMAC 密钥 + 口令 cookie 的签名源。**改它 = 全群通行证失效**（积分、图鉴、账号绑定全断）。非改不可时，同一批提交里写迁移代码，并在 `ROADMAP.md` 留记录 |
+| `ACCESS_CODE` | `gq/auth.py` | 进站口令（**与 `start.cmd` 两处同步改**）。**部署前必须换掉**，且不要和群里公开过的任何字符串相同 |
+| `GATE_SIG` | `gq/auth.py` | 由 `SECRET` 派生，别手写死值 |
 | `state.json` | 根目录 | 含密码哈希 + 盐、座位 token、通行证。**不下发、不入库、不截图外传** |
 | 密码 | `/api/auth/register`、`/login` | PBKDF2-SHA256 6 万轮 + 每用户随机盐。别降轮数、别自己造哈希 |
 | 登录限流 | `AUTH_FAILS`（内存） | 同 ID 连错 8 次锁 5 分钟。别删这个守卫 |
@@ -100,8 +100,9 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 
 ## 7. 代码约定
 
-- **不引入第三方依赖。** 这是刻意选择：单文件 `app.py` + 标准库，丢到任何一台有 Python 的机器上 `python app.py` 就能跑。要加库先说服自己为什么标准库做不到。
-- 前端不引入构建链。`index.html` 单文件、原生 JS，`vendor/` 只有主题。
+- **不引入第三方依赖。** 这是刻意选择：服务端 `app.py` + 标准库 + `gq/` 纯手写模块，丢到任何一台有 Python 的机器上 `python app.py` 就能跑。要加库先说服自己为什么标准库做不到。
+- 前端**零构建**：`index.html` 只是壳，逻辑在 `js/` 原生 ES 模块（store/core/http/boot，逐游戏外拆中），浏览器直接加载、无打包无 npm。不引 Vite/webpack，不加 npm 依赖。
+- **多 agent 并行守则与「修游戏 bug 先拆分」规则见 [ARCHITECTURE.md](ARCHITECTURE.md)**（硬约束级别的摘录：开工先 `git status` 确认干净；`js/boot.js` 是公共冲突面，改它前先看有没有并行会话在动；**修某个游戏的 bug 前该游戏若还在 boot.js 里未拆分，先把它拆成 `js/<game>.js` 再修 bug**）。
 - `vendor/` 是第三方代码，**不改**（要改就在自己的代码里覆盖）。
 - 文案：对群友说话不带 AI 腔，用群里的话说。（例：footer 写"口令进站"而不是"请输入访问凭证"）
 - 中文文件一律 UTF-8 无 BOM。Git Bash 里用 curl 发中文 JSON 会按 GBK 编码发出导致 400 —— **测中文接口用 Python `urllib`**。
@@ -147,5 +148,6 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 | 功能进度有变化 | `docs/ROADMAP.md` |
 | 踩到新坑 / 拿到结论级成果 | `PROJECT-BRIEF.md`（带日期） |
 | 换了路径 / 启动方式 / 依赖 | `README.md` |
+| 改了架构 / 文件职责 / 模块边界 | `docs/ARCHITECTURE.md` + `docs/INDEX.md` |
 
 这五份是给人（和下一个 AI）看的，不更新等于没做。
