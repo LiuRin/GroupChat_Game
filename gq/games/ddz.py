@@ -24,7 +24,8 @@ from gq.store import LOCK, load_state, save_state
 
 BID_SECS = 15
 TURN_SECS = 30
-DDZ_BID_CAP = 10          # dz 每日限 10 局（按次）
+DDZ_BID_CAP = 10          # dz 每日限 10 局（按次）；曲线批**没**跟着 ×3——它同时是
+                          # I-11 下注的流量闸，放开等于放大小号互倒分的日吞吐
 LANDLORD_WIN_PTS = 8      # 地主胜站内分
 FARMER_WIN_PTS = 4        # 农民胜每人站内分
 

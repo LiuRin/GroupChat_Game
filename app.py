@@ -24,7 +24,8 @@ from gq.registry import GAMES, ROOM_GAMES
 from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
                       PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, find_player, game_rooms, is_gone, last_active_token, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
-from gq.points import (ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, grant_daily,
+from gq.points import (ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, curve_award,
+                       curve_state, grant_daily,
                        grant_solo, pass_display, pass_record, report_fix_names,
                        rx_tier, set_appearance, st_inc, st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
@@ -83,7 +84,7 @@ LAST_SUBMIT = [0.0]
 LAST_TEXT = [""]
 
 
-RX_DAILY = 10
+RX_DAILY = 30   # 曲线批：次数墙 ×3（限流交给递减曲线，别让墙先把「上限晚点来」挡死）
 RX_TIERS = ((250, 10), (400, 7), (10 ** 9, 4))
 QUIZ_AWARD = 10
 VISIT_AWARD = 5
@@ -885,14 +886,11 @@ class Handler(BaseHTTPRequestHandler):
                     rec["name"] = name
                     st_min(rec, "rx_best", ms)  # 个人最快，成就和战绩页用
                     check_ach(data, pid, rec)   # 反应测试此前不评估成就，漏了这声
-                    if rec["rx"] < RX_DAILY:
-                        for ceiling, pts in RX_TIERS:
-                            if ms <= ceiling:
-                                gain = pts
-                                break
-                        if gain:
-                            rec["rx"] += 1
-                            rec["pts"] += gain
+                    # 反应测试发放走统一漏斗（曲线批）：日 10 次 cap 不变，到账吃衰减
+                    for ceiling, pts in RX_TIERS:
+                        if ms <= ceiling:
+                            gain = grant_daily(data, pid, "rx", RX_DAILY, pts)
+                            break
                 target = data["scores_avg"] if board == "avg" else data["scores"]
                 target.append({"name": name, "ms": ms})
                 if len(target) > MAX_SCORES:
@@ -1051,11 +1049,14 @@ class Handler(BaseHTTPRequestHandler):
                 bonus = 0
                 if rec.get("lastVisit") != today():
                     rec["lastVisit"] = today()
-                    rec["pts"] += VISIT_AWARD
-                    bonus = VISIT_AWARD
+                    bonus = curve_award(rec, VISIT_AWARD)   # 每日首访进曲线，顶档之后就剩 +1
+                    rec["pts"] += bonus
+                earn_n, earn_rate = curve_state(rec)
                 save_state(data)
+            # earn = 今日名义累计 + 下一笔边际发放率（0 = 已到顶档之上，每次固定 +1）
             self._json({"pass": pid, "sig": sign(pid), "pts": rec["pts"],
-                        "owned": rec["owned"], "bonus": bonus})
+                        "owned": rec["owned"], "bonus": bonus,
+                        "earn": {"nominal": earn_n, "rate": earn_rate}})
             return
 
         if path == "/api/quiz/done":
@@ -1074,8 +1075,8 @@ class Handler(BaseHTTPRequestHandler):
                 gain = 0
                 if rec.get("wk") != week_key():
                     rec["wk"] = week_key()
-                    rec["pts"] += QUIZ_AWARD
-                    gain = QUIZ_AWARD
+                    gain = curve_award(rec, QUIZ_AWARD)   # 每周小测奖励同样进曲线
+                    rec["pts"] += gain
                 results = grade_quiz(answers)
                 if not rec.get("quiz_card"):
                     rec["quiz_card"] = results["main"]

@@ -67,7 +67,7 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 
 | 东西 | 位置 | 规矩 |
 |---|---|---|
-| `SECRET` | `gq/auth.py` | 通行的 HMAC 密钥 + 口令 cookie 的签名源。**改它 = 全群通行证失效**（积分、图鉴、账号绑定全断）。非改不可时，同一批提交里写迁移代码，并在 `ROADMAP.md` 留记录 |
+| `SECRET` | `gq/auth.py` | 通行的 HMAC 密钥 + 口令 cookie 的签名源。**改它 = 全群通行证失效**（积分、图鉴、账号绑定全断）。非改不可时，同一批提交里写迁移代码，并在 `docs/ISSUES.md` 留记录（原 ROADMAP，2026-11-06 并入） |
 | `ACCESS_CODE` | `gq/auth.py` | 进站口令（**与 `start.cmd` 两处同步改**）。**部署前必须换掉**，且不要和群里公开过的任何字符串相同 |
 | `GATE_SIG` | `gq/auth.py` | 由 `SECRET` 派生，别手写死值 |
 | `state.json` | 根目录 | 含密码哈希 + 盐、座位 token、通行证。**不下发、不入库、不截图外传** |
@@ -109,7 +109,7 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 - `vendor/` 是第三方代码，**不改**（要改就在自己的代码里覆盖）。
 - 文案：对群友说话不带 AI 腔，用群里的话说。（例：footer 写"口令进站"而不是"请输入访问凭证"）
 - 中文文件一律 UTF-8 无 BOM。Git Bash 里用 curl 发中文 JSON 会按 GBK 编码发出导致 400 —— **测中文接口用 Python `urllib`**。
-- 新增游戏/页面前先看 `ROADMAP.md` 的"明确不做"一节。已经定调：**不再堆游戏**。
+- 新增游戏/页面前先看 `docs/ISSUES.md` 第一部分的"明确不做"一节。已经定调：**不再堆游戏**。
 
 ---
 
@@ -148,7 +148,7 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 |---|---|
 | 加了接口 / 改了接口参数 | `docs/API.md` |
 | 改了 `state.json` 或 `data/*.json` 字段 | `docs/DATA.md` |
-| 功能进度有变化 | `docs/ROADMAP.md` |
+| 功能进度有变化 | `docs/ISSUES.md` 第一部分 |
 | 踩到新坑 / 拿到结论级成果 | `PROJECT-BRIEF.md`（带日期） |
 | 换了路径 / 启动方式 / 依赖 | `README.md` |
 | 改了架构 / 文件职责 / 模块边界 | `docs/ARCHITECTURE.md` + `docs/INDEX.md` |

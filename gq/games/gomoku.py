@@ -8,7 +8,7 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 import math, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import avatar_of, add_report, check_ach, pass_display, pass_record, st_inc
+from gq.points import avatar_of, add_report, check_ach, grant_daily, pass_display, pass_record, st_inc
 from gq.registry import register
 from gq.rooms import MAX_NAME, PRESENCE, all_taken_codes, alloc_code, room_last_seen
 from gq.store import LOCK, STICKER_IDS, load_state, save_state
@@ -182,7 +182,7 @@ CHAT_MAXLEN = 50
 
 GK_AWARD = {"win": 15, "draw": 8, "lose": 3}
 
-GK_DAILY = 5
+GK_DAILY = 15   # 曲线批：次数墙 ×3，限流由递减曲线负责
 
 
 def gomoku_create(h, payload):
@@ -322,14 +322,9 @@ def gomoku_move(h, payload):
             other = "white" if color == "black" else "black"
 
             def grant(pid, pts):
-                if not pid:
-                    return 0
-                rec = pass_record(data, pid)
-                if rec["gk"] >= GK_DAILY:
-                    return 0
-                rec["gk"] += 1
-                rec["pts"] += pts
-                return pts
+                # 曲线批：五子棋原先自己记账发分，现改走 points 漏斗——日 5 局 cap 不变，
+                # 到账按当日名义累计分五档衰减。
+                return grant_daily(data, pid, "gk", GK_DAILY, pts)
 
             if line:
                 gain = grant(sp.get(color), GK_AWARD["win"])

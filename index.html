@@ -352,6 +352,14 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .d-item{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;line-height:1.7}
 .d-item.mine{border-color:var(--line2)}
 .d-item b{color:var(--sky);font-weight:500;margin-right:8px;font-size:11.5px}
+/* I-28 · 战绩格：个人资料与群友档案的 11 条短战绩改成自适应网格，游戏名上行、数值下行。
+   只作用于 .d-list.stats——积分榜/战报/词库等其它 .d-list 保持原单列，不受影响。
+   ≤560 固定两列；长内容行 .wide 在该档占满整行，否则 158px 的格子里要折成 3~4 行。 */
+.d-list.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:7px}
+.d-list.stats .d-item{padding:7px 10px;line-height:1.45}
+.d-list.stats .d-item b{display:block;margin:0 0 3px}
+.d-list.stats .d-item span{display:block}
+@media(max-width:560px){.d-list.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.d-list.stats .d-item.wide{grid-column:span 2}}
 .duel-panel{min-height:210px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);
   display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;user-select:none;
   transition:background .12s ease,border-color .12s ease;text-align:center;padding:24px}
@@ -738,6 +746,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mychips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .mychip{font-size:11px;color:var(--muted);background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:3px 9px}
 .mychip.npchip{color:var(--amber);border-color:rgba(242,181,68,.55);background:rgba(242,181,68,.08)}
+.mycard-curve{font-size:11.5px;color:var(--hint);margin:0 0 9px}
 .mycard .btn{display:flex;width:100%}
 .mycard-guest{background:var(--surface);border:1px dashed var(--line2);border-radius:10px;padding:14px;
   display:flex;flex-direction:column;gap:6px}

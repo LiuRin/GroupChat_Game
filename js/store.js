@@ -7,6 +7,8 @@
 export const S = {
   /* 身份与积分 */
   PASS:null, PTS:0,
+  /* 今日收益曲线（/api/pass/boot 下发 {nominal,rate}，rate 0 = 已到顶档之上） */
+  CURVE:null,
 
   /* 全站数据（服务端下发） */
   QS:[], TYPES:[], HIDDEN:[], FEED:[], MESSAGES:[], SCORES:[], STICKERS:[], TRIVIA:[], ROOMS:[],

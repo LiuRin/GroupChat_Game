@@ -584,15 +584,32 @@ function achSectionHtml(achs,showAll){
   };
   return block('铭牌 · 稀有役',np,true,'np')+block('牌桌 · 斗地主 / 麻将',t,!np.length)+block('其它成就',o,false);
 }
-/* 牌桌战绩两行，个人资料与群友档案共用（字段口径：ddz=dz_w 地主胜 / dz_f 农民胜 /
-   dz_spring 春天；mj=mj_1..mj_4 各顺位次数，服务端结算时 st_inc 写入） */
-function tableStatHtml(st){
+/* 战绩格：个人资料与群友档案共用（I-28：短内容一行一条占满整行，右侧大片死白）。
+   字段口径不变：ddz=dz_w 地主胜 / dz_f 农民胜 / dz_spring 春天；mj=mj_1..mj_4 各顺位次数。
+   容器要带 .d-list.stats，样式在 index.html。 */
+function statRowsHtml(st){
   var dzW=st.dz_w||0, dzF=st.dz_f||0, dzS=st.dz_spring||0;
   var m=[st.mj_1||0,st.mj_2||0,st.mj_3||0,st.mj_4||0], mjN=m[0]+m[1]+m[2]+m[3];
-  return '<div class="d-item"><b>斗地主</b> '+((dzW+dzF)
-      ?('地主胜 '+dzW+' · 农民胜 '+dzF+' · 春天 '+dzS):'还没上过牌桌')+'</div>'
-    +'<div class="d-item"><b>璃魂麻将</b> '+(mjN
-      ?('头名 '+m[0]+' · 2 位 '+m[1]+' · 3 位 '+m[2]+' · 4 位 '+m[3]+'（共 '+mjN+' 场半庄）'):'还没打过半庄')+'</div>';
+  var mines=st.mines_n?('胜率 '+Math.round((st.mines_w||0)*100/st.mines_n)+'%（'
+      +(st.mines_w||0)+'/'+st.mines_n+'）'):'还没排过';
+  function c(k,v,wide){ return '<div class="d-item'+(wide?' wide':'')+'"><b>'+k+'</b><span>'+v+'</span></div>'; }
+  return [
+    c('五子棋','胜 '+(st.gk_w||0)+' · 负 '+(st.gk_l||0)+' · 平 '+(st.gk_d||0)),
+    c('手速对决',st.duel_best?('最快 '+st.duel_best+' ms'):'还没跑过'),
+    c('反应测试',st.rx_best?('最快 '+st.rx_best+' ms'):'还没测过'),
+    c('谁是卧底','赢 '+(st.sp_w||0)+' / 玩 '+(st.sp_n||0)+' 局'),
+    c('你画我猜','猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次',1),
+    c('数字翻牌记忆',st.chimp_best!=null?('最高 '+st.chimp_best+' 个'):'还没玩过'),
+    c('验证码记忆',st.num_best!=null?('最高 '+st.num_best+' 位'):'还没玩过'),
+    c('顺序记忆',st.seq_best!=null?('最高 '+st.seq_best+' 步'):'还没玩过'),
+    c('扫雷','初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')
+      +' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')
+      +' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+' · '+mines,1),
+    c('斗地主',(dzW+dzF)
+      ?('地主胜 '+dzW+' · 农民胜 '+dzF+' · 春天 '+dzS):'还没上过牌桌',1),
+    c('璃魂麻将',mjN
+      ?('头名 '+m[0]+' · 2 位 '+m[1]+' · 3 位 '+m[2]+' · 4 位 '+m[3]+'（共 '+mjN+' 场半庄）'):'还没打过半庄',1)
+  ].join('');
 }
 function showPub(pid){
   apiPost('/api/pass/pub',{pid:pid})
@@ -618,17 +635,8 @@ function showPub(pid){
         +'<span class="rchip">璃魂麻将段位 · '+esc(d.tiers.mj)+'</span>'
         +(d.rx_best?'<span class="rchip">反应最快 · '+d.rx_best+' ms</span>':'')
         +'</div>'
-        +'<div class="d-list" style="margin:10px 0">'
-        +'<div class="d-item"><b>五子棋</b> 胜 '+(st.gk_w||0)+' · 负 '+(st.gk_l||0)+' · 平 '+(st.gk_d||0)+'</div>'
-        +'<div class="d-item"><b>手速对决</b> 最快 '+(st.duel_best?st.duel_best+' ms':'还没跑过')+'</div>'
-        +'<div class="d-item"><b>反应测试</b> 最快 '+(st.rx_best?st.rx_best+' ms':'还没测过')+'</div>'
-        +'<div class="d-item"><b>谁是卧底</b> 赢 '+(st.sp_w||0)+' / 玩 '+(st.sp_n||0)+' 局</div>'
-        +'<div class="d-item"><b>你画我猜</b> 猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次</div>'
-        +'<div class="d-item"><b>数字翻牌记忆</b> 最高 '+(st.chimp_best!=null?st.chimp_best+' 个':'还没玩过')+'</div>'
-        +'<div class="d-item"><b>验证码记忆</b> 最高 '+(st.num_best!=null?st.num_best+' 位':'还没玩过')+'</div>'
-        +'<div class="d-item"><b>顺序记忆</b> 最高 '+(st.seq_best!=null?st.seq_best+' 步':'还没玩过')+'</div>'
-        +'<div class="d-item"><b>扫雷</b> 初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')+' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')+' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+(st.mines_n?' · 胜率 '+Math.round((st.mines_w||0)*100/st.mines_n)+'%（'+(st.mines_w||0)+'/'+st.mines_n+'）':' 还没排过')+'</div>'
-        +tableStatHtml(st)
+        +'<div class="d-list stats" style="margin:10px 0">'
+        +statRowsHtml(st)
         +'</div>'
         /* pub 只回已解锁成就，写「N / N」是误导，改成不带分母 */
         +'<div class="rc-label">已解锁成就 '+unl.length+' 项</div>'
@@ -1130,7 +1138,7 @@ function soloOver(stageId,game,label,unit,over,gain){
   var s=$(stageId);
   s.innerHTML='<div class="solo-result"><div class="tag">GAME OVER</div>'
     +'<div style="margin:12px 0">最高 <b>'+over.level+'</b> '+unit+' · '+esc(over.tier||'')+'</div>'
-    +'<div class="hint">'+(gain?('+'+gain+' 分已入账（和别的单人游戏共享每天 100 分）'):'这局没拿到分，再来一把')+'</div>'
+    +'<div class="hint">'+(gain?('+'+gain+' 分已入账（今天头 150 分全额，往后越玩越少）'):'这局没拿到分，再来一把')+'</div>'
     +'<div style="margin-top:16px"><button class="btn primary" id="'+game+'Go">再来一局</button></div></div>';
   $(game+'Go').onclick=window[game+'Start'];
 }
@@ -1478,7 +1486,7 @@ function renderHb(){
   var info=HB.info||{poolLeft:null,online:0};
   var act=info.active;
   var html='<div class="section-title">官方红包</div>'
-    +'<p class="section-sub">在线满 3 人，随机时间开一局：'+(act?('现在就有一包在桌上！'):'满 3 人在线后随机 8-20 分钟开一包，20-30 分拆 3-5 份拼手气。每日全站额度 240 分，发完即止。')+'</p>'
+    +'<p class="section-sub">在线满 3 人，随机时间开一局：'+(act?('现在就有一包在桌上！'):'满 3 人在线后随机 8-20 分钟开一包，包的大小跟着在场人数走（每人头 8-12 分，单包封顶 120），拆 3-5 份拼手气。每日全站额度 600 分，发完即止。')+'</p>'
     +'<div class="hb-stage">';
   if(act){
     var mine=HB.grabbed[act.id];
@@ -2259,6 +2267,10 @@ function renderMyCard(){
       +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3"/>'
       +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--amber)" stroke-width="3"'
       +' pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 18 18)" stroke-linecap="round"/></svg>';
+    // 收益曲线提示：只在真开始衰减时出现——普通玩家 ≤150 分/天全程 100%，给他看废话反而像警告
+    var cv=S.CURVE, curveTxt='';
+    if(cv&&cv.rate===0) curveTxt='今天已赚 '+(cv.nominal|0)+' 分 · 后面每次只 +1';
+    else if(cv&&cv.rate<1) curveTxt='今天已赚 '+(cv.nominal|0)+' 分 · 后面打 '+Math.round(cv.rate*10)+' 折';
     box.innerHTML='<div class="mycard">'
       +'<div class="mycard-top"><span class="mycard-av">'+av+'</span>'
       +'<div class="mycard-id"><div class="mycard-name">'+esc(d.name||'群友')+'</div>'
@@ -2268,6 +2280,7 @@ function renderMyCard(){
       +'<div class="mycard-num"><b>'+have+'/'+total+'</b><span>图鉴</span></div>'
       +'<div class="mycard-num"><b>'+achOn+'/'+achTotal+'</b><span>成就</span></div></div></div>'
       +(chips?'<div class="mychips">'+chips+'</div>':'')
+      +(curveTxt?'<div class="mycard-curve">'+curveTxt+'</div>':'')
       +'<button class="btn small" id="myProfileGo">看完整档案 →</button></div>';
     var go=$('myProfileGo'); if(go) go.onclick=function(){ showView('profile'); };
   });
@@ -2303,17 +2316,8 @@ function renderProfile(){
       +'<span class="rchip">璃魂麻将段位 · '+esc(d.tiers.mj)+'</span>'
       +'<span class="rchip">'+esc(luckTxt)+'</span>'
       +'</div>'
-      +'<div class="d-list">'
-      +'<div class="d-item"><b>五子棋</b> 胜 '+(st.gk_w||0)+' · 负 '+(st.gk_l||0)+' · 平 '+(st.gk_d||0)+'</div>'
-      +'<div class="d-item"><b>手速对决</b> 最快 '+(st.duel_best?st.duel_best+' ms':'还没跑过')+'</div>'
-      +'<div class="d-item"><b>反应测试</b> 最快 '+(st.rx_best?st.rx_best+' ms':'还没测过')+'</div>'
-      +'<div class="d-item"><b>谁是卧底</b> 赢 '+(st.sp_w||0)+' / 玩 '+(st.sp_n||0)+' 局</div>'
-      +'<div class="d-item"><b>你画我猜</b> 猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次</div>'
-      +'<div class="d-item"><b>数字翻牌记忆</b> 最高 '+(st.chimp_best!=null?st.chimp_best+' 个':'还没玩过')+'</div>'
-      +'<div class="d-item"><b>验证码记忆</b> 最高 '+(st.num_best!=null?st.num_best+' 位':'还没玩过')+'</div>'
-      +'<div class="d-item"><b>顺序记忆</b> 最高 '+(st.seq_best!=null?st.seq_best+' 步':'还没玩过')+'</div>'
-      +'<div class="d-item"><b>扫雷</b> 初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')+' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')+' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+(st.mines_n?' · 胜率 '+Math.round((st.mines_w||0)*100/st.mines_n)+'%（'+(st.mines_w||0)+'/'+st.mines_n+'）':' 还没排过')+'</div>'
-      +tableStatHtml(st)
+      +'<div class="d-list stats">'
+      +statRowsHtml(st)
       +'</div>'
       +'<div class="rc-label" style="margin:18px 0 10px">成就 / '+unlocked+' / '+d.ach.length+'</div>'
       +achSectionHtml(d.ach,true)
@@ -2458,6 +2462,7 @@ function passBoot(){
       S.PASS={id:d.pass,sig:d.sig,name:same&&p.name,uid:same&&p.uid,authed:!!(same&&p.authed)};
       try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){}
       ptsSet(d.pts||0);
+      S.CURVE=d.earn||null;   // 今日名义累计 + 下一档发放率，首页小档案那行提示吃它
       if(d.bonus) toastPts(d.bonus,'每日签到');
       if(d.owned){ S.owned={}; d.owned.forEach(function(id){ S.owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();

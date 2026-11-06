@@ -73,5 +73,5 @@ GroupChat_Game/
 | 数据文件每个字段是什么意思 | [docs/DATA.md](docs/DATA.md) |
 | 47 个接口干什么、怎么鉴权 | [docs/API.md](docs/API.md) |
 | 怎么上腾讯云 | [docs/DEPLOY.md](docs/DEPLOY.md) |
-| 做到哪了、下一步做什么 | [docs/ROADMAP.md](docs/ROADMAP.md) |
+| 做到哪了、下一步做什么 | [docs/ISSUES.md](docs/ISSUES.md)（原 ROADMAP 已并入，第一部分=批次进度、第二部分=问题跟踪） |
 | 跨工具共享的项目结论（其他 AI 开工先读） | [PROJECT-BRIEF.md](PROJECT-BRIEF.md) |

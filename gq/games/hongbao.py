@@ -22,9 +22,10 @@ from gq.playlog import log_play
 from gq.points import add_report, pass_display, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state, today
 
-POOL_DAILY = 240          # 当日全站红包总额度
-PACKET_MIN = 20           # 单包总额下限
-PACKET_MAX = 30           # 单包总额上限
+POOL_DAILY = 600          # 当日全站红包总额度（2026-11-06 拍板 240 → 600，旋钮含义见 _open）
+PER_HEAD = (8, 12)        # 单包总额 = 发包时刻在线人数 × 8~12 分（人少包小、人多包大）
+PACKET_CAP = 120          # 单包上限：防满员开出天价包（单份被抢走 40+ 就失衡了）
+PACKET_MIN = 20           # 开包门槛：当日池剩余不足这个数就不再开新包
 PIECES = (3, 5)           # 每包拆 3-5 份
 GRAB_WINDOW = 60.0        # 开包后 60 秒没抢完 → 剩余退回池子
 ONLINE_WINDOW = 30.0      # 30 秒内有心跳算在线
@@ -82,8 +83,14 @@ def _split(total, n):
 
 
 def _open(data, now):
-    """开一个红包：从当日池扣总额，拆份待抢；超时没抢完的由 _close 退回。"""
-    total = random.randint(PACKET_MIN, PACKET_MAX)
+    """开一个红包：总额按**发包时刻在线人数**联动（2026-11-06 拍板），从当日池扣总额，
+    拆份待抢；超时没抢完的由 _close 退回。
+
+    POOL_DAILY 这个数的含义是「满员连续在线能烧几小时」的旋钮：600 ≈ 平均包 40 ×
+    每 14 分钟一包 ≈ 4 小时烧完；间歇在线的日子自动铺满全天。想让清闲的工作日也全天
+    有包只调这个数（800–1000），机制不动。emission 跟着注意力走 = 不惩罚蹲守的人。"""
+    total = min(PACKET_CAP, online_count() * random.randint(*PER_HEAD))
+    total = min(total, int(data["hb"]["left"]))   # 池里剩多少发多少，绝不超发
     pieces = _split(total, random.randint(*PIECES))
     global PACKET
     PACKET = {"id": uuid.uuid4().hex[:8], "opened": now, "ends_at": now + GRAB_WINDOW,
