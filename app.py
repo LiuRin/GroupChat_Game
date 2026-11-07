@@ -530,8 +530,13 @@ class Handler(BaseHTTPRequestHandler):
                             rows.append({"name": nm, "pid": pid,
                                          "pts": rec.get("pts", 0),
                                          "cards": len(rec.get("owned", []))})
-                    elif board == "gomoku" and st.get("gk_w", 0) > 0:
-                        rows.append({"name": nm, "wins": st["gk_w"], "tier": _game_tier("gomoku", st["gk_w"])})
+                    elif board == "gomoku" and st.get("gk_w", 0) + st.get("gk_l", 0) > 0:
+                        # I-31①（2026-11-07 拍板）：胜率 = gk_w/(gk_w+gk_l) 不含平局（围棋惯例）；
+                        # 门槛 胜+负 ≥10 才出 rate（仿 luck n≥10，防 1 战 100%），不足给 None 前端显示「—」
+                        w_, l_ = st.get("gk_w", 0), st.get("gk_l", 0)
+                        rows.append({"name": nm, "wins": w_, "tier": _game_tier("gomoku", w_),
+                                     "w": w_, "l": l_,
+                                     "rate": round(w_ * 100.0 / (w_ + l_)) if w_ + l_ >= 10 else None})
                     elif board == "duel" and st.get("duel_best") is not None:
                         rows.append({"name": nm, "ms": st["duel_best"], "tier": _game_tier("duel", st["duel_best"])})
                     elif board == "spy" and st.get("sp_w", 0) > 0:
