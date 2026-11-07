@@ -83,13 +83,15 @@ function renderGomoku(){
       +'<div class="composer-status" id="gStatus"></div>'
       +(G.urlCode?'<div class="hint">链接里带了房间号 <b class="mono">'+esc(G.urlCode)+'</b>，填个名就能进。</div>':'')
       +'</div>'
-      +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>五子棋段位榜</b><span>生涯胜场</span></div><div id="gkRows"><div class="empty">加载中…</div></div></div>';
+      +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>五子棋段位榜</b><span>生涯胜场 · 胜率（满 10 胜负局起算）</span></div><div id="gkRows"><div class="empty">加载中…</div></div></div>';
     $('gCreate').onclick=gCreate;
     $('gJoin').onclick=gJoin;
     if(G.urlCode) $('gCode').value=G.urlCode;
     if(S.PASS&&S.PASS.authed&&S.PASS.name&&!$('gName').value) $('gName').value=S.PASS.name;
     loadLeaderboard('gomoku','gkRows',function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.wins+' 胜 · '+esc(x.tier)+'</div>';
+      // I-31①：胜率 = 胜/(胜+负)，服务端门槛 ≥10 局才给 rate，不足显示「—」
+      var rate=(x.rate!=null)?(' · 胜率 '+x.rate+'%'):' · 胜率 —';
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.wins+' 胜'+rate+' · '+esc(x.tier)+'</div>';
     });
     return;
   }
