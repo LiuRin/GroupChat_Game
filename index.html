@@ -1401,6 +1401,59 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   .g-actions:has(#mjBet) > #mjBet{width:96px}
 }
 /* === /MJ-ROOM-BTN-PATCH === */
+
+/* ===== 牌桌房间区 UI 提升：与 v3 封面同质感（2026-11-07） ===== */
+
+/* 房号行：更大更醒目，带底部描边 */
+.g-roomline{padding:6px 0 10px;border-bottom:1px solid var(--felt-line,var(--line));margin-bottom:12px}
+.g-roomline .tag{background:var(--amber);color:#0B0F17;padding:2px 8px;border-radius:5px;font-size:11px;letter-spacing:.08em}
+.g-roomline .g-code{font-size:26px;font-weight:600;text-shadow:0 0 12px rgba(242,181,68,.3)}
+.g-roomline .btn.ghost{transition:border-color .2s,color .2s}
+.g-roomline .btn.ghost:hover{border-color:var(--amber);color:var(--amber)}
+
+/* 玩家 chip：更好的 pill，带边框和头像间距 */
+.ddz-seatline .g-p,.tbl-seats .g-p,.g-players .g-p{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:5px 12px;border-radius:20px;
+  background:rgba(255,255,255,.04);border:1px solid var(--line);
+  font-size:13px;color:var(--ink);transition:border-color .2s,background .2s}
+.ddz-seatline .g-p:hover,.tbl-seats .g-p:hover{border-color:var(--felt-line,var(--line2));background:rgba(255,255,255,.06)}
+.ddz-seatline .g-p .pav,.tbl-seats .g-p .pav,.g-players .g-p .pav{width:22px;height:22px;margin-right:0}
+
+/* 底注/开局行：更像牌桌操作条 */
+.g-actions:has([data-ddact="start"]),.g-actions:has([data-mjact="start"]){
+  padding:12px 14px;border-radius:12px;
+  background:rgba(0,0,0,.18);border:1px solid var(--felt-line,var(--line));
+  align-items:center;gap:12px;flex-wrap:wrap}
+.g-actions:has([data-ddact="start"]) .hint,.g-actions:has([data-mjact="start"]) .hint{margin:0;flex:1 1 auto;min-width:120px}
+
+/* 房内底注输入框：更大的可点面积 + 聚焦辉光 */
+.g-actions .g-code-in,.g-actions input[type=number]{
+  font-size:16px;padding:8px 12px;border-radius:8px;
+  border-color:var(--felt-line,var(--line2));
+  background:var(--bg);color:var(--ink);
+  transition:border-color .2s,box-shadow .2s;width:90px;text-align:center}
+.g-actions .g-code-in:focus,.g-actions input[type=number]:focus{
+  border-color:var(--amber);box-shadow:0 0 8px rgba(242,181,68,.25);outline:none}
+
+/* 房内开局按钮：更宽更醒目 */
+.g-actions .btn.primary{padding:10px 22px;font-size:14px;border-radius:9px;
+  box-shadow:0 2px 10px rgba(242,181,68,.2);transition:box-shadow .2s,transform .1s}
+.g-actions .btn.primary:hover{box-shadow:0 3px 16px rgba(242,181,68,.35);transform:translateY(-1px)}
+.g-actions .btn.primary:active{transform:translateY(0)}
+
+/* 房内退出/暂离按钮：不抢注意力但可辨识 */
+.g-actions .btn.ghost,.g-actions .btn:not(.primary){opacity:.8;transition:opacity .2s}
+.g-actions .btn.ghost:hover,.g-actions .btn:not(.primary):hover{opacity:1}
+
+/* 房间大厅等待文字：更清晰 */
+.g-lobby .hint,.tbl-hint{font-size:13px;color:var(--hint);line-height:1.7}
+
+/* 麻将东只战勾选行：更好的间距 */
+.g-actions label.hint{cursor:pointer;user-select:none}
+.g-actions label.hint input[type=checkbox]{accent-color:var(--amber);margin-right:4px;vertical-align:-2px}
+
+/* ===== /牌桌房间区 UI 提升 ===== */
 </style>
 </head>
 <body>
