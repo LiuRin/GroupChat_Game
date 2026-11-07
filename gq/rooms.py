@@ -365,16 +365,24 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                 else:
                     h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, now, data=data)})
                     return
-            # 一手打完（phase=over，ddz/mj 约定）：优先把已离场（left）的座位让给
-            # 新人——不然「走一个喊人补」永远补不进，房间卡 2/3 只能等 TTL 重开
+            # 一手打完（phase=over，ddz/mj 约定）：优先把已离场（left 且宽限已过）的
+            # 座位让给新人——不然「走一个喊人补」永远补不进，房间卡 2/3 只能等 TTL 重开
             if room["status"] != "lobby" and room.get("phase") == "over":
-                vac = next((p for p in room["players"] if p.get("left")), None)
+                vac = next((p for p in room["players"]
+                            if p.get("left") and is_gone(p)), None)
                 if vac is not None:
                     token = uuid.uuid4().hex
                     now = time.time()
                     pid0 = pass_id(payload)
                     if pid0:
-                        pass_record(data, pid0)["name"] = _clean_nick(name)
+                        pass_record(data, pid0)["name"] = name
+                    # 补座路径同 join 做重名尾缀——不然 A-10 的三路径全白做
+                    names = [p["name"] for p in room["players"] if p is not vac]
+                    if name in names:
+                        cand = "%s·%s" % (name, (pid0 or uuid.uuid4().hex)[-4:])
+                        while cand in names:
+                            cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
+                        name = cand
                     old_tok = vac.get("token")
                     for k in ("left", "left_at", "grace_until"):
                         vac.pop(k, None)
