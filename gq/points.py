@@ -20,7 +20,7 @@ APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
 # 铭牌清单：与 gq/games/mj.py 的 MJ_PLAQUE_YAKU.values()、前端 boot.js 的 NP_ACH 三处必须一致。
 # 系统层不能 import 游戏层（validate.py 的架构卫生只管单向，反向依赖同样不许），所以在这里显式列；
 # 一致性由 .tmp 单测与 docs 兜住（改动任一处都要同步另两处）。
-NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_chuuren", "mj_chinroto",
+NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren", "mj_chinroto",
                            "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
                            "mj_tenhou", "mj_chiihou"))
 
@@ -209,6 +209,7 @@ ACH_DEFS = [
     # 铭牌 · 稀有役（前端按 id 单独成组、金框展示）；判定走 mj_record_win 按 yaku_id 埋点
     ("mj_chinitsu", "清一色", "和出清一色"),
     ("mj_kokushi", "国士无双", "和出国士无双（十三幺）"),
+    ("mj_kokushi13", "国士无双·十三面", "和出国士无双十三面待ち（二倍役满，听牌时 13 种全单张）"),
     ("mj_chuuren", "九莲宝灯", "和出纯正九莲宝灯"),
     ("mj_chinroto", "清老头", "和出清老头"),
     ("mj_ryuisou", "绿一色", "和出绿一色"),
@@ -296,10 +297,23 @@ def transfer_clamped(data, from_pid, to_pid, amount):
     return amount
 
 
-def add_report(data, txt, pid=None):
+def add_report(data, txt, pid=None, pin_days=0):
+    """写一条战报。pin_days>0 的是铭牌解锁播报：带绝对时间戳，置顶到到期为止。
+
+    原来的 t 只有月日时分（跨年无法判断 7 天），所以置顶判断一律用 ts/pin_until。
+    40 条上限必须保护有效置顶项，否则 7 天内战报一多就会把播报挤掉。"""
     reps = data.setdefault("reports", [])
-    reps.append({"t": time.strftime("%m-%d %H:%M"), "txt": txt, "pid": pid})
-    del reps[:-40]
+    row = {"t": time.strftime("%m-%d %H:%M"), "txt": txt, "pid": pid}
+    if pin_days:
+        now = time.time()
+        row["ts"] = now
+        row["pin_until"] = now + pin_days * 86400
+        row["np"] = 1
+    reps.append(row)
+    now = time.time()
+    pinned = [r for r in reps if r.get("pin_until", 0) > now][-12:]
+    normal = [r for r in reps if not (r.get("pin_until", 0) > now)]
+    reps[:] = normal[-(40 - len(pinned)):] + pinned
 
 
 _ANON_TAG = re.compile(r"无名氏·([0-9a-f]{4})")
@@ -374,6 +388,7 @@ def check_ach(data, pid, rec):
         # 铭牌 · 稀有役：mj_record_win 按 yaku_id 精确埋点的计数键
         "mj_chinitsu": st.get("mj_chinitsu", 0) >= 1,
         "mj_kokushi": st.get("mj_kokushi", 0) >= 1,
+        "mj_kokushi13": st.get("mj_kokushi13", 0) >= 1,
         "mj_chuuren": st.get("mj_chuuren", 0) >= 1,
         "mj_chinroto": st.get("mj_chinroto", 0) >= 1,
         "mj_ryuisou": st.get("mj_ryuisou", 0) >= 1,
@@ -387,11 +402,19 @@ def check_ach(data, pid, rec):
     for key, name, desc in ACH_DEFS:
         if key not in have and conds.get(key):
             rec.setdefault("ach", []).append(key)
-            news.append(name)
+            news.append((key, name))
     if news:
-        add_report(data, "{} 解锁成就 {}".format(
-            pass_display(data, pid), "".join("「%s」" % n for n in news)), pid)
-    return news
+        disp = pass_display(data, pid)
+        # 铭牌级单独成条：全站金色播报 + 战报置顶 7 天（用户 2026-11-07 拍板）。
+        # 不和普通成就合并，否则「国士无双」会被淹没在一串成就名里。
+        for key, name in news:
+            if key in NAMEPLATE_IDS:
+                add_report(data, "{} 解锁铭牌「{}」".format(disp, name), pid, pin_days=7)
+        plain = [name for key, name in news if key not in NAMEPLATE_IDS]
+        if plain:
+            add_report(data, "{} 解锁成就 {}".format(
+                disp, "".join("「%s」" % n for n in plain)), pid)
+    return [name for _key, name in news]
 
 
 def rx_tier(best):
