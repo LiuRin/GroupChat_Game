@@ -324,6 +324,21 @@ def _react_view(r, token):
             "have": len(cur), "need": len(alive)}
 
 
+DRAW_TOUCH_KEEP = 8   # D-01：保留最近 N 笔「原地更新」的 seq，同一轮询间隔内连发多笔也能全部补回
+
+
+def _mark_touch(room, seq):
+    """记下刚动过的 seq（滚动保留最近 N 个），替代单值 strokeTouch。
+    原来只存最后一个：seq5 更新后紧接着 seq6 更新，客户端本地 seq5 还是旧点集却补不回来。"""
+    seqs = room.get("strokeTouches")
+    if not isinstance(seqs, list):
+        seqs = []
+    if seq not in seqs:
+        seqs.append(seq)
+    del seqs[:-DRAW_TOUCH_KEEP]
+    room["strokeTouches"] = seqs
+
+
 def draw_view(r, code, token, since, data=None):
     """房间视图：thinking of it as "render what this token may see".
     strokes 增量、feed、选词候选（只给画师）、命中数。"""
@@ -342,10 +357,14 @@ def draw_view(r, code, token, since, data=None):
     strokes = r.get("strokes", [])
     hits = r.get("hits", [])
     # D-01：正在画的一笔会用同一个 seq 反复覆盖。对 since 已经越过它的观众，
-    # 增量切片里天然没有它，只能把「刚动过的那一笔」补回去（客户端按 seq-1 覆盖本地）。
-    touch = r.get("strokeTouch")
-    if not (isinstance(touch, int) and 1 <= touch <= len(strokes)):
-        touch = None
+    # 增量切片里天然没有它，只能把「刚动过的几笔」补回去（客户端按 seq-1 覆盖本地）。
+    touch_seqs = r.get("strokeTouches")
+    if not isinstance(touch_seqs, list):
+        touch_seqs = []
+    legacy = r.get("strokeTouch")          # 兼容旧房间的持久化字段
+    if isinstance(legacy, int) and legacy not in touch_seqs:
+        touch_seqs = touch_seqs + [legacy]
+    touches = [s for s in touch_seqs if isinstance(s, int) and 1 <= s <= len(strokes) and s <= since]
     # 答案下发边界只有三种：本人是画师 / 已进 reveal / 房间已结束；其余一律 None
     st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
           "host": token == r["host"],
@@ -370,9 +389,9 @@ def draw_view(r, code, token, since, data=None):
           # 作品快照只在 reveal / 已结束下发，别提前把画师的画漏给正在猜的人
           "art": (r.get("art") or {}).get(str(r["round"])) if (r["phase"] == "reveal" or r["status"] != "playing") else None,
           # 增量：since = 客户端已有的条数；注意被原地覆盖的旧 seq（<= since）不会重发
-          # （D-01：把刚覆盖的那一笔额外补回，见上方 touch）
+          # （D-01：把刚覆盖过的那几笔额外补回，见上方 touches）
           "strokes": (strokes[since:] if since <= len(strokes) else [])
-                     + ([strokes[touch - 1]] if touch and touch <= since else []),
+                     + [strokes[s - 1] for s in touches],
           "strokesLen": len(strokes),
           "clearSeq": r.get("clearSeq", 0)}
     if is_painter and r["phase"] == "picking":
@@ -394,7 +413,7 @@ def draw_view(r, code, token, since, data=None):
 import uuid
 from gq.auth import pass_id
 from gq.registry import register
-from gq.rooms import MAX_NAME, alloc_code, clean_game_rooms, game_rooms, heartbeat_stale, live_shared_room, resume_player, settle_shared_room
+from gq.rooms import MAX_NAME, alloc_code, clean_game_rooms, ensure_host, game_rooms, heartbeat_stale, live_shared_room, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, save_state
 from urllib.parse import parse_qs, urlparse
 
@@ -457,6 +476,7 @@ def draw_join(h, payload):
                 return
             if room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not me]
+                ensure_host(room, code)   # S-01 同根因：删人后房主键不能悬空
                 save_state(data)
             else:
                 # L-01：对局中凭旧 token 回来 = force 接管原座（清 left，同 I-07 牌桌语义）
@@ -474,6 +494,7 @@ def draw_join(h, payload):
         if _same is not None:
             if is_gone(_same, time.time()) and room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not _same]
+                ensure_host(room, code)   # 清旧位后房主键一并收敛
                 save_state(data)
             else:
                 h._json({"room": code, "token": _same["token"],
@@ -502,6 +523,7 @@ def draw_join(h, payload):
         if pid0:
             pass_record(data, pid0)["name"] = name
         room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
+        ensure_host(room, code)   # 新座接管删空后的房主键（S-01 同根因）
         room["activity"] = time.time()
         save_state(data)
         h._json({"room": code, "token": token, "state": draw_view(room, code, token, 0, data=data)})
@@ -553,9 +575,11 @@ def draw_stroke(h, payload):
             if room["strokes"]:
                 room["strokes"].pop()
             room["strokeTouch"] = None
+            room["strokeTouches"] = []
         elif kind == "clear":
             room["strokes"] = []
             room["strokeTouch"] = None
+            room["strokeTouches"] = []
             room["clearSeq"] += 1
         else:
             # 形状/范围全部服务端复核：坐标 0..2000（前端按 1000 宽缩放后回报）、
@@ -582,10 +606,10 @@ def draw_stroke(h, payload):
                     h._json({"error": "画不下了，清一下再画"}, 400)
                     return
                 room["strokes"].append({"seq": seq, "points": points, "c": color, "w": w})
-                room["strokeTouch"] = seq
+                _mark_touch(room, seq)
             elif 1 <= seq <= len(room["strokes"]):
                 room["strokes"][seq - 1] = {"seq": seq, "points": points, "c": color, "w": w}
-                room["strokeTouch"] = seq
+                _mark_touch(room, seq)
         room["activity"] = time.time()
         save_state(data)
         # len is the authoritative stroke count: the client reconciles its
@@ -736,8 +760,11 @@ def draw_art(h, payload):
         h._json({"error": "轮数不对"}, 400)
         return
     # F-01：dataURL 会原样落进房间、再由前端拼进 <img src="...">，必须只收干净的
-    # base64 图像——引号/尖括号/空白都可能闭合属性注入脚本（前端已加 esc，这里再兜一层）。
-    if (not img.startswith("data:image/") or len(img) > 400_000
+    # base64 图像——白名单只放行明确栅格格式；`data:image/svg+xml` 能内嵌脚本，一律拒绝。
+    # 引号/尖括号/空白都可能闭合属性注入脚本（前端已加 esc，这里再兜一层）。
+    allowed = ("data:image/png;base64,", "data:image/jpeg;base64,",
+               "data:image/gif;base64,", "data:image/webp;base64,")
+    if (not img.startswith(allowed) or len(img) > 400_000
             or any(ch in img for ch in '"\'<>\n\r\t ')):
         # 40 万字符上限：art 会跟着房间落进 state.json，不能无上限收
         h._json({"error": "图片格式不对或太大"}, 400)
