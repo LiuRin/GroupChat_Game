@@ -1841,5 +1841,75 @@
     "len": 0
    }
   }
+ },
+ {
+  "m": "ASSERT",
+  "p": "curve:base=490,nominal=1",
+  "status": "unit",
+  "body": {
+   "award": 1
+  }
+ },
+ {
+  "m": "ASSERT",
+  "p": "curve:base=500,nominal=1",
+  "status": "unit",
+  "body": {
+   "award": 1
+  }
+ },
+ {
+  "m": "ASSERT",
+  "p": "curve:base=600,nominal=1",
+  "status": "unit",
+  "body": {
+   "award": 1
+  }
+ },
+ {
+  "m": "ASSERT",
+  "p": "curve:base=749,nominal=1",
+  "status": "unit",
+  "body": {
+   "award": 1
+  }
+ },
+ {
+  "m": "ASSERT",
+  "p": "curve:base=750,nominal=1",
+  "status": "unit",
+  "body": {
+   "award": 1
+  }
+ },
+ {
+  "m": "ASSERT",
+  "p": "curve:base=490,nominal=15",
+  "status": "unit",
+  "body": {
+   "award": 8
+  }
+ },
+ {
+  "m": "ASSERT",
+  "p": "grant:正常局 nominal=15",
+  "status": "unit",
+  "body": {
+   "award": 15,
+   "pts": 15,
+   "earn_nominal": 15
+  }
+ },
+ {
+  "m": "ASSERT",
+  "p": "grant:次数用尽再玩一局",
+  "status": "unit",
+  "body": {
+   "award": 1,
+   "hardship": true,
+   "count": 1,
+   "pts_delta": 1,
+   "nominal_advanced": false
+  }
  }
 ]

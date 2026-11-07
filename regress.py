@@ -98,6 +98,49 @@ def shape(x):
     return "other"
 
 
+def unit_assertions():
+    """数值规则断言（2026-11-07 拍板，用户批准进基线）：① 曲线兜底、② 辛苦分、③ 正常局不受影响。
+
+    直接调 gq/points.py 的纯函数，不经 HTTP 请求；body 存**原始数值**、不套 shape()——
+    shape 会把所有数字压成 "num"，1→0 这种值漂移就抓不到了。确诊日期用 today()，
+    保证 earn_nominal 不被跨天重置。"""
+    from gq.points import curve_award, grant_daily
+    from gq.store import today
+
+    rows = []
+
+    def add(name, body):
+        rows.append({"m": "ASSERT", "p": name, "status": "unit", "body": body})
+
+    def curve_at(base, nominal):
+        return curve_award({"earn_day": today(), "earn_nominal": base}, nominal)
+
+    # ① 单人曲线兜底：500–750 档小额名义（旧版四舍五入成 0）至少 +1；750 之上维持 +1
+    for base in (490, 500, 600, 749, 750):
+        add("curve:base=%d,nominal=1" % base, {"award": curve_at(base, 1)})
+
+    # ③ 正常局不受影响：名义 15（base 490）仍是 8，全新档案名义 15 仍是 15
+    add("curve:base=490,nominal=15", {"award": curve_at(490, 15)})
+
+    data = {}
+    first = grant_daily(data, "assert-normal", "gk", 15, 15, out={})
+    rec = data["passes"]["assert-normal"]
+    add("grant:正常局 nominal=15", {"award": first, "pts": rec["pts"],
+                                  "earn_nominal": rec["earn_nominal"]})
+
+    # ② 次数用尽后仍 +1，带 hardship 标记；不占次数、不推进曲线名义
+    flag = {}
+    data2 = {}
+    grant_daily(data2, "assert-cap", "gk", 1, 15)          # 先正常用掉唯一一次
+    rec2 = data2["passes"]["assert-cap"]
+    nominal_before = rec2["earn_nominal"]
+    award2 = grant_daily(data2, "assert-cap", "gk", 1, 15, out=flag)
+    add("grant:次数用尽再玩一局", {"award": award2, "hardship": bool(flag.get("hardship")),
+                              "count": rec2["gk"], "pts_delta": rec2["pts"] - 15,
+                              "nominal_advanced": rec2["earn_nominal"] != nominal_before})
+    return rows
+
+
 def make_opener():
     cj = http.cookiejar.CookieJar()
     return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
@@ -304,6 +347,9 @@ def run_suite():
     for p in ["/api/state", "/api/pass/boot", "/api/gomoku/create", "/api/leaderboard"]:
         st, raw = request(opener, "GET", p)
         results.append({"m": "GET2", "p": p, "status": st, "body": shape(parse_body(raw))})
+
+    # 7) 数值规则断言（用户批准的三条），值级比对、不经 shape 掩码
+    results.extend(unit_assertions())
 
     return results
 
