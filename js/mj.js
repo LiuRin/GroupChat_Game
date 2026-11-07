@@ -6,8 +6,7 @@ import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
-var MJ={
-MJ.bet=0;room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
+var MJ={bet:0,room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
 var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
 /* I-15 专属样式（js 注入，不动 index.html 的 923 行 CSS）：同型高亮 + 倒计时警示脉动 */
