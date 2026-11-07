@@ -62,7 +62,7 @@ function spyRender(){
         +'<span class="wrole">'+st.players.map(function(x){ return esc(x.name)+(x.role==='spy'?'（卧底）':'（平民）'); }).join(' · ')+'</span></div>';
       if(st.host) html+='<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-sact="again">再来一局（重新发词）→</button></div>';
     } else {
-      html+='<div class="hint" style="margin-bottom:14px">等房主发词。人数到 3 就能开。</div>';
+      html+='<div class="hint" style="margin-bottom:14px">等房主发词。人数到 4 就能开（3 人局一票定局，已经禁了）。</div>';
       if(st.host) html+='<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-sact="start">发词开局 →</button></div>';
     }
   } else {
@@ -155,7 +155,7 @@ function renderSpy(){
   var q=roomUrlCode('spy');
   if(!SPY.room){
     p.innerHTML=roomLobbyHtml({title:'谁是卧底',pfx:'spy',
-      sub:'3-8 人。每人领一个词，只有卧底的词不一样：一句话描述它，然后投票揪人。平民揪对卧底获胜，卧底活到最后获胜。',
+      sub:'4-8 人。每人领一个词，只有卧底的词不一样：一句话描述它，然后投票揪人。平民揪对卧底获胜，卧底活到最后获胜。',
       urlCode:q, lb:{rows:'spyRows',title:'卧底段位榜',sub:'生涯胜场'}});
     $('spyCreate').onclick=spyCreate; $('spyJoin').onclick=spyJoin;
     if(q) $('spyCode').value=q;

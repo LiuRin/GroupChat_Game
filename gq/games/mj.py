@@ -121,6 +121,12 @@ def mj_deal_hand(room, now, rng):
 
 
 def mj_start_game(room, now, rng=None):
+    # 拍板口 14（2026-11-07）：东风战开关——房主开局时 startOpts.eastOnly=true
+    # 只打东 1-东 4（4 局），摸鱼坐得住；缺省仍是半庄 8 局
+    opts = room.get("startOpts") or {}
+    room["totalHands"] = 4 if opts.get("eastOnly") else 8
+    room["eastOnly"] = bool(opts.get("eastOnly"))
+    room.pop("startOpts", None)
     for p in room["players"]:
         p["score"] = 0
     room["gameNo"] = room.get("gameNo", 0) + 1
@@ -674,7 +680,7 @@ def mj_ryuukyoku(room, data, now):
     renchan = room["dealer"] in tenpai
     room["honba"] += 1
     room["hand"] += 1
-    if room["hand"] >= 8:
+    if room["hand"] >= room.get("totalHands", 8):
         return mj_settle_game(room, data, now)
     if not renchan:
         room["dealer"] = (room["dealer"] + 1) % 4
@@ -693,7 +699,7 @@ def mj_end_hand(room, data, renchan, now):
         room["hand"] += 1
         room["dealer"] = (room["dealer"] + 1) % 4
         room["log"].append("换庄：下局 {} 亲家".format(room["players"][room["dealer"]]["name"]))
-    if room["hand"] >= 8:
+    if room["hand"] >= room.get("totalHands", 8):
         return mj_settle_game(room, data, now)
     mj_deal_hand(room, now, random.Random())
     return None
@@ -919,6 +925,22 @@ def mj_view(r, code, token, now=None, data=None):
                      "isTurn": my_seat == r["turn"] and r["phase"] == "discard",
                      "opts": opts,
                      "turnEndsAt": int(r["turnDeadline"] * 1000) if r.get("turnDeadline") else None}
+        # 拍板口 14：听牌提示——是否听牌 + 待哪些牌（副露后也能算，34 型逐个试和）。
+        # 摸鱼群水平参差，零辅助的新手全程陪跑；速查表在前端
+        tenpai = mj_is_tenpai(r, token)
+        waits = []
+        if tenpai:
+            closed = mj_closed_34(r, token)
+            meld_ct = sum(len(m["tiles"]) for m in (r["melds"].get(token) or []))
+            need = 14 - meld_ct                       # 整手含和牌张的张数
+            for ty in range(34):
+                if closed[ty] >= 4:
+                    continue
+                res = mj_eval(r, my_seat, ty * 4, False)
+                if res is not None:
+                    waits.append(tile_zh(ty * 4))
+        st["you"]["tenpai"] = tenpai
+        st["you"]["waits"] = waits
     if r["phase"] == "over":
         st["standings"] = r.get("standings") or []
         if me:

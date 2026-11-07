@@ -255,6 +255,7 @@ def draw_view(r, code, token, since, data=None):
           "correctName": r.get("correctName"),
           "hitCount": len(hits),
           "wordLen": (len(r.get("word") or "") if r["phase"] == "draw" else None),
+          "art": (r.get("art") or {}).get(str(r["round"])) if (r["phase"] == "reveal" or r["status"] != "playing") else None,
           "strokes": strokes[since:] if since <= len(strokes) else [],
           "strokesLen": len(strokes),
           "clearSeq": r.get("clearSeq", 0)}
@@ -563,7 +564,43 @@ def draw_start_next(h, payload):
     return
 
 
-_routes = {"create": draw_create, "join": draw_join, "word": draw_word, "stroke": draw_stroke, "guess": draw_guess, "start": draw_start_next, "next": draw_start_next}
+def draw_art(h, payload):
+    """拍板口 15（2026-11-07）：作品存档——reveal 窗口内画师上传本轮 canvas
+    dataURL，存进房间（最多留 5 张）。你画我猜的最大晒点就是那幅画，原来随轮清空。"""
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    img = str(payload.get("img", ""))
+    rnd = payload.get("round")
+    if not (isinstance(rnd, int) and not isinstance(rnd, bool)):
+        h._json({"error": "轮数不对"}, 400)
+        return
+    if not img.startswith("data:image/") or len(img) > 400_000:
+        h._json({"error": "图片格式不对或太大"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在局里"}, 404)
+            return
+        pi = room["painterIdx"] % len(room["players"])
+        if room["players"][pi]["token"] != token:
+            h._json({"error": "只有画师能存作品"}, 403)
+            return
+        if room["phase"] != "reveal":
+            h._json({"error": "只在亮词那几秒能存"}, 400)
+            return
+        art = room.setdefault("art", {})
+        art[str(rnd)] = img
+        while len(art) > 5:                       # 只留最近 5 张，state.json 不撑爆
+            del art[sorted(art.keys(), key=lambda k: int(k))[0]]
+        room["activity"] = time.time()
+        save_state(data)
+        h._json({"ok": True})
+    return
+
+
+_routes = {"create": draw_create, "join": draw_join, "word": draw_word, "stroke": draw_stroke, "guess": draw_guess, "start": draw_start_next, "next": draw_start_next, "art": draw_art}
 
 
 # ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------

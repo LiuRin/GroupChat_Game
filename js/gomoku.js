@@ -3,7 +3,7 @@
  * 唯一非逐字处：结算后刷新通行证的 passBoot() 改走 BOOT_REFRESH hook——
  * boot.js 已 import 本文件，反向 import 会成环，由 boot.js gSetBootRefresh(passBoot) 注入。
  * 依赖：core.js（$/esc/toastPts）、store.js（S）、room.js（avImg/loadLeaderboard）、http.js（apiPost/getKinv） */
-import { $, esc, toastPts } from './core.js';
+import { $, esc, toastPts, notify } from './core.js';
 import { S } from './store.js';
 import { avImg, loadLeaderboard, seatPubAttr, seatNameHtml } from './room.js';
 import { apiPost, getKinv } from './http.js';
@@ -303,6 +303,10 @@ function gRenderActions(){
 function gApply(st){
   if(!st) return;
   G.view=st;
+  // 拍板口 17:轮到你且人不在棋盘页/标签页在后台 → 标题闪烁拉回
+  var myTurn=st.status==='playing'&&G.color&&st.turn===G.color;
+  if(myTurn&&!G._wasTurn&&(document.hidden||S.view!=='gomoku')) notify('轮到你落棋',true);
+  G._wasTurn=myTurn;
   var boardKey=JSON.stringify([st.board,st.last,st.winline]);
   var specs=st.specs||[];
   var chromeKey=JSON.stringify([st.status,st.turn,st.whiteIn,st.blackName,st.whiteName,st.winner,

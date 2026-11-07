@@ -32,7 +32,7 @@ try{ setKinv(localStorage.getItem('gq-k')||''); }catch(e){}
 healGateCode();
 
 /* ---------- 基础工具（第 1 步迁至 js/core.js） / 请求层（第 2 步迁至 js/http.js） ---------- */
-import { $, esc, pad, toast, toastPts, restoreFocusAfter } from './core.js';
+import { $, esc, pad, toast, toastPts, restoreFocusAfter, notify } from './core.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
 
 function poolOf(lane){ return S.TYPES.filter(function(t){ return t.lane===lane; }); }
@@ -1120,6 +1120,7 @@ function hbAnnounce(act){
   if(HB.alerted===act.id) return;
   HB.alerted=act.id;
   if(HB.grabbed[act.id]!=null) return;              // 抢过的包不再打扰
+  notify('红包开抢 '+act.total+' 分!',true);        // 拍板口 17:切走的也能被拉回来
   $('hbAlertAmt').textContent=act.total+' 分';
   $('hbAlertPieces').textContent=act.nPieces;
   $('hbAlertSec').textContent=Math.max(0,Math.round((act.endsAt-Date.now())/1000));
@@ -1481,8 +1482,20 @@ function drwApply(st){
     restoreFocusAfter(host||document.body, drwRenderShell);
   }
   drwUpdateTimer();
-  if(st.phase==='reveal'&&S.PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot(); }
-  if(st.phase!=='reveal') DRW.booted=false;
+  if(st.phase==='reveal'&&S.PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot();
+    // 拍板口 15：亮词瞬间画师截一份作品快照存进房间，本轮/终局屏都能看
+    if(st.you&&st.you.isPainter&&!DRW.artSent){
+      var cv=$('dCanvas');
+      if(cv){
+        DRW.artSent=true;
+        try{
+          apiPost('/api/draw/art',{room:DRW.room,token:DRW.token,round:st.round,
+            img:cv.toDataURL('image/jpeg',0.7)}).catch(function(){});
+        }catch(e){}
+      }
+    }
+  }
+  if(st.phase!=='reveal') DRW.artSent=false;
 }
 function drwSetupCanvas(){
   var cv=$('dCanvas'); if(!cv) return;
@@ -1573,6 +1586,7 @@ function drwRenderShell(){
     if(st.host&&st.status==='lobby') html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-dract="start">开局 →</button></div>';
     if(st.host&&st.status==='lobby'&&st.players.length<2) html+='<div class="hint" style="margin-bottom:14px">至少 2 人（1 画 1 猜）。</div>';
     if(st.phase==='reveal'||st.status==='over') html+='<div class="wcard"><b>词是「'+esc(st.word||'?')+'」</b><span class="wrole">'+esc(st.correctName?('被 '+st.correctName+' 猜中'):'没人猜中')+'</span></div>'
+      +(st.art?'<div style="margin:10px 0"><img src="'+st.art+'" alt="本轮作品" style="max-width:100%;border:1px solid var(--line);border-radius:8px"><div class="hint">本轮作品 · 长按 / 右键保存</div></div>':'')
       +'<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
   } else if(st.phase==='over'){
     var sgs=st.standings||[];

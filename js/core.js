@@ -39,3 +39,33 @@ export function restoreFocusAfter(container, rebuild){
     if(el){ el.focus(); if(sel&&typeof el.setSelectionRange==='function'){ try{ el.setSelectionRange(sel[0],sel[1]); }catch(e){} } }
   }
 }
+
+/* 拍板口 17:越屏提醒——后台标签页/切走的玩家靠标题闪烁+短合成音拉回来。
+   AudioContext 必须等一次用户手势才能出声(浏览器政策):第一次点击页面时
+   静默建好,没解锁就只闪标题不吵人 */
+var _NOTIF={timer:null,base:null,ac:null,armed:false};
+function _notifArm(){ if(_NOTIF.armed) return; _NOTIF.armed=true;
+  try{ _NOTIF.ac=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+document.addEventListener('click',_notifArm);
+document.addEventListener('keydown',_notifArm);
+export function notify(label,withSound){
+  if(!_NOTIF.base) _NOTIF.base=document.title;
+  document.title='🔔 '+label;
+  if(withSound&&_NOTIF.ac){ try{
+    var t=_NOTIF.ac.currentTime;
+    [[880,0],[660,0.15]].forEach(function(p){
+      var o=_NOTIF.ac.createOscillator(), g=_NOTIF.ac.createGain();
+      o.frequency.value=p[0];
+      g.gain.setValueAtTime(0.15,t+p[1]);
+      g.gain.exponentialRampToValueAtTime(0.01,t+p[1]+0.12);
+      o.connect(g); g.connect(_NOTIF.ac.destination);
+      o.start(t+p[1]); o.stop(t+p[1]+0.13);
+    });
+  }catch(e){} }
+  clearTimeout(_NOTIF.timer);
+  _NOTIF.timer=setTimeout(function(){ document.title=_NOTIF.base; },6000);
+}
+document.addEventListener('visibilitychange',function(){
+  if(!_NOTIF.base) return;
+  if(!document.hidden) document.title=_NOTIF.base;   // 回前台恢复标题
+});

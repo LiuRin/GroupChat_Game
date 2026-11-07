@@ -88,7 +88,18 @@ def spy_advance(room, data):
                 room["round"], out["name"], "是卧底！" if out["role"] == "spy" else "其实不是卧底"))
         else:
             room["log"].append("第 {} 轮：平票，无人放逐".format(room["round"]))
+            room["tieCount"] = room.get("tieCount", 0) + 1
         spy_check_over(room, data)
+        if room["status"] != "over" and room.get("tieCount", 0) >= 2:
+            # 拍板口 16：平票 ≥2 次自动重新发词——长平票局「描述→平票→再描述」
+            # 可无限死循环，且判重收紧后循环里连描述都写不出来
+            room["log"].append("连续两轮平票，本局作废，自动重新发词")
+            room["status"] = "over"
+            room["winner"] = None
+            room["phase"] = None
+            room["deadline"] = 0
+            room["log"].append("(房主点「再来一局」立刻重发新词)")
+            return
         if room["status"] != "over":
             room["round"] += 1
             room["phase"] = "describe"
@@ -96,6 +107,7 @@ def spy_advance(room, data):
             room["revealed"] = False
             room["votes"] = {}
             room["missed"] = []
+            room["roundDesc"] = []
             room["deadline"] = time.time() + SPY_DESC_SECS
 
 
@@ -296,13 +308,14 @@ def spy_describe(h, payload):
         if not text:
             h._json({"error": "描述不能为空"}, 400)
             return
-        # 每一轮必须新说辞：不许复述本轮已交的、也不许复述之前任何一轮的
+        # 拍板口 16（2026-11-07）：判重只查本轮——原来 allDesc 全历史比对还带
+        # 子串判定，后期轮次合法新说法被「换皮也算」拒收，长平票局会加速成死局
         norm = "".join(text.split()).lower()
-        for old in room.setdefault("allDesc", []):
-            if norm == old or (len(norm) >= 4 and (norm in old or old in norm)):
-                h._json({"error": "这说辞有人说过（换皮也算），来点新的"}, 400)
+        for old in room.setdefault("roundDesc", []):
+            if norm == old:
+                h._json({"error": "这说辞本轮有人说过了，来点新的"}, 400)
                 return
-        room["allDesc"].append(norm)
+        room.setdefault("roundDesc", []).append(norm)
         room["desc"][token] = text
         spy_advance(room, data)
         room["activity"] = time.time()
@@ -438,8 +451,9 @@ def spy_start_again(h, payload):
             h._json({"error": "这局还没结束"}, 400)
             return
         n = len(room["players"])
-        if n < 3:
-            h._json({"error": "人不够，至少 3 人"}, 400)
+        # 拍板口 16：3 人局一票定局（猜拳化）+1 卧底 2 平民无博弈，禁开
+        if n < 4:
+            h._json({"error": "人不够，至少 4 人（3 人局一票就定胜负，已经禁了）"}, 400)
             return
         pairs = [w for w in load_words("spy") if isinstance(w, list) and len(w) == 2 and all(isinstance(x, str) and x.strip() for x in w)]
         if not pairs:
@@ -457,7 +471,8 @@ def spy_start_again(h, payload):
         room["round"] = 1
         room["phase"] = "describe"
         room["desc"] = {}
-        room["allDesc"] = []
+        room["allDesc"] = []   # 兼容字段保留
+        room["roundDesc"] = []
         room["missed"] = []
         room["deadline"] = time.time() + SPY_DESC_SECS
         room["revealed"] = False

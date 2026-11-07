@@ -109,6 +109,7 @@ def settle_bets(data, pays, receives):
 # away for the TTL. gomoku keeps its board longer (turn-based, worth resuming);
 # the synchronous games reclaim a dead match instead of reviving ghosts.
 SHARED_LOBBY_TTL = 10 * 60
+START_OPT_KEYS = {"eastOnly"}   # 开局选项白名单：shell 只透传这些键（游戏自读自校验）
 SHARED_PLAYING_TTL = 5 * 60
 DUEL_PLAYING_TTL = 2 * 60
 PRESENCE_TTL = 20       # heartbeat freshness for "someone is still here"
@@ -411,6 +412,9 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             if token != room["host"]:
                 h._json({"error": "等房主开局"}, 403)
                 return
+            # 拍板口 14（2026-11-07）：开局选项透传给游戏（麻将的东风战开关等）
+            room["startOpts"] = {k: payload[k] for k in payload
+                                 if k in START_OPT_KEYS and k not in ("room", "token", "bet")}
             now = time.time()
             # I-11：房主开局时定底注（0 = 无积分纯玩），全员可见；余额门槛不达标拒开
             bet, berr = parse_bet(game, payload, room)
