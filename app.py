@@ -49,7 +49,7 @@ def _maint_check(game):
         return {"error": mt.get("reason") or "维护中，稍后再来", "maintenance": True}
     return None
 from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
-                      PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, find_player, game_rooms, is_gone, last_active_token, live_shared_room, resume_player, room_last_seen, settle_shared_room)
+                      PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, ensure_host, find_player, game_rooms, is_gone, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
 from gq.points import (
                      ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, curve_award,
@@ -765,12 +765,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, f.read(), MIME.get(ext, "application/octet-stream"))
 
     def do_POST(self):
-        """写路由统一入口：读 JSON → 门禁 → 注册名额护栏 → 按路径分发。
+        """写路由统一入口：门禁 → 读 JSON → 注册名额护栏 → 按路径分发。
 
-        注意顺序：这里先解析 body 再查门禁，未进站的请求也会消耗一次 JSON 解析，
-        但没有副作用；真正的状态读改写全在各分支的 `with LOCK` 里。
+        顺序：先查门禁再解析 body——未认证请求必须一律 401，不能因为 body 不是
+        对象就先回 400，把那层「不可区分」的伪装破坏掉（S-03 复核查出）。
+        解析本身无副作用；真正的状态读改写全在各分支的 `with LOCK` 里。
         """
         path = self.path.split("?")[0]
+        if not gate_cookie_ok(self.headers.get("Cookie", "")):
+            # same stock 401 as _gate: unauthenticated POSTs must be
+            # indistinguishable from any other locked path
+            self._send(401, DENIED_HTML, "text/html")
+            scan_note(self.client_address[0], "POST", path, 401,
+                      ua=self.headers.get("User-Agent", ""))
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
@@ -778,16 +786,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "bad request"}, 400)
             return
         # S-03：合法 JSON 但不是对象（[]/"x"/1）时后面 .get() 会抛 AttributeError，
-        # 连接被直接重置；这里统一按坏请求回 400。
+        # 连接被直接重置；这里统一按坏请求回 400（仅限已认证请求）。
         if not isinstance(payload, dict):
             self._json({"error": "bad request"}, 400)
-            return
-        if not gate_cookie_ok(self.headers.get("Cookie", "")):
-            # same stock 401 as _gate: unauthenticated POSTs must be
-            # indistinguishable from any other locked path
-            self._send(401, DENIED_HTML, "text/html")
-            scan_note(self.client_address[0], "POST", path, 401,
-                      ua=self.headers.get("User-Agent", ""))
             return
         scan_count_ok()
 
@@ -1524,10 +1525,8 @@ class Handler(BaseHTTPRequestHandler):
                                 me.pop("was_host", None)
                         # host handover is part of the "final" side only; a passive
                         # leave keeps the host seat reserved until the grace runs out
-                        if room["host"] == token and mode == "active":
-                            nxt = last_active_token(room, code)
-                            if nxt:
-                                room["host"] = nxt
+                        if mode == "active":
+                            ensure_host(room, code)
                         if result["removed"] and not room["players"]:
                             del game_rooms(data, game)[code]
                             PRESENCE.pop(code, None)
