@@ -329,10 +329,16 @@ def _mark_touch(room, seq):
 
     不再用「最近 N 笔」的定长裁剪——那样一个轮询间隔里改动超过 N 笔就会丢终态。
     这里按 tick 记账，draw_view 只回发「上次该 token 拉取之后」改过的笔，
-    且只清理所有观众都已看过的条目（见 draw_view 末尾），数量上无上限、设计上不丢。"""
+    且只清理所有观众都已看过的条目（见 draw_view 末尾）。
+
+    P2（批 3）：同一 seq 反复覆盖只留最新一条——观众只关心终态。折叠后日志上限
+    = 本轮被改写过的不同 seq 数（≤400 笔护栏），不会随覆盖次数线性膨胀、把
+    state.json 撑大。"""
     tick = room.get("_touchTick", 0) + 1
     room["_touchTick"] = tick
     log = room.setdefault("_touchLog", [])
+    # 顺便清掉历史重复项（老版本只 append，同一 seq 可能已堆了好几条）
+    log[:] = [e for e in log if e.get("seq") != seq]
     log.append({"seq": seq, "tick": tick})
 
 
@@ -650,6 +656,10 @@ def draw_guess(h, payload):
         if room is None or me is None:
             h._json({"error": "房间不存在，或你不在座位上"}, 404)
             return
+        # P5（批 3）：离场者不许再答题记分——与卧底 describe/vote 的 403 口径对齐
+        if is_gone(me):
+            h._json({"error": "你已经离开这局了"}, 403)
+            return
         painter = room["players"][room["painterIdx"] % len(room["players"])] if room["players"] else None
         if room["status"] != "playing" or room["phase"] != "draw":
             h._json({"error": "这一轮已经结束了"}, 400)
@@ -704,10 +714,18 @@ def draw_state(h):
         resumed = bool(me and resume_player(me, room, now))
         before = room["phase"]
         ticked = draw_tick(room, data, now)
+        # P1（批 3）：必须先把视图算出来再落盘——draw_view 末尾会写 _touchSeen 并裁剪
+        # _touchLog，原来 save_state 在它之前，记账随请求结束一起丢弃：客户端 since
+        # 越过被改写的那一笔后，永远收不到补笔终态。现在把这两处内存变化也纳入保存条件。
+        seen_before = dict(room.get("_touchSeen") or {})
+        log_before = list(room.get("_touchLog") or [])
+        st = draw_view(room, code, token, since, data=data)
+        touched = ((room.get("_touchSeen") or {}) != seen_before
+                   or (room.get("_touchLog") or []) != log_before)
         # 只有真变了才落盘：state 每 1.5 秒轮询一次，不能每次都写 state.json
-        if room["phase"] != before or ticked or resumed or settled:
+        if room["phase"] != before or ticked or resumed or settled or touched:
             save_state(data)
-        h._json({"state": draw_view(room, code, token, since, data=data)})
+        h._json({"state": st})
     return
 
 
