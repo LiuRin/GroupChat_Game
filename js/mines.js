@@ -1,15 +1,22 @@
 /* mines.js — 扫雷前端（前端拆分步 5 第三个游戏）
  * 从 boot.js 逐字迁出（2026-11-06）：会话/恢复/三难度/棋盘渲染/点击/长插旗/榜单。
  * 依赖：core.js（$/esc）、store.js（S）、room.js（roomStatus/loadLeaderboard/ptsSet）、solo.js（soloPost） */
+/* 本文件最容易踩的坑：
+   ① 单人局没有房间轮询：服务端只在每次 POST 的响应里回权威状态，前端不主动拉。
+   ② 雷图 / 已开格 / 计时都在服务端 SESSIONS[token]（TTL 30 分钟）；本地存的只是显示快照，
+      两边对不上时一律以服务端回包为准。插旗纯前端，服务端不认。 */
 import { $, esc } from './core.js';
 import { S } from './store.js';
 import { roomStatus, loadLeaderboard, ptsSet } from './room.js';
 import { soloPost } from './solo.js';
 
 /* ---- mines ---- */
+// tok 是服务端那一局的句柄（唯一的权威凭据）；flags/left 是纯显示用的本地状态（服务端不认旗）；
+// t0 是首击的本地时刻，只喂左上角表针，真成绩由服务端从首击算；done 是终局闩，挡住终局后的补点。
 var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true,opened:[]};
 /* 掉线恢复：tok/已开格/旗全部落 localStorage——手机切后台页面被回收后，
    回到扫雷页能接回原局（服务端 SESSIONS TTL 30 分钟内都认这个 token） */
+// 这份快照只为「重画」，不参与判卷：翻格结果永远以服务端 click 回包为准。
 function mnSave(){
   try{ localStorage.setItem('gq-mines-live',JSON.stringify({
     tok:MN.tok,cols:MN.cols,rows:MN.rows,n:MN.n,diff:MN.diff,left:MN.left,
@@ -42,6 +49,8 @@ var _mnLastW=0;
 window.addEventListener('resize',function(){
   if(innerWidth!==_mnLastW){ _mnLastW=innerWidth; mnFit(); }
 });
+// 进本视图的唯一入口（boot.js showView 调）：先恢复旧局，没有可恢复的才开新局（A-38：
+// 原来无条件 new，快照必被覆盖）；三个难度的榜单各自拉一次。
 function renderMines(){
   $('minesPanel').innerHTML='<div class="section-title">扫雷</div>'
     +'<p class="section-sub">经典规则：数字 = 周围 8 格的雷数，把所有没雷的格子翻开就赢。雷图和计时都在服务器上，首击必安全。长按（或先点「插旗模式」）标雷。</p>'
@@ -66,6 +75,7 @@ function renderMines(){
   minesLb();
 }
 /* 掉线/页面被回收后接回原局：本地存的已开格+旗重绘，token 服务端 30 分钟内仍认 */
+// 只按快照重画，不向服务端要状态（扫雷没有 state 接口）；真实局仍在服务端，下一次 click 自会纠偏。
 function minesRestore(){
   var live=null;
   try{ live=JSON.parse(localStorage.getItem('gq-mines-live')||'null'); }catch(e){}
@@ -94,6 +104,7 @@ function minesLb(){
   });
 }
 function minesMsg(msg,isErr){ roomStatus('minesStatus',msg,isErr); }
+// 开新局：先停表清旗，只有拿到服务端 token 才建棋盘；请求失败保持原画面，不把旧局状态改坏。
 function minesNew(diff){
   MN.diff=diff; MN.done=true; MN.flag=false; MN.opened=[];
   if(MN.timer){ clearInterval(MN.timer); MN.timer=null; }
@@ -106,6 +117,7 @@ function minesNew(diff){
   });
 }
 /* 棋盘 DOM 构建与事件绑定：开新局和断线恢复共用，全部以 MN 当前状态为准 */
+// 每次整块重建棋盘：监听挂在新节点上，随旧节点一起丢弃，不需要手动解绑。
 function mnBuildStage(){
   var cellPx=mnCellPx(MN.cols,MN.diff)+'px';
   var g='<div class="solo-head"><span class="tag">'+DIFF_CN[MN.diff]+' · 剩 <span id="mnLeft">'+MN.left+'</span> 雷 · <span id="mnClock">0.0s</span></span>'
@@ -158,6 +170,7 @@ function mnBuildStage(){
   }
 }
 var DIFF_CN={beg:'初级',inter:'中级',exp:'高级'};
+// 弱网重试壳：只有「连不上」这类网络失败重试一次，业务错误（已过期 / 坐标不对）原样上抛。
 function mnClickReq(x,y,attempt,cb){
   // 弱网一次抖动不该废掉一局：网络类失败自动重试一次，其余错误原样上抛
   soloPost('/api/mines/click',{token:MN.tok,x:x,y:y},function(err,d){
@@ -173,6 +186,7 @@ function mnTap(el,flagToggle){
   if(MN.done) return;
   var x=+el.getAttribute('data-x'), y=+el.getAttribute('data-y');
   if(flagToggle||MN.flag){
+    // 插旗分支：纯本地操作，一次请求都不发（服务端只认翻格）；旗只影响显示与剩余雷数。
     if(el.classList.contains('open')) return;
     el.classList.toggle('flag');
     if(el.classList.contains('flag')) MN.flags[x+','+y]=1; else delete MN.flags[x+','+y];
@@ -215,6 +229,7 @@ function mnTap(el,flagToggle){
     });
     mnSave();
     if(d.over&&d.win){
+      // 通关判定在服务端（翻开数 == 总格数 − 雷数）；pts 只在通关时下发，踩雷没有总积分可刷。
       MN.done=true; mnClear(); clearInterval(MN.timer);
       mnWave(x,y);   /* I-17：棋盘本身要有反馈——赢了不能只靠下面那行小字 */
       minesMsg('通关！'+d.secs+'s · +'+d.gain+' 分'+((d.best==null||d.secs<d.best)?'（新纪录）':''));
@@ -245,6 +260,8 @@ function mnWave(ox,oy){
     el.classList.add('waved');
   }
 }
+// 子节点下标 = y * cols + x，依赖 mnBuildStage「先 y 后 x」的生成顺序；
+// 棋盘被换掉时可能取到 null，调用方要容忍。
 function mnCell(x,y,cls,text){
   var el=$('mnGrid').children[y*MN.cols+x];
   if(!el) return el;

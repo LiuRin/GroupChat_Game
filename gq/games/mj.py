@@ -46,6 +46,10 @@ MJ_OPTIONS = OptionalRules(has_aka_dora=True, has_open_tanyao=True)
 
 
 def t34(t):
+    """136 id -> 34 型（`//4`）：同型 4 张的 id 只差 0..3，除完即合并。
+
+    向听、鸣牌候选、库入参都用 34 型；红五 16/52/88 也算同型的 5。
+    """
     return t // 4
 
 
@@ -63,23 +67,41 @@ def tile_zh(t):
 
 
 def tiles_zh(tiles):
+    """一组 136 id -> 排序后的中文牌面串（红五写作 `0m/0p/0s`），只给 log 与牌谱用。"""
     return " ".join(tile_zh(t) for t in sorted(tiles, key=t34))
 
 
 def seat_wind(room, seat):
+    """座位号 -> 相对风下标 0..3（0=东=亲家）；返回的是 WIND34 的下标，不是牌号本身。"""
     return (seat - room["dealer"]) % 4
 
 
 def round_wind(room):
+    """场风下标：0=东场（hand 0..3）、1=南场（hand 4..7）；同样只是 WIND34 的下标。"""
     return 0 if room["hand"] < 4 else 1
 
 
 def round_label(room):
+    """局名文案（`东3局`），log 与 handLabel 用。"""
     return "{}{}局".format(WIND_ZH[round_wind(room)], room["hand"] % 4 + 1)
 
 
+# phase 状态机（改动流程前先看这张表）：
+#   None    还没开局（status=lobby），view 不渲染牌桌
+#   discard 该 turn 的人手里有 drawn，等摸打；call 有牌待鸣，pending 存 offers 与 8 秒 deadline
+#   wait    无人可鸣或全员过，等下家摸牌；over 半庄终了，只供展示 standings
+# 合法迁移：discard→call|wait（打牌/加杠）、call→discard（鸣牌或加杠成立）、
+#   wait→discard（mj_advance 摸牌）、任意 playing 态→over（mj_settle_game）；和了/流局后立刻发新局。
 # ---------- 房间与发牌 ----------
 def mj_room(code, token, name, pid):
+    """新房间骨架（status=lobby，phase=None）：座位 = players 下标，身份 = token。
+
+    手牌类数据一律按 token 存（hands/melds/rivers/riichi/ippatsu），座位顺序整局不变
+    （换人只改 token/name，见 gq.rooms 的补座），所以 `players.index(me)` 恒等于座次。
+    `drawn` 是刚摸的那张，单独存放、不在 hands 里——判「有没有摸牌」只看它。
+    这里只列老字段；daburu/firstDiscards/totalHands/eastOnly 等后加的键由发牌与开局
+    函数补写，读侧一律 `.get(默认)`，兼容 state.json 里存着的旧房间。
+    """
     return {"code": code, "created": time.time(), "activity": time.time(),
             "host": token, "status": "lobby", "phase": None,
             "players": [{"token": token, "name": name, "pass": pid, "score": 0}],
@@ -92,6 +114,11 @@ def mj_room(code, token, name, pid):
 
 
 def mj_deal_hand(room, now, rng):
+    """发一局：洗 136 张、每人 13 张、亲家先摸，并清掉上局的副露/河/立直/一发等临时态。
+
+    deadwall 固定取洗好的前 14 张：前 doraCount 张当宝牌指示牌，岭上补牌从尾部 pop，
+    所以杠多少次也摸不走指示牌；doraCount 随杠 +1，等于「顺序多亮一张」。
+    """
     pool = list(range(136))
     rng.shuffle(pool)
     room["deadwall"] = pool[:14]
@@ -121,6 +148,11 @@ def mj_deal_hand(room, now, rng):
 
 
 def mj_start_game(room, now, rng=None):
+    """房主开局（gq.rooms 的 start 壳调）：定局数/庄家/初始点数，发第一局。
+
+    startOpts 是壳按白名单透传的开局选项（目前只有 eastOnly），读完即 pop，只在开局有效。
+    庄家按 gameNo 轮转：同一房间连开几局，首庄会依次换人。
+    """
     # 拍板口 14（2026-11-07）：东风战开关——房主开局时 startOpts.eastOnly=true
     # 只打东 1-东 4（4 局），摸鱼坐得住；缺省仍是半庄 8 局
     opts = room.get("startOpts") or {}
@@ -141,17 +173,20 @@ def mj_start_game(room, now, rng=None):
 
 
 def mj_current(room):
+    """当前该行动的人（turn 是座位下标）；下标越界返回 None，view/tick 靠它兜底。"""
     if 0 <= room["turn"] < len(room["players"]):
         return room["players"][room["turn"]]
     return None
 
 
 def mj_meld_objs(room, token):
+    """把本文件的 meld dict 转成库的 Meld：库只认 type/tiles/opened，from 之类记账字段不用给。"""
     return [Meld(meld_type=m["type"], tiles=m["tiles"], opened=m["opened"])
             for m in (room["melds"].get(token) or [])]
 
 
 def mj_dora_indicators(room):
+    """宝牌指示牌：宝牌数 = 1 + 杠数（明杠/暗杠/加杠都算），指示牌从 deadwall 头部顺序取。"""
     return room["deadwall"][:room["doraCount"]]
 
 
@@ -162,6 +197,7 @@ def mj_is_menzen(room, token):
 
 
 def mj_closed_34(room, token):
+    """闭门手牌的 34 型计数数组（库的入参格式），不含副露与和牌张。"""
     arr = [0] * 34
     for t in (room["hands"].get(token) or []):
         arr[t34(t)] += 1
@@ -178,6 +214,8 @@ def mj_eval(room, seat, win_tile, is_tsumo, is_rinshan=False, is_chankan=False,
     meld_tiles = [t for m in (room["melds"].get(token) or []) for t in m["tiles"]]
     tiles = (room["hands"].get(token) or []) + meld_tiles + [win_tile]
     riichi = room["riichi"].get(token, False)
+    # 供托（每根 1000，和牌者一份）与本场（自摸每家 +100 / 荣和 +300）都以「根数」交给库，
+    # 由库折进 cost 的 *_bonus；结算时只清零 kyoutaku，别再自己加一遍。
     config = HandConfig(
         is_tsumo=is_tsumo, is_riichi=riichi,
         is_ippatsu=room["ippatsu"].get(token, False),
@@ -188,11 +226,13 @@ def mj_eval(room, seat, win_tile, is_tsumo, is_rinshan=False, is_chankan=False,
         round_wind=WIND34[round_wind(room)],
         kyoutaku_number=room["kyoutaku"], tsumi_number=room["honba"],
         options=MJ_OPTIONS)
+    # 里宝指示牌只对立的直生效（库内部也只在 riichi / 双立直时才数里宝）。
     ura = mj_dora_indicators(room) if riichi else None
     res = HandCalculator.estimate_hand_value(
         tiles, win_tile, melds=mj_meld_objs(room, token),
         dora_indicators=mj_dora_indicators(room), ura_dora_indicators=ura,
         config=config)
+    # 库把「无役」也归到 error（no_yaku），所以 error 是主判据；`not res.yaku` 只是兜底。
     if res.error is not None or not res.yaku:
         return None
     return res
@@ -296,6 +336,7 @@ def mj_claims_for(room, tile, from_seat, now=None):
         hand = room["hands"].get(p["token"]) or []
         cnt = sum(1 for t in hand if t34(t) == d34)
         kinds = []
+        # 这里只为「给不给荣和按钮」预演一次；真结算在 mj_resolve_rons 里重算。
         if mj_eval(room, i, tile, False, is_houtei=not room["wall"]):
             kinds.append("ron")
         if cnt >= 3 and not room["riichi"].get(p["token"]):
@@ -324,6 +365,7 @@ def _open_call_window(room, data, me, tile, now):
     seat = room["players"].index(me)
     room["drawn"] = None
     room["firstDiscards"].append(t34(tile))
+    # 四风连打：第一巡四家首打同一种风牌 -> 途中流局（鸣牌后 firstAround 置 99，不再命中）。
     if (room["firstAround"] < 4 and len(room["firstDiscards"]) == 4
             and len(set(room["firstDiscards"])) == 1):
         return mj_abortive(room, data, "四风连打", now)
@@ -364,6 +406,7 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
         if not mj_is_tenpai(room, me["token"]):
             return "没听牌不能立直"
         # R-1：打出变换——摸牌折回手牌再移除
+        # 先留快照：下面若判出「打出后不听牌」要整手回滚，drawn 也得一起还原。
         hand_snapshot = hand[:]
         drawn_snapshot = room["drawn"]
         if not is_drawn:
@@ -380,6 +423,7 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
         room["ippatsu"][me["token"]] = True
         room["daburu"][me["token"]] = room["firstAround"] < 4 and not any(
             room["melds"][p["token"]] for p in room["players"])
+        # 立直棒进供托：1 根 = 1000 点，随后由库折成 kyoutaku_bonus，这里只记点数流出。
         room["points"][seat] -= 1000
         room["kyoutaku"] += 1
         room["rivers"][me["token"]].append({"t": tile, "riichi": True})
@@ -442,6 +486,7 @@ def mj_resolve_rons(room, data, now, is_chankan=False):
             winners.append((seat, res))
     if not winners:
         return False
+    # 三家和了按途中流局处理：不结算点数，直接连庄重发（v1 简化，见模块头）。
     if len(winners) >= 3:
         room["pending"] = None
         mj_abortive(room, data, "三家和了", now)
@@ -452,8 +497,10 @@ def mj_resolve_rons(room, data, now, is_chankan=False):
     parts = []
     for idx, (seat, res) in enumerate(winners):
         cost = res.cost
+        # 立直棒只归「这批赢家里的第一个」：双响时不能把同一批供托领两遍。
         gain = cost["main"] + cost["main_bonus"] + (cost["kyoutaku_bonus"] if idx == 0 else 0)
         deltas[seat] += gain
+        # 双响时同一个放铳者要付两份，点数可为负（v1 不处理负分/破产）。
         deltas[from_seat] -= gain
         parts.append("{} {}番{}符 {}点".format(
             room["players"][seat]["name"], res.han, res.fu, gain))
@@ -566,6 +613,7 @@ def mj_kakan(room, data, me, tile, now):
                for m in room["melds"].get(me["token"]) or []):
         return "没碰过这张，加不了杠"
     seat = room["players"].index(me)
+    # 抢杠窗口只开荣和：offers 里只留 ron，别给出「抢杠碰」的按钮。
     offers = {i: ["ron"] for i, kinds in mj_claims_for(room, tile, seat, now).items() if "ron" in kinds}
     if offers:
         room["pending"] = {"tile": tile, "from": seat, "offers": offers,
@@ -578,6 +626,11 @@ def mj_kakan(room, data, me, tile, now):
 
 
 def _finish_kakan(room, data, me, token, tile, now):
+    """加杠真正成立：碰升级成 shouminkan、翻新宝牌、补岭上牌。
+
+    两个入口：没人能抢（mj_kakan 直接调）、抢杠窗口全员过后（mj_act / mj_auto 分流调）。
+    type 必须写 shouminkan——库把 KAN/SHOUMINKAN 同等当杠算符，留在 pon 会少算杠符与杠子役。
+    """
     d34 = t34(tile)
     melds = room["melds"].get(token) or []
     target = next((m for m in melds if m["type"] == "pon" and t34(m["tiles"][0]) == d34), None)
@@ -649,6 +702,11 @@ def mj_ankan(room, data, me, tile, now):
 
 # ---------- 行动：自摸 / 九种九牌 ----------
 def mj_tsumo(room, data, me, now):
+    """自摸结算：库的 cost 里 main/additional 都是「单家支付额」，所以要按亲/闲乘人数。
+
+    亲家：三家各付 main+main_bonus；闲家：亲家付 main+main_bonus、另两家各付
+    additional+additional_bonus；kyoutaku_bonus（供托）只给和牌者一次。
+    """
     now = now or time.time()
     if room["phase"] != "discard" or room["drawn"] is None:
         return "现在不能自摸"
@@ -709,6 +767,7 @@ def mj_nine(room, data, me, now):
 def mj_abortive(room, data, reason, now):
     """途中流局：亲家连庄（同局重打）、本场+1、供托留在桌上。"""
     room["pending"] = None
+    # 途中流局不吃听牌罚符、不动点数；立直棒留在桌上（不清 kyoutaku），本场 +1 后重发。
     room["log"].append("{}——途中流局，{} 连庄".format(reason, room["players"][room["dealer"]]["name"]))
     mj_log_hand(room, "ryuukyoku", None, reason=reason)
     room["honba"] += 1
@@ -725,6 +784,7 @@ def mj_ryuukyoku(room, data, now):
     mj_log_hand(room, "ryuukyoku", None, reason="荒牌流局",
                 tenpai=[room["players"][i]["name"] for i in tenpai])
     if 0 < len(tenpai) < 4:
+        # 标准 3000 点罚符：听牌 n 家每家收 3000/n，未听每家付 3000/(4-n)；全听/全不听不收付。
         share = {1: 3000, 2: 1500, 3: 1000}[len(tenpai)]
         deltas = [0] * 4
         for i in range(4):
@@ -759,6 +819,7 @@ def mj_end_hand(room, data, renchan, now):
         room["hand"] += 1
         room["dealer"] = (room["dealer"] + 1) % 4
         room["log"].append("换庄：下局 {} 亲家".format(room["players"][room["dealer"]]["name"]))
+    # totalHands 是后加的键（东风战开关）：老房间没有，缺省按半庄 8 局。
     if room["hand"] >= room.get("totalHands", 8):
         return mj_settle_game(room, data, now)
     mj_deal_hand(room, now, random.Random())
@@ -777,6 +838,7 @@ def mj_settle_game(room, data, now):
     bet = room.get("bet") or 0
     bets = {}
     if bet:
+        # +12500 是半个 25000：整数除法向下取整，加半个单位才等价四舍五入到整分。
         changes = [((room["points"][i] - START_PTS) * bet + 12500) // 25000
                    for i in range(len(room["players"]))]
         changes[order[0]] -= sum(changes)   # 头名找平：总和归零
@@ -784,9 +846,11 @@ def mj_settle_game(room, data, now):
                 for i in range(len(room["players"])) if changes[i] < 0]
         recv = [(room["players"][i].get("pass"), changes[i])
                 for i in range(len(room["players"])) if changes[i] > 0]
+        # settle_bets 只做搬运（余额不足按余额扣），返回实际净变动，也就是 standings 里的 chg。
         bets = settle_bets(data, pays, recv)
     for rank, seat in enumerate(order):
         p = room["players"][seat]
+        # 每日 6 局限次在这里生效：超限 got=0，但名次统计与战报照记，生涯数据不吃限次。
         got = grant_daily(data, p.get("pass"), "mj", MJ_BID_CAP, PLACE_PTS[rank]) if p.get("pass") else 0
         if got:
             gains[p["token"]] = got
@@ -819,6 +883,8 @@ def mj_act(room, data, me, payload, now):
     now = now or time.time()
     if room["status"] != "playing":
         return "对局还没开始"
+    # 两类行动对应两种 phase：鸣牌窗口类要 phase=="call"，自家手番类要 phase=="discard"；
+    # 这里只粗筛，逐项校验在各 mj_* 里——别在错窗口直接改状态。
     if kind in ("chi", "pon", "kan", "ron", "pass"):
         pending = room.get("pending")
         if not pending or room["phase"] != "call":
@@ -877,6 +943,7 @@ def mj_auto(room, data, now):
         return False
     if room["phase"] == "discard":
         hand = room["hands"].get(me["token"]) or []
+        # 有摸牌就摸切；没有（刚吃碰完）就退化成打最大的一张，保证对局总能往前走。
         tile = room["drawn"] if room["drawn"] is not None else (sorted(hand, key=t34)[-1] if hand else None)
         if tile is None:
             return False
@@ -902,6 +969,7 @@ def mj_tick(room, data, now):
     """state 轮询惰性推进：wait→下家摸牌；出牌超时/掉线→摸切；鸣牌超时→全过。"""
     if room["status"] != "playing" or room["phase"] not in ("discard", "call", "wait"):
         return False
+    # 没有后台线程：/api/state 每次轮询在 LOCK 内先调这里再出 view，超时推进全靠它。
     if room["phase"] == "wait":
         return mj_advance(room, data, now) is None
     me = mj_current(room)
@@ -922,6 +990,10 @@ def mj_tick(room, data, now):
 
 # ---------- 视图 ----------
 def mj_view(r, code, token, now=None, data=None):
+    """构造给前端的视图：按 token 定制，不带别人的手牌、牌墙内容和里宝指示牌。
+
+    每次轮询都会调（进来先 beat 心跳），所以只读 room、不推进对局——推进是 mj_tick 的事。
+    """
     now = now or time.time()
     pres = PRESENCE.setdefault(code, {})
     if token:
@@ -970,6 +1042,8 @@ def mj_view(r, code, token, now=None, data=None):
     if me and playing and my_seat is not None:
         hand = sorted(r["hands"].get(token) or [], key=t34)
         opts = {"tsumo": False, "riichi": False, "ankan": [], "kakan": [], "nine": False}
+        # 可用行动由服务端预判下发（自摸/立直/暗杠/加杠/九种），前端只负责亮按钮；
+        # 判定口径必须与 mj_act 里的校验一致，否则会出现「按钮点了报错」。
         if my_seat == r["turn"] and r["phase"] == "discard" and r["drawn"] is not None:
             opts["tsumo"] = bool(mj_eval(r, my_seat, r["drawn"], True,
                                          is_rinshan=r["rinshan"], is_haitei=not r["wall"]))
@@ -1019,6 +1093,10 @@ def mj_view(r, code, token, now=None, data=None):
 # ---------- 路由（I-04 批次 A 自 app.py if-chain 迁入；create/join/start 走 gq.rooms 牌桌壳） ----------
 
 def mj_act_route(h, payload):
+    """act 路由：校验 tiles 形状 -> 持 LOCK 取房 -> mj_act 分发 -> 落盘并回最新 view。
+
+    取房、行动、存盘、构造 view 全在同一把 LOCK 内，回给前端的状态与刚落盘的一致。
+    """
     code, token = str(payload.get("room", "")), str(payload.get("token", ""))
     act = payload.get("act") if isinstance(payload.get("act"), dict) else payload
     tiles = act.get("tiles")
@@ -1055,9 +1133,11 @@ _routes["act"] = mj_act_route
 MJ_TIERS = ((20, "雀圣"), (10, "役满常客"), (5, "副露老手"), (1, "初学立直"), (0, "刚碰第一坎"))
 
 def mj_tier(firsts):
+    """生涯头名数 -> 段位名：MJ_TIERS 从高到低取第一个达标的阈值。"""
     for th, name in MJ_TIERS:
         if firsts >= th:
             return name
     return "刚碰第一坎"
 
+# room_game=True：mj 进 ROOM_GAMES，房号分配/大厅/room/leave 都按共享牌桌走。
 register("mj", tier_fn=mj_tier, routes=_routes, view=mj_view, tick=mj_tick, room_game=True)

@@ -5,10 +5,17 @@
  * 不做：GET 的 404→gone 语义（roomPollSafe 等属业务层，留在各模块） */
 
 // invite code travels with the link (?k=); remembered so copied invites carry it
+/* 口令只活在内存里的这份模块单例：刷新后由 boot.js 从 localStorage 的 `gq-k`
+ * 还原（或从 ?k= 取），这里不直接读写存储，避免和 boot 的解析互相覆盖。
+ * 为空 = 复制邀请时不会带 k 参数。 */
 var KINV='';
 export function setKinv(k){ KINV=k||''; }
 export function getKinv(){ return KINV; }
 
+/* 返回已解析的 JSON（promise）；非 401 一律走 r.json()，HTTP 状态码交给调用方判断
+ * （r.ok=false 的业务错误照样能解出 {error}）。
+ * 401 且内存里有口令时整页重进，本函数不会正常返回——throw 'gate' 只是让调用方的
+ * `.catch` 别把它当网络错误弹提示。 */
 export function gjson(r){
   // gate-aware json: 进站 cookie 丢了（换浏览器/清 cookie）时，用记住的口令自动重新进站
   if(r.status===401 && KINV){
@@ -19,6 +26,8 @@ export function gjson(r){
 }
 
 // 自愈：localStorage 里没有口令时，向服务端要一份（有 gate cookie = 已有权知道）
+/* 只在内存口令为空时补一次：GET /api/gate/code 回 {code}，要求请求已过门禁（cookie）。
+ * 异步、无回调、失败静默（下次刷新还会再试）；成功后同时写内存和 localStorage。 */
 export function healGateCode(){
   if(!KINV){ fetch('/api/gate/code').then(function(r){ return r.ok?r.json():null; })
     .then(function(d){ if(d&&d.code){ setKinv(d.code); try{ localStorage.setItem('gq-k',KINV); }catch(e){} } })
@@ -26,6 +35,8 @@ export function healGateCode(){
 }
 
 // 统一 POST：所有 /api/* 写操作的公共形状（method/headers/序列化），返回原始 fetch promise
+/* `body` 省略时发 `{}`；不显式设 credentials（同源默认带 gate cookie，别改）。
+ * 返回未解析的 fetch promise：不检查 r.ok、不解析 JSON、不弹错——调用方必须自己兜。 */
 export function apiPost(url, body){
   return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body===undefined?{}:body)});
 }

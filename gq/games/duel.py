@@ -16,10 +16,16 @@ from urllib.parse import parse_qs, urlparse
 
 
 def duel_finalize(room, data):
+    """结算一轮：全员点完 / 绿灯后 3s 超时即定名次、发分、写战报。
+
+    由 duel_click 与 duel_state 在 `with LOCK` 内调用（会改 room 和 data），自己不落盘，
+    save_state 归调用方；status 不是 armed 时是幂等空操作，所以两条路径都调它也不会重结。
+    """
     now = time.time()
     if room["status"] != "armed":
         return
     active = [p for p in room["players"] if not is_gone(p)]
+    # 判「都点完了」只看还在座的人：彻底离场的幽灵点不了，算进来每轮都会被拖满 3s 超时
     all_in = bool(active) and all(p["token"] in room["clicks"] for p in active)
     # L-02：green 后 3s 无人点完即结算（原 6s——挂机玩家把每轮都拖满，全屋干等）。
     # 结算本身由 state 轮询懒推进触发，真人绿灯后 3s 内必然已出手。
@@ -29,6 +35,7 @@ def duel_finalize(room, data):
     gains = {}  # token -> 本局实际入账（grant_daily 可能被每日上限砍掉）
     for p in room["players"]:
         c = room["clicks"].get(p["token"])
+        # 到包口径：服务端收到点击的时刻 - 绿灯时刻，含上传延迟；只在 rt 不可信时拿它兜底
         arrival = int((c["t"] - room["goAt"]) * 1000) if c else None
         rt = c.get("rt") if c else None
         # 拍板口 10（2026-11-07 拍板）：延迟补偿——优先用前端本地反应时 rt
@@ -40,6 +47,8 @@ def duel_finalize(room, data):
         entries.append({"name": p["name"], "pass": p.get("pass"), "token": p["token"],
                         "ms": ms,
                         "foul": bool(c and c["t"] - room["goAt"] < 0.05)})
+    # 名次只在「有时长且没抢跑」的人之间排；未点 / 犯规者 rank=None，照旧进 results
+    # （前端要显示「没点」，所以不能把人从列表里删掉）
     fair = sorted((e for e in entries if e["ms"] is not None and not e["foul"]),
                   key=lambda e: e["ms"])
     for i, e in enumerate(fair):
@@ -47,6 +56,7 @@ def duel_finalize(room, data):
     for e in entries:
         e.setdefault("rank", None)
         rank = e["rank"]
+        # 10/6/4/2 是**名义**分：实发由 grant_daily 的次数墙 + 收益曲线决定，可能为 0
         pts = 0
         if rank == 1:
             pts = 10
@@ -67,12 +77,15 @@ def duel_finalize(room, data):
             st_min(rec_e, "duel_best", e["ms"])
             # 拍板口 11（2026-11-07 拍板）：本周最快副榜——跨周自动清零，
             # 新手破不了生涯纪录也有周榜可上
+            # `%G-W%V` 是 ISO 年 + ISO 周（跨年按周算，别改成 `%Y`）：周榜只在换周时清零，
+            # 否则新手永远追不上老玩家的生涯纪录
             wk = time.strftime("%G-W%V")
             st_e = rec_e.setdefault("st", {})
             if st_e.get("duel_wk") != wk:
                 st_e["duel_wk"] = wk
                 st_e["duel_week_best"] = None
             st_min(rec_e, "duel_week_best", e["ms"])
+    # 战报只是 feed 文案，不带分：分和纪录在上面已经写完，别在这里补账
     champ = next((e for e in entries if e.get("rank") == 1), None)
     if champ and champ.get("pass"):
         # 战报每人每天限一条：不然单人可开轮刷分时,首页战报流被同一个人刷满
@@ -96,7 +109,13 @@ def duel_finalize(room, data):
 
 
 def duel_view(r, code, token, data=None):
+    """组装 GET state 的响应体：座位、在线、绿灯时刻、我的点击与入账。
+
+    读之外还有副作用：token 非空时打心跳、顺手清 PRESENCE 里过期的成员。
+    """
     now = time.time()
+    # PRESENCE 是 rooms.py 的纯内存心跳表，不进 state.json；下面的 here 就靠它判，
+    # 而观战轮询不带 token，所以观战救不活一个没人坐的房间（TTL 回收才有意义）
     pres = PRESENCE.setdefault(code, {})
     if token:
         beat(pres, code, token)
@@ -113,6 +132,8 @@ def duel_view(r, code, token, data=None):
     if me:
         clicked = token in r.get("clicks", {})
         st["you"] = {"name": me["name"], "clicked": clicked}
+    # myGain 只在 results 帧出现：前端靠「有 myGain」弹一次飘字，回到 lobby 字段自然消失，
+    # 不需要额外的已读标记
     if r["status"] == "results":
         st["myGain"] = (r.get("_gains") or {}).get(token, 0)
     return st
@@ -125,6 +146,7 @@ def duel_create(h, payload):
     if not name:
         h._json({"error": "先起个名字"}, 400)
         return
+    # 建房整段在 LOCK 内：load→改→save 中间被别的请求插队，就会互相覆盖 rooms
     with LOCK:
         data = load_state()
         rooms = game_rooms(data, "duel")
@@ -188,9 +210,11 @@ def duel_join(h, payload):
                 h._json({"room": code, "token": _same["token"],
                             "state": duel_view(room, code, _same["token"], data=data)})
                 return
+        # 非 lobby 一律只给观战：中途塞进来的人没法参与本轮，还会打乱谁该点/谁在等的判定
         if room["status"] != "lobby":
             h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
             return
+        # 座位上限 8；players 里可能还留着宽限期内的离场行，满员时掉线的人要等下一轮 arm 清理
         if len(room["players"]) >= 8:
             h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
             return
@@ -228,8 +252,11 @@ def duel_arm(h, payload):
             return
         if room["host"] not in [p["token"] for p in room["players"]]:
             room["host"] = room["players"][0]["token"]
+        # 新一轮从这里起算，也是唯一安全的清人点：此刻还没进 armed，删行不影响任何进行中的判定
         room["round"] += 1
         room["status"] = "armed"
+        # 绿灯随机 1.5-4.0s 后：要够长，让所有人下一次轮询都能拿到同一个 goAt（0 秒就绿没法同步），
+        # 够短不至于干等
         room["goAt"] = time.time() + random.uniform(1.5, 4.0)
         room["clicks"] = {}
         room["results"] = None
@@ -253,6 +280,7 @@ def duel_click(h, payload):
         if is_gone(me):
             h._json({"error": "你已经离开这局了"}, 403)
             return
+        # round 回带是幂等键：旧页面拿着上一轮的 rnd 点进来必须拒，否则会被记进这一轮成绩
         if room["status"] != "armed" or rnd != room["round"]:
             h._json({"error": "这一轮已经结束了"}, 400)
             return
@@ -263,6 +291,7 @@ def duel_click(h, payload):
             rt = int(rt_raw) if isinstance(rt_raw, (int, float)) and not isinstance(rt_raw, bool) and rt_raw >= 0 else None
             room["clicks"][token] = {"t": time.time(), "rt": rt}
         before = room["status"]
+        # 点完立刻尝试结算：最后一个点的人当场拿到 results，不用等下一次轮询
         duel_finalize(room, data)
         room["activity"] = time.time()
         save_state(data)
@@ -272,6 +301,8 @@ def duel_click(h, payload):
 
 def duel_state(h):
     """(I-04 批次 B 自 app.py 原样迁入)"""
+    # GET state 是最热的接口：轮询即心跳，同时顺手做三件惰性推进——回收过期房、
+    # 撤销宽限期内的离开、结算到点的轮。没有后台线程，全靠这一处触发。
     qs = parse_qs(urlparse(h.path).query)
     code, token = qs.get("room", [""])[0], qs.get("token", [""])[0]
     with LOCK:
@@ -287,6 +318,7 @@ def duel_state(h):
         resumed = bool(me and resume_player(me, room, now))
         before = room["status"]
         duel_finalize(room, data)
+        # 只有真推进了才落盘：state 每秒被全站轮询，无条件 save 会把 state.json 写穿
         if room["status"] != before or resumed or settled:
             save_state(data)
         h._json({"state": duel_view(room, code, token, data=data)})
@@ -297,9 +329,11 @@ _routes = {"create": duel_create, "join": duel_join, "arm": duel_arm, "click": d
 
 
 # ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------
+# 段位阈值（毫秒，越小越好）：表按升序排，duel_tier 取第一个满足 best <= 阈值的档
 DUEL_TIERS = ((150, "闪电附体"), (200, "手速惊人"), (250, "人类标准"), (350, "反射弧偏长"), (420, "慢羊羊本人"))
 
 def duel_tier(best):
+    """按生涯最快一次（st 里的 `duel_best`，毫秒）出段位名；None = 还没开过手。"""
     if best is None:
         return "还没开过手"
     for th, name in DUEL_TIERS:

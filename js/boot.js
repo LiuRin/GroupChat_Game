@@ -3,6 +3,12 @@
  * 步 1-2 抽出 core.js/http.js，步 3 共享状态收编 store.js（S.xxx，415 处限定替换）。
  * 施工图与坑清单见 docs/PLAN-frontend-split.md */
 
+// 本文件最容易踩的三处（细节点就近标注）：
+// ① 视图切换的唯一入口是 showView：停轮询、切 panel、按视图拉数据都在那一处，见其上方注释。
+// ② 服务端/用户文本进 innerHTML 前必须 esc（唯一转义口 js/core.js），data-* 属性值同样要 esc。
+// ③ pass/sig 是身份本体（HMAC，无过期、不可吊销），拿到 sig 就等于拿到这个通行证，别乱写日志。
+// 本文件只碰 gq-k/gq-quiz-progress/gq-owned/gq-pass/gq-hb-grabbed/gq-rx-progress/gq-duel/gq-draw；
+// 其余游戏键（gq-spy/gq-ddz/gq-mj/gq-*-away）在各自模块里读写。
 import { S } from './store.js';
 import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
@@ -16,6 +22,10 @@ import { SPY, spyStopPoll, spyFetch, renderSpy, spySave, spySetBootRefresh } fro
 gSetBootRefresh(passBoot);  // 五子棋结算后刷新顶栏（hook 注入，见 js/gomoku.js 头注）
 spySetBootRefresh(passBoot);  // 卧底结算同款（见 js/spy.js 头注）
 import { soloPost } from './solo.js';
+// R = 反应测试的整局状态（单人、无房间）：state 直接决定面板文案（idle/wait/go/foul/round/result）；
+// token=服务端开局凭证（提交榜单时回传，服务端靠它反查是不是真等到绿灯）；
+// t0=绿灯时刻的 performance.now()，times=各轮毫秒、last=最近一轮、ms=平均、round=当前第几轮；
+// fouls=抢跑累计（>5 整局作废 → void），done=两个榜是否都已提交（同一轮双榜各只能上一次）。
 var R={state:'idle',token:null,t0:0,ms:0,timer:null,round:0,times:[],last:0,fouls:0,void:false,done:{}};
 var R_ROUNDS=5;  // 连测 5 轮取平均：单次自报一条假数据再也上不了榜
 function rAvg(){ var s=R.times.reduce(function(a,b){ return a+b; },0); return R.times.length?Math.round(s/R.times.length):0; }
@@ -29,6 +39,8 @@ try{ setKinv(localStorage.getItem('gq-k')||''); }catch(e){}
     try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^k=/.test(x); });
       history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
   } })();
+// gq-k = 进站口令（群邀请码），明文存 localStorage：它只用来过门禁、并让复制出的邀请链接带上 k，
+// 不等于通行证身份；为空时 healGateCode() 会用已有 gate cookie 向服务端补一份。
 healGateCode();
 
 /* ---------- 基础工具（第 1 步迁至 js/core.js） / 请求层（第 2 步迁至 js/http.js） ---------- */
@@ -41,6 +53,8 @@ function poolOf(lane){ return S.TYPES.filter(function(t){ return t.lane===lane; 
 function byId(id){ return S.TYPES.filter(function(t){ return t.id===id; })[0]; }
 
 /* ---------- navigation ---------- */
+// composer 是同一个 DOM 节点在两个视图间搬家（home ↔ board），不重建：
+// 草稿、已选表情、光标都跟着走，所以这里只改挂载点与提示文案。
 function mountComposer(where){
   var c=$('composer'), target=$(where+'Composer');
   c.hidden=false;
@@ -50,6 +64,13 @@ function mountComposer(where){
     : '认领了角色的话，会归到下面对应的类型里';
   renderClaimChip();
 }
+// showView 是唯一路由入口，固定顺序不能改：
+//   ① 记 prev 并写 S.view（各游戏轮询的守卫都读它）→ ② 让离开的单人局收工（soloAbandon）
+//   → ③ 停掉所有「不是当前视图」的轮询 → ④ 切各 panel 的 hidden → ⑤ 按视图拉数据。
+// 轮询归属：gomoku/spy/ddz/mj 的 poll 在各自 js/*.js（本文件只 import 了它们的 Stop）；
+//   draw/duel 的 poll 在本文件；另有几个常驻 setInterval（红包心跳 10s、红包倒计时 500ms、
+//   spy 描述倒计时 500ms）刻意不随视图停，它们只改单个节点、不发请求。
+// 新增游戏若不在③补一行 Stop，切走后它仍会继续轮询（document.hidden 只是后备守卫）。
 function showView(v){
   var prev=S.view; S.view=v;
   if(prev!==v) soloAbandon(prev);
@@ -60,6 +81,8 @@ function showView(v){
   if(v!=='ddz') ddzStopPoll();
   if(v!=='mj') mjStopPoll();
   if(v!=='seq') seqStop();
+  // 这里只切 hidden 与重放入场动画，不清任何业务状态（状态由各 render*/Stop 自己管）；
+  // 所以凡是有定时器的视图，必须靠上面那排 Stop 把定时器收干净。
   S.VIEWS.forEach(function(k){
     var el=$('view-'+k);
     el.hidden=(k!==v);
@@ -88,6 +111,8 @@ function showView(v){
     //（PASS 未就绪），恢复结果卡的分支永远进不去。中途重测不重置（S.idx>0 = 进行中）
     if(!S.idx&&!S.quizAnswers.length) quizHome();   // A-19：进行中不重进恢复
   }
+  // 注意：`v==='spy'` 上面已经判过一次，这一支永远走不到（合并残留）；
+  // 逻辑照旧不改，只提醒别把新逻辑只加在这条死分支上。
   else if(v==='spy') renderSpy();
   else if(v==='draw') renderDraw();
   else if(v==='duel') renderDuel();
@@ -115,6 +140,8 @@ document.addEventListener('visibilitychange', function(){
   else if(S.view==='ddz'&&DDZ.room) ddzFetch();
   else if(S.view==='mj'&&MJ.room) mjFetch();
 });
+// 全局点击委托：把卡片上的 data-* 翻译成动作，命中即 return。
+// 同一元素同时带多个 data-* 时，以本表自上而下的顺序为准（先判的赢）。
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest) return;
   if(e.target.id==='typeModal'){ closeTypeDetail(); return; }
@@ -165,6 +192,8 @@ document.addEventListener('keydown',function(e){
 });
 
 /* ---------- type detail ---------- */
+// 类型说明弹窗整块重建：t.* 来自 data/personalities.json（静态配置，可信，故 color 直接进 style）；
+// 将来若允许用户自定义卡面，color/name/subtitle 都必须先 esc。
 function showTypeDetail(id){
   var t=byId(id); if(!t) return;
   var hidden=S.HIDDEN.indexOf(id)>=0;
@@ -195,6 +224,8 @@ function renderClaimChip(){
   if(c) c.onclick=function(){ S.claimCard=null; renderClaimChip(); };
 }
 function goClaim(t){ S.claimCard=t; showView('board'); setTimeout(function(){ $('composerText').focus(); },420); }
+// 主 composer 的表情选择器：只列「已拥有且贴纸表里有」的 id ——
+// S.owned 只是本机缓存，S.STK 才是能拿到图片路径的展示数据，两者缺一就跳过。
 function toggleStkPick(){
   var p=$('stkPick'); if(!p) return;
   if(!p.hidden){ p.hidden=true; return; }
@@ -226,6 +257,8 @@ function renderStkChip(){
 function setStatus(id,msg,kind){
   var el=$(id); el.textContent=msg; el.className='composer-status'+(kind?' '+kind:'');
 }
+// 发留言：text（≤1000 字）与 sticker 至少有一样；服务端还会再验一次「表情是否在本人图鉴里」，
+// card 是认领的角色 id（可为 null）。成功回包带整份 feed，直接替换而不是本地 push。
 $('composerSend').onclick=function(){
   var box=$('composerText'), text=box.value.trim();
   setStatus('composerStatus','');
@@ -319,6 +352,8 @@ function quizRestored(a){
   $('triviaGo').onclick=renderTrivia;
   wireCardActions('main', a.id);   // 恢复页同样接上「去角色认领 / 收起」两颗按钮
 }
+// 每答一题就落一次进度到 gq-quiz-progress（{idx,answers,scores,last}），刷新/误关可续；
+// answers 必须答满全部题才在 renderResult 里提交——服务端强校验长度，少一题直接 400。
 function renderQuestion(){
   var q=S.QS[S.idx], enteringHook=q.lane==='hook'&&(S.idx===0||S.QS[S.idx-1].lane!=='hook');
   var pct=Math.round(S.idx/S.QS.length*100);
@@ -343,6 +378,8 @@ function renderQuestion(){
     };
   });
 }
+// 判型：取该 lane 里得分最高的类型；并列时用「最后一题的主维度」破平（lastByLane），
+// 仍并列就按 personalities.json 的顺序取第一个——同分不同卡是正常结果，不是 bug。
 function grade(lane){
   var pool=poolOf(lane), best=0, winners=[];
   pool.forEach(function(t){ if(S.scores[t.id]>best) best=S.scores[t.id]; });
@@ -351,6 +388,8 @@ function grade(lane){
   if(winners.length>1&&last&&winners.indexOf(last)>=0) return last;
   return winners[0];
 }
+// S.HIDDEN（/api/state 下发的 hidden 数组）里的类型不展示原速写，退成 t.fallback 的抽象描述；
+// name/subtitle/badge 照常显示，所以「收起」不等于下架。
 function renderCard(t,lane){
   var hidden=S.HIDDEN.indexOf(t.id)>=0;
   return '<div class="result-card" style="--accent:'+t.color+'">'
@@ -391,6 +430,8 @@ function renderResult(){
     +'<div id="triviaMount"></div>'
     +'<div class="q-foot">卡只描述特征，不点真名。「收起」只作用于这一张，不需要说明理由。</div>';
   $('again').onclick=quizHome;
+  // 交卷：POST /api/quiz/done {pass,sig,answers} → {ok,gain,pts}。
+  // gain=0 属正常（本周已领，或同 IP 本周已领过）；只有真失败才提示重测——没网不补发。
   if(S.PASS&&S.quizAnswers.length===S.QS.length){
     apiPost('/api/quiz/done',{pass:S.PASS.id,sig:S.PASS.sig,answers:S.quizAnswers})
       .then(function(r){ return r.json(); })
@@ -415,6 +456,7 @@ function renderResult(){
 }
 
 /* ---------- trivia 群史认证 ---------- */
+// trScore/trDone 已无人读写（历史残留）；群史认证的计分其实在 renderTrivia 的局部 answered 里。
 var trScore=0, trDone=false;
 function renderTrivia(){
   var mount=$('triviaMount');
@@ -470,11 +512,16 @@ function trTitle(n){
 }
 
 /* ---------- board ---------- */
+// 留言板的唯一数据源是 S.MESSAGES（服务端整份下发）；发/改/删/赞/回复也都用回包整体替换，
+// 前端不做局部增删——这样排序、编号、计数永远和服务端一致。
 function loadBoard(){
   fetch('/api/board').then(function(r){ return r.json(); }).then(function(d){
     S.MESSAGES=d.messages||[]; renderBoard();
   }).catch(function(){ $('boardList').innerHTML='<div class="err">留言加载失败，点刷新再试。</div>'; });
 }
+// 拼串纪律：服务端文本（m.text/name/评论正文）一律 esc；id 进 data-* 也要 esc；
+// 只有静态配置里的字段（stickers.json 的 .file、personalities.json 的 .color）直接拼。
+// 编辑/删除按钮只按「pid 是否等于本人通行证」显影，纯 UI 提示——归属校验在服务端。
 function msgCardHtml(m){
   var t=m.card?byId(m.card):null, num=S.MESSAGES.indexOf(m)+1;
   var mine=S.PASS&&m.pid&&m.pid===S.PASS.id;
@@ -666,6 +713,7 @@ function statRowsHtml(st){
       ?('头名 '+m[0]+' · 2 位 '+m[1]+' · 3 位 '+m[2]+' · 4 位 '+m[3]+'（共 '+mjN+' 场半庄）'):'还没打过半庄',1)
   ].join('');
 }
+// 他人档案走 /api/pass/pub：只回展示字段，不含 pass/sig；404 = 查无此人，静默不弹窗。
 function showPub(pid){
   apiPost('/api/pass/pub',{pid:pid})
     .then(function(r){ return r.json(); }).then(function(d){
@@ -710,6 +758,8 @@ $('boardRefresh').onclick=loadBoard;
 
 /* ---------- gacha ---------- */
 /* GPOOL/POOLS（抽卡池状态）与 ROOMS（大厅房间）在 store.js */
+// 卡池数据来自 /api/gacha/pools（概率与成员在 data/gacha.json，服务端才是权威）；
+// 这里只用 rates.SSR 算展示用的百分比，字段缺失按 5% 兜底。
 function setPool(p){
   S.GPOOL=p;
   if(!S.POOLS) return;
@@ -744,6 +794,8 @@ function loadPools(){
     S.POOLS=d; setPool(d.default||S.GPOOL);
   }).catch(function(){});
 }
+// gq-owned 是「本机图鉴」缓存，只为离线也能把图鉴格画满；
+// 服务端始终以 rec.owned 为准校验并下发——手改这个键只会让本地显示错，用不了没拥有的表情（403）。
 function loadOwned(){
   try{ S.owned=JSON.parse(localStorage.getItem('gq-owned')||'{}')||{}; }catch(e){ S.owned={}; }
 }
@@ -755,6 +807,8 @@ function doDraw(n){
   DRWBUSY=true;
   var b1=$('draw1'), b2=$('draw10'); if(b1) b1.disabled=true; if(b2) b2.disabled=true;
   $('drawResult').innerHTML='<div class="empty">卡池转着呢…</div>';
+  // 抽卡经济全在服务端：价格、概率、十连保底 SR、200 抽 SSR 天井都在 /api/gacha/draw 里算；
+  // 前端只渲染返回的 cards，重复卡按稀有度返还（refund 合计回显），owned 会被服务端整份覆盖。
   apiPost('/api/gacha/draw',{pass:S.PASS.id,sig:S.PASS.sig,n:n,pool:S.GPOOL})
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(res){
@@ -834,6 +888,7 @@ $('draw10').onclick=function(){ doDraw(10); };
 loadPools();
 
 /* ---------- P2 单人游戏：记忆三件 + 扫雷（soloPost 已迁 js/solo.js） ---------- */
+// 三条命画成 ●●○；3 是服务端 mem.py 的初始命（两边写死一致，改上限要一起改）。
 function livesStr(n){ var s=''; for(var i=0;i<3;i++) s+=(i<n?'●':'<i>○</i>'); return s; }
 function soloAbandon(prev){
   // 中途离开：主动让服务端收工结算（没扣完的命也按已过关数给分），一次性
@@ -857,6 +912,13 @@ function soloOver(stageId,game,label,unit,over,gain){
 }
 
 /* ---- chimp ---- */
+// 单人三件（chimp/num/seq）共用的约定：
+// ① 出题判卷全在服务端，本地只持有 token、当前关数和已点击数；
+// ② 离开视图必须调 /api/{g}/end 收工结算（见 soloAbandon），否则这局的分不入账；
+// ③ 交卷太快（< 0.25 秒/关 × 关数，chimp 0.15）会被 400 拒且不扣命——别当成 bug。
+// CH = 数字翻牌记忆的当前局：tok=服务端局凭证；level=本关数字个数；lives=剩余命；
+// next=下一个该点的数字；clicks=已按下的格子（就是交卷答案）；cells=服务端给的 {格号:数字}；
+// busy=交卷/过场期间锁点击（防连点重复交卷）。
 var CH={tok:null,level:0,lives:3,next:1,clicks:[],cells:{},busy:false};
 /* 棋盘限宽后按实际格宽算数字字号：约 50%，PC 不被 160px 大格稀释，手机也不挤 */
 function chimpFit(){
@@ -946,6 +1008,9 @@ function chimpClear(){
 }
 
 /* ---- num ---- */
+// NM = 验证码记忆的当前局：tok/level/lives 同上；gen 是「这一局」的代号（每开新局 +1），
+// 交卷后要等 900–1400ms 才换下一串，那个延时回调必须拿 gen 比对，否则上一局的定时器会顶掉新一局；
+// timer=该延时句柄（开新局前先 clear）。
 var NM={tok:null,level:0,lives:3};
 function renderNum(){
   $('numPanel').innerHTML='<div class="section-title">验证码记忆</div>'
@@ -1027,6 +1092,8 @@ function numFlash(msg,color,ms){
 }
 
 /* ---- seq ---- */
+// SQ = 顺序记忆的当前局：pads=本轮灯序（要按的位置下标），pos=已按对几步；
+// timers=演示动画用的一串 setTimeout，切视图/重开必须全部清掉，否则旧灯会闪到新局上。
 var SQ={tok:null,level:0,lives:3,pads:[],pos:0,busy:false,timers:[]};
 function seqStop(){ SQ.timers.forEach(clearTimeout); SQ.timers=[]; SQ.busy=false; }
 function renderSeq(){
@@ -1093,11 +1160,19 @@ function seqClear(){
 }
 
 /* ---- hongbao（官方红包）---- */
+// HB = 官方红包（全站一份，不在房间里）：info=/api/state 下发的 {active,poolLeft,online}；
+// grabbed={包 id: 抢到的分}（落 gq-hb-grabbed，防刷新后重复抢、重复提醒），
+// alerted=已播报过的包 id（同一包只弹一次），alertTimer=播报条 10 秒自动收起的句柄；
+// lastId 目前无读写点（历史字段）。
 var HB={info:null,grabbed:{},lastId:'',alerted:'',alertTimer:null};
 try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }catch(e){}
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
 /* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
 var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'璃魂麻将',hb:'官方红包'};
+// 全局心跳（10 秒一拍，见文件末尾的 setInterval）：一次拿两样东西——
+// /api/state 顺手替服务端记「我在线」（红包按在线人数触发，所以必须带 pass/sig），
+//   还带 notices（公告/bug，交给 js/notice.js 按数据签名决定要不要重建）与 amIAdmin；
+// 另一路 /api/rooms 是大厅列表。失败一律静默：心跳挂掉不该打断任何操作。
 function hbLoop(){
   var q=(S.PASS&&S.PASS.id)?('?pass='+encodeURIComponent(S.PASS.id)+'&sig='+encodeURIComponent(S.PASS.sig)):'';
   fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
@@ -1175,6 +1250,8 @@ function hbApply(info){
   if(card) card.classList.toggle('hb-live',!!(info.active&&(info.active.endsAt-Date.now())>0));
   if(S.view==='hb') renderHb();
 }
+// 本地倒计时：只用 HB.info.active.endsAt 与 Date.now() 算差，不发请求；
+// 它不随视图停，因为悬浮球和首页卡片随时都在倒数。
 function hbTick(){
   var act=HB.info&&HB.info.active;
   var s=act?Math.max(0,Math.round((act.endsAt-Date.now())/1000)):0;
@@ -1193,6 +1270,8 @@ function hbTick(){
     if(el&&act) el.textContent=s+'s';
   }
 }
+// boot.js 里唯一一个永不暂停的短周期定时器：隐藏页由浏览器自行降频，别加 document.hidden 判断
+// （回到前台必须立刻看到正确秒数）。
 setInterval(hbTick,500);
 function hbGrabDirect(){
   // 任意视图一键抢：单人游戏玩到一半点悬浮球/播报条，绝不跳页打断
@@ -1241,6 +1320,8 @@ function renderHb(){
   var go=$('hbGo'); if(go) go.onclick=hbGrab;
   hbTick();
 }
+// 大厅行只来自 /api/rooms（服务端已滤掉僵尸房）：alive=false 但已结束/出结果的仍列出，好让人回去看结果；
+// 整行点击 = 进房，名字上的 data-pub 靠 document 层委托先一步截走（见下面 box.onclick 的让路）。
 function renderRooms(){
   var box=$('roomsBox'); if(!box) return;
   var rows=(S.ROOMS||[]).filter(function(r){
@@ -1320,19 +1401,30 @@ function gInit(){
 
 
 /* ---------- duel ---------- */
+// DUL = 手速对决的房间态：room/token=房号与座位凭证（落 gq-duel，刷新可回桌）；
+// view=最近一次服务端 state；poll=轮询句柄（armed 600ms / 其它 2000ms）；key=上次渲染的状态指纹；
+// goTimer=本地「变绿」定时器；roundKey/clicked/green/speed/booted 是表现层去重标记；
+// greenAt=本地看到绿灯的时刻，点击时上报 rt=now-greenAt；服务端优先采用这个本地反应时
+// （只在 50ms ~ 到包时差+120ms 的物理可行区间内收），再按 ms 排名。
 var DUL={room:null,token:null,view:null,poll:null,key:'',goTimer:null};
 function dulStopPoll(){ if(DUL.poll){ clearInterval(DUL.poll); DUL.poll=null; } dulClearTimer(); }
 function dulClearTimer(){ if(DUL.goTimer){ clearTimeout(DUL.goTimer); DUL.goTimer=null; } }
 function dulSave(){ try{ localStorage.setItem('gq-duel',JSON.stringify({room:DUL.room,token:DUL.token})); }catch(e){} }
 function dulLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-duel')||'null'); }catch(e){} DUL.room=(s&&s.room)||null; DUL.token=(s&&s.token)||null; }
+// 节流靠「按 status 换间隔」＋回调里的守卫（S.view / document.hidden）：
+// 切走时 showView 已经停表，这里的守卫是给后台标签页留的第二道保险。
 function dulPollFast(){ if(DUL.poll){ clearInterval(DUL.poll); } DUL.poll=setInterval(function(){ if(S.view!=='duel'||document.hidden) return; dulFetch(true); },600); }
 function dulPollSlow(){ if(DUL.poll){ clearInterval(DUL.poll); } DUL.poll=setInterval(function(){ if(S.view!=='duel'||document.hidden) return; dulFetch(true); },2000); }
+// 404 由 roomPollSafe 翻成 gone：房间被回收/过期，属正常终态（清本地房号 + 提示重开），
+// 不要当网络错误处理。
 function dulFetch(quiet){
   roomPollSafe('/api/duel/state?room='+encodeURIComponent(DUL.room)+'&token='+encodeURIComponent(DUL.token||''),function(d,gone){
     if(gone){ DUL.room=null;DUL.token=null;dulSave();renderDuel();roomStatus('duelStatus','上次的房间已经过期了',true); return; }
     if(d) dulApply(d.state);
   },quiet);
 }
+// 状态收敛：roundKey 变了才重排本地计时器；key 相同就整段跳过（不重画 = 不打断点击）。
+// myGain 只在 status 首次进入 results 时弹一次（DUL.booted 去重），并立刻 passBoot 同步积分。
 function dulApply(st){
   DUL.view=st;
   var roundKey=st.round+':'+(st.goAt||'');
@@ -1445,6 +1537,12 @@ document.addEventListener('click',function(e){
 });
 
 /* ---------- draw ---------- */
+// DRW = 你画我猜的房间态：room/token 落 gq-draw；view=服务端 state 快照；poll=500ms 轮询句柄；
+// strokes=已确认笔画（按 seq-1 下标就位，空洞代表还缺包）；lastSeq=下一个期望序号，
+//   服务端回的 strokesLen 是权威值：只许它把我们拉回去，不许我们凭空前进；
+// clearSeq=服务端「清空」计数（变了就整块重画）；cur=正在画的这一笔（本地未确认）；
+// q/inflight=串行上传队列（add/undo/clear 必须同序到达）；batchTimer=250ms 合批；
+// roundTimer 目前无赋值点（历史字段，只由 drwStopTimers 兜底清理）。
 var DRW={room:null,token:null,view:null,poll:null,key:'',strokes:[],lastSeq:0,clearSeq:0,round:0,
          color:'#1F2933',w:4,cur:null,batchTimer:null,roundTimer:null,cv:null,ctx:null,cw:0,ch:0,booted:false,
          q:[],inflight:false};
@@ -1490,6 +1588,8 @@ function drwApply(st){
     restoreFocusAfter(host||document.body, drwRenderShell);
   }
   drwUpdateTimer();
+  // 结算弹分：phase 变 reveal 时按 myGain 弹一次（DRW.booted 去重），再 passBoot 拉最新积分。
+  // myGain 是服务端按 token 记的本轮得分，前端不自己算分。
   if(st.phase==='reveal'&&S.PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot();
     // 拍板口 15：亮词瞬间画师截一份作品快照存进房间，本轮/终局屏都能看
     if(st.you&&st.you.isPainter&&!DRW.artSent){
@@ -1505,6 +1605,8 @@ function drwApply(st){
   }
   if(st.phase!=='reveal') DRW.artSent=false;
 }
+// 坐标一律用 0–1000 的归一化整数（drwPointer），渲染时再乘回像素：
+// 同一份 strokes 在任意窗口宽度、任意人屏幕上都能对上，服务端也不必知道画布多大。
 function drwSetupCanvas(){
   var cv=$('dCanvas'); if(!cv) return;
   var w=cv.parentNode.clientWidth, h=Math.round(w*0.72);
@@ -1736,6 +1838,8 @@ function drwUp(e){
   }
   DRW.cur=null;
 }
+// 猜测原样交给服务端判定（词就在 state 里，本地比会泄题）；成功后再拉一次 state，
+// 正确与否由服务端在 feed 条目上打 ok。
 function drwGuess(){
   var g=$('dGuess'); if(!g) return;
   var t=g.value.trim();
@@ -1805,6 +1909,8 @@ function drwJoin(){
   });
 }
 
+// 小标题与实际内容不符（历史遗留）：这一段是首页的战报 / 积分榜 / 我的小档案 / 完整档案，
+// 斗地主的渲染在 js/ddz.js，本文件只 import renderDdz/ddzFetch。
 /* ---------- ddz 斗地主（牌型/流程全在服务端，前端只管选牌和贴状态） ---------- */
 function fetchReports(){
   fetch('/api/reports').then(function(r){ return r.json(); }).then(function(d){
@@ -1879,6 +1985,8 @@ function renderMyCard(){
     if(err){ box.innerHTML='<div class="hint">档案加载失败，刷新再试</div>'; return; }
     S.MY_COSMETICS=d.cosmetics||{};
     syncAch(d.ach);   // 新解锁成就揭幕（内部去重，首页/档案页两处挂点不会双炸）
+    // 38 是 total 字段缺失时的历史兜底（真实值 = 服务端 STICKER_IDS 长度）；有效响应都带 total，
+    // 别再往这里加新的硬编码。
     var total=d.total||38, have=d.owned||0;
     var pct=Math.max(0,Math.min(100,Math.round(have/total*100)));
     var ids=Object.keys(S.owned||{}).filter(function(k){ return S.STK[k]; });
@@ -1989,6 +2097,7 @@ function renderR(){
   var prog=R.round?'<span class="r-round">'+R.round+' / '+R_ROUNDS+'</span>':'';
   if(R.state==='idle'){
     var rxPrev=null;
+    // gq-rx-progress={round,times}：只为「上次没交卷就走了」的提示，不算分、也不可作凭据。
     try{ rxPrev=JSON.parse(localStorage.getItem('gq-rx-progress')||'null'); }catch(e){}
     var prevTip=(rxPrev&&rxPrev.times&&rxPrev.times.length)?
       ('上回没提交就走了：测了 '+rxPrev.times.length+' 轮、平均 '+Math.round(rxPrev.times.reduce(function(a,b){return a+b;},0)/rxPrev.times.length)+' ms（没算分）。重测一轮新的吧'):
@@ -2022,6 +2131,8 @@ function renderRForm(){
   $('rAgain').onclick=function(){ $('rForm').innerHTML=''; R.round=0; R.times=[]; R.fouls=0; R.void=false; R.done={}; R.round=1; rStart(); };
   if(S.PASS&&S.PASS.authed&&S.PASS.name) $('rName').value=S.PASS.name;
 }
+// 提交成绩：单次榜与平均榜共用同一个 token，各自只能交一次；服务端拿 start 时记下的绿灯时刻反查，
+// 抢跑或伪造会被拒（速度下限：平均 50ms、单次 20ms）。
 function submitScore(kind){
   var name=$('rName').value.trim();
   if(!name){ setStatus('rStatus','先起个名。','err'); return; }
@@ -2085,6 +2196,7 @@ function renderLb(rows,totalEl,boxEl,emptyTxt){
       +'<span class="lb-ms">'+s.ms+'<small>ms</small></span></div>';
   }).join('');
 }
+// 两张榜的字段名不同：单次榜 scores、平均榜 scoresAvg，条长按「最快 / 本行」比例算。
 function renderBoards(d){
   d=d||{};
   renderLb(d.scores||[],'lbTotal','lbRows','还没有人上榜，来当第一个。');
@@ -2092,6 +2204,7 @@ function renderBoards(d){
 }
 
 /* ---------- boot ---------- */
+// 关站倒计时：起点写死 2026-11-04，只影响顶栏展示，不做任何拦截。
 function renderFoot(){
   var start=new Date('2026-11-04T00:00:00+08:00');
   var left=Math.max(0,30-Math.floor((Date.now()-start.getTime())/86400000));
@@ -2107,6 +2220,8 @@ function renderFoot(){
   var pill=$('daysPill'); if(pill) pill.title='服务器还剩 '+left+' 天 · '+pct+'% 已过，到期关站';
 }
 /* gjson（gate-aware json）第 2 步迁至 js/http.js */
+// 启动链：五份数据并发拉，全部到齐才写 S —— 各 render* 都假定 S.TYPES/S.STK 已就绪。
+// 只有 trivia 给了兜底（可选内容，缺了就空数组）；其余任一步失败会掉到最下面的统一报错。
 Promise.all([
   fetch('data/questions.json').then(gjson),
   fetch('data/personalities.json').then(gjson),
@@ -2130,6 +2245,12 @@ Promise.all([
 });
 /* 战报与铭牌全站播报独立于主数据链：其它接口抖动时不该连播报一起消失 */
 fetchReports();
+// 通行证初始化：每次页面加载一次，登录/注册成功后也会再调一次。
+// 服务端回 {pass, sig, pts, owned, bonus, earn}：pass 是通行证 id，sig 是它的 HMAC 签名，
+//   所有写接口靠 pass+sig 认人——sig 无过期、也不能单独吊销，等于身份本身。
+// 本地把 S.PASS 存进 gq-pass 只为免登录续用；authed/name/uid 是本地字段，
+//   只有服务端回的 pass 与本地同一个（same）时才敢沿用，否则说明换了个新通行证。
+// bonus=每日首访签到分（已进收益曲线），earn=今日名义累计+下一笔边际发放率，存进 S.CURVE。
 function passBoot(){
   var p=null;
   try{ p=JSON.parse(localStorage.getItem('gq-pass')||'null'); }catch(e){}
@@ -2232,6 +2353,8 @@ function openPassModal(){
   $('pmGo').onclick=function(){
     var id=$('pmId').value.trim(), pw=$('pmPw').value, name=$('pmName').value.trim();
     var body={id:id,password:pw};
+    // 注册时带上本机匿名通行证的 pass/sig（link=true）：服务端把现有积分/图鉴并进新账号，
+    // 这就是「现有积分一点不丢」的实现点；不带也能注册，只是从零开始。
     if(reg){
       body.name=name;
       body.link=true;
@@ -2249,6 +2372,8 @@ function openPassModal(){
   };
 }
 
+// 离页兜底用 sendBeacon：页面销毁后请求仍能发出，但它设不了自定义头，
+// 所以服务端只按 body 里的 JSON 解析；这几个接口也不要求 pass/sig（只认局 token / 房间 token）。
 function soloBeacon(path,obj){
   if(!navigator.sendBeacon) return;
   navigator.sendBeacon(path,new Blob([JSON.stringify(obj)],{type:'application/json'}));

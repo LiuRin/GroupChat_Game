@@ -23,7 +23,12 @@ from gq.store import LOCK, load_state, save_state
 
 TTL = 1800.0        # 一局扫雷可能挂机想很久，30 分钟
 SESSIONS = {}       # token -> 局内状态
+                    # 雷图 / 已开格 / 开始时刻都只在内存：一局最多活 30 分钟，落盘收益为零。
+                    # 进程重启 = 这一局作废（token 查不到 → 400 让玩家重开），
+                    # 而分数只在 click 判定终局的那一刻一次性写 state.json，不会留下半局脏账。
 
+# 三档 (cols, rows, mines)：初级 9×9/10、中级 16×16/40、高级 30×16/99
+# 高级是宽屏比例而不是方阵（30 列 16 行），前端网格必须按 cols/rows 铺，别写成正方形
 DIFFS = {"beg": (9, 9, 10), "inter": (16, 16, 40), "exp": (30, 16, 99)}
 WIN_PTS = {"beg": 5, "inter": 10, "exp": 15}
 DIFF_NAME = {"beg": "初级", "inter": "中级", "exp": "高级"}
@@ -38,6 +43,7 @@ TIER_THRESH = {
 
 
 def tier(secs, diff="inter"):
+    """某难度最快通关秒数 → 段位名；secs=None 表示该难度还没通关过。"""
     if secs is None:
         return "还没排过雷"
     for th, name in TIER_THRESH.get(diff, TIER_THRESH["inter"]):
@@ -47,12 +53,17 @@ def tier(secs, diff="inter"):
 
 
 def _sweep():
+    """惰性回收过期会话：只在 new 里扫，没有后台线程。
+
+    过期会话本身无害（只是内存），真正的判据是 click 里 SESSIONS.get 落空 → 400 重开。
+    """
     now = time.time()
     for k in [k for k, v in SESSIONS.items() if now - v["last"] > TTL]:
         del SESSIONS[k]
 
 
 def _neighbors(x, y, cols, rows):
+    """8 邻（不含自身），越界的直接跳过——扫雷和求解器共用这一份邻域定义。"""
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
             if dx == 0 and dy == 0:
@@ -63,6 +74,7 @@ def _neighbors(x, y, cols, rows):
 
 
 def new(handler, payload):
+    """开局：只记难度和空棋盘，雷留到首击才埋（见 _gen_mines）；diff 非法一律降级初级，不报错。"""
     diff = str(payload.get("diff", "beg"))
     if diff not in DIFFS:
         diff = "beg"
@@ -82,10 +94,13 @@ def _gen_mines(s, fx, fy):
     I-09 免猜：随机布雷后用 _solvable 试推全盘，必须猜的重掷（上限兜底，
     极端连败时退回纯随机，绝不卡死接口）。"""
     cols, rows, n = s["cols"], s["rows"], s["n"]
+    # 首击 3×3 保护区先从候选池里剔掉：首开必是 0 格，一次 flood 就能展开一片
     safe = {(fx, fy)} | set(_neighbors(fx, fy, cols, rows))
     pool = [(x, y) for y in range(rows) for x in range(cols) if (x, y) not in safe]
     k = min(n, len(pool))
     tries = 0
+    # 200 次是「免猜率 vs 响应延迟」的折中：_solvable 每次都跑整盘模拟，不能无限重掷；
+    # 连败就退回纯随机（见下面兜底），绝不把请求卡死
     for tries in range(1, 201):
         mines = set(random.sample(pool, k))
         if _solvable(cols, rows, mines, fx, fy):
@@ -125,6 +140,8 @@ def _solve_round(cols, rows, mines, opened, known):
             newmines |= cells
     # Tier1：成对子集消元（A ⊂ B → B-A 生成新约束，再走 Tier0 判定）
     for i, (a_cells, a_cnt) in enumerate(cons):
+        # 24 是性能闸：全局约束把「所有未开格」并成一个大集合，让它参与两两消元会退化成
+        # O(格数²)，所以只允许它走 Tier0 判定
         if len(a_cells) > 24:      # 全局大集合只参与 Tier0，省 O(C²) 的集合运算
             continue
         for b_cells, b_cnt in cons:
@@ -169,6 +186,8 @@ def _solvable(cols, rows, mines, fx, fy):
                 if _adjacent_mines(mines, cols, rows, px, py) == 0:
                     stack.extend(_neighbors(px, py, cols, rows))
         if not progress:
+            # 确定推理卡住 = 下一步只能猜 → 判「不可解」，这一局要重掷；
+            # 例外是刚好在最后一轮推完了全部安全格，那种情况也算过
             return len(opened) >= total_safe
     return True
 
@@ -197,11 +216,13 @@ def _flood(s, x, y):
 
 
 def click(handler, payload):
+    """一次点击：首击埋雷 → flood 展开 → 判胜负；踩雷/通关都在这里当场结算并消费 token。"""
     token = str(payload.get("token", ""))
     s = SESSIONS.get(token)
     if not s:
         handler._json({"error": "这一局已经过期，重新开一局吧"}, 400)
         return
+    # 先打心跳再校验坐标：手滑发来的坏包不该把这一局的 TTL 提前耗光
     s["last"] = time.time()
     try:
         x, y = int(payload.get("x")), int(payload.get("y"))
@@ -212,8 +233,11 @@ def click(handler, payload):
     if not (0 <= x < cols and 0 <= y < rows):
         handler._json({"error": "坐标不对"}, 400)
         return
+    # 延时布雷：第一次有效点击才定雷图，同时把 start 定在此刻——所以「先想清楚再点第一下」
+    # 不吃亏；而在首击之前，服务端根本没有可泄露的雷图
     if s["mines"] is None:
         _gen_mines(s, x, y)
+    # 已开格直接拒：让 opened 保持单调只增，「通关 = opened 数 == 安全格数」才成立
     if (x, y) in s["opened"]:
         handler._json({"error": "这格已经翻开了"}, 400)
         return
@@ -227,6 +251,8 @@ def click(handler, payload):
             name = pass_display(data, pid) if pid else None
             if pid:
                 rec = pass_record(data, pid)
+                # 辛苦费也走 curve_award（名义 1 分）；输局不记 best、不跑 check_ach——
+                # 成就和纪录只认通关
                 gain = grant_solo(data, pid, 1)
                 st_inc(rec, "mines_n")          # 踩雷也计一局（胜率分母）
                 st_inc(rec, "mines_n_" + s["diff"])  # I-18：分难度局数（榜单分口径用）
@@ -251,6 +277,7 @@ def click(handler, payload):
         name = pass_display(data, pid) if pid else None
         if pid:
             rec = pass_record(data, pid)
+            # 顺序依赖：先留旧纪录，下面 st_min 会就地覆盖它，而战报与回包都要用旧值比
             prev_best = rec.get("st", {}).get("mines_best_" + s["diff"])
             st_min(rec, "mines_best_" + s["diff"], secs)
             st_inc(rec, "mines_n")              # 局数/胜数：胜率用
@@ -258,6 +285,7 @@ def click(handler, payload):
             st_inc(rec, "mines_n_" + s["diff"])  # I-18：分难度局数/胜场
             st_inc(rec, "mines_w_" + s["diff"])
             gain = grant_solo(data, pid, WIN_PTS[s["diff"]])
+            # 只有中/高级且真破纪录才上战报：9×9 刷起来太快，全上会把 feed 占满
             if s["diff"] in ("inter", "exp") and (prev_best is None or secs < prev_best):
                 add_report(data, "{} 扫雷{}通关，{}秒".format(
                     name, DIFF_NAME[s["diff"]], secs), pid)
@@ -265,6 +293,8 @@ def click(handler, payload):
             pts_total = rec.get("pts", 0)
             save_state(data)
     log_play("mines", pid, name, "win-" + s["diff"], int(secs * 1000))
+    # best 回的是**旧**纪录（新纪录已经写进 rec）：前端拿它做「破纪录了吗」的对比，
+    # 别改成 st 里的新值——那样前端永远显示「没破」
     handler._json({"cells": cells, "mine": False, "over": True, "win": True,
                    "secs": secs, "gain": gain, "pts": pts_total,
                    "best": prev_best, "tier": tier(secs, s["diff"])})

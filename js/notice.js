@@ -9,12 +9,18 @@ import { $, esc, toast } from './core.js';
 import { apiPost } from './http.js';
 import { S } from './store.js';
 
+/* 上次渲染的数据签名（公告数组 + 是否管理员）；相同就跳过重建，
+ * 避免 10 秒心跳把用户正在输入的评论框 / 公告框刷掉。 */
 var _sig = '';
 
+/* 匿名时给空串而不是 undefined：请求照发，由服务端按匿名处理
+ * （点赞会被 403，纯文字评论匿名仍可发）。登录提示只放在 doLike 里。 */
 function cred() {
   return (S.PASS && S.PASS.id) ? { pass: S.PASS.id, sig: S.PASS.sig } : { pass: '', sig: '' };
 }
 
+/* 先浅拷贝 body 再注入 pass/sig，不污染调用方对象；body 必须是普通对象。
+ * 返回 r.json() 的 promise，网络失败不吞——调用方统一用空 .catch 兜住。 */
 function post(url, body) {
   var c = cred(), payload = {};
   Object.keys(body).forEach(function (k) { payload[k] = body[k]; });
@@ -22,6 +28,8 @@ function post(url, body) {
   return apiPost(url, payload).then(function (r) { return r.json(); });
 }
 
+/* 只取 /api/state 里的 notices / amIAdmin（同一接口也被 10 秒心跳复用）；
+ * 带 pass/sig 才可能拿到 amIAdmin。失败静默，等下一拍心跳自然重试。 */
 function pull() {
   var c = cred();
   var q = c.pass ? ('?pass=' + encodeURIComponent(c.pass) + '&sig=' + encodeURIComponent(c.sig)) : '';
@@ -29,6 +37,8 @@ function pull() {
     .then(function (d) { renderNotices(d.notices, d.amIAdmin); }).catch(function () {});
 }
 
+/* 点赞是 toggle（服务端按 pid 增删 likes），这里不本地改数字，
+ * 成功后 pull 拿权威计数；匿名先在前端挡下，省一次必然 403。 */
 function doLike(mid) {
   if (!cred().pass) { toast('登录通行证才能点赞'); return; }
   post('/api/message/like', { id: mid }).then(function (d) {
@@ -37,6 +47,8 @@ function doLike(mid) {
   }).catch(function () {});
 }
 
+/* 评论上限 140 与服务端 MAX_COMMENT 对齐（input 的 maxlength 只是第一道）。
+ * 成功后 pull 会整块重建，输入框随之清空（内容已提交），别当丢稿。 */
 function doComment(card) {
   var inp = card.querySelector('.nt-input');
   var txt = inp ? inp.value.trim() : '';
@@ -48,6 +60,7 @@ function doComment(card) {
   }).catch(function () {});
 }
 
+/* 删除权限前端只决定「按钮显不显示」，真正校验在服务端：作者本人或管理员白名单。 */
 function doDel(mid, isBug) {
   if (!window.confirm(isBug ? '删掉这条 bug 反馈？' : '删掉这条公告？（评论一并删，不可恢复）')) return;
   post('/api/message/del', { id: mid }).then(function (d) {
@@ -57,6 +70,8 @@ function doDel(mid, isBug) {
   }).catch(function () {});
 }
 
+/* kind 只有 'notice' | 'bug'；服务端只允许管理员发 notice（前端按钮也只在 amIAdmin 时出现）。
+ * 公告上限 1000 字与服务端 MAX_MESSAGE 对齐；成功后清空 textarea。 */
 function doNew(kind) {
   var el = $('ntText'), txt = el ? el.value.trim() : '';
   if (!txt) { toast('先写点内容'); return; }
@@ -68,6 +83,10 @@ function doNew(kind) {
   }).catch(function () {});
 }
 
+/* 入口：list / amIAdmin 来自 /api/state 的 notices / amIAdmin。
+ * 每条字段 {id, kind('notice'|'bug'), text, name, pid, likes[pid], comments[{id,name,text}],
+ * bug_status('fixed' = 已修)}；name 是服务端按 pid 现解析的显示名。
+ * 除静态标签外所有文本都过 esc（含 data-nt 属性值），加新字段时照做。 */
 export function renderNotices(list, amIAdmin) {
   var box = $('noticeStrip');
   if (!box) return;
@@ -78,6 +97,7 @@ export function renderNotices(list, amIAdmin) {
 
   var head = '<div class="feed-head"><span class="tag">公告 / 反馈</span>'
     + '<span class="hint">' + (items.length ? items.length + ' 条' : '还没有公告') + '</span></div>';
+  /* 删除按钮只给管理员或这条 bug 的作者本人；服务端还会再复核一次权限。 */
   var body = items.map(function (m) {
     var isBug = m.kind === 'bug';
     var tag = isBug
@@ -112,6 +132,8 @@ export function renderNotices(list, amIAdmin) {
     + '<button class="btn small" type="button" data-nt-new="bug">汇报 bug</button></div>';
   box.innerHTML = head + body + compose;
 
+  /* 每次重建整体替换 onclick / onkeydown（不是 addEventListener），反复渲染不会叠监听；
+   * 动作按 data-nt-* 委托到最近的 [data-nt] 卡片。 */
   box.onclick = function (e) {
     var t = e.target;
     var like = t.closest('[data-nt-like]');
@@ -134,6 +156,7 @@ export function renderNotices(list, amIAdmin) {
       return;
     }
   };
+  /* 评论 input 里 Enter = 发送；公告 textarea 的 Enter 留给换行（发送只走按钮）。 */
   box.onkeydown = function (e) {
     if (e.key !== 'Enter') return;
     if (e.target.classList.contains('nt-input')) { doComment(e.target.closest('[data-nt]')); return; }
