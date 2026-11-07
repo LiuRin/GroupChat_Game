@@ -18,6 +18,7 @@
 | 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（系统端点显式分支，43 处）；**全部游戏路由**走注册表分发，在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
 | 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
+| **某游戏出 bug 临时下线** | `ops.py maint <game> on [原因]`——**不停服**，API 立刻 503，修完 off 恢复；详见 [OPS.md](OPS.md) 维护开关节 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
 | 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
 | 查某个字段什么含义 | `docs/DATA.md` |
 | 查聊天记录原文 / 统计素材 | `资料/聊天记录导出-2026-11-05/`（`fts_group.jsonl` 全文搜索） |

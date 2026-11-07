@@ -14,6 +14,13 @@ systemctl start group-quiz      # 3. 起服
 
 停服几秒钟而已，群友最多看到一次刷新失败。
 
+> **例外：维护开关（maint）不用停服**。它每次 API 调用实时读盘检查，ops.py 改完立即生效。服务器运行中直接跑：
+> ```bash
+> python3 ops.py maint mj on "修 bug 中，预计 10 分钟"   # mj 立刻 503
+> python3 ops.py maint mj off                            # mj 恢复
+> ```
+> 只拦 ROOM_GAMES 六个（gomoku spy draw duel ddz mj），单人/留言板/榜不受影响。
+
 ## 二、ops.py 命令
 
 | 命令 | 干什么 | 例 |
@@ -22,6 +29,9 @@ systemctl start group-quiz      # 3. 起服
 | `python3 ops.py grant <uid\|pid\|名字> <±分>` | 发积分 / 扣积分 | `python3 ops.py grant xiaolin +100` |
 | `python3 ops.py resetpw <uid> <新密码>` | 重置登录密码（同 PBKDF2 方案，≥6 位） | `python3 ops.py resetpw xiaolin newpw123` |
 | `python3 ops.py top [N]` | 积分榜前 N | `python3 ops.py top 20` |
+| `python3 ops.py maint <game> on [原因]` | **维护开关**：把某个多人游戏标为「维护中」，API 全部 503，前端显示原因。**不停服、其他游戏照常**（每次调用实时读盘） | `python3 ops.py maint mj on "修 bug 中，预计 10 分钟"` |
+| `python3 ops.py maint <game> off` | 恢复该游戏 | `python3 ops.py maint mj off` |
+| `python3 ops.py maint list` | 看哪些在维护中 | |
 | `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
 
 uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂在账号上）。
@@ -52,6 +62,7 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
 | 恢复备份 | 停服 → `cp backup/xxx.json state.json` → 起服 |
 | 改题库/词库 | 见 `docs/RULES.md` 第 2 节（重启生效；卧底/画猜词库可热替换） |
 | 下架 | 见 `docs/DEPLOY.md` 第八节 |
+| 某个多人游戏出 bug，先别让玩家玩 | `python3 ops.py maint mj on "修 bug 中"` ——**不用停服**，修完 `maint mj off` 恢复。详见上方 maint 说明 |
 
 ## 五、为什么不用更"正规"的方案（决策记录）
 
