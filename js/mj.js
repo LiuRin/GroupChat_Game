@@ -15,7 +15,12 @@ var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
   s.textContent='.mtile.kin{box-shadow:0 0 0 2px var(--amber) inset;}'
     +'.tbl-turn.mj-warn{color:var(--red);font-weight:600}'
     +'@media (prefers-reduced-motion:no-preference){.tbl-turn.mj-warn{animation:mjWarnPulse 1s ease-in-out infinite}}'
-    +'@keyframes mjWarnPulse{50%{opacity:.5}}';
+    +'@keyframes mjWarnPulse{50%{opacity:.5}}'
+    /* 慢网兜底：牌图加载失败时，牌面直接显示中文名（只在失败时生效） */
+    +'.mtile.mtile-noface{display:inline-flex;align-items:center;justify-content:center;'
+    +'font-size:10px;line-height:1.05;color:#1F2933;text-align:center;padding:1px;'
+    +'box-sizing:border-box;overflow:hidden;word-break:break-all}'
+    +'.mtile.mtile-noface.hand{font-size:12px}';
   document.head.appendChild(s);
 })();
 var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
@@ -35,9 +40,41 @@ function mjTileName(t){
   if(ty>26) return n;
   return n+(red?'0':MJ_ZH['mps'[Math.floor(ty/9)]]);
 }
+/* 慢网兜底：牌图加载失败时显示的中文牌名（五万 / 三筒 / 东 / 赤五万…） */
+var MJ_BAD={};   /* 记住哪些牌图加载失败过，重绘时直接出文字，不再每轮重试 */
+var MJ_CN_NUM=['一','二','三','四','五','六','七','八','九'];
+var MJ_CN_SUIT=['万','筒','条'];
+var MJ_CN_HONOR=['东','南','西','北','白','发','中'];
+function mjTileZh(t){
+  var ty=t>>2, red=(t===16||t===52||t===88);
+  if(ty>26) return MJ_CN_HONOR[ty-27]||'?';
+  var suit=MJ_CN_SUIT[Math.floor(ty/9)]||'', n=MJ_CN_NUM[ty%9]||'?';
+  return (red?'赤':'')+n+suit;
+}
+/* 进房就预热牌图：慢网下等开局再拉 37 张，首手牌全是空白 */
+var MJ_PRELOADED=false;
+function mjPreloadTiles(){
+  if(MJ_PRELOADED) return; MJ_PRELOADED=true;
+  var names=MJ_FILE.slice();
+  ['Man5','Pin5','Sou5'].forEach(function(b){ names.push(b+'-Dora'); });
+  names.forEach(function(n){ var im=new Image(); im.src='vendor/mahjong/'+n+'.svg'; });
+}
+/* 加载失败兜底：整块事件捕获（img 的 error 不冒泡），只在牌图上生效 */
+document.addEventListener('error',function(e){
+  var im=e.target;
+  if(!im||im.tagName!=='IMG'||im.src.indexOf('vendor/mahjong/')<0) return;
+  var host=im.parentNode&&im.parentNode.closest?im.parentNode.closest('.mtile'):null;
+  if(!host||host.classList.contains('mtile-noface')) return;
+  var t=+host.getAttribute('data-mtile');
+  MJ_BAD[t]=1;
+  im.parentNode.removeChild(im);
+  host.classList.add('mtile-noface');
+  host.textContent=mjTileZh(t);
+},true);
 function mjTile(t,cls,riichi){
-  return '<span class="mtile '+(cls||'')+(riichi?' riichi':'')+'" data-mtile="'+t+'">'
-    +'<img src="vendor/mahjong/'+mjFile(t)+'" alt=""></span>';
+  var bad=MJ_BAD[t];
+  return '<span class="mtile '+(cls||'')+(riichi?' riichi':'')+(bad?' mtile-noface':'')+'" data-mtile="'+t+'">'
+    +(bad?mjTileZh(t):'<img src="vendor/mahjong/'+mjFile(t)+'" alt="">')+'</span>';
 }
 function mjMeldsHtml(list){
   if(!list||!list.length) return '';  /* P5：没有副露就别画一个空容器 */
@@ -452,7 +489,7 @@ function mjJoin(){
 }
 function renderMj(){
   var p=$('mjPanel');
-  mjLoad(); mjStopPoll(); MJ.key=''; MJ.sel=null;
+  mjLoad(); mjPreloadTiles(); mjStopPoll(); MJ.key=''; MJ.sel=null;
   var q=roomUrlCode('mj');
   if(!MJ.room){
     p.innerHTML=roomLobbyHtml({title:'璃魂麻将',pfx:'mj',
