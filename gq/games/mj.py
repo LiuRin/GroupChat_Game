@@ -197,10 +197,12 @@ def mj_eval(room, seat, win_tile, is_tsumo, is_rinshan=False, is_chankan=False,
 
 
 # 铭牌级稀有役：yaku_id -> 生涯计数键。id 对应 mahjong/hand_calculating/yaku_list/
-# （役满在 yakuman/ 子目录；112/114 是国士、九莲的双倍版，合并计同一成就）。
+# （役满在 yakuman/ 子目录）。国士/九莲/四暗刻的双倍版单独成条（2026-11-07 用户拍板：
+# 十三面点数翻倍、牌面也该分开；100=国士単騎 48,000 点，112=十三面 96,000 点，
+# 判定分叉在 mahjong/hand_calculating/hand.py「win_tile 是第 13 种还是配成对」）。
 # 清一色(39) 是 6 番大役不算役满，但用户点名与超稀有役同列铭牌。
 MJ_PLAQUE_YAKU = {
-    39: "mj_chinitsu", 100: "mj_kokushi", 112: "mj_kokushi",
+    39: "mj_chinitsu", 100: "mj_kokushi", 112: "mj_kokushi13",
     101: "mj_chuuren", 114: "mj_chuuren", 108: "mj_chinroto",
     105: "mj_ryuisou", 107: "mj_tsuisou", 103: "mj_daisangen",
     102: "mj_suuankou", 113: "mj_suuankou", 115: "mj_tenhou", 116: "mj_chiihou",

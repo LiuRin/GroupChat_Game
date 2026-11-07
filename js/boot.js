@@ -34,6 +34,7 @@ healGateCode();
 /* ---------- 基础工具（第 1 步迁至 js/core.js） / 请求层（第 2 步迁至 js/http.js） ---------- */
 import { $, esc, pad, toast, toastPts, restoreFocusAfter, notify } from './core.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
+import { syncAch, renderTicker } from './achfx.js';
 
 function poolOf(lane){ return S.TYPES.filter(function(t){ return t.lane===lane; }); }
 function byId(id){ return S.TYPES.filter(function(t){ return t.id===id; })[0]; }
@@ -315,7 +316,7 @@ function quizRestored(a){
     renderQuestion();
   };
   $('triviaGo').onclick=renderTrivia;
-  wireCardActions('main', a.id);   // 恢复页同样接上「去留言区猜 / 收起」两颗按钮
+  wireCardActions('main', a.id);   // 恢复页同样接上「去角色认领 / 收起」两颗按钮
 }
 function renderQuestion(){
   var q=S.QS[S.idx], enteringHook=q.lane==='hook'&&(S.idx===0||S.QS[S.idx-1].lane!=='hook');
@@ -359,7 +360,7 @@ function renderCard(t,lane){
     +'<div class="rc-note">'+esc(hidden?t.fallback:t.note)+'</div>'
     +'<div class="rc-badges"><span class="badge">'+esc(t.badge)+'</span><span class="rc-flair">'+esc(t.flair)+'</span></div>'
     +'<div class="rc-claim"><span>'+esc(t.claim)+'</span>'
-    +'<button class="btn small" id="claim-'+lane+'">去留言区猜 →</button></div>'
+    +'<button class="btn small" id="claim-'+lane+'">去角色认领 →</button></div>'
     +'<div class="rc-tools"><button class="btn ghost" data-type="'+t.id+'">看这个类型的说明 ?</button>'
     +'<button class="btn ghost" id="hide-'+lane+'">'+(hidden?'已收起这张速写':'收起这张速写')+'</button></div>'
     +'</div>';
@@ -510,7 +511,7 @@ function msgCardHtml(m){
     +mbody+acts+replies+'</div>';
 }
 function renderBoard(){
-  // 未知卡 id 的留言降级进闲聊区，绝不让认领墙整墙崩掉（历史脏数据防御）
+  // 未知卡 id 的留言降级进闲聊区，绝不让角色认领分组崩掉（历史脏数据防御）
   var claimed=S.MESSAGES.filter(function(m){ return m.card && byId(m.card); });
   var casual=S.MESSAGES.filter(function(m){ return !claimed.includes(m); });
   var groups={};
@@ -593,8 +594,9 @@ function likePost(id){
 function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
 function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
 /* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_）→ 其它。铭牌 id 必须与服务端
-   gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（双倍役满两个 id 共用一条成就）。 */
-var NP_ACH=['mj_chinitsu','mj_kokushi','mj_chuuren','mj_chinroto','mj_ryuisou',
+   gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（国士/九莲/四暗刻的双倍版：国士十三面
+   2026-11-07 拍板单独成条，九莲/四暗刻双倍版仍共用一条）。 */
+var NP_ACH=['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
   'mj_tsuisou','mj_daisangen','mj_suuankou','mj_tenhou','mj_chiihou'];
 function achTileHtml(a,cls,wear,wn){
   /* wear=个人资料页才给佩戴按钮（群友档案只读）；wn=这张正戴着 */
@@ -1475,7 +1477,7 @@ function drwApply(st){
   }
   // A-03:feed 用尾部指纹——feed 封顶 30 条后 length 永不变,新猜测集体隐身
   var feedTail=st.feed&&st.feed.length?st.feed.length+'|'+(st.feed[st.feed.length-1].name||'')+'|'+(st.feed[st.feed.length-1].text||''):'';
-  var key=JSON.stringify([st.status,st.phase,st.round,st.players,st.painterName,feedTail,st.word,st.correctName,st.log.length,st.you&&st.you.done]);
+  var key=JSON.stringify([st.status,st.phase,st.round,st.players,st.painterName,feedTail,st.word,st.correctName,st.log.length,st.you&&st.you.done,st.react]);
   if(key!==DRW.key){
     DRW.key=key;
     var host=$('drawPanel');
@@ -1601,7 +1603,15 @@ function drwRenderShell(){
     var iDone=st.you&&st.you.done;
     var roundTag=st.totalRounds?('第 '+st.round+' / '+st.totalRounds+' 轮'):'';
     html+='<div class="wcard" id="dWordCard"></div>';
-    if(reveal) html+='<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
+    if(reveal){
+      var rc=st.react||{up:0,down:0,mine:0,have:0,need:0};
+      // 作品反应（2026-11-07 拍板）：聚合计数不公开谁点；点齐（未离开玩家）提前开下一轮，8s 兜底不变
+      html+='<div class="g-actions" style="justify-content:flex-start;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">'
+        +'<button class="btn'+(rc.mine===1?' primary':'')+'" data-dract="react" data-v="1">👍 '+rc.up+'</button>'
+        +'<button class="btn'+(rc.mine===-1?' primary':'')+'" data-dract="react" data-v="-1">👎 '+rc.down+'</button>'
+        +(st.you?'<button class="btn primary" data-dract="next">下一轮 →</button>':'')
+        +'<span class="hint">'+rc.have+'/'+rc.need+' 已表态 · 点齐提前开下一轮（8 秒兜底）</span></div>';
+    }
     html+='<div class="dcanvas-wrap"><canvas id="dCanvas" class="dcanvas"></canvas></div>';
     if(isPainter&&st.phase==='draw'){
       html+='<div class="dtools">'
@@ -1661,6 +1671,7 @@ function drwBindShell(){
       if(act==='start'||act==='next'){ roomPost('/api/draw/'+act,{room:DRW.room,token:DRW.token},function(err,d){ if(err) roomStatus('drawStatus',err,true); else if(d.state) drwApply(d.state); }); }
       else if(act==='undo'){ drwPostStroke({room:DRW.room,token:DRW.token,kind:'undo'},function(err,d){ if(!err&&d) drwReconcile(d.len); }); }
       else if(act==='clear'){ drwPostStroke({room:DRW.room,token:DRW.token,kind:'clear'},function(err,d){ if(!err&&d) drwReconcile(d.len); }); }
+      else if(act==='react'){ roomPost('/api/draw/react',{room:DRW.room,token:DRW.token,vote:parseInt(b.getAttribute('data-v'),10)},function(err,d){ if(err) roomStatus('drawStatus',err,true); else if(d.state) drwApply(d.state); }); }
       else if(act==='guess'){ drwGuess(); }
       else if(act==='exit'){ roomPost('/api/room/leave',{game:'draw',room:DRW.room,token:DRW.token},function(){}); DRW.room=null;DRW.token=null;drwSave();renderDraw(); }
     };
@@ -1792,12 +1803,27 @@ function drwJoin(){
 function fetchReports(){
   fetch('/api/reports').then(function(r){ return r.json(); }).then(function(d){
     var reps=d.reports||[], box=$('reportStrip');
+    // 全站金色播报条挂在 body 上，不随视图切换消失；初始化与每次进首页都会刷新一次
+    renderTicker(reps,function(){
+      showView('home');
+      var el=$('reportStrip');
+      if(el) setTimeout(function(){ el.scrollIntoView({behavior:'smooth',block:'center'}); },120);
+    });
     if(!box) return;
-    box.innerHTML=(reps.length?'<div class="feed-head"><span class="tag">群内战报</span></div>':'')
-      +reps.slice().reverse().map(function(x){
-        var txt='<span class="feed-text'+(x.pid?' pub':'')+'"'+(x.pid?' data-pub="'+esc(x.pid)+'"':'')+'>'+esc(x.txt)+'</span>';
-        return '<div class="feed-item"><span class="msg-no">'+esc(x.t)+'</span>'+txt+'</div>';
-      }).join('');
+    var pin=reps.filter(function(x){ return x.pin; });          // 后端已按 ts 倒序
+    var ordinary=reps.filter(function(x){ return !x.pin; });
+    var html=(reps.length?'<div class="feed-head"><span class="tag">群内战报</span>'
+      +(pin.length?'<span class="hint">'+pin.length+' 条铭牌播报置顶中</span>':'')+'</div>':'');
+    html+=pin.map(function(x){
+      var txt='<span class="feed-text'+(x.pid?' pub':'')+'"'+(x.pid?' data-pub="'+esc(x.pid)+'"':'')+'>'
+        +'<span class="ach-pin-tag">✦ 置顶 · 剩 '+esc(x.days||7)+' 天</span>'+esc(x.txt)+'</span>';
+      return '<div class="feed-item ach-pinned"><span class="msg-no">'+esc(x.t)+'</span>'+txt+'</div>';
+    }).join('');
+    html+=ordinary.slice().reverse().map(function(x){
+      var txt='<span class="feed-text'+(x.pid?' pub':'')+'"'+(x.pid?' data-pub="'+esc(x.pid)+'"':'')+'>'+esc(x.txt)+'</span>';
+      return '<div class="feed-item"><span class="msg-no">'+esc(x.t)+'</span>'+txt+'</div>';
+    }).join('');
+    box.innerHTML=html;
   }).catch(function(){});
 }
 function renderPtsBoard(){
@@ -1846,6 +1872,7 @@ function renderMyCard(){
   roomPost('/api/pass/profile',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
     if(err){ box.innerHTML='<div class="hint">档案加载失败，刷新再试</div>'; return; }
     S.MY_COSMETICS=d.cosmetics||{};
+    syncAch(d.ach);   // 新解锁成就揭幕（内部去重，首页/档案页两处挂点不会双炸）
     var total=d.total||38, have=d.owned||0;
     var pct=Math.max(0,Math.min(100,Math.round(have/total*100)));
     var ids=Object.keys(S.owned||{}).filter(function(k){ return S.STK[k]; });
@@ -1896,6 +1923,7 @@ function renderProfile(){
   roomPost('/api/pass/profile',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
     if(err){ p.innerHTML='<div class="err">'+esc(err)+'</div>'; return; }
     S.MY_COSMETICS=d.cosmetics||{};
+    syncAch(d.ach);   // 直接打开档案页也能接住揭幕
     var st=d.st||{};
     var luckTxt=(d.luck&&d.luck.n>=10)?('欧气指数 '+d.luck.index+'（'+d.luck.n+' 抽 '+d.luck.ssr+' SSR）'):'抽满 10 次解锁非欧鉴定';
     var unlocked=d.ach.filter(function(a){ return a.unlocked; }).length;
@@ -2078,11 +2106,12 @@ Promise.all([
   showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':'home'))))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   passBoot();
-  fetchReports();
   setInterval(hbLoop,10000);  // 全局心跳：在线计数 + 红包情报 + 房间大厅，10 秒一拍
 }).catch(function(e){
   $('quizMain').innerHTML='<div class="err">数据加载失败，请确认是通过 app.py 启动的服务访问：'+esc(e.message)+'</div>';
 });
+/* 战报与铭牌全站播报独立于主数据链：其它接口抖动时不该连播报一起消失 */
+fetchReports();
 function passBoot(){
   var p=null;
   try{ p=JSON.parse(localStorage.getItem('gq-pass')||'null'); }catch(e){}
