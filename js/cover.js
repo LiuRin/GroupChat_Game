@@ -1,0 +1,234 @@
+/* 全站游戏封面（2026-11-07 视觉 v3）
+ * 纯展示层：只往 view-head 后面插一块 .cv，不碰任何游戏逻辑、不新增接口、不新增资源。
+ * - 每个视图借一个色相（--cvh）+ 一个纯 SVG 玩法图形做辨识度，色相沿用首页光谱的取值域
+ * - 右侧两行真实数据来自只读的 /api/pass/profile（取不到就显示 —，不阻塞渲染）
+ * - CTA 只做「滚动 + 聚焦」，不替用户按开始，避免与各种开局状态机耦合
+ * - 首页 / 两张牌桌 / 个人资料已单独整理过，不在本表里
+ */
+(function () {
+  var C = [
+    { v:'quiz', no:'01', en:'QUIZ', name:'群内小测', hue:38, art:'cards',
+      lede:'十四道题，换一张不点名的特征卡。群里谁是什么类型，测完自己知道。',
+      tags:['14 题','不点真名','特征卡'], tier:null, note:'测完抽一张', lb:false },
+    { v:'reaction', no:'02', en:'REFLEX', name:'反应速度', hue:158, art:'pulse',
+      lede:'连测五轮取平均，抢跑要重来。等面板整个亮起来，再点下去。',
+      tags:['5 轮平均','生涯最快','自己命名'], tier:'rx', stat:['rx_best',' ms'], lb:true },
+    { v:'gacha', no:'03', en:'GACHA', name:'表情包抽卡', hue:330, art:'star',
+      lede:'群里常用的那些图，抽到哪张，就说明你此刻该发它。图鉴跟着通行证存。',
+      tags:['SSR 5%','十连保底','可当头像'], tier:null, note:'看手气', lb:true },
+    { v:'board', no:'04', en:'BOARD', name:'留言板', hue:278, art:'bubble',
+      lede:'按角色分组的自留地。想说什么就写，认领了角色会自动归到对应类型下面。',
+      tags:['可评论','可贴表情','按角色分组'], tier:null, note:'随便聊聊', lb:false },
+    { v:'gomoku', no:'05', en:'GOMOKU', name:'线上五子棋', hue:230, art:'board',
+      lede:'建个房甩个号给群友，进房就能下。赢了记分，输了也有分。',
+      tags:['双人联机','15×15','赢 15 分'], tier:'gomoku', note:'甩个房号', lb:true },
+    { v:'spy', no:'06', en:'SPY', name:'谁是卧底', hue:14, art:'eye',
+      lede:'三到八人，各说各的，投出那个拿到另一个词的人。',
+      tags:['3–8 人','描述投票','找出卧底'], tier:'spy', note:'约人开局', lb:true },
+    { v:'draw', no:'07', en:'DRAW', name:'你画我猜', hue:62, art:'wave',
+      lede:'一个人画，整桌弹幕抢答。手速和脑洞都得在线。',
+      tags:['一人画','弹幕抢答','甩表情'], tier:'draw', note:'约人开局', lb:true },
+    { v:'duel', no:'08', en:'DUEL', name:'手速对决', hue:86, art:'duel',
+      lede:'约一位群友，屏幕变绿那一瞬间见真章，抢跑算输。',
+      tags:['1v1','变绿就点','别抢跑'], tier:'duel', stat:['duel_best',' ms'], lb:true },
+    { v:'chimp', no:'09', en:'CHIMP', name:'数字翻牌记忆', hue:254, art:'grid',
+      lede:'数字一闪就没，按 1 到 N 的顺序点回来。点错扣命。',
+      tags:['顺序记忆','三条命','逐级加难'], tier:'chimp', stat:['chimp_best',' 关'], lb:true },
+    { v:'num', no:'10', en:'NUMBER', name:'验证码记忆', hue:206, art:'digits',
+      lede:'像背短信验证码一样，看一眼，然后原样敲回去。',
+      tags:['看一眼就背','位数递增','三条命'], tier:'num', stat:['num_best',' 位'], lb:true },
+    { v:'seq', no:'11', en:'SEQUENCE', name:'顺序记忆', hue:302, art:'lights',
+      lede:'灯怎么闪，你就怎么按。每一轮都比上一轮多一下。',
+      tags:['灯阵','逐轮加长','三条命'], tier:'seq', stat:['seq_best',' 关'], lb:true },
+    { v:'mines', no:'12', en:'MINES', name:'扫雷', hue:134, art:'mine',
+      lede:'经典雷区，标旗、翻格、拼一个最快通关。手机长按插旗。',
+      tags:['三档难度','长按插旗','最快通关'], tier:'mines', stat:['mines_best_exp',' s'], lb:true },
+    { v:'hb', no:'13', en:'HONGBAO', name:'官方红包', hue:0, art:'packet',
+      lede:'人多的时候随机开抢，按在线人数拆份，先到先得。',
+      tags:['随机开抢','拼手气','到点关站'], tier:null, note:'看群里人多不多', lb:false }
+  ];
+
+  /* 玩法图形：全部内联 SVG，零图片请求。stroke 用 currentColor，色相由 .cv-art 给。 */
+  function svg(inner) {
+    return '<svg viewBox="0 0 200 190" fill="none" stroke="currentColor" stroke-width="2" '
+      + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+  }
+  function rects(xs, ys, w, h, r, op) {
+    var s = '';
+    xs.forEach(function (x) { ys.forEach(function (y) {
+      s += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + r
+        + '" fill="currentColor" fill-opacity="' + op + '"/>';
+    }); });
+    return s;
+  }
+  var ART = {
+    cards: function () { return svg(
+      '<rect x="28" y="34" width="96" height="128" rx="10" transform="rotate(-13 76 98)" opacity=".45"/>'
+      + '<rect x="52" y="28" width="96" height="128" rx="10" transform="rotate(8 100 92)" opacity=".7"/>'
+      + '<rect x="76" y="26" width="96" height="128" rx="10" fill="currentColor" fill-opacity=".09"/>'
+      + '<path d="M92 60h64M92 76h48M92 92h58"/><circle cx="124" cy="126" r="13" fill="currentColor" fill-opacity=".35" stroke="none"/>'); },
+    pulse: function () { return svg(
+      '<circle cx="100" cy="96" r="20" fill="currentColor" fill-opacity=".55" stroke="none"/>'
+      + '<circle cx="100" cy="96" r="42" opacity=".75"/><circle cx="100" cy="96" r="66" opacity=".4"/>'
+      + '<circle cx="100" cy="96" r="88" opacity=".2"/>'
+      + '<path d="M100 6v18M100 168v18M10 96h18M172 96h18"/>'); },
+    star: function () { return svg(
+      '<rect x="34" y="24" width="112" height="146" rx="12" fill="currentColor" fill-opacity=".07"/>'
+      + '<path d="M90 50l11 24 26 3-19 18 5 26-23-13-23 13 5-26-19-18 26-3z" fill="currentColor" fill-opacity=".5" stroke="none"/>'
+      + '<path d="M58 140h64M72 154h40"/>'
+      + '<circle cx="158" cy="42" r="5" fill="currentColor" stroke="none" opacity=".7"/>'
+      + '<circle cx="172" cy="118" r="3" fill="currentColor" stroke="none" opacity=".5"/>'); },
+    bubble: function () { return svg(
+      '<path d="M24 40h112a12 12 0 0112 12v52a12 12 0 01-12 12H70l-26 22v-22H24a12 12 0 01-12-12V52a12 12 0 0112-12z" fill="currentColor" fill-opacity=".08"/>'
+      + '<path d="M34 64h84M34 82h62"/>'
+      + '<path d="M94 116h72a12 12 0 0112 12v32a12 12 0 01-12 12h-8v18l-20-18h-44a12 12 0 01-12-12v-32a12 12 0 0112-12z" opacity=".55"/>'); },
+    board: function () { return svg(
+      '<path d="M28 28h144v144H28zM28 64h144M28 100h144M28 136h144M64 28v144M100 28v144M136 28v144" opacity=".35"/>'
+      + '<circle cx="100" cy="100" r="13" fill="currentColor" fill-opacity=".75" stroke="none"/>'
+      + '<circle cx="136" cy="64" r="13" opacity=".85"/>'
+      + '<circle cx="64" cy="136" r="13" opacity=".85"/>'); },
+    eye: function () { return svg(
+      '<path d="M14 96s32-46 86-46 86 46 86 46-32 46-86 46-86-46-86-46z" fill="currentColor" fill-opacity=".06"/>'
+      + '<circle cx="100" cy="96" r="27" fill="currentColor" fill-opacity=".3" stroke="none"/>'
+      + '<circle cx="100" cy="96" r="12" fill="currentColor" stroke="none"/>'
+      + '<path d="M100 42V26M100 166v-16" opacity=".5"/>'); },
+    wave: function () { return svg(
+      '<path d="M16 62c22-30 44 30 66 0s44-30 66 0 30 14 36 6" opacity=".8"/>'
+      + '<path d="M16 100c22-30 44 30 66 0s44-30 66 0 30 14 36 6" opacity=".55"/>'
+      + '<path d="M16 138c22-30 44 30 66 0s44-30 66 0 30 14 36 6" opacity=".3"/>'
+      + '<circle cx="164" cy="40" r="10" fill="currentColor" fill-opacity=".4" stroke="none"/>'); },
+    duel: function () { return svg(
+      '<path d="M18 96h58m-18-18l18 18-18 18" opacity=".85"/>'
+      + '<path d="M182 96h-58m18-18l-18 18 18 18" opacity=".85"/>'
+      + '<path d="M100 24v144" stroke-dasharray="8 9" opacity=".5"/>'
+      + '<circle cx="100" cy="96" r="9" fill="currentColor" fill-opacity=".5" stroke="none"/>'); },
+    grid: function () { return svg(
+      rects([22, 62, 102, 142], [22, 62, 102, 142], 32, 32, 6, '.10')
+      + '<rect x="62" y="62" width="32" height="32" rx="6" fill="currentColor" fill-opacity=".55"/>'
+      + '<path d="M28 38h20M108 118h20M148 158h12" opacity=".6"/>'); },
+    digits: function () { var s = '';
+      [24, 66, 108, 150].forEach(function (x, i) {
+        s += '<rect x="' + x + '" y="56" width="34" height="56" rx="6" fill="currentColor" fill-opacity="'
+          + (i === 1 ? '.42' : '.10') + '"/>';
+      });
+      return svg(s + '<path d="M24 132h160M24 146h96" opacity=".45"/>'); },
+    lights: function () { return svg(
+      '<circle cx="62" cy="62" r="28" fill="currentColor" fill-opacity=".12"/>'
+      + '<circle cx="138" cy="62" r="28" fill="currentColor" fill-opacity=".55"/>'
+      + '<circle cx="62" cy="132" r="28" fill="currentColor" fill-opacity=".35"/>'
+      + '<circle cx="138" cy="132" r="28" fill="currentColor" fill-opacity=".12"/>'
+      + '<path d="M62 18v14M138 18v14M62 162v14M138 162v14" opacity=".4"/>'); },
+    mine: function () { return svg(
+      rects([22, 62, 102, 142], [22, 62, 102, 142], 32, 32, 4, '.08')
+      + '<circle cx="78" cy="78" r="11" fill="currentColor" fill-opacity=".65" stroke="none"/>'
+      + '<path d="M70 70l16 16M86 70L70 86" stroke-width="3"/>'
+      + '<path d="M118 118l16 16M134 118l-16 16" opacity=".7"/>'
+      + '<path d="M118 46h12M124 40v12" opacity=".7"/>'); },
+    packet: function () { return svg(
+      '<rect x="42" y="20" width="116" height="152" rx="12" fill="currentColor" fill-opacity=".08"/>'
+      + '<path d="M42 66c30 26 86 26 116 0" opacity=".6"/>'
+      + '<circle cx="100" cy="102" r="24" fill="currentColor" fill-opacity=".45" stroke="none"/>'
+      + '<path d="M100 88v28M90 96h20" stroke-width="2" opacity=".8"/>'
+      + '<path d="M66 144h68" opacity=".4"/>'); }
+  };
+
+  function esc(s) { return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  function html(c) {
+    var tags = c.tags.map(function (t) { return '<span class="cv-tag">' + esc(t) + '</span>'; }).join('');
+    var sub = c.lb ? '看榜单 ↓' : '玩法说明 ↓';
+    return '<div class="cv-left">'
+      + '<div class="cv-kicker">' + esc(c.no) + ' / ' + esc(c.en) + '</div>'
+      + '<h2 class="cv-name">' + esc(c.name) + '</h2>'
+      + '<p class="cv-lede">' + esc(c.lede) + '</p>'
+      + '<div class="cv-tags">' + tags + '</div></div>'
+      + '<div class="cv-art">' + (ART[c.art] ? ART[c.art]() : '') + '</div>'
+      + '<div class="cv-right"><div class="cv-stat">'
+      + '<div class="cv-stat-h">MY RECORD</div>'
+      + '<div class="cv-stat-row"><span>段位</span><b data-cv-tier>—</b></div>'
+      + '<div class="cv-stat-row"><span data-cv-best-label>个人最佳</span><b data-cv-best>—</b></div>'
+      + '</div><div class="cv-cta">'
+      + '<button class="btn primary" type="button" data-cv-go="1">开始玩 →</button>'
+      + '<button class="btn ghost small" type="button" data-cv-sub="1" data-cv-lb="'
+      + (c.lb ? '1' : '0') + '">' + sub + '</button>'
+      + '</div></div>';
+  }
+
+  function jump(view, selector, focus) {
+    var scope = document.getElementById('view-' + view);
+    var t = scope && scope.querySelector(selector);
+    if (!t) { t = scope && scope.querySelector('.panel'); }
+    if (!t) return;
+    t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (focus) {
+      var b = t.querySelector('.btn.primary, .btn, button');
+      if (b) setTimeout(function () { try { b.focus({ preventScroll: true }); } catch (e) {} }, 420);
+    }
+  }
+
+  function install() {
+    C.forEach(function (c) {
+      var view = document.getElementById('view-' + c.v);
+      if (!view || view.querySelector('.cv')) return;
+      var head = view.querySelector('.view-head');
+      if (!head) return;
+      var box = document.createElement('div');
+      box.className = 'cv';
+      box.setAttribute('data-v', c.v);
+      box.style.setProperty('--cvh', c.hue);
+      box.innerHTML = html(c);
+      head.insertAdjacentElement('afterend', box);
+      box.addEventListener('click', function (e) {
+        var go = e.target.closest('[data-cv-go]');
+        if (go) { jump(c.v, '.panel, #boardComposer, #boardList', true); return; }
+        var sub = e.target.closest('[data-cv-sub]');
+        if (sub) jump(c.v, sub.getAttribute('data-cv-lb') === '1' ? '.lb' : '.section-sub, .panel', false);
+      });
+    });
+    loadStats();
+  }
+
+  /* 段位与最佳只读一次 profile；没登录 / 接口失败就保留 —，不影响封面其它部分 */
+  function loadStats() {
+    var raw = null;
+    try { raw = JSON.parse(localStorage.getItem('gq-pass') || 'null'); } catch (e) {}
+    if (!raw || !raw.id || !raw.sig) return;
+    fetch('/api/pass/profile', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pass: raw.id, sig: raw.sig })
+    }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d) paint(d); }).catch(function () {});
+  }
+
+  function paint(d) {
+    var tiers = d.tiers || {}, st = d.st || {};
+    C.forEach(function (c) {
+      var box = document.querySelector('.cv[data-v="' + c.v + '"]');
+      if (!box) return;
+      var t = box.querySelector('[data-cv-tier]'), b = box.querySelector('[data-cv-best]');
+      var lab = box.querySelector('[data-cv-best-label]');
+      if (t && c.tier) t.textContent = tiers[c.tier] || '—';
+      if (!b) return;
+      /* 第二行没有真实成绩时只是一句玩法提示，别顶着「个人最佳」的名头 */
+      if (lab) lab.textContent = '提示';
+      if (c.v === 'gacha' && d.total) {
+        b.textContent = (d.owned || 0) + ' / ' + d.total;
+        if (lab) lab.textContent = '图鉴';
+        return;
+      }
+      if (c.stat && st[c.stat[0]] != null) {
+        b.textContent = st[c.stat[0]] + c.stat[1];
+        if (lab) lab.textContent = '个人最佳';
+        return;
+      }
+      if (c.note) b.textContent = c.note;
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', install);
+  } else {
+    install();
+  }
+})();
