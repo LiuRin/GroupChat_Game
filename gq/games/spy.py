@@ -87,12 +87,12 @@ def spy_advance(room, data):
         if len(leaders) == 1:
             out = find_player(room, leaders[0])
             out["alive"] = False
+            # G-01：tieCount 语义是「连续平票」，成功放逐一轮必须归零。
+            room["tieCount"] = 0
             room["log"].append("第 {} 轮：{} 被放逐——{}".format(
                 room["round"], out["name"], "是卧底！" if out["role"] == "spy" else "其实不是卧底"))
         else:
             room["log"].append("第 {} 轮：平票，无人放逐".format(room["round"]))
-            # 已知缺陷（审计 G-01）：tieCount 只增不清，spy_start_again 也没重置；
-            # 一旦某局攒到 2，之后每局第一次投票后都会被判「连续两轮平票」作废。
             room["tieCount"] = room.get("tieCount", 0) + 1
         spy_check_over(room, data)
         if room["status"] != "over" and room.get("tieCount", 0) >= 2:
@@ -456,11 +456,13 @@ def spy_start_again(h, payload):
         if is_gone(me):
             h._json({"error": "你已经离开这局了"}, 403)
             return
+        # G-03：房主掉线被清走后 host 会悬空——先在现有座位里补一个，再校验身份；
+        # 原来补偿写在 403 之后，永远走不到，房间会永久 403。
+        if room.get("host") not in [p["token"] for p in room["players"]] and room["players"]:
+            room["host"] = room["players"][0]["token"]
         if token != room["host"]:
             h._json({"error": "等房主发牌"}, 403)
             return
-        # 注意（审计 G-03）：下面这段「房主不在了就转给第一个人」写在上面的 host 校验
-        # 之后，host 悬空时根本走不到 → 房间会永久 403。修的时候把补偿提到校验之前。
         # a fresh deal drops players who left the previous match
         # 注意（审计 G-02）：这里用 is_gone 而不是 left，60 秒宽限内的离场者会被算进人数、
         # 发到身份，但在「在局」判定里又被排除 → 幽灵卧底。
@@ -468,6 +470,7 @@ def spy_start_again(h, payload):
         if not room["players"]:
             h._json({"error": "房间里没人了"}, 400)
             return
+        # 清座后再确认一次房主仍有效（被补上的人也可能刚被判离场）。
         if room["host"] not in [p["token"] for p in room["players"]]:
             room["host"] = room["players"][0]["token"]
         # start = deal from the lobby; again = re-deal only after a finished
@@ -497,6 +500,7 @@ def spy_start_again(h, payload):
         room["spyCount"] = spy_n
         room["status"] = "playing"
         room["round"] = 1
+        room["tieCount"] = 0   # G-01：新一局平票计数从零开始，不能带到下一局
         room["phase"] = "describe"
         room["desc"] = {}
         room["allDesc"] = []   # 兼容字段保留

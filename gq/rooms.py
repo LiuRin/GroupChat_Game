@@ -422,8 +422,32 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                     h._json({"room": code, "token": tok, "state": GAMES[game]["view"](room, code, tok, now, data=data)})
                     return
                 if room["status"] == "lobby":
-                    room["players"] = [p for p in room["players"] if p is not me]
+                    # S-01：宽限已过、带旧 token 重进时不能再「删行后走新座」——
+                    # room["host"] 还指着被删掉的旧 token，房间会永久「等房主开局」。
+                    # 原位续座换新 token，房主身份一并交还（旧 token 就是凭证）。
+                    was_host = room.get("host") == tok
+                    token = uuid.uuid4().hex
+                    pid0 = pass_id(payload)
+                    if pid0:
+                        pass_record(data, pid0)["name"] = _clean_nick(name)
+                    names = [p["name"] for p in room["players"] if p is not me]
+                    if name in names:
+                        cand = "%s·%s" % (name, (pid0 or uuid.uuid4().hex)[-4:])
+                        while cand in names:
+                            cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
+                        name = cand
+                    old_pass = me.get("pass")
+                    me["token"] = token
+                    me["name"] = name
+                    me["pass"] = pid0 or old_pass
+                    resume_player(me, room, now, force=True)
+                    if was_host:
+                        room["host"] = token
+                    room["activity"] = now
                     save_state(data)
+                    h._json({"room": code, "token": token,
+                             "state": GAMES[game]["view"](room, code, token, now, data=data)})
+                    return
                 else:
                     h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, now, data=data)})
                     return
