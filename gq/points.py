@@ -90,15 +90,24 @@ def set_appearance(rec, slot, value):
     return None
 
 
-def grant_daily(data, pid, key, cap, pts):
-    """每日限次发放：先占次数再算分（到账 0 也算用掉一次），返回实际到账（可能 < pts）。"""
+HARDSHIP_PTS = 1          # 次数墙用尽后的「辛苦分」：次数照旧受限，但每局至少还有 1 分
+
+
+def grant_daily(data, pid, key, cap, pts, out=None):
+    """每日限次发放：先占次数再算分（到账 0 也算用掉一次），返回实际到账（可能 < pts）。
+
+    次数用尽后不再占次数、也不推进曲线名义累计，直接发 HARDSHIP_PTS 辛苦分；
+    out["hardship"]=True 供各游戏把「辛苦分」与正常结算区分开（前端据此给提示）。"""
     # points with a per-day counter; returns what was actually granted
     # （曲线批之后返回**实际到账**，可能小于 pts——次数 cap 照旧，衰减另算）
     if not pid:
         return 0
     rec = pass_record(data, pid)
     if rec.get(key, 0) >= cap:
-        return 0
+        rec["pts"] += HARDSHIP_PTS
+        if out is not None:
+            out["hardship"] = True
+        return HARDSHIP_PTS
     rec[key] = rec.get(key, 0) + 1
     give = curve_award(rec, pts)
     rec["pts"] += give
@@ -145,7 +154,9 @@ def curve_award(rec, nominal):
     if left > 0:
         tail = True
     rec["earn_nominal"] = base + nominal
-    return int(round(give)) + (CURVE_TAIL if tail else 0)
+    # 兜底：名义 >0 时至少到账 1。500–750 档的小额名义（如麻将四位 +1）会被四舍五入成 0，
+    # 与「每局还能拿到东西」的承诺冲突；750 之上本来就是 +1，不受 max 影响。
+    return max(1, int(round(give)) + (CURVE_TAIL if tail else 0))
 
 
 def curve_state(rec):
