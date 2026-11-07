@@ -1,15 +1,22 @@
 /* mj.js — 璃魂麻将前端（前端拆分步 5 第一个拆出的游戏）
  * 从 boot.js 逐字迁出（2026-11-06）：会话/轮询/渲染/绑定/开房进房。
  * 依赖：core.js（$/esc）、store.js（S）、room.js（房壳全套） */
+/* 本文件最容易踩的坑：
+   ① 轮询 700ms 一拍、每次整块重建牌桌——只有 MJ.bet / MJ.sel / MJ.skew 这几个模块变量能跨拍存活。
+   ② 秒数有两套算法：重建时 mjTimerSec 用「服务端 deadline − serverNow」，1s 心跳用
+      MJ.skew 对齐后的本地时钟算。两条路必须给出同一个数，改一处要同时改另一处。 */
 import { $, esc, toastPts } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
+// view 是最近一次服务端 state（权威态）；sel 是本地选中的牌号（渲染态）；
+// skew = serverNow − Date.now()，专供 1s 心跳把服务端毫秒戳换到本地时间轴。
 var MJ={bet:0,room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
 var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
 /* I-15 专属样式（js 注入，不动 index.html 的 923 行 CSS）：同型高亮 + 倒计时警示脉动 */
+// 只在模块首次执行时插一次（id 固定）；ES module 天然单次求值，重复 import 不会插第二份。
 (function(){
   var s=document.createElement('style'); s.id='mj-extra-style';
   s.textContent='.mtile.kin{box-shadow:0 0 0 2px var(--amber) inset;}'
@@ -28,6 +35,8 @@ var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
   'Sou1','Sou2','Sou3','Sou4','Sou5','Sou6','Sou7','Sou8','Sou9',
   'Ton','Nan','Shaa','Pei','Haku','Hatsu','Chun'];
 var MJ_ZH={m:'万',p:'饼',s:'条'};
+// 牌号编码与服务端 gq/games/mj.py 的 `t34()` 一致：`t>>2` 是 34 种牌型下标
+// （0–8 万 / 9–17 饼 / 18–26 条 / 27–33 字牌），赤 5 是固定三张 16 / 52 / 88。
 function mjFile(t){
   var red=(t===16||t===52||t===88), ty=t>>2;
   var base=MJ_FILE[ty];
@@ -82,6 +91,8 @@ function mjMeldsHtml(list){
     return '<span class="mmeld">'+m.tiles.map(function(t){ return mjTile(t,'sm'); }).join('')+'</span>';
   }).join('')+'</div>';
 }
+// 停轮询顺带停 1s 心跳：两者生命周期绑在一起，只停一个会留个空转的计时器
+// （boot.js showView 切走时只调这个函数）。
 function mjStopPoll(){ if(MJ.poll){ clearInterval(MJ.poll); MJ.poll=null; } mjStopTick(); }
 function mjStopTick(){ if(MJ_TICK){ clearInterval(MJ_TICK); MJ_TICK=null; } }
 function mjStartTick(){
@@ -98,10 +109,12 @@ function mjStartTick(){
     });
   },1000);
 }
+// 心跳算秒数：截止时刻是服务端毫秒戳，先加 skew 换到本地时间轴，才能每 1s 自己递减。
 function mjLiveSecs(dl){
   if(!dl) return null;
   return Math.max(0, Math.ceil((dl-(Date.now()+MJ.skew))/1000));
 }
+// 生成带 data-dl 的秒数 span：心跳靠这个属性回查截止时刻重算，删掉属性或改类名会让倒计时停摆。
 function mjSecSpan(dl){
   var n=mjLiveSecs(dl);
   if(n==null) return '';
@@ -173,12 +186,15 @@ function mjFit(){
 window.addEventListener('resize',mjFit);
 function mjSave(){ try{ localStorage.setItem('gq-mj',JSON.stringify({room:MJ.room,token:MJ.token})); }catch(e){} }
 function mjLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-mj')||'null'); }catch(e){} MJ.room=(s&&s.room)||null; MJ.token=(s&&s.token)||null; }
+// 404 = 房间已被回收（正常终态）：清会话、清暂离记录、回大厅，不要当成网络错误重试。
 function mjFetch(){
   roomPollSafe('/api/mj/state?room='+encodeURIComponent(MJ.room)+'&token='+encodeURIComponent(MJ.token||''),function(d,gone){
     if(gone){ MJ.room=null;MJ.token=null;mjSave();awayClear('mj');renderMj();roomStatus('mjStatus','上次的房间已经过期了',true); return; }
     if(d) mjApply(d.state);
   });
 }
+// 700ms 一拍：鸣牌（吃碰杠荣）的窗口只有几秒，比 ddz 的 1s 更需要及时性。
+// 切走屏由 boot.js showView 停表，这里再守一道，避免隐藏标签页空转请求。
 function mjStartPoll(){
   mjStopPoll();
   MJ.poll=setInterval(function(){
@@ -186,6 +202,8 @@ function mjStartPoll(){
     mjFetch();
   },700);
 }
+// apply：存权威 state → 对齐时钟 → 一次性副作用（结算弹分）→ 手牌变了就让选中失效；
+// DOM 全交给 mjRender。手势进行中提前 return，此时数据已更新，手势结束后下一拍补渲染。
 function mjApply(st){
   MJ.view=st;
   // 顺位积分（服务端算好随 over 下发）：进入 over 弹一次，非 over 复位
@@ -199,6 +217,7 @@ function mjApply(st){
   if(MJ.sel!=null&&hand.indexOf(MJ.sel)<0&&st.you&&st.you.drawn!==MJ.sel) MJ.sel=null;
   mjRender();
 }
+// 所有行动共用这一个上行入口：成功才清选中（失败保留，玩家不必重选），响应里的新 state 直接 apply。
 function mjAct(body){
   roomPost('/api/mj/act',Object.assign({room:MJ.room,token:MJ.token},body||{}),function(err,d){
     if(err){ roomStatus('mjStatus',err,true); return; }
@@ -216,11 +235,14 @@ function mjSeatLine(s){
     +(s.here?'':'<i></i>')+avImg(s.av,s.name)+seatNameHtml(s)
     +(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
 }
+// 重建时用的秒数：截止时刻与 serverNow 同为服务端毫秒戳，直接相减，不掺本地时钟。
 function mjTimerSec(ms){
   var st=MJ.view;
   if(!st||!ms) return null;
   return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
 }
+// render 只读 MJ.view + 本地 MJ.sel，不发请求；大厅 / 终局 / 对局三分支各自整块重建。
+// 观战（没有 you.seat）走单独分支：只画三家牌河与宝牌，不画手牌区。
 function mjRender(){
   var st=MJ.view, p=$('mjPanel');
   if(!st||!p) return;
@@ -252,6 +274,7 @@ function mjRender(){
     host.innerHTML=html; mjBind(); return;
   }
   if(st.phase==='over'){
+    // standings 由服务端排好序：rank 名次、pts 终局点数、chg 站内积分增减（0 = 纯玩），前端只排版。
     var html2=roomTopHtml('mj',st)
       +'<div class="solo-result" style="text-align:left"><div class="tag">半庄终了 · '+esc(st.handLabel||'')+''+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
       +st.standings.map(function(s){ var chg=s.chg?(' · <b>'+(s.chg>0?'+':'')+s.chg+' 分</b>'):'';
@@ -272,6 +295,8 @@ function mjRender(){
   }
   // ---- 对局中：一张牌桌，首焦=「轮到谁」，次焦=「我该点哪张」（P2/P13） ----
   // turn 文本直接拼进 HTML，不再先查 DOM 再写：刷新 / 中途进房的首帧也能显示
+  // 观战判定：只有占着座位的玩家才拿得到 you.seat / you.hand，mySeat==null 就是在看牌河。
+  // 倒计时也分两条：自己的走 you.turnEndsAt，别人的走顶层 st.turnEndsAt（I-15b 全局下发）。
   var you=st.you||{}, mySeat=you.seat;
   var hasHand=(mySeat!=null&&you.hand);
   var secs=hasHand?mjTimerSec(you.turnEndsAt):null;
@@ -370,6 +395,7 @@ function mjRender(){
   // I-13：回写重建前的手牌横滚位置
   if(prevScroll>0){ var mh=host.querySelector('.mhand'); if(mh) mh.scrollLeft=prevScroll; }
 }
+// 每次整块重建后都要重跑：onclick= 直接赋值可重复执行；document 级委托在模块顶层只注册一次。
 function mjBind(){
   // I-13：手势护栏——触摸滚动期间推迟整块重绘（touchend/cancel 后下一拍自然跟上）
   var mh0=document.querySelector('.mhand');
@@ -452,6 +478,7 @@ function mjBind(){
     b.onclick=function(){ mjAct({kind:'kakan',tile:parseInt(b.getAttribute('data-mjkakan'),10)}); };
   });
   // 点牌选中（手牌 + 摸牌）
+  // 再点同一张 = 取消选中；同型高亮（kin）只是视觉提示，不参与提交，提交的只有 MJ.sel 本身。
   Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile[data-mtile]'),function(el){
     el.onclick=function(){
       var t=parseInt(el.getAttribute('data-mtile'),10);
@@ -487,6 +514,8 @@ function mjJoin(){
     else awayAbandon('mj',d.room);
   });
 }
+// 进房 / 回大厅唯一入口（boot.js showView 与邀请自动进房都调它）：重载会话 → 预热牌图 →
+// 停旧轮询 → 清本地选中，再按有无 room 分流；牌桌分支先同步拉一次 state，再起 700ms 轮询 + 1s 心跳。
 function renderMj(){
   var p=$('mjPanel');
   mjLoad(); mjPreloadTiles(); mjStopPoll(); MJ.key=''; MJ.sel=null;
@@ -521,6 +550,7 @@ function renderMj(){
   mjStartTick();
 }
 
+// 纯静态文案（役种速查），与 gq/games/mj.py 的役种表保持同步；放模块尾部避免打断主流程阅读。
 var MJ_YAKU_HELP =
   '<div class="d-item"><b>1 番</b>立直 · 门前自摸 · 平和 · 断幺九 · 役牌（三元牌/自风/场风）· 一发 · 里宝计番</div>'
   +'<div class="d-item"><b>2 番</b>三色同顺 · 一气通贯 · 混全带幺九 · 七对子 · 对对和 · 三杠子 · 双立直 · 三色同刻</div>'

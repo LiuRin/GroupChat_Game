@@ -16,11 +16,12 @@ from urllib.parse import parse_qs, urlparse
 
 
 def spy_alive(room):
+    """还活着的人（只看 alive 位）。胜负判定用这个，不掺 left。"""
     return [p for p in room["players"] if p["alive"]]
 
 
-
 def spy_active(room):
+    """本轮还算数的人：活着且没主动离开。描述/投票的「到齐」按这个算。"""
     # players who are still in the round: alive AND not explicitly left
     return [p for p in spy_alive(room) if not p.get("left")]
 
@@ -39,6 +40,8 @@ def spy_check_over(room, data):
         room["status"] = "over"
         room["phase"] = None
         room["log"].append("胜负分晓：{}获胜！".format("平民" if room["winner"] == "civilian" else "卧底"))
+        # 注意（审计 G-06）：胜负按 spy_active（排除退场）判，但这里发分按全体 players——
+        # 主动离场的人照样拿 8/12 分。修的时候循环改成 spy_active(room)。
         for p in room["players"]:
             win = (p["role"] == "civilian") if room["winner"] == "civilian" else (p["role"] == "spy")
             pts = 8 if room["winner"] == "civilian" else (12 if room["winner"] == "spy" else 0)
@@ -88,6 +91,8 @@ def spy_advance(room, data):
                 room["round"], out["name"], "是卧底！" if out["role"] == "spy" else "其实不是卧底"))
         else:
             room["log"].append("第 {} 轮：平票，无人放逐".format(room["round"]))
+            # 已知缺陷（审计 G-01）：tieCount 只增不清，spy_start_again 也没重置；
+            # 一旦某局攒到 2，之后每局第一次投票后都会被判「连续两轮平票」作废。
             room["tieCount"] = room.get("tieCount", 0) + 1
         spy_check_over(room, data)
         if room["status"] != "over" and room.get("tieCount", 0) >= 2:
@@ -160,6 +165,8 @@ def spy_tick(room, data):
 
 
 def spy_view(r, code, token, data=None):
+    """房间视图。未结束时**不**下发任何人的 role/word（盲牌模式：自己也不知道身份）；
+    结束后才回填，供结算页展示；`desc` 只在亮词/终局时给全文。"""
     pres = PRESENCE.setdefault(code, {})
     if token:
         beat(pres, code, token)
@@ -269,6 +276,9 @@ def spy_join(h, payload):
         pid0 = pass_id(payload)
         _same = next((p for p in room["players"] if pid0 and p.get("pass") == pid0), None)
         if _same is not None:
+            # 已知坑：宽限过期后（is_gone 为真、房间又不在 lobby）这里仍会把旧 token 发回去，
+            # 那个 token 的 left 没人清，之后 describe/vote 全被 403「你已经离开这局了」。
+            # 与 gq/rooms.py 的壳不一致（那个壳会转观战），改的时候两边一起改。
             if is_gone(_same, time.time()) and room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not _same]
                 save_state(data)
@@ -401,6 +411,7 @@ def spy_skip(h, payload):
         if room["phase"] == "describe":
             room["desc"][tp_tok] = room["desc"].get(tp_tok, "")
         elif room["phase"] == "vote":
+            # 注意（审计 G-05）：不判是否已投，直接覆盖成弃权——房主能在计票前改掉别人的票。
             room["votes"][tp_tok] = "abstain"
         spy_advance(room, data)
         room["activity"] = time.time()
@@ -448,7 +459,11 @@ def spy_start_again(h, payload):
         if token != room["host"]:
             h._json({"error": "等房主发牌"}, 403)
             return
+        # 注意（审计 G-03）：下面这段「房主不在了就转给第一个人」写在上面的 host 校验
+        # 之后，host 悬空时根本走不到 → 房间会永久 403。修的时候把补偿提到校验之前。
         # a fresh deal drops players who left the previous match
+        # 注意（审计 G-02）：这里用 is_gone 而不是 left，60 秒宽限内的离场者会被算进人数、
+        # 发到身份，但在「在局」判定里又被排除 → 幽灵卧底。
         room["players"] = [p for p in room["players"] if not is_gone(p)]
         if not room["players"]:
             h._json({"error": "房间里没人了"}, 400)
@@ -506,6 +521,7 @@ _routes = {"create": spy_create, "join": spy_join, "describe": spy_describe, "vo
 SPY_TIERS = ((10, "卧底之王"), (6, "影子老手"), (3, "面具客"), (1, "见习卧底"), (0, "吃瓜群众"))
 
 def spy_tier(wins):
+    """段位按生涯胜场（st.sp_w），阈值见 SPY_TIERS。"""
     for th, name in SPY_TIERS:
         if wins >= th:
             return name

@@ -1,3 +1,18 @@
+"""GroupChat_Game 服务端入口（零第三方依赖）：HTTP 路由 + state.json 读写 + 进站口令 + 静态白名单。
+
+运行：`python app.py`（默认 127.0.0.1:8787）；`HOST` / `PORT` / `GQ_STATE` 环境变量可覆盖。
+分层约定：
+  - 系统层在 gq/（auth/store/points/rooms/registry/gacha/playlog），游戏逻辑在 gq/games/*.py，
+    模块底部 register() 自注册；app.py 只做「查表分发」，不为单个游戏加 if 分支。
+  - 所有 state 读改写都在 `with LOCK` 内完成；写盘走 gq.store.save_state
+    （线程唯一 tmp 名 + os.replace，别在这里直接 open("state.json","w")）。
+红线（docs/RULES.md）：
+  - 静态服务是白名单：state.json / app.py / data/ 词库永远不能从这里下发。
+  - 请求里来的身份（pass+sig、房间号、座位 token）只在服务端校验，前端传的只是「申请」。
+本文件最容易踩的坑：
+  - do_POST 的分支按路径顺序匹配，新接口必须放在末尾 `/api/` 兜底之前。
+  - 新增游戏接口不要加在这里，落到 gq/games/<game>.py 再 register()。
+"""
 import hashlib
 import hmac
 import json
@@ -78,6 +93,12 @@ STATIC_DATA = {"questions.json", "personalities.json", "trivia.json"}
 
 
 def static_allowed(rel):
+    """静态资源白名单：只放行 index.html、vendor//stickers//js/ 与三个公开题库文件。
+
+    含 `..` 的路径一律拒绝；返回 False 时调用方统一回 404，不暴露「这个文件存在但你不许看」。
+    为什么是白名单而不是黑名单：state.json（密码哈希/座位 token）、app.py（SECRET）、
+    data/（卧底答案）都可能是早期实现里被直接读走的对象，见 docs/RULES.md 第 3 节。
+    """
     parts = rel.replace("\\", "/").split("/")
     if ".." in parts:
         return False    # vendor/../state.json 这类三层穿越，路径检查拦不住
@@ -130,6 +151,12 @@ _scan_seen = {"ok": 0}  # authenticated request counter (since process start)
 
 
 def scan_note(ip, method, raw_path, status, k="", ua=""):
+    """未过门禁的请求记一行 JSONL 到 access.log（超过 5MB 轮转到 .1）。
+
+    只记 401 / 303 这类「门禁层」请求：过了门禁的 /api/state 每秒都在轮询，
+    落盘会把真正可疑的端口扫描淹掉，所以它们只走 scan_count_ok 的内存计数。
+    写日志失败必须静默——日志坏了不能把站点带崩。
+    """
     rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "ip": ip, "m": method,
            "path": raw_path[:160], "st": status}
     if k:
@@ -151,16 +178,24 @@ def scan_note(ip, method, raw_path, status, k="", ua=""):
 
 
 def scan_count_ok():
+    """已过门禁的请求数（进程内计数，不落盘，仅用于粗看流量）。"""
     with _scan_lock:
         _scan_seen["ok"] += 1
 
 
 def week_key():
+    """ISO 周键（如 2026-W45）。周奖励与周榜的跨周清零都靠它，别换成自然月。"""
     y, w, _ = date.today().isocalendar()
     return "%04d-W%02d" % (y, w)
 
 
 def grade_quiz(answers):
+    """按答案重算特征卡（服务端权威版，防止前端自报结果）。
+
+    每个选项给它 dims 里的每个类型 +1；平票时取「最后一题所选选项的第一个 dim」
+    做裁决——与前端 grade() 同一口径，保证同答案在两端测出同一张卡。
+    dims / lane 都从 data/questions.json、personalities.json 现读，改题库不用改这里。
+    """
     # mirrors the client grading so a claimed quiz completion can be checked;
     # lanes/types are read from the live data files (the quiz rewrite may change both)
     score, last = {}, {}
@@ -241,11 +276,15 @@ def social_stats(data, pid, plays):
 
 
 def public_feed(data):
-    # 首页闲聊只收「没认领角色、也不是公告/bug」的留言；公告走 /api/state 的 notices 单独渲染
+    """首页闲聊流：剔掉带角色认领（card）和公告/bug（kind）的留言——后两者走 notices。"""
     return [m for m in data["messages"] if not m.get("card") and not m.get("kind")]
 
 
 def ranked(scores):
+    """原始成绩 → 每个身份只留最好的一条（新条目按 k，老条目按名字回退）。
+
+    ms 必须是数字且排除 bool：Python 里 True 是 int，不挡的话会被当成 1ms 冠军。
+    """
     best = {}
     for s in scores:
         if not isinstance(s, dict):
@@ -266,6 +305,11 @@ def ranked(scores):
 
 
 def too_soon(text):
+    """同一文本 10 秒内重复提交 → True（挡双击与「再点一次」的重复留言）。
+
+    已知局限：LAST_TEXT/LAST_SUBMIT 是模块级全局、不是按用户隔离的——两个不同的人
+    先后发同一句「1」也会命中，第二个人会收到 429。要改成按 pass/ip 记，得同时换结构。
+    """
     now = time.time()
     if text == LAST_TEXT[0] and now - LAST_SUBMIT[0] < 10:
         return True
@@ -295,12 +339,17 @@ def too_soon(text):
 
 
 def _game_tier(g, *args):
+    """按游戏名查注册表里的段位函数；没注册 tier_fn 的游戏返回 None（前端显示「—」）。"""
     # 段位声明随游戏走（I-04 批次 C）：游戏模块 register(tier_fn=...)，这里查表
     ent = GAMES.get(g)
     return ent["tier_fn"](*args) if ent and ent.get("tier_fn") else None
 
 
 def tiers_view(st):
+    """档案页段位总览：旧五件 + 新四件。
+
+    扫雷只认「已有最佳成绩的最高难度」（综合口径只在个人资料里用）；记忆三件按生涯最高。
+    """
     # 档案页段位总览：旧五件 + 新四件（记忆三件按生涯最高，扫雷按已有最佳难度的那档）
     msec, mdiff = st.get("mines_best_inter"), "inter"
     if msec is None and st.get("mines_best_beg") is not None:
@@ -321,6 +370,10 @@ def tiers_view(st):
 
 
 def board_view(data, msgs):
+    """留言/公告出站前的显示名解析：库里存 pid，读的时候再解析。
+
+    这样注册账号、改名之后，历史留言显示的名字会跟着变（不用回填旧数据）。
+    """
     # messages/comments store the author's pass id; the display name is
     # resolved at read time, so registering or renaming updates old entries too
     out = []
@@ -354,15 +407,24 @@ def board_view(data, msgs):
 
 
 class Handler(BaseHTTPRequestHandler):
+    """单请求处理器。所有回包都过 _send/_json，头保持一致（伪装成 nginx、no-store）。"""
+
     def version_string(self):
         # Server header must not announce BaseHTTP/Python -- the whole gate
         # disguise (stock 401 everywhere) depends on looking generic
         return "nginx"
 
     def log_message(self, fmt, *args):
+        # 关掉 stdlib 的访问日志：每个请求都打一行会把 journal 刷满，也没法区分扫描器
         pass
 
     def _gate(self):
+        """进站口令门禁。True=放行；False=响应已经写好了（401，或口令正确时 303+种 cookie）。
+
+        无 cookie 的请求一律回同一份「库存 401」：页面和 API 无差别，不泄露门后有东西。
+        口令只从 query 的 `k=` 读；同一 IP 试错超限后连**正确**口令也一起吞掉，
+        换取「猜错 / 被限流 / 没带口令」三种情况逐字节一致（见 docs/RULES.md 第 4 节）。
+        """
         # True = may proceed; False = a response was already written
         # (stock 401 / 303 redirect + cookie after a correct ?k=CODE)
         if gate_cookie_ok(self.headers.get("Cookie", "")):
@@ -410,6 +472,7 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def _send(self, code, body, ctype="application/json; charset=utf-8"):
+        """统一回包：自己算 Content-Length、强制 no-store；HEAD 只回头不写 body。"""
         raw = body if isinstance(body, bytes) else body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -420,9 +483,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
 
     def _json(self, obj, code=200):
+        """JSON 回包（ensure_ascii=False：中文原样下发，体积与可读性都更好）。"""
         self._send(code, json.dumps(obj, ensure_ascii=False))
 
     def _safe_path(self, url_path):
+        """URL → 磁盘绝对路径。越出项目根返回 None（白名单之外的第二道闸）。
+
+        只用 normpath 判断，不做 URL 解码：反斜杠/编码穿越在 Windows 上也拦得住。
+        """
         rel = url_path.lstrip("/").split("?")[0]
         if rel == "":
             rel = "index.html"
@@ -440,6 +508,7 @@ class Handler(BaseHTTPRequestHandler):
     do_OPTIONS = do_HEAD  # same disguise; nobody here needs real OPTIONS
 
     def do_GET(self):
+        """读路由：系统 GET 接口在前，静态文件在后（静态只走白名单）。"""
         path = self.path.split("?")[0]
         if not self._gate():
             return
@@ -698,6 +767,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, f.read(), MIME.get(ext, "application/octet-stream"))
 
     def do_POST(self):
+        """写路由统一入口：读 JSON → 门禁 → 注册名额护栏 → 按路径分发。
+
+        注意顺序：这里先解析 body 再查门禁，未进站的请求也会消耗一次 JSON 解析，
+        但没有副作用；真正的状态读改写全在各分支的 `with LOCK` 里。
+        """
         path = self.path.split("?")[0]
         try:
             length = int(self.headers.get("Content-Length", "0"))

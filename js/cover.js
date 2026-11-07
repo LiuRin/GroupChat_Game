@@ -7,6 +7,11 @@
  *   色相不再走光谱公式，与首页两张卡的 accent 对齐（--red≈2°、--mint≈165°）
  */
 (function () {
+  /* 封面配置表，字段契约：
+   * v=视图 id（对应 `#view-<v>`，须与 store.js 的 VIEWS 一致）；no/en/name=编号与标题；
+   * hue=色相角（度，写进 CSS 变量 --cvh）；art=ART 里的图形键；
+   * tier=档案接口 tiers 的键（该玩法没有段位时为 null）；stat=[档案 st 的字段名, 单位]；
+   * note=没有真实成绩时第二行显示的话；lb=该玩法有没有榜单（决定第二个 CTA 滚到哪）。 */
   var C = [
     { v:'quiz', no:'01', en:'QUIZ', name:'群内小测', hue:38, art:'cards',
       lede:'十四道题，换一张不点名的特征卡。群里谁是什么类型，测完自己知道。',
@@ -59,6 +64,8 @@
      每个视图的主按钮在下面 panel 里，封面再放一个 primary「开始玩」等于同一动作点两次，
      留言板那种没有开局概念的页面更是纯摆设。这里把封面按钮降级成导航锚——
      点了滚到该视图真实的主控件、聚焦并短暂高亮，不代点（抽卡会扣分、开房有副作用）。 */
+  /* CTA 目标表：sel 是逗号分隔的候选选择器，按顺序取第一个「可见」的；
+   * text 是按钮文案（会 esc）。没配的视图回落 `.panel` +「往下玩」，所以可以只配重点页。 */
   var GO = {
     quiz:     { sel: '#quizStart', text: '去答 14 题 ↓' },
     reaction: { sel: '#rPanel', text: '去测反应 ↓' },
@@ -175,9 +182,12 @@
       + '<rect x="138" y="64" width="36" height="98" rx="9" transform="rotate(9 156 113)" opacity=".4"/>'); }
   };
 
+  /* 本文件私有的精简转义：只转 & < > "（本文件的属性值一律双引号包裹，故不转单引号）。
+   * 只服务封面模板，别拿去处理单引号包裹的属性上下文。 */
   function esc(s) { return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
+  /* 生成一张封面：C 里的所有文本（含 tags）都过本文件 esc；只有静态标签与 SVG 是原始 HTML。 */
   function html(c) {
     var tags = c.tags.map(function (t) { return '<span class="cv-tag">' + esc(t) + '</span>'; }).join('');
     var sub = c.lb ? '看榜单 ↓' : '玩法说明 ↓';
@@ -203,6 +213,8 @@
   /* 定位到该视图真实的主控件：滚动 → 聚焦 → 短暂高亮。
      mark=false（榜单/说明）只滚动，别给整块容器加焦点和光晕。
      绝不 .click()：抽卡扣分、开房建桌都要用户自己按。 */
+  /* 候选选择器按逗号顺序取第一个「有高度」的（隐藏面板高度为 0，直接跳过）；
+   * 非输入/按钮类元素会补 tabindex="-1" 才能 focus，收起高亮时不移除。 */
   function jumpTo(view, selectors, mark) {
     var scope = document.getElementById('view-' + view);
     if (!scope) return;
@@ -226,6 +238,8 @@
     }, 380);
   }
 
+  /* 每个视图只装一次（已有 .cv 就跳过），插在 .view-head 之后；缺视图或缺 head 直接放弃。
+   * 也就是说各视图的 .view-head 必须在首屏 DOM 里就存在，后插入的视图不会有封面。 */
   function install() {
     C.forEach(function (c) {
       var view = document.getElementById('view-' + c.v);
@@ -235,6 +249,7 @@
       var box = document.createElement('div');
       box.className = 'cv';
       box.setAttribute('data-v', c.v);
+      /* --cvh 是色相角（度），CSS 据它派生整块封面的配色 */
       box.style.setProperty('--cvh', c.hue);
       box.innerHTML = html(c);
       head.insertAdjacentElement('afterend', box);
@@ -249,6 +264,8 @@
   }
 
   /* 段位与最佳只读一次 profile；没登录 / 接口失败就保留 —，不影响封面其它部分 */
+  /* 只读一次档案：localStorage 的 gq-pass 仅用来带上 id/sig（客户端数据不可信，服务端验签）；
+   * 没登录 / 接口失败就保留 —，不阻塞封面其它部分的渲染。 */
   function loadStats() {
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem('gq-pass') || 'null'); } catch (e) {}
@@ -260,6 +277,8 @@
       .then(function (d) { if (d) paint(d); }).catch(function () {});
   }
 
+  /* 回填档案响应：tiers 缺省 {}；gacha 特判显示图鉴 owned/total；
+   * 只有 st 里真有该字段才写「个人最佳」，否则退回 note 提示（标签同步改成「提示」）。 */
   function paint(d) {
     var tiers = d.tiers || {}, st = d.st || {};
     C.forEach(function (c) {
@@ -285,6 +304,7 @@
     });
   }
 
+  /* 执行时机随加载方式而变（module 默认 defer，但仍可能早于 DOM 就绪）→ 按 readyState 决定 */
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', install);
   } else {

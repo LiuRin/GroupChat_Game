@@ -28,6 +28,9 @@ MIN_SEC_PER = 0.25   # 每关最少耗时（秒/题）：脚本瞬时清关直�
 MIN_SEC_CHIMP = 0.15 # chimp 是纯点击,人类 4 连点 0.6-0.9s 属正常,阈值单独放宽到 0.15s/题
                      # （0.25 对 chimp 低关=玩得越好越被误判「不科学」;num/seq 要打字/记忆,维持 0.25）
 SESSIONS = {}        # token -> 局内状态（内存，重启即清，无所谓）
+                     # 不落盘的理由：局内只有「谜面 + 当前关数」这种可丢的进度，真正的账
+                     # （pts / best / 战报）只在 _finalize 里一次性写进 state.json。
+                     # 进程重启丢的是「打到第 7 关没结算」的那一局，不会留下半局脏账。
 
 CHIMP_COLS, CHIMP_ROWS = 7, 9   # 63 格，跟 humanbenchmark 克隆站一致
 
@@ -43,6 +46,8 @@ PTS = {
     "num":   ((9, 12), (7, 8), (5, 5), (0, 2)),
     "seq":   ((10, 12), (8, 8), (6, 5), (0, 2)),
 }
+# 起手难度：chimp 4 个 / num 4 位 / seq 1 步——都是「第一次玩就能过」的门槛，
+# 也是 _finalize 判「一关没过」的基准（best 初始为 START-1）
 START = {"chimp": 4, "num": 4, "seq": 1}
 BEST = {"chimp": "chimp_best", "num": "num_best", "seq": "seq_best"}
 TITLES = {"chimp": "数字翻牌记忆", "num": "验证码记忆", "seq": "顺序记忆"}
@@ -52,6 +57,7 @@ REPORT_MIN = {"chimp": 10, "num": 9, "seq": 10}
 
 
 def tier(game, level):
+    """按本局最高过关数出段位名（越大越好）；表按阈值降序，取第一个满足 level >= 阈值的档。"""
     for th, name in TIERS[game]:
         if level >= th:
             return name
@@ -59,6 +65,10 @@ def tier(game, level):
 
 
 def points_for(game, level):
+    """本局最高过关数 → 计分档名义分（12/8/5/2）。
+
+    返回的是名义值：真正到账还要过 grant_solo → curve_award 的收益曲线，会被衰减。
+    """
     for th, pts in PTS[game]:
         if level >= th:
             return pts
@@ -67,6 +77,8 @@ def points_for(game, level):
 
 def _gen(game, level):
     """返回 (下发给前端的谜面 view, 服务端留存的答案)。"""
+    # view 与 answer 一次生成、分两路走：answer 只留在 SESSIONS 里，防伪全靠这个分离——
+    # 任何「把答案塞进 view 一起下发」的改动都等于删掉本模块的防伪
     if game == "chimp":
         cells = random.sample(range(CHIMP_COLS * CHIMP_ROWS), level)
         view = {"cols": CHIMP_COLS, "rows": CHIMP_ROWS,
@@ -86,6 +98,10 @@ def _gen(game, level):
 
 
 def _check(game, s, ans):
+    """服务端判卷：num 比字符串（去首尾空白），chimp/seq 比整数列表，长度不符直接 False。
+
+    逐个拒 bool 是必须的——`True == 1`，不拦的话前端传 [true,true,...] 能骗过相等比较。
+    """
     if game == "num":
         return str(ans).strip() == s["answer"]
     if not isinstance(ans, list):
@@ -99,12 +115,21 @@ def _check(game, s, ans):
 
 
 def _sweep():
+    """惰性清理过期会话：只在 start 里调，没有后台线程。
+
+    注意它只按 `last` 判 TTL，而 `last` 只有 clear 会刷新——所以「过期」实际是
+    「下次有人开局时才作废」；中间照样能继续答，宁可多给玩家一次机会也不误伤长考。
+    """
     now = time.time()
     for k in [k for k, v in SESSIONS.items() if now - v["last"] > TTL]:
         del SESSIONS[k]
 
 
 def start(handler, game, payload):
+    """开一局：发 token、按起手难度生成第一道谜面，命固定 3 条。
+
+    会话只存在 SESSIONS 里；同一个通行证可以同时开多局（各 token 独立），互不影响。
+    """
     pid = pass_id(payload)
     _sweep()
     token = uuid.uuid4().hex
@@ -116,6 +141,10 @@ def start(handler, game, payload):
 
 
 def clear(handler, game, payload):
+    """交答案并推进一关：对 → 升一级出新题；错 → 扣命，命尽即结算；太快 → 400 且不扣命。
+
+    返回里带 `truth` 的只有「答错但还有命」这一支：本题已作废、答案已重掷，回传只作教学用。
+    """
     token = str(payload.get("token", ""))
     s = SESSIONS.get(token)
     if not s or s["game"] != game:
@@ -123,6 +152,8 @@ def clear(handler, game, payload):
         return
     s["last"] = time.time()
     # 合理性：这一关至少要花 0.25（chimp 0.15）秒/题（脚本瞬时清关直接拒，不扣命）
+    # 阈值按关数线性放大（min_sec * level），越到高关给的时间越多；拒掉时不刷新 lv_start，
+    # 玩家隔一会儿重提交仍然算数，所以误伤可以自愈
     min_sec = MIN_SEC_CHIMP if game == "chimp" else MIN_SEC_PER
     if time.time() - s["lv_start"] < min_sec * s["level"]:
         handler._json({"error": "这么快不科学，重新看一遍题"}, 400)
@@ -141,6 +172,7 @@ def clear(handler, game, payload):
                        "gain": result["gain"], "pts": result["pts"],
                        "tier": tier(game, result["level"])})
         return
+    # 先把旧答案存下来：下面 _gen 会把 s["answer"] 覆盖成新题的答案
     truth = s["answer"]
     view, s["answer"] = _gen(game, s["level"])   # 同一难度换一题再试
     s["lv_start"] = time.time()
@@ -149,6 +181,7 @@ def clear(handler, game, payload):
 
 
 def end(handler, game, payload):
+    """主动收工：pop 掉会话再结算，所以同一个 token 只能结算一次（重复调用直接 400）。"""
     token = str(payload.get("token", ""))
     s = SESSIONS.pop(token, None)
     if not s or s["game"] != game:
@@ -160,7 +193,13 @@ def end(handler, game, payload):
 
 
 def _finalize(s):
+    """结算一局：写生涯 best、按档发分、够门槛发战报、跑成就，全程持 LOCK。
+
+    返回 {level, gain, pts}；gain 是**实际到账**（可能小于名义分，甚至 0 —— 曲线衰减到顶
+    或者一关没过都会是 0），前端要按 gain 显示而不是按 PTS 表算。
+    """
     game = s["game"]
+    # 用 best 而不是 s["level"]：level 是「当前待闯的关」= 已过关数 + 1，直接结算会多算一关
     level = s["best"]
     pid = s["pid"]
     gain, pts_total = 0, None
@@ -174,12 +213,16 @@ def _finalize(s):
             if level < START[game]:
                 log_play(game, pid, name, "level%d" % level, level)
                 return {"level": level, "gain": 0, "pts": rec.get("pts", 0)}
+            # 上面那次 return 没有 save_state：st_max 对内存副本的写入一并丢弃，正合本意
             gain = grant_solo(data, pid, points_for(game, level))
+            # 战报门槛与 PTS 的最高档同值：只有打到该游戏的顶档才上 feed，日常刷分不刷屏；
+            # gain=0 时也不上，免得出现「上了战报其实一分没得」
             if gain and level >= REPORT_MIN[game]:
                 add_report(data, "{} {}记到 {}{}".format(
                     name, TITLES[game], level, UNIT[game]), pid)
             check_ach(data, pid, rec)
             pts_total = rec.get("pts", 0)
             save_state(data)
+    # 打点刻意放在 LOCK 外：log_play 自带 SQLite 锁且失败静默，没必要占着全局锁做磁盘 IO
     log_play(game, pid, name, "level%d" % level, level)
     return {"level": level, "gain": gain, "pts": pts_total}

@@ -5,6 +5,9 @@
 state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻辑，
 不走 ddz/mj 的 view+tick 通用形态）。
 """
+# 状态机：status（waiting/playing/over）× turn（black/white）；座位只有 black/white 两个。
+# 其余进房的人都是观战：PRESENCE[code]["specs"] 里的内存 tag，不落 state.json。
+# 心跳口径：带 token 的 GET state 就是心跳；leftB/leftW 是离场时间戳，0 = 在场。
 import math, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
@@ -16,6 +19,9 @@ from urllib.parse import parse_qs, urlparse
 
 
 def gomoku_rooms(data):
+    """取（必要时建）data["gomoku"]["rooms"]，返回活引用；脏数据（非 dict）就地重置。
+
+    调用方必须持 LOCK：否则 load→改→save 之间会被别的线程覆盖。"""
     store = data.setdefault("gomoku", {})
     if not isinstance(store, dict):
         store = data["gomoku"] = {}
@@ -27,12 +33,16 @@ def gomoku_rooms(data):
 
 
 def gomoku_expired(room, code, now=None):
+    """最后一次有效活动距今是否已超 GOMOKU_TTL；纯判断不删（删除要连带清 PRESENCE）。"""
     # room_last_seen 从 gq.rooms import（I-04 批次 A）
     return (now or time.time()) - room_last_seen(room, code) > GOMOKU_TTL
 
 
 
 def clean_rooms(rooms):
+    """就地回收：先按 TTL 删过期房，再把房数压到 MAX_ROOMS 以内（淘汰最久没活动的）。
+
+    两处删除都要连带 PRESENCE.pop——否则内存里的心跳会留下没人认领的房号。"""
     now = time.time()
     for code in [k for k, r in rooms.items() if gomoku_expired(r, k, now)]:
         del rooms[code]
@@ -45,6 +55,9 @@ def clean_rooms(rooms):
 
 
 def live_gomoku_room(data, code):
+    """取房号对应的房间；命中过期会顺手删掉并落盘（有副作用的读），返回 None。
+
+    调用方必须持 LOCK。"""
     # lazy sweep: join/state/actions can't resurrect a room that outlived its TTL
     rooms = gomoku_rooms(data)
     room = rooms.get(code)
@@ -58,6 +71,7 @@ def live_gomoku_room(data, code):
 
 
 def new_room(name):
+    """新建一间 waiting 房：创建者占 black，white 空；board 是 15×15 的 0 矩阵，board[r][c]。"""
     now = time.time()
     return {
         "created": now, "activity": now,
@@ -74,6 +88,7 @@ def new_room(name):
 
 
 def public_room(r):
+    """对外视图（对手和观战者看到的是同一份）：不含 token，只给名字、棋盘、最后一手与胜负。"""
     # tokens never leave the server; spectators read the same view
     return {
         "code": r["code"], "status": r["status"], "turn": r["turn"],
@@ -88,6 +103,9 @@ def public_room(r):
 
 
 def win_line(board, r, c):
+    """若 (r,c) 这手构成五连，返回连成的 5 个坐标（行优先排序后截前 5）；否则 None。
+
+    四个方向各往两边延伸，超过 5 颗也算赢，返回的只是用于画线的前 5 个点。"""
     color = board[r][c]
     for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
         line = [[r, c]]
@@ -105,6 +123,10 @@ def win_line(board, r, c):
 
 
 def seat_takeable(room, pres, color, now):
+    """该座位现在能不能被接盘：空座 / 已置 left / 心跳断超 TAKEOVER_STALE 都算能接。
+
+    返回 bool，不修改任何状态。PRESENCE 是纯内存态，进程重启后为空 → 退化用落盘的
+    activity/created 兜底，但新房头 60 秒不交座位（防止开局瞬间被人抢走）。"""
     # seats are resources: stepped-down/never-filled (state) or runaway (presence).
     # the old "white hasnt joined yet" carve-out only ever fired for a seat that a
     # player had stepped down from (spectators only exist in full rooms), and it
@@ -125,6 +147,8 @@ def seat_takeable(room, pres, color, now):
 
 
 def room_view(r, code, token="", data=None):
+    """所有 gomoku 响应的统一视图：public_room + 在线派生字段（谁在、离开多久、观战名单、
+    可接座位、聊天）。带 token 的请求在这里顺手打心跳（座位 token 或观战 tag）。"""
     # one shape for every gomoku response: public state + live presence extras.
     # an authenticated token (seat or spectator tag) doubles as heartbeat here
     now = time.time()
@@ -158,6 +182,7 @@ def room_view(r, code, token="", data=None):
                       "white": seat_takeable(r, pres, "white", now)}
     st["chat"] = pres.get("chat", [])
     b_seen, w_seen = pres.get("black"), pres.get("white")
+    # 两个「多久没心跳」的口径不同：Seen 是秒数（None = 从没打过点），Left 是离场计时（0 = 在场）
     st["blackSeen"] = int(now - b_seen) if b_seen else None
     st["whiteSeen"] = int(now - w_seen) if w_seen else None
     # ceil so a leave is visible on the very next poll, not a second later
@@ -168,6 +193,7 @@ def room_view(r, code, token="", data=None):
 
 
 GOMOKU_N = 15
+# GOMOKU_N 定义在使用它的函数之后：模块级常量在调用时才查，别把它挪进函数里当默认值
 
 # lifecycle: polls are heartbeats, so a room only dies after everyone has been
 # away for the TTL. gomoku keeps its board longer (turn-based, worth resuming);
@@ -183,6 +209,7 @@ MAX_ROOMS = 24
 SPEC_TTL = 20        # spectator dropped from the list after this long without a poll
 
 TAKEOVER_STALE = 60  # a seat this quiet (or left-flagged) can be taken over
+# 60 秒 = 断线宽限 PASSIVE_GRACE 同值：接盘判定（seat_takeable）与 resign 的「对手不在」同口径
 
 CHAT_MAX = 30
 
@@ -190,9 +217,11 @@ CHAT_COOLDOWN = 2.0
 
 CHAT_MAXLEN = 50
 
+# 名义分：胜 15 / 平 8 / 负 3；实际到账会被收益曲线衰减，且每日局数有 cap
 GK_AWARD = {"win": 15, "draw": 8, "lose": 3}
 
 GK_DAILY = 15   # 曲线批：次数墙 ×3，限流由递减曲线负责
+# 15 = 每天最多结算 15 局：超过的局 grant_daily 返 0（战绩统计照常记）
 
 
 def gomoku_create(h, payload):

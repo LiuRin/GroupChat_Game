@@ -3,6 +3,10 @@
  * 唯一非逐字处：结算后刷新通行证的 passBoot() 改走 BOOT_REFRESH hook——
  * boot.js 已 import 本文件，反向 import 会成环，由 boot.js gSetBootRefresh(passBoot) 注入。
  * 依赖：core.js（$/esc/toastPts）、store.js（S）、room.js（avImg/loadLeaderboard）、http.js（apiPost/getKinv） */
+/* 本文件最容易踩的坑：
+   ① 画布是整块重绘、不是增量：任何视觉变化都得进 gApply 的 boardKey，否则画面不动。
+   ② 座位 / 观战身份以服务端 state.you 为准，localStorage 里的 G.color 只是缓存。
+   ③ 按钮不在 render 里绑 onclick：boot.js 用 [data-g] 全局委托调 gAction，重绘后无需重绑。 */
 import { $, esc, toastPts, notify } from './core.js';
 import { S } from './store.js';
 import { avImg, loadLeaderboard, seatPubAttr, seatNameHtml } from './room.js';
@@ -12,9 +16,13 @@ var BOOT_REFRESH=null;  // 结算后刷新顶栏积分/图鉴用，boot.js 注�
 function gSetBootRefresh(fn){ BOOT_REFRESH=fn||null; }
 
 /* ---------- gomoku ---------- */
+// color 是「我执哪色」的本地缓存（权威在服务端 state.you）；key / chromeKey / chatKey 是
+// 三块 DOM 各自的内容指纹，gApply 靠它们做差量重绘，避免 1.5s 一拍整屏闪。
 var G={room:null,token:null,color:null,name:null,view:null,urlCode:'',pollTimer:null,key:'',chromeKey:'',prevStatus:''};
 var GSIZE=15;
 
+// 会话存 localStorage 'gq-gomoku'（房号 / token / 颜色 / 名字）；颜色只是缓存，
+// 服务端每拍 state.you 才是权威（再来一局会换先，颜色会变）。
 function gLoadSession(){
   var s=null;
   try{ s=JSON.parse(localStorage.getItem('gq-gomoku')||'null'); }catch(e){}
@@ -30,6 +38,8 @@ function gClearSession(){
   G.room=null; G.token=null; G.color=null; G.name=null;
   try{ localStorage.removeItem('gq-gomoku'); }catch(e){}
 }
+// 统一请求壳：非 2xx 取服务端 error 文案当 err，网络 / 解析失败统一成「连不上了」，
+// 调用方只需要「有 err 就弹状态条」。
 function gPost(url,body,cb){
   apiPost(url,body)
     .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
@@ -41,6 +51,8 @@ function gStatus(msg,isErr){
   el.textContent=msg||'';
   el.className='composer-status'+(isErr?' err':(msg?' ok':''));
 }
+// [data-g] 的全局委托入口（boot.js 注册）：act 是按钮上的 data-g 值，
+// el 用来取 data-seat 之类的额外参数；这里只做分发，具体动作都在下面的 gXxx。
 function gAction(act,el){
   if(act==='copy') gCopyInvite();
   else if(act==='rematch') gRematch();
@@ -68,6 +80,8 @@ function gCopyInvite(){
   else fb();
 }
 
+// 本视图唯一入口（boot.js showView / 邀请自动进房都调它）：没有 room 画大厅，
+// 有 room 就重建牌桌骨架——注意画布节点是新建的，必须重新 gSetupCanvas 并清空三个指纹。
 function renderGomoku(){
   var p=$('gPanel');
   gLoadSession();
@@ -141,6 +155,8 @@ function gJoin(){
     if(d.spectator) gStatus('座位满了，你现在是观战位，可以发言和接盘');
   });
 }
+// 关页 / 切走时补一发离场：普通 fetch 在 pagehide 阶段会被浏览器掐掉，sendBeacon 不保证
+// 服务端一定收到，所以只是个尽力而为的提示，真正确认靠服务端 presence 超时。
 function gBeaconLeave(mode){
   if(G.room&&G.token&&navigator.sendBeacon){
     navigator.sendBeacon('/api/gomoku/leave',
@@ -148,6 +164,8 @@ function gBeaconLeave(mode){
   }
 }
 function gExit(){ gBeaconLeave('active'); gClearSession(); renderGomoku(); }
+// 下面五个动作（再来一局 / 接盘 / 退座 / 换边 / 投降）是同一套模式：
+// 成功后先更新本地身份缓存，清空增量指纹强制整屏重画，再把响应里的 state 直接 apply——不等下一拍轮询。
 function gRematch(){
   gPost('/api/gomoku/rematch',{room:G.room,token:G.token},function(err,d){
     if(err){ gStatus(err,true); return; }
@@ -209,6 +227,8 @@ function gToggleStickers(){
   });
   pick.hidden=false;
 }
+// 表情和文字走同一个接口；成功后只把返回的 chat 塞回本地 view 再 apply，
+// 不额外拉一次 state（省一个往返，也不会把别处的旧 state 覆盖回来）。
 function gChatSend(sticker){
   var inp=$('gChatText'); if(!inp) return;
   if(typeof sticker!=='string') sticker='';  // 防御：事件对象等误传一律当无表情
@@ -231,6 +251,8 @@ function gRenderChat(){
   log.scrollTop=log.scrollHeight;
 }
 
+// 顶栏文案按「我有没有座位」分三态：无座位=观战，有座位看是否轮到我，over 看输赢。
+// blackSeen / whiteSeen 是服务端给的「多久没心跳（秒）」，不是时间戳，不能拿去和 Date.now 比。
 function gRenderTop(){
   var st=G.view, el=$('gTop'); if(!st||!el) return;
   var over=st.status==='over', txt, cls='', pres='';
@@ -270,6 +292,8 @@ function gRenderTop(){
       +seatNameHtml({pid:st.whitePid,np:st.whiteNp,name:st.whiteName||'虚位以待'})+'</span></div>'
     +'<div class="g-turn'+cls+'">'+esc(txt)+'</div>'+specline+pres;
 }
+// 观战位看得到「接盘」但看不到「再来一局」：takeable 由服务端按座位空置 / 掉线超时算，
+// 前端不自己推断，免得点下去 403（A-11 就是这么踩出来的）。
 function gRenderActions(){
   var st=G.view, el=$('gActions'); if(!st||!el) return;
   var h='';
@@ -302,6 +326,8 @@ function gRenderActions(){
   h+='<button class="btn ghost small" data-g="exit">退出房间</button>';
   el.innerHTML=h;
 }
+// apply 是唯一的「服务端 → 页面」入口，且只做差量：三个指纹分别对应画布 / 顶栏+按钮 / 聊天，
+// 轮询 1.5s 一拍，全量重绘既会闪也会打断正在输入的聊天框。
 function gApply(st){
   if(!st) return;
   G.view=st;
@@ -309,6 +335,7 @@ function gApply(st){
   var myTurn=st.status==='playing'&&G.color&&st.turn===G.color;
   if(myTurn&&!G._wasTurn&&(document.hidden||S.view!=='gomoku')) notify('轮到你落棋',true);
   G._wasTurn=myTurn;
+  // 画布指纹：棋盘 / 最后一手 / 胜利连线，只有这仨变了才重绘（重绘是整块 clear）
   var boardKey=JSON.stringify([st.board,st.last,st.winline]);
   var specs=st.specs||[];
   var chromeKey=JSON.stringify([st.status,st.turn,st.whiteIn,st.blackName,st.whiteName,st.winner,
@@ -329,6 +356,8 @@ function gApply(st){
   }
 }
 
+// 画布按 devicePixelRatio 放大内部像素、再用 setTransform 缩回 CSS 像素，
+// 于是 gDraw 里可以直接用 CSS 坐标画；边长取「容器宽 vs 560」较小值，手机不溢出。
 function gSetupCanvas(){
   var cv=$('gBoard'), wrap=$('gBoardWrap'); if(!cv||!wrap) return;
   var css=Math.min(wrap.clientWidth,560);
@@ -340,6 +369,9 @@ function gSetupCanvas(){
   G.ctx.setTransform(dpr,0,0,dpr,0,0);
   gDraw();
 }
+// 整块重绘：清屏 → 15×15 格线 → 星位 → 已有棋子 → 最后一手标记 → 胜利连线。
+// 坐标口径必须与 gTap 一致（pad = 边长 × 5%，cell = (边长 − 2×pad) / 14），改一处要同改另一处。
+// board 取值与服务端一致：1 = 黑（深色）、2 = 白（浅色）、0 = 空。
 function gDraw(){
   var ctx=G.ctx, st=G.view; if(!ctx) return;
   var n=GSIZE, s=G.px, pad=s*0.05, cell=(s-2*pad)/(n-1), r, c, i;
@@ -376,6 +408,8 @@ function gDraw(){
     ctx.moveTo(pad+a[1]*cell,pad+a[0]*cell); ctx.lineTo(pad+b[1]*cell,pad+b[0]*cell); ctx.stroke();
   }
 }
+// 手势 → 棋盘坐标：用相对画布的 CSS 像素四舍五入落到最近交叉点，越界直接丢弃。
+// 本地不落子、不做乐观更新：服务端才是权威，回包再 apply（也顺手挡掉连点造出两颗子）。
 function gTap(e){
   var st=G.view, cv=$('gBoard');
   if(!st||!cv) return;
@@ -395,6 +429,7 @@ function gTap(e){
   });
 }
 
+// 1.5 秒一拍：回合制，比 ddz / mj 慢一档就够；后台标签页不发请求。
 function gStartPoll(){
   gStopPoll();
   G.pollTimer=setInterval(function(){
@@ -403,6 +438,8 @@ function gStartPoll(){
   },1500);
 }
 function gStopPoll(){ if(G.pollTimer){ clearInterval(G.pollTimer); G.pollTimer=null; } }
+// 轮询与按需刷新共用这一条：404 = 房间回收（gone）；座位颜色以服务端 you 为准并回写缓存；
+// you 为空或 'spec' 说明座位已经没了，必须显式清本地 G.color，否则界面会一直喊「轮到你落子」。
 function gFetchState(quiet){
   if(!G.room) return;
   var q='/api/gomoku/state?room='+encodeURIComponent(G.room)+(G.token?'&token='+encodeURIComponent(G.token):'');

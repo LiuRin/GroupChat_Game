@@ -10,16 +10,22 @@
  */
 import { esc, toast } from './core.js';
 
+/* 铭牌（稀有役）id：与 gq/points.py 的 NAMEPLATE_IDS 逐个对应（共 12 个），
+ * 改一处必须同步另一处——这里决定走「揭幕大卡」还是「右下角小卡」。 */
 var NP = ['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
   'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou'];
+/* seen 的存储键前缀；数据形状变了就升 v2，否则旧数据会被当新格式误读 */
 var KEY = 'gq-ach-seen-v1';
 var queue = [], busy = false, mask = null;
 
+/* 按通行证分桶（`gq-ach-seen-v1:<id>`）；读 gq-pass 失败或匿名时用公共桶。
+ * seen 只是客户端的「已播过」去重，清 localStorage 会重播历史成就——可接受。 */
 function keyOf(){
   var id = '';
   try { var p = JSON.parse(localStorage.getItem('gq-pass') || 'null'); id = (p && p.id) || ''; } catch (e) {}
   return KEY + (id ? ':' + id : '');
 }
+/* 读不到或解析失败返回 null = 首次访问，交给 syncAch 建基线；写入失败静默（隐私模式） */
 function readSeen(){
   try { var s = JSON.parse(localStorage.getItem(keyOf()) || 'null'); return Array.isArray(s) ? s : null; }
   catch (e) { return null; }
@@ -27,11 +33,15 @@ function readSeen(){
 function writeSeen(ids){
   try { localStorage.setItem(keyOf(), JSON.stringify(ids)); } catch (e) {}
 }
+/* 系统级「减少动态效果」偏好；matchMedia 缺失时当 false（照常播动画） */
 function reduce(){
   return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 function isNp(a){ return NP.indexOf(a.id) >= 0; }
 
+/* 入参是 /api/pass/profile 的 ach：[{id, name, desc, unlocked}]，只认 unlocked 的。
+ * 首次（seen 为 null）只建基线不庆祝，老玩家进站不会被历史成就刷屏。
+ * seen 写回「当前全部已解锁」顺带裁掉失效 id；新解锁铭牌优先排，最多连播 6 张。 */
 export function syncAch(achs){
   if (!Array.isArray(achs) || !achs.length) return;
   var on = achs.filter(function (a) { return a && a.unlocked && a.id; })
@@ -47,6 +57,8 @@ export function syncAch(achs){
   if (!busy) next();
 }
 
+/* 串行播放：一次只处理一张。铭牌走大卡（等人收起），普通成就走 toast 停 850ms；
+ * 队列空了才把 busy 置回 false，下一次 syncAch 才能重新启动。 */
 function next(){
   if (!queue.length) { busy = false; return; }
   busy = true;
@@ -58,6 +70,9 @@ function next(){
   }
 }
 
+/* 同屏只允许一个揭幕：mask 还在就直接 done()，不叠层（预览态也会占住它）。
+ * name/desc 进 innerHTML 前已 esc；aria-label 走 setAttribute，不拼 HTML 所以不用转义。
+ * 自动收：常规 5.2s、减少动效时 6.5s；点遮罩空白 / Esc / 「收下」都会提前结束。 */
 function unveil(a, done){
   if (mask) return done();                 // 已有揭幕在播（例如预览态），不叠层
   var m = document.createElement('div');
@@ -95,6 +110,7 @@ function unveil(a, done){
   document.addEventListener('keydown', onKey);
   var timer = setTimeout(finish, reduce() ? 6500 : 5200);
 
+  /* 收起幂等：先确认 mask 还在，防止点击与定时器同时触发、把队列多推一拍 */
   function finish() {
     if (!mask) return;                     // 防重复收起导致队列重复推进
     clearTimeout(timer);
@@ -115,6 +131,9 @@ function hideTicker(){
   if (el) el.remove();
   document.body.classList.remove('has-ach-ticker');
 }
+/* reps 是 /api/reports 的 reports 数组（后端按 ts 倒序，pin 的最多 3 条）。
+ * 只取第一条 pin；stamp = `ts|txt`，用户关掉后写 localStorage，直到出现更新的播报才再弹。
+ * top.txt 已 esc；days 是后端算好的剩余天数，缺省 7；onGo 非函数就忽略。 */
 export function renderTicker(reps, onGo){
   var pin = (reps || []).filter(function (r) { return r && r.pin; });
   if (!pin.length) { hideTicker(); return; }

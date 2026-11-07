@@ -4,17 +4,27 @@
 
 export function $(id){ return document.getElementById(id); }
 
+/* 公共 HTML 转义口：`& < > " '` 五个实体，null/undefined 归空串。
+ * 约定：任何来自服务端或用户输入的文本，进 innerHTML / 属性值之前必须先过 esc。
+ * 它只负责 HTML 上下文，不要拿它拼 JS 字面量或 URL。 */
 export function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
+/* 左补零：`w` 是目标显示宽度（计时器 00:07、验证码位数、房号）。
+ * 只补不截：超过 `w` 位原样返回，要截断由调用方自己 slice。 */
 export function pad(n,w){ return String(n).padStart(w,'0'); }
 
 /* 模板插值默认转义：tpl`<b>${x}</b>` —— 忘不了；确需 HTML 原文用 raw(x) */
 export const raw = s => s;
+/* 插值一律先 String 再 esc：数组会变成逗号串、对象变 [object Object]；
+ * 模板字面量本身不过滤，别把用户输入写进模板本体的源码里。
+ * 插值少于占位时补空串（不抛错）。 */
 export const tpl = (s, ...v) => s.reduce((a, str, i) =>
   a + str + (i < v.length ? esc(v[i]) : ''), '');
 
 /* ---------- toast：加分了就得让人看见 ---------- */
+/* `html` 原样写入，不做转义：动态内容由调用方 esc，这里只收静态标签片段。
+ * 容器懒创建（首次调用时挂到 body），多条纵向堆叠；3 秒后自动移除，无回调。 */
 export function toast(html){
   var wrap=document.getElementById('toastWrap');
   if(!wrap){ wrap=document.createElement('div'); wrap.id='toastWrap'; wrap.className='toast-wrap'; document.body.appendChild(wrap); }
@@ -22,6 +32,8 @@ export function toast(html){
   wrap.appendChild(t);
   setTimeout(function(){ t.remove(); },3000);  // 和 CSS 的消失动画同步
 }
+/* 加分提示：`n` 必须是数字（直接拼进 `<b>`，不做转义）；`label` 会先 esc。
+ * `n` 为 0 / null 时静默返回——避免弹「+0 分」。 */
 export function toastPts(n,label){
   if(!n) return;
   toast((label?esc(label)+' ':'')+'<b>+'+n+' 分</b>');
@@ -29,6 +41,8 @@ export function toastPts(n,label){
 
 /* A-03:整壳重建后把焦点还给原输入框(手机软键盘不收)。container 内的
    activeElement 带 id 时记录 id+光标位,重建完成后恢复 */
+/* 契约：`rebuild` 必须同步重建完、新节点已挂回文档；只认带 id 的元素
+ * （无 id 的焦点位置无从找回）。元素被移除或类型变了就静默放弃，不抛错。 */
 export function restoreFocusAfter(container, rebuild){
   var ae=document.activeElement;
   var fid=ae&&container&&container.contains(ae)?ae.id:null;
@@ -48,6 +62,9 @@ function _notifArm(){ if(_NOTIF.armed) return; _NOTIF.armed=true;
   try{ _NOTIF.ac=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
 document.addEventListener('click',_notifArm);
 document.addEventListener('keydown',_notifArm);
+/* `label` 拼进 document.title（纯文本，不进 HTML，不用 esc，但别塞换行）。
+ * `withSound` 只在首个用户手势解锁过 AudioContext 后才响，否则纯闪标题。
+ * 连续调用会重置 6 秒计时；回前台（visibilitychange）立即恢复原标题。 */
 export function notify(label,withSound){
   if(!_NOTIF.base) _NOTIF.base=document.title;
   document.title='🔔 '+label;

@@ -7,6 +7,9 @@ log_play 永不抛异常，写失败就静默放弃。统计入口 = `python3 op
 
 埋点位置：反应测试提交 / 五子棋终局 / 手速结算 / 卧底终局 / 画猜命中，
 以及 P2 六个单人游戏的提交接口。plays.db 不进 git（.gitignore 已挡）。
+
+结构是「一条进程内共享连接 + 一把线程锁」：sqlite 连接不能多线程同时用，所以**所有**访问
+（连只读的 summary 也算）都必须持 _lock；WAL 让 ops.py 侧的只读查询不与写事务互斥。
 """
 import json
 import os
@@ -16,10 +19,15 @@ import time
 
 from gq.store import ROOT
 
+# 与 state.json 同目录（ROOT）；WAL 模式会额外产生 plays.db-wal / -shm 两个文件
 _DB = os.path.join(ROOT, "plays.db")
+# 全局单连接 + 单锁：_conn 是惰性建的，check_same_thread=False 只是「允许」跨线程用，
+# 真正的串行化靠 _lock
 _lock = threading.Lock()
 _conn = None
 
+# 建表脚本在进程首次连接时跑一遍（IF NOT EXISTS，幂等）；ts 存的是文本而不是时间戳，
+# 所以按时间过滤/排序可以直接做字符串比较
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS plays (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -36,6 +44,7 @@ CREATE INDEX IF NOT EXISTS idx_plays_game ON plays(game, ts);
 
 
 def _get():
+    """惰性建连（第一次写才建库）并跑一遍建表脚本。调用方必须持 _lock。"""
     global _conn
     if _conn is None:
         _conn = sqlite3.connect(_DB, check_same_thread=False)
@@ -48,8 +57,11 @@ def _get():
 def log_play(game, pid=None, name=None, result=None, score=None, extra=None):
     """追加一局记录。任何失败都静默吞掉——日志绝不拖垮游戏本身。"""
     try:
+        # 从建连到 commit 整段持锁：_conn 是所有线程共用的同一条连接
         with _lock:
             c = _get()
+            # 各字段的截断长度（24/64/48/24/500）是防脏数据撑爆行，不是业务限制；
+            # score 显式排除 bool——True 会被当成 1 记进榜单
             c.execute(
                 "INSERT INTO plays (ts, game, pid, name, result, score, extra)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -73,18 +85,23 @@ def summary(game=None, days=None):
                 where.append("game = ?")
                 args.append(game)
             if days:
+                # days 是「往前推 N×86400 秒」得到的时间下界，不是日历日边界
                 where.append("ts >= ?")
                 args.append(time.strftime("%Y-%m-%d %H:%M:%S",
                                           time.localtime(time.time() - days * 86400)))
             w = (" WHERE " + " AND ".join(where)) if where else ""
             out["total"] = c.execute("SELECT COUNT(*) FROM plays" + w, args).fetchone()[0]
+            # ORDER BY 2 / 3 是按 select 列表的列序号排（2 = 次数）：调列顺序会连带改变排序
             out["by_game"] = c.execute(
                 "SELECT game, COUNT(*), MAX(ts) FROM plays" + w +
                 " GROUP BY game ORDER BY 2 DESC", args).fetchall()
+            # result 只有 win / hit / rank1 才算胜场：这是各游戏 log_play 的取值约定，
+            # 新游戏想进「胜场」列就得用这三个词之一
             out["top"] = c.execute(
                 "SELECT game, name, COUNT(*), SUM(CASE WHEN result IN ('win','hit','rank1')"
                 " THEN 1 ELSE 0 END) FROM plays" + w +
                 " GROUP BY game, name ORDER BY 3 DESC LIMIT 20", args).fetchall()
     except Exception as e:
+        # 出错不抛：回一个带 error 的骨架，ops.py 直接打印（日志工具不该拖垮调用方）
         out["error"] = str(e)
     return out
