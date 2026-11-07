@@ -13,8 +13,21 @@
      玩法专属动作（如 ddz 的 bid/play）在各自模块里另写路由挂进注册表。
 """
 import random
+import re
 import time
 import uuid
+
+
+def _clean_nick(name):
+    """剥掉同房消歧尾缀（琉小凜·a12e → 琉小凜）。
+
+    前端「暂离回桌」会把房内消歧名原样提交回来，直接写通行证档案会全局污染
+    显示名（2026-11-07 琉小凜踩中）。消歧尾缀格式固定 = 「·4位hex」，玩家故意
+    取这种名的概率可忽略。空名/剥完为空则原样返回。"""
+    if not name:
+        return name
+    clean = re.sub(r"·[0-9a-f]{4}$", "", name)
+    return clean if clean else name
 
 from gq.auth import pass_id
 from gq.points import pass_record, transfer_clamped
@@ -311,7 +324,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             token = uuid.uuid4().hex
             pid0 = pass_id(payload)
             if pid0:
-                pass_record(data, pid0)["name"] = name
+                pass_record(data, pid0)["name"] = _clean_nick(name)
             rooms[code] = factory(code, token, name, pid0)
             save_state(data)
             h._json({"room": code, "token": token,
@@ -361,7 +374,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                     now = time.time()
                     pid0 = pass_id(payload)
                     if pid0:
-                        pass_record(data, pid0)["name"] = name
+                        pass_record(data, pid0)["name"] = _clean_nick(name)
                     old_tok = vac.get("token")
                     for k in ("left", "left_at", "grace_until"):
                         vac.pop(k, None)
@@ -382,7 +395,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             token = uuid.uuid4().hex
             pid0 = pass_id(payload)
             if pid0:
-                pass_record(data, pid0)["name"] = name
+                pass_record(data, pid0)["name"] = _clean_nick(name)
             # 同房重名自动加尾缀（阿伟·x7k3）：spy 投票按名指代、ddz「你」标记按
             # name 匹配，重名会指代不明/双高亮
             names = [p["name"] for p in room["players"]]
