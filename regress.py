@@ -57,7 +57,7 @@ API_PATHS = [
     "/api/spy/create", "/api/spy/join", "/api/spy/start", "/api/spy/again",
     "/api/spy/describe", "/api/spy/vote", "/api/spy/skip",
     "/api/draw/create", "/api/draw/join", "/api/draw/start", "/api/draw/next",
-    "/api/draw/stroke", "/api/draw/guess",
+    "/api/draw/stroke", "/api/draw/guess", "/api/draw/react",
     "/api/ddz/state", "/api/mj/state",
     "/api/room/leave",
     "/api/chimp/start", "/api/chimp/clear", "/api/chimp/end",
