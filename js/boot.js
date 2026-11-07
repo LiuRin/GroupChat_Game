@@ -957,7 +957,8 @@ function renderNum(){
   soloLb('num','numRows','位');
 }
 function numIdle(){
-  $('numStage').innerHTML='<div class="solo-result"><button class="btn primary big" id="numGo0">开始 · 从 4 位起 →</button></div>';
+  $('numStage').innerHTML='<div class="solo-result"><button class="btn primary big" id="numGo0">开始 · 从 4 位起 →</button>'
+    +'<div class="composer-status" id="numStatus"></div></div>';   // 开局失败（断网/服务端拒绝）也要有地方显示
   $('numGo0').onclick=numStart;
 }
 function numStart(){
@@ -995,6 +996,7 @@ function numShow(digits){
   $('numIn').onkeydown=function(e){ if(e.key==='Enter') numSubmit(); };
 }
 function numSubmit(){
+  var btn=$('numGo'); if(btn&&btn.disabled) return;   // 按钮和回车共用同一道关口，防同 token 连发两次
   var gen=NM.gen;   // 交卷时快照：setTimeout 回调里要跟它比，别引用 numStart 的局部变量
   var v=$('numIn').value.trim();
   if(!/^\d+$/.test(v)){ numMsg('只填数字',true); return; }
