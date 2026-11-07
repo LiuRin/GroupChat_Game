@@ -1706,7 +1706,7 @@ function drwRenderShell(){
     if(st.host&&st.status==='lobby') html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-dract="start">开局 →</button></div>';
     if(st.host&&st.status==='lobby'&&st.players.length<2) html+='<div class="hint" style="margin-bottom:14px">至少 2 人（1 画 1 猜）。</div>';
     if(st.phase==='reveal'||st.status==='over') html+='<div class="wcard"><b>词是「'+esc(st.word||'?')+'」</b><span class="wrole">'+esc(st.correctName?('被 '+st.correctName+' 猜中'):'没人猜中')+'</span></div>'
-      +(st.art?'<div style="margin:10px 0"><img src="'+st.art+'" alt="本轮作品" style="max-width:100%;border:1px solid var(--line);border-radius:8px"><div class="hint">本轮作品 · 长按 / 右键保存</div></div>':'')
+      +(st.art?'<div style="margin:10px 0"><img src="'+esc(st.art)+'" alt="本轮作品" style="max-width:100%;border:1px solid var(--line);border-radius:8px"><div class="hint">本轮作品 · 长按 / 右键保存</div></div>':'')
       +'<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
   } else if(st.phase==='over'){
     var sgs=st.standings||[];
