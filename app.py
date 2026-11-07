@@ -89,6 +89,8 @@ RX_DAILY = 30   # 曲线批：次数墙 ×3（限流交给递减曲线，别让�
 RX_TIERS = ((250, 10), (400, 7), (10 ** 9, 4))
 QUIZ_AWARD = 10
 VISIT_AWARD = 5
+GACHA_SSR_CEILING = 200   # 拍板口 13（2026-11-07 拍板）：距上次 SSR 攒满 200 抽必出，
+                          # 计数在 st.gacha_pity，跨池共享；调这里 = 改保底强度
 
 # anything unauthenticated gets this, byte-identical on every path: a generic
 # nginx-style 401 with zero fingerprint of what is behind the door.
@@ -511,6 +513,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/leaderboard":
             qs = parse_qs(urlparse(self.path).query)
             board = qs.get("board", ["gomoku"])[0]
+            lspan = qs.get("span", ["all"])[0]        # 拍板口 11：span=week = 本周最快副榜
             mdiff = qs.get("diff", ["inter"])[0]      # 扫雷三难度独立榜
             if mdiff not in ("beg", "inter", "exp"):
                 mdiff = "inter"
@@ -541,6 +544,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif board == "mj" and st.get("mj_1", 0) > 0:
                         firsts = st["mj_1"]
                         rows.append({"name": nm, "firsts": firsts, "tier": _game_tier("mj", firsts)})
+                    elif board == "duel" and lspan == "week" and st.get("duel_week_best") is not None:
+                        rows.append({"name": nm, "ms": st["duel_week_best"]})
+                    elif board == "rx" and lspan == "week" and st.get("rx_week_best") is not None:
+                        rows.append({"name": nm, "ms": st["rx_week_best"]})
                     elif board == "rx" and st.get("rx_best") is not None:
                         rows.append({"name": nm, "ms": st["rx_best"], "tier": rx_tier(st["rx_best"])})
                     elif board in ("chimp", "num", "seq") and st.get(mem.BEST[board]) is not None:
@@ -561,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
                 if board == "pts":
                     rows.sort(key=lambda x: -x["pts"])
                 elif board in ("duel", "rx"):
-                    rows.sort(key=lambda x: x["ms"])
+                    rows.sort(key=lambda x: x["ms"])   # span=week 分支同 ms 排序,走这里
                 elif board in ("chimp", "num", "seq"):
                     rows.sort(key=lambda x: -x["level"])
                 elif board == "mines":
@@ -898,6 +905,13 @@ class Handler(BaseHTTPRequestHandler):
                     rec = pass_record(data, pid)
                     rec["name"] = name
                     st_min(rec, "rx_best", ms)  # 个人最快，成就和战绩页用
+                    # 拍板口 11：本周最快副榜（跨周清零）
+                    wk = time.strftime("%G-W%V")
+                    st_rx = rec.setdefault("st", {})
+                    if st_rx.get("rx_wk") != wk:
+                        st_rx["rx_wk"] = wk
+                        st_rx["rx_week_best"] = None
+                    st_min(rec, "rx_week_best", ms)
                     check_ach(data, pid, rec)   # 反应测试此前不评估成就，漏了这声
                     # 反应测试发放走统一漏斗（曲线批）：日 10 次 cap 不变，到账吃衰减
                     for ceiling, pts in RX_TIERS:
@@ -1146,6 +1160,15 @@ class Handler(BaseHTTPRequestHandler):
                 rarities = [gacha.pick_rarity(_pool_ent) for _ in range(n)]
                 if n == 10 and not any(r in ("SR", "SSR") for r in rarities):
                     rarities[9] = "SR"  # pity: ten-pull guarantees SR or better
+                # SSR 天井（拍板口 13，2026-11-07 拍 200 抽）：st.gacha_pity 记「距上次
+                # SSR 攒了几抽」，攒满 200 的那一抽必出 SSR（十连内落点精确到第 N 张）。
+                # 没有它 4 张老 SSR 单张期望 ≈280 抽，图鉴收藏家形同虚设
+                pity = int((rec.get("st") or {}).get("gacha_pity", 0))
+                if pity < GACHA_SSR_CEILING and not any(r == "SSR" for r in rarities):
+                    due = GACHA_SSR_CEILING - pity
+                    if due <= n:
+                        rarities[due - 1] = "SSR"           # 第 due 张必出 SSR
+                rec.setdefault("st", {})["gacha_pity"] = 0 if any(r == "SSR" for r in rarities) else pity + n
                 owned = set(rec.get("owned", []))
                 cards = []
                 for rar in rarities:
