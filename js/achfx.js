@@ -11,7 +11,7 @@
 import { esc, toast } from './core.js';
 
 var NP = ['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
-  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_tenhou','mj_chiihou'];
+  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou'];
 var KEY = 'gq-ach-seen-v1';
 var queue = [], busy = false, mask = null;
 

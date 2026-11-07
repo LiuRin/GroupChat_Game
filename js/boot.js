@@ -35,6 +35,7 @@ healGateCode();
 import { $, esc, pad, toast, toastPts, restoreFocusAfter, notify } from './core.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
 import { syncAch, renderTicker } from './achfx.js';
+import { renderNotices } from './notice.js';
 
 function poolOf(lane){ return S.TYPES.filter(function(t){ return t.lane===lane; }); }
 function byId(id){ return S.TYPES.filter(function(t){ return t.id===id; })[0]; }
@@ -597,7 +598,7 @@ function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/commen
    gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（国士/九莲/四暗刻的双倍版：国士十三面
    2026-11-07 拍板单独成条，九莲/四暗刻双倍版仍共用一条）。 */
 var NP_ACH=['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
-  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_tenhou','mj_chiihou'];
+  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou'];
 function achTileHtml(a,cls,wear,wn){
   /* wear=个人资料页才给佩戴按钮（群友档案只读）；wn=这张正戴着 */
   var btn=(wear&&a.unlocked)?('<button class="ach-wear'+(wn?' on':'')+'" data-wear="'+esc(a.id)+'" '
@@ -1097,6 +1098,7 @@ function hbLoop(){
   var q=(S.PASS&&S.PASS.id)?('?pass='+encodeURIComponent(S.PASS.id)+'&sig='+encodeURIComponent(S.PASS.sig)):'';
   fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
     if(d.hb) hbApply(d.hb);
+    renderNotices(d.notices, d.amIAdmin);   // 内部按数据签名跳过无变化重建，不打断输入
   }).catch(function(){});
   fetch('/api/rooms').then(function(r){ return r.json(); }).then(function(d){
     S.ROOMS=d.rooms||[]; if(S.view==='home') renderRooms();
@@ -1898,6 +1900,16 @@ function renderMyCard(){
       +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3"/>'
       +'<circle cx="18" cy="18" r="15" fill="none" stroke="var(--amber)" stroke-width="3"'
       +' pathLength="100" stroke-dasharray="'+pct+' 100" transform="rotate(-90 18 18)" stroke-linecap="round"/></svg>';
+    // 关系型统计：三个大数字不动，新增的走一行小字（右侧栏窄，堆数字会挤坏排版）
+    var GAME_CN={quiz:'群内小测',reaction:'反应速度',gacha:'抽卡',board:'留言板',gomoku:'五子棋',
+      spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',chimp:'数字翻牌',num:'验证码记忆',
+      seq:'顺序记忆',mines:'扫雷',ddz:'斗地主',mj:'璃魂麻将',hb:'官方红包'};
+    var so=d.social||{}, lk=d.luck||{};
+    var l1='活跃 '+(so.activeDays||0)+' 天 · 留言 '+(so.msgCount||0)+' · 获赞 '+(so.likeGot||0);
+    var l2=[];
+    if(so.plays) l2.push('对局 '+so.plays+' 场'+(so.favGame?' · 最爱 '+(GAME_CN[so.favGame]||so.favGame):''));
+    if(lk.index!=null) l2.push('欧气 '+lk.index);
+    var socialHtml='<div class="mycard-extra">'+esc(l1)+(l2.length?'<br>'+esc(l2.join(' · ')):'')+'</div>';
     // 收益曲线提示：只在真开始衰减时出现——普通玩家 ≤150 分/天全程 100%，给他看废话反而像警告
     var cv=S.CURVE, curveTxt='';
     if(cv&&cv.rate===0) curveTxt='今天已赚 '+(cv.nominal|0)+' 分 · 后面每次只 +1';
@@ -1911,6 +1923,7 @@ function renderMyCard(){
       +'<div class="mycard-num"><b>'+have+'/'+total+'</b><span>图鉴</span></div>'
       +'<div class="mycard-num"><b>'+achOn+'/'+achTotal+'</b><span>成就</span></div></div></div>'
       +(chips?'<div class="mychips">'+chips+'</div>':'')
+      +socialHtml
       +(curveTxt?'<div class="mycard-curve">'+curveTxt+'</div>':'')
       +'<button class="btn small" id="myProfileGo">看完整档案 →</button></div>';
     var go=$('myProfileGo'); if(go) go.onclick=function(){ showView('profile'); };
@@ -2099,6 +2112,7 @@ Promise.all([
 ]).then(function(res){
   S.QS=res[0]; S.TYPES=res[1]; S.FEED=res[2].feed||[]; S.HIDDEN=res[2].hidden||[]; S.STICKERS=res[3]; S.TRIVIA=res[4]||[];
   if(res[2].hb){ HB.info=res[2].hb; }
+  renderNotices(res[2].notices, res[2].amIAdmin);   // 首屏先画一次，之后靠 10s 心跳更新
   S.STICKERS.forEach(function(s){ S.STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
   if(S.POOLS) setPool(S.GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
   S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
