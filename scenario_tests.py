@@ -22,7 +22,10 @@ import gq.games.draw as D
 import gq.games.spy as SP
 import gq.games.duel as DU
 import gq.games.gomoku as GK
+import gq.games.memory as MEM
+import gq.games.hongbao as HB
 from gq.games import mj as MJ
+import app
 
 RESULTS = []
 
@@ -411,8 +414,127 @@ def test_duel_cal():
         "week old=%s new=%s" % (w_old, w_new))
 
 
+# ============ 6. 记忆游戏：结算后该局立即失效（chimp/num/seq）============
+def test_memory_once():
+    wrong = {"chimp": [-1] * 7, "num": "9999999", "seq": [-1] * 7}
+    right = {"chimp": [0] * 7, "num": "0000000", "seq": [0] * 7}
+    for game in ("chimp", "num", "seq"):
+        store = _store()
+        store["passes"]["p_mem"] = {"pts": 0, "st": {}}
+        patch(MEM, store)
+        old_log = MEM.log_play
+        MEM.log_play = lambda *a, **k: None
+        token = "tok_" + game
+        MEM.SESSIONS[token] = {"game": game, "pid": "p_mem", "level": 7, "lives": 1,
+                               "best": 6, "lv_start": now() - 10, "last": now(),
+                               "answer": right[game]}
+        try:
+            h = H(); MEM.clear(h, game, {"token": token, "answer": wrong[game]})
+            pts1 = store["passes"]["p_mem"]["pts"]
+            popped = token not in MEM.SESSIONS
+            h2 = H(); MEM.clear(h2, game, {"token": token, "answer": wrong[game]})
+            h3 = H(); MEM.end(h3, game, {"token": token})
+            rec("记忆 %s 自然结算后会话被摘除" % game, popped and pts1 > 0,
+                "pts=%r popped=%r" % (pts1, popped))
+            rec("记忆 %s 结算后 /clear 400 且不再加分" % game,
+                status(h2) == 400 and store["passes"]["p_mem"]["pts"] == pts1,
+                "status=%r pts=%r" % (status(h2), store["passes"]["p_mem"]["pts"]))
+            rec("记忆 %s 结算后 /end 400 且不再加分" % game,
+                status(h3) == 400 and store["passes"]["p_mem"]["pts"] == pts1,
+                "status=%r pts=%r" % (status(h3), store["passes"]["p_mem"]["pts"]))
+        finally:
+            MEM.log_play = old_log
+            MEM.SESSIONS.pop(token, None)
+
+
+# ============ 7. 小测：结果卡以最近一次为准（P2）============
+def test_quiz_card_latest():
+    data = _store()
+    data["passes"]["p_q"] = {"pts": 0, "st": {}}
+    old_log = app.log_play
+    app.log_play = lambda *a, **k: None
+    try:
+        n = len(app.QUESTIONS_DATA)
+        g1, r1, _ = app.quiz_done_accounting(data, "p_q", [0] * n, "10.0.0.1")
+        card1 = data["passes"]["p_q"].get("quiz_card")
+        g2, r2, _ = app.quiz_done_accounting(data, "p_q", [1] * n, "10.0.0.1")
+        card2 = data["passes"]["p_q"].get("quiz_card")
+        rec("小测 重测覆盖结果卡（以最近一次为准）",
+            r1["main"] != r2["main"] and card1 == r1["main"] and card2 == r2["main"],
+            "r1=%s card1=%s r2=%s card2=%s" % (r1["main"], card1, r2["main"], card2))
+        rec("小测 同 IP 周奖只发一次", g1 > 0 and g2 == 0
+            and data["passes"]["p_q"]["pts"] == g1,
+            "g1=%r g2=%r pts=%r" % (g1, g2, data["passes"]["p_q"]["pts"]))
+    finally:
+        app.log_play = old_log
+
+
+# ============ 8. 小测收起不重发 /api/quiz/done（P3，前端静态护栏）============
+def test_quiz_hide_no_resubmit():
+    src = open("js/boot.js", encoding="utf-8").read()
+    rec("小测 收起卡片走 renderResult(true) 且交卷有 skipDone 护栏",
+        "renderResult(true)" in src and "function renderResult(skipDone)" in src
+        and "if(!skipDone&&" in src, "boot.js 静态检查")
+
+
+# ============ 9. 红包注释对齐实现（P4）============
+def test_hongbao_doc():
+    doc = HB.__doc__ or ""
+    rec("红包 注释=在线人数 × 8~12（不再是 20-30）",
+        "在线人数 × 8~12" in doc and "20-30" not in doc and HB.PACKET_CAP == 120,
+        "doc_ok=%r cap=%r" % ("在线人数 × 8~12" in doc, HB.PACKET_CAP))
+
+
+# ============ 10. 首访 +5 只给注册账号（P5）============
+def test_visit_registered_only():
+    data = _store()
+    data["passes"]["p_anon"] = {"pts": 100, "st": {}}
+    rec1, b1, reg1 = app.pass_boot_accounting(data, "p_anon")
+    rec("首访 匿名不发分且既有分不动", b1 == 0 and reg1 is False
+        and rec1["pts"] == 100 and "lastVisit" not in rec1, "bonus=%r reg=%r pts=%r" % (b1, reg1, rec1["pts"]))
+    data["users"]["u_reg"] = {"pass": "p_reg"}
+    data["passes"]["p_reg"] = {"pts": 0, "st": {}}
+    rec2, b2, reg2 = app.pass_boot_accounting(data, "p_reg")
+    rec3, b3, _ = app.pass_boot_accounting(data, "p_reg")
+    rec("首访 注册账号发 5、同日重复 boot 不再发", b2 == 5 and b3 == 0 and reg2 is True
+        and rec3["pts"] == 5, "b2=%r b3=%r pts=%r" % (b2, b3, rec3["pts"]))
+    # 老匿名 pass 当天注册（link 同一 pid）后仍能领到今天这一次
+    data["passes"]["p_late"] = {"pts": 50, "st": {}}
+    app.pass_boot_accounting(data, "p_late")
+    data["users"]["u_late"] = {"pass": "p_late"}
+    rec4, b4, _ = app.pass_boot_accounting(data, "p_late")
+    rec("首访 当天注册的老匿名 pass 可领且历史分保留", b4 == 5 and rec4["pts"] == 55,
+        "bonus=%r pts=%r" % (b4, rec4["pts"]))
+
+
+# ============ 11. 抢红包必须注册账号（P6）============
+def test_hb_register_only():
+    data = _store()
+    data["passes"]["p_anon"] = {"pts": 0}
+    data["passes"]["p_reg"] = {"pts": 0}
+    data["users"]["u_reg"] = {"pass": "p_reg"}
+    patch(HB, data)
+    old_pid, old_log, old_pkt, old_pool = HB.pass_id, HB.log_play, HB.PACKET, HB._POOL
+    HB.pass_id = lambda p: p.get("pass") or None
+    HB.log_play = lambda *a, **k: None
+    HB._POOL = None
+    HB.PACKET = {"id": "pk", "ends_at": now() + 30, "pieces": [10, 10], "i": 0, "grabbed": {}}
+    try:
+        h = H(); HB.grab(h, {"pass": "p_anon"})
+        rec("红包 匿名被拒 403 且提示去注册", status(h) == 403
+            and body(h).get("needRegister") is True, "resp=%r" % (body(h),))
+        h2 = H(); HB.grab(h2, {"pass": "p_reg"})
+        rec("红包 注册账号可抢", status(h2) == 200 and body(h2).get("amt") == 10
+            and data["passes"]["p_reg"]["pts"] == 10,
+            "status=%r resp=%r" % (status(h2), body(h2)))
+    finally:
+        HB.pass_id, HB.log_play, HB.PACKET, HB._POOL = old_pid, old_log, old_pkt, old_pool
+
+
 def main():
-    for fn in (test_mj, test_host, test_touch, test_art, test_duel_cal):
+    for fn in (test_mj, test_host, test_touch, test_art, test_duel_cal,
+               test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
+               test_hongbao_doc, test_visit_registered_only, test_hb_register_only):
         try:
             fn()
         except Exception:
