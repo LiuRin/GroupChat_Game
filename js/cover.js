@@ -3,7 +3,8 @@
  * - 每个视图借一个色相（--cvh）+ 一个纯 SVG 玩法图形做辨识度，色相沿用首页光谱的取值域
  * - 右侧两行真实数据来自只读的 /api/pass/profile（取不到就显示 —，不阻塞渲染）
  * - CTA 只做「滚动 + 聚焦」，不替用户按开始，避免与各种开局状态机耦合
- * - 首页 / 两张牌桌 / 个人资料已单独整理过，不在本表里
+ * - 2026-11-07 晚：斗地主 / 璃魂麻将两张牌桌也纳入（用户要求全站封面款式统一）；
+ *   色相不再走光谱公式，与首页两张卡的 accent 对齐（--red≈2°、--mint≈165°）
  */
 (function () {
   var C = [
@@ -45,7 +46,13 @@
       tags:['三档难度','长按插旗','最快通关'], tier:'mines', stat:['mines_best_exp',' s'], lb:true },
     { v:'hb', no:'13', en:'HONGBAO', name:'官方红包', hue:0, art:'packet',
       lede:'人多的时候随机开抢，按在线人数拆份，先到先得。',
-      tags:['随机开抢','拼手气','到点关站'], tier:null, note:'看群里人多不多', lb:false }
+      tags:['随机开抢','拼手气','到点关站'], tier:null, note:'看群里人多不多', lb:false },
+    { v:'ddz', no:'14', en:'DDZ', name:'斗地主', hue:2, art:'poker',
+      lede:'叫分抢地主，炸弹王炸翻倍，春天再翻一倍。掉线的座位有人代打，回来接着打。',
+      tags:['3 人局','叫分抢地主','春天翻倍'], tier:'ddz', note:'每天前 10 局记分', lb:true },
+    { v:'mj', no:'15', en:'MAHJONG', name:'璃魂麻将', hue:165, art:'tile',
+      lede:'四人半庄，立直、赤宝、里宝全都有。役种和点数交给引擎算，你只管摸牌。',
+      tags:['4 人半庄','立直赤宝','25000 起'], tier:'mj', note:'每天前 6 场记分', lb:true }
   ];
 
   /* 封面 CTA 只做「定位」，不做「开局」：
@@ -65,7 +72,9 @@
     num:      { sel: '#numGo0', text: '去背验证码 ↓' },
     seq:      { sel: '#seqGo0', text: '去记灯 ↓' },
     mines:    { sel: '#mnDiff, #mnAgain', text: '去选难度 ↓' },
-    hb:       { sel: '#hbGo, #hbPanel', text: '看今天的红包 ↓' }
+    hb:       { sel: '#hbGo, #hbPanel', text: '看今天的红包 ↓' },
+    ddz:      { sel: '#ddzCreate, #ddzName, #ddzPanel', text: '去开桌 ↓' },
+    mj:       { sel: '#mjCreate, #mjName, #mjPanel', text: '去开桌 ↓' }
   };
 
   /* 玩法图形：全部内联 SVG，零图片请求。stroke 用 currentColor，色相由 .cv-art 给。 */
@@ -149,7 +158,21 @@
       + '<path d="M42 66c30 26 86 26 116 0" opacity=".6"/>'
       + '<circle cx="100" cy="102" r="24" fill="currentColor" fill-opacity=".45" stroke="none"/>'
       + '<path d="M100 88v28M90 96h20" stroke-width="2" opacity=".8"/>'
-      + '<path d="M66 144h68" opacity=".4"/>'); }
+      + '<path d="M66 144h68" opacity=".4"/>'); },
+    poker: function () { return svg(
+      '<rect x="26" y="46" width="86" height="118" rx="10" transform="rotate(-14 69 105)" opacity=".4"/>'
+      + '<rect x="54" y="40" width="86" height="118" rx="10" transform="rotate(3 97 99)" opacity=".65"/>'
+      + '<rect x="84" y="36" width="86" height="118" rx="10" fill="currentColor" fill-opacity=".09"/>'
+      + '<path d="M127 64c-9 11-16 16-16 24a8 8 0 0013 6l-2 8h10l-2-8a8 8 0 0013-6c0-8-7-13-16-24z" fill="currentColor" fill-opacity=".45" stroke="none"/>'
+      + '<path d="M104 128h48M112 140h32" opacity=".6"/>'
+      + '<path d="M70 20l10 9 9-12 9 12 10-9v13H70z" opacity=".85"/>'); },
+    tile: function () { return svg(
+      '<rect x="58" y="22" width="84" height="118" rx="12" fill="currentColor" fill-opacity=".1"/>'
+      + '<circle cx="100" cy="54" r="13" fill="currentColor" fill-opacity=".5" stroke="none"/>'
+      + '<circle cx="100" cy="82" r="13" fill="currentColor" fill-opacity=".28" stroke="none"/>'
+      + '<circle cx="100" cy="110" r="13" fill="currentColor" fill-opacity=".5" stroke="none"/>'
+      + '<rect x="26" y="64" width="36" height="98" rx="9" transform="rotate(-9 44 113)" opacity=".4"/>'
+      + '<rect x="138" y="64" width="36" height="98" rx="9" transform="rotate(9 156 113)" opacity=".4"/>'); }
   };
 
   function esc(s) { return String(s == null ? '' : s)
