@@ -38,11 +38,16 @@ def spy_check_over(room, data):
         room["winner"] = "spy"
     if room["winner"]:
         room["status"] = "over"
+        room["endReason"] = None
         room["phase"] = None
         room["log"].append("胜负分晓：{}获胜！".format("平民" if room["winner"] == "civilian" else "卧底"))
-        # 注意（审计 G-06）：胜负按 spy_active（排除退场）判，但这里发分按全体 players——
-        # 主动离场的人照样拿 8/12 分。修的时候循环改成 spy_active(room)。
+        # G-06（批 3）：结算也只计「没离场」的人（left 位，含宽限内被动离开）。
+        # 口径就是 not p.get("left")：不另造判断，也不排除已出局者（出局者仍是本局
+        # 参与者，照旧拿参与分）。离场者**完全不发分**：不记 sp_n/sp_w、不进 _gains、
+        # 不上战报；规则见 docs/RULES.md「卧底结算」。胜负本身仍按 spy_active 判。
         for p in room["players"]:
+            if p.get("left"):
+                continue
             win = (p["role"] == "civilian") if room["winner"] == "civilian" else (p["role"] == "spy")
             pts = 8 if room["winner"] == "civilian" else (12 if room["winner"] == "spy" else 0)
             if not win:
@@ -59,14 +64,17 @@ def spy_check_over(room, data):
                 if win:
                     st_inc(rec, "sp_w")
                 log_play("spy", p["pass"], p["name"], "win" if win else "lose", pts)
+        # 战报同样只点在场者：离场的卧底/平民不该以「被揪出的卧底」身份上榜
         if room["winner"] == "civilian":
-            spy_names = "、".join(p["name"] for p in room["players"] if p["role"] == "spy")
+            spy_names = "、".join(p["name"] for p in room["players"]
+                                 if p["role"] == "spy" and not p.get("left"))
             add_report(data, "群友合力揪出了卧底 {}".format(spy_names))
         else:
-            alive_spies = "、".join(p["name"] for p in room["players"] if p["role"] == "spy" and p["alive"])
+            alive_spies = "、".join(p["name"] for p in room["players"]
+                                    if p["role"] == "spy" and p["alive"] and not p.get("left"))
             add_report(data, "卧底 {} 笑到了最后".format(alive_spies))
         for p in room["players"]:
-            if p.get("pass"):
+            if p.get("pass") and not p.get("left"):
                 check_ach(data, p["pass"], pass_record(data, p["pass"]))
 
 
@@ -103,6 +111,7 @@ def spy_advance(room, data):
             # 可无限死循环，且判重收紧后循环里连描述都写不出来
             room["log"].append("连续两轮平票，本局作废，自动重新发词")
             room["status"] = "over"
+            room["endReason"] = "tie"   # P8：前端据此显示平票专属文案，不再复用「人数不足」
             room["winner"] = None
             room["phase"] = None
             room["deadline"] = 0
@@ -127,6 +136,7 @@ def spy_tick(room, data):
         return False
     if len(spy_active(room)) < 3:
         room["status"] = "over"
+        room["endReason"] = "short"
         room["phase"] = None
         room["winner"] = None
         room["deadline"] = 0
@@ -181,6 +191,7 @@ def spy_view(r, code, token, data=None):
           "log": r["log"][-12:], "winner": r.get("winner"), "spyCount": r.get("spyCount"),
           "host": token == r["host"],
           "deadline": int(r["deadline"] * 1000) if (r.get("phase") == "describe" and r.get("deadline")) else 0,
+          "endReason": r.get("endReason"),
           "players": [], "desc": [], "serverNow": int(time.time() * 1000)}
     for i, p in enumerate(r["players"]):
         row = {"num": i, "name": p["name"], "av": avatar_of(data, p.get("pass")), "pid": p.get("pass") or None,
@@ -386,11 +397,18 @@ def spy_describe(h, payload):
         # 拍板口 16（2026-11-07）：判重只查本轮——原来 allDesc 全历史比对还带
         # 子串判定，后期轮次合法新说法被「换皮也算」拒收，长平票局会加速成死局
         norm = "".join(text.split()).lower()
-        for old in room.setdefault("roundDesc", []):
-            if norm == old:
-                h._json({"error": "这说辞本轮有人说过了，来点新的"}, 400)
-                return
-        room.setdefault("roundDesc", []).append(norm)
+        # P6（批 3）：判重只针对「当前有效提交」。改稿时先把自己上一条从集合里摘掉，
+        # 否则弃稿仍占着词：A 交「红」再改「绿」，B 用「红」会被误判重复。
+        rdesc = list(room.setdefault("roundDesc", []))
+        prev = room.get("desc", {}).get(token)
+        if prev is not None:
+            old = "".join(str(prev).split()).lower()
+            rdesc = [x for x in rdesc if x != old]
+        if norm in rdesc:
+            h._json({"error": "这说辞本轮有人说过了，来点新的"}, 400)
+            return
+        rdesc.append(norm)
+        room["roundDesc"] = rdesc
         room["desc"][token] = text
         spy_advance(room, data)
         room["activity"] = time.time()
@@ -463,8 +481,10 @@ def spy_skip(h, payload):
         if room["phase"] == "describe":
             room["desc"][tp_tok] = room["desc"].get(tp_tok, "")
         elif room["phase"] == "vote":
-            # 注意（审计 G-05）：不判是否已投，直接覆盖成弃权——房主能在计票前改掉别人的票。
-            room["votes"][tp_tok] = "abstain"
+            # G-05（批 3）：skip 只对「还没投」的人生效——已提交的有效票不能被房主
+            # 改成弃权，否则房主能单方面左右计票。
+            if tp_tok not in room["votes"]:
+                room["votes"][tp_tok] = "abstain"
         spy_advance(room, data)
         room["activity"] = time.time()
         save_state(data)
@@ -516,9 +536,10 @@ def spy_start_again(h, payload):
             h._json({"error": "等房主发牌"}, 403)
             return
         # a fresh deal drops players who left the previous match
-        # 注意（审计 G-02）：这里用 is_gone 而不是 left，60 秒宽限内的离场者会被算进人数、
-        # 发到身份，但在「在局」判定里又被排除 → 幽灵卧底。
-        room["players"] = [p for p in room["players"] if not is_gone(p)]
+        # G-02（批 3）：按 left 判，而不是 is_gone——is_gone 在 60 秒宽限内返回 False，
+        # 被动掉线的人会被算进人数、发到身份，但在 spy_active 里又不在场：
+        # 幽灵座位凑够 4 人开局，实际只有 3 人在玩。宽限期内也一律视为不在场。
+        room["players"] = [p for p in room["players"] if not p.get("left")]
         if not room["players"]:
             h._json({"error": "房间里没人了"}, 400)
             return
@@ -561,6 +582,7 @@ def spy_start_again(h, payload):
         room["revealed"] = False
         room["votes"] = {}
         room["winner"] = None
+        room["endReason"] = None
         room["_gains"] = {}   # 重开清上一局的结算缓存,不然次局结束弹的是旧数字
         room["_hardship"] = {}
         room["log"] = ["第 1 轮描述开始，每人一句（{} 个卧底在这局里）".format(spy_n)]

@@ -71,7 +71,11 @@ function spyRender(){
     }).join('');
   if(!playing){
     if(over){
-      html+='<div class="wcard"><b>'+(st.winner==='spy'?'卧底获胜':(st.winner==='civilian'?'平民获胜':'人数不足，本局解散（不计积分）'))+'</b>'
+      var endTxt=st.winner==='spy'?'卧底获胜'
+        :st.winner==='civilian'?'平民获胜'
+        :st.endReason==='tie'?'连续两轮平票，本局作废（不计积分）'
+        :'人数不足，本局解散（不计积分）';
+      html+='<div class="wcard"><b>'+endTxt+'</b>'
         +'<span class="wrole">'+st.players.map(function(x){ return esc(x.name)+(x.role==='spy'?'（卧底）':'（平民）'); }).join(' · ')+'</span></div>';
       if(st.host) html+='<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-sact="again">再来一局（重新发词）→</button></div>';
     } else {
