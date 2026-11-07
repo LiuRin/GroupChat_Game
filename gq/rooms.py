@@ -286,6 +286,10 @@ def live_shared_room(data, game, code):
         PRESENCE.pop(code, None)
         save_state(data)
         return None
+    if room is not None:
+        # 读兜底：任何删人路径若又漏了补偿，取值/状态计算时也能当场纠正房主键，
+        # 不至于因为一处遗漏导致整间房永久 403（第 11 处就是这么来的）。
+        ensure_host(room, code)
     return room
 
 
@@ -572,6 +576,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                 h._json({"error": "{}要 {} 个人，还差 {}".format(display, seats, seats - len(alive))}, 400)
                 return
             room["players"] = alive
+            ensure_host(room, code)   # 非 over 路径也会在这里丢掉 left 幽灵，房主键要同步收敛
             start_fn(room, now)
             room["activity"] = now
             save_state(data)
