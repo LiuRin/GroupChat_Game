@@ -5,7 +5,7 @@
    ① 轮询 700ms 一拍、每次整块重建牌桌——只有 MJ.bet / MJ.sel / MJ.skew 这几个模块变量能跨拍存活。
    ② 秒数有两套算法：重建时 mjTimerSec 用「服务端 deadline − serverNow」，1s 心跳用
       MJ.skew 对齐后的本地时钟算。两条路必须给出同一个数，改一处要同时改另一处。 */
-import { $, esc, toastPts } from './core.js';
+import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
@@ -209,7 +209,7 @@ function mjApply(st){
   MJ.view=st;
   // 顺位积分（服务端算好随 over 下发）：进入 over 弹一次，非 over 复位
   if(st.phase==='over'){
-    if(st.myGain!=null&&st.myGain!==0&&!MJ.gainToasted){ MJ.gainToasted=true; toastPts(st.myGain,'璃魂麻将'); }
+    if(st.myGain!=null&&st.myGain!==0&&!MJ.gainToasted){ MJ.gainToasted=true; toastGrant(st.myGain,'璃魂麻将',st.myHardship); }
   } else if(MJ.gainToasted){ MJ.gainToasted=false; }
   MJ.skew=st.serverNow-Date.now();  // I-15b：本地时钟对齐，供 1s tick 实时算剩余秒数
   if(MJ_TOUCH) return;  // I-13：手势进行中只更新数据不重建 DOM，touchend 后下一拍跟上

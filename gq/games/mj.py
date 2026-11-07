@@ -893,6 +893,7 @@ def mj_settle_game(room, data, now):
     order = sorted(range(len(room["players"])), key=lambda i: -room["points"][i])
     room["phase"] = "over"
     gains = {}
+    hards = {}
     # I-11 下注结算：每人按（最终点数−25000)×底注÷25000 换算积分变动。
     # 底注自 2026-11-07 放宽到 5 的倍数（原 250 整倍数才能整除）→ 除不尽时
     # 每人四舍五入取最接近的整分（|误差|<0.5 分），余数随头名找平一起兜底，
@@ -912,10 +913,13 @@ def mj_settle_game(room, data, now):
         bets = settle_bets(data, pays, recv)
     for rank, seat in enumerate(order):
         p = room["players"][seat]
-        # 每日 6 局限次在这里生效：超限 got=0，但名次统计与战报照记，生涯数据不吃限次。
-        got = grant_daily(data, p.get("pass"), "mj", MJ_BID_CAP, PLACE_PTS[rank]) if p.get("pass") else 0
+        # 每日 6 局限次在这里生效：超限改发 1 分辛苦分，但名次统计与战报照记，生涯数据不吃限次。
+        flag = {}
+        got = grant_daily(data, p.get("pass"), "mj", MJ_BID_CAP, PLACE_PTS[rank], out=flag) if p.get("pass") else 0
         if got:
             gains[p["token"]] = got
+            if flag.get("hardship"):
+                hards[p["token"]] = True
         rec = pass_record(data, p.get("pass")) if p.get("pass") else None
         if rec:
             st_inc(rec, "mj_{}".format(rank + 1))
@@ -926,6 +930,7 @@ def mj_settle_game(room, data, now):
             add_report(data, "{} 麻将半庄头名（{} 点）".format(p["name"], room["points"][seat]), p.get("pass"))
         p["score"] = rank + 1
     room["_gains"] = gains
+    room["_hardship"] = hards
     room["_bets"] = bets
     room["standings"] = [{"name": room["players"][i]["name"],
                           "pts": room["points"][i], "rank": order.index(i) + 1,
@@ -1156,6 +1161,7 @@ def mj_view(r, code, token, now=None, data=None):
         st["standings"] = r.get("standings") or []
         if me:
             st["myGain"] = (r.get("_gains") or {}).get(token, 0)
+            st["myHardship"] = bool((r.get("_hardship") or {}).get(token))
     return st
 
 

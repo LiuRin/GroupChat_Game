@@ -44,7 +44,7 @@ try{ setKinv(localStorage.getItem('gq-k')||''); }catch(e){}
 healGateCode();
 
 /* ---------- 基础工具（第 1 步迁至 js/core.js） / 请求层（第 2 步迁至 js/http.js） ---------- */
-import { $, esc, pad, toast, toastPts, restoreFocusAfter, notify } from './core.js';
+import { $, esc, pad, toast, toastPts, toastGrant, restoreFocusAfter, notify } from './core.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
 import { syncAch, renderTicker } from './achfx.js';
 import { renderNotices } from './notice.js';
@@ -1457,7 +1457,7 @@ function dulApply(st){
   if(key===DUL.key) return;
   DUL.key=key;
   dulRender();
-  if(st.status==='results'&&S.PASS&&!DUL.booted){ DUL.booted=true; toastPts(st.myGain,'手速对决'); passBoot(); }
+  if(st.status==='results'&&S.PASS&&!DUL.booted){ DUL.booted=true; toastGrant(st.myGain,'手速对决',st.myHardship); passBoot(); }
   if(st.status!=='results') DUL.booted=false;
 }
 function dulRender(){
@@ -1604,7 +1604,7 @@ function drwApply(st){
   drwUpdateTimer();
   // 结算弹分：phase 变 reveal 时按 myGain 弹一次（DRW.booted 去重），再 passBoot 拉最新积分。
   // myGain 是服务端按 token 记的本轮得分，前端不自己算分。
-  if(st.phase==='reveal'&&S.PASS&&!DRW.booted){ DRW.booted=true; toastPts(st.myGain,'你画我猜'); passBoot();
+  if(st.phase==='reveal'&&S.PASS&&!DRW.booted){ DRW.booted=true; toastGrant(st.myGain,'你画我猜',st.myHardship); passBoot();
     // 拍板口 15：亮词瞬间画师截一份作品快照存进房间，本轮/终局屏都能看
     if(st.you&&st.you.isPainter&&!DRW.artSent){
       var cv=$('dCanvas');
@@ -2161,7 +2161,7 @@ function submitScore(kind){
       });   // 拍板口 11:提交后立刻刷新本周榜
       R.done[kind]=true;
       var gain=res.d.ptsGain||0;
-      if(gain){ ptsSet(res.d.pts); toastPts(gain,'反应测试'); }
+      if(gain){ ptsSet(res.d.pts); toastGrant(gain,'反应测试',res.d.hardship); }
       setStatus('rStatus','已上'+(kind==='avg'?'平均':'单次')+'榜 · 第 '+res.d.rank+' 名 · 该榜你的最快 '+res.d.best+' ms'+(gain?' · <b>+'+gain+' 分</b>':'')+(R.done.avg&&R.done.best?'':' · 另一个榜还能上'),'ok');
       var b=$(kind==='avg'?'rSubmitAvg':'rSubmitBest'); if(b) b.disabled=true;  // 只锁已上的榜，另一个保持可点
       // token 故意不清：同一轮成绩还要给另一个榜用，双榜都交完或重测时自然作废

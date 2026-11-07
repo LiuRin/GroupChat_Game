@@ -1091,6 +1091,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = load_state()
                 pid = pass_id(payload)
                 gain = 0
+                hard = False
                 if pid:
                     rec = pass_record(data, pid)
                     rec["name"] = name
@@ -1103,10 +1104,13 @@ class Handler(BaseHTTPRequestHandler):
                         st_rx["rx_week_best"] = None
                     st_min(rec, "rx_week_best", ms)
                     check_ach(data, pid, rec)   # 反应测试此前不评估成就，漏了这声
-                    # 反应测试发放走统一漏斗（曲线批）：日 10 次 cap 不变，到账吃衰减
+                    # 反应测试发放走统一漏斗（曲线批）：日 10 次 cap 不变，到账吃衰减；
+                    # 次数用尽改发 1 分辛苦分，hardship 标记让前端弹专属提示而不是正常飘分
                     for ceiling, pts in RX_TIERS:
                         if ms <= ceiling:
-                            gain = grant_daily(data, pid, "rx", RX_DAILY, pts)
+                            flag = {}
+                            gain = grant_daily(data, pid, "rx", RX_DAILY, pts, out=flag)
+                            hard = bool(flag.get("hardship"))
                             break
                 target = data["scores_avg"] if board == "avg" else data["scores"]
                 # 榜条目绑身份：登录=通行证（显示注册名），匿名=「无名氏·尾4」。
@@ -1136,6 +1140,7 @@ class Handler(BaseHTTPRequestHandler):
                 "rank": rank,
                 "best": best,
                 "ptsGain": gain,
+                "hardship": hard,
                 "pts": pass_record(data, pid)["pts"] if pid else None,
             })
             return

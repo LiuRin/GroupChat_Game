@@ -32,7 +32,8 @@ def duel_finalize(room, data):
     if not all_in and now < room["goAt"] + 3:
         return
     entries = []
-    gains = {}  # token -> 本局实际入账（grant_daily 可能被每日上限砍掉）
+    gains = {}  # token -> 本局实际入账（grant_daily 可能被每日上限砍掉后改发辛苦分）
+    hards = {}
     for p in room["players"]:
         c = room["clicks"].get(p["token"])
         # 到包口径：服务端收到点击的时刻 - 绿灯时刻，含上传延迟；只在 rt 不可信时拿它兜底
@@ -67,10 +68,14 @@ def duel_finalize(room, data):
         elif rank:
             pts = 2
         if pts:
-            granted = grant_daily(data, e["pass"], "du", 30, pts)  # 次数墙 10×3，曲线批
+            flag = {}
+            granted = grant_daily(data, e["pass"], "du", 30, pts, out=flag)  # 次数墙 10×3，曲线批
             if granted:
                 gains[e["token"]] = gains.get(e["token"], 0) + granted
+                if flag.get("hardship"):
+                    hards[e["token"]] = True
     room["_gains"] = gains  # 结算入账，view 按 token 下发 myGain，前端只在状态转换时弹一次
+    room["_hardship"] = hards
     for e in entries:
         if e.get("pass") and e.get("rank") and not e["foul"]:
             rec_e = pass_record(data, e["pass"])
@@ -136,6 +141,7 @@ def duel_view(r, code, token, data=None):
     # 不需要额外的已读标记
     if r["status"] == "results":
         st["myGain"] = (r.get("_gains") or {}).get(token, 0)
+        st["myHardship"] = bool((r.get("_hardship") or {}).get(token))
     return st
 
 

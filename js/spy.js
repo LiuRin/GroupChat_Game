@@ -8,7 +8,7 @@
       描述输入框就在页面里，重建会丢焦点和软键盘。
    ② 倒计时靠一个常驻 500ms 计时器只改单个 span，不触发整壳重建。
    ③ 结算弹分用 SPY.booted 当闩，进 over 只弹一次，非 over 复位。 */
-import { $, esc, toastPts, restoreFocusAfter } from './core.js';
+import { $, esc, toastGrant, restoreFocusAfter } from './core.js';
 import { S } from './store.js';
 import { roomPost, roomStatus, roomPollSafe, roomTopHtml, roomLobbyHtml, roomUrlCode,
          loadLeaderboard, presetName, seatPubAttr, seatNameHtml, avImg } from './room.js';
@@ -50,7 +50,7 @@ function spyApply(st){
   SPY.key=key;
   spyRender();
   // over 只结算一次：SPY.booted 当闩，非 over 时复位；myGain 由服务端按 token 下发（0 = 纯玩或未记分）。
-  if(st.status==='over'&&S.PASS&&!SPY.booted){ SPY.booted=true; toastPts(st.myGain,'卧底结算'); if(BOOT_REFRESH) BOOT_REFRESH(); }
+  if(st.status==='over'&&S.PASS&&!SPY.booted){ SPY.booted=true; toastGrant(st.myGain,'卧底结算',st.myHardship); if(BOOT_REFRESH) BOOT_REFRESH(); }
   if(st.status!=='over') SPY.booted=false;
 }
 function spyRender(){
