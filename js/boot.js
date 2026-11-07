@@ -723,10 +723,16 @@ function setPool(p){
     }).join('')+'</div>';
   } else {
     hint='全图鉴 '+S.STICKERS.length+' 张按稀有度抽（SSR '+Math.round((cur.rates&&cur.rates.SSR||0.05)*100)+'%）';
+    /* 视觉 v3：默认池原先 prev=''，整页一张图都没有。补 4 张真实 SSR 卡面做预览，
+       与 UP 池共用 .gten-prev 的密集排版，不新增资源、不改接口。 */
+    var picks=(S.STICKERS||[]).filter(function(x){ return x.rarity==='SSR'; }).slice(0,4);
+    if(picks.length) prev='<div class="gten gten-prev" style="margin-top:10px">'
+      +picks.map(function(x){ return stickerHtml(x,true); }).join('')+'</div>';
   }
-  /* I-06：poolHint 元素已不在标记里（并行批次遗留），判空防炸整条 boot 链 */
+  /* I-06：poolHint 元素已不在标记里（并行批次遗留），判空防炸整条 boot 链。
+     视觉 v3 顺手把算出来的 hint 显示在预览条上方，不再白算一遍。 */
   var ph=$('poolHint'); if(ph) ph.textContent=hint;
-  $('poolPreview').innerHTML=prev;
+  $('poolPreview').innerHTML=(hint?'<div class="hint" style="margin:10px 0 2px">'+esc(hint)+'</div>':'')+prev;
 }
 function loadPools(){
   fetch('/api/gacha/pools').then(function(r){ return r.json(); }).then(function(d){
