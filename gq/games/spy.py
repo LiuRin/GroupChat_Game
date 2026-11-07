@@ -351,9 +351,9 @@ def spy_join(h, payload):
         room["players"].append({"token": token, "name": name, "pass": pid0,
                                 "alive": True, "role": None, "word": None})
         # 同类第三处（宽限清理把座位删空 / host 悬空）：新进来的人得能接管房主，
-        # 否则房间一直「等房主发牌」——与 G-03 同款补偿。
-        if room.get("host") not in [p["token"] for p in room["players"]]:
-            room["host"] = token
+        # 否则房间一直「等房主发牌」——与 G-03 同款补偿，口径统一走 ensure_host
+        # （旧写法只看「在不在 players」，不看 left，会把离场幽灵继续当房主）。
+        ensure_host(room, code)
         room["activity"] = time.time()
         save_state(data)
         h._json({"room": code, "token": token, "state": spy_view(room, code, token, data=data)})
