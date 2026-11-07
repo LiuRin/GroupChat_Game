@@ -31,6 +31,7 @@
    },
    "pass": "ID",
    "pts": "num",
+   "reg": "bool",
    "sig": "ID"
   }
  },
@@ -881,13 +882,8 @@
   "status": 200,
   "body": {
    "rows": {
-    "list": {
-     "cards": "num",
-     "name": "无名氏·ID",
-     "pid": "ID",
-     "pts": "num"
-    },
-    "len": 1
+    "list": null,
+    "len": 0
    }
   }
  },
@@ -1372,9 +1368,10 @@
  {
   "m": "POST",
   "p": "/api/hb/grab",
-  "status": 410,
+  "status": 403,
   "body": {
-   "error": "红包已经派完了，等下一轮"
+   "error": "抢红包需要注册账号：匿名通行证只能围观",
+   "needRegister": "bool"
   }
  },
  {
