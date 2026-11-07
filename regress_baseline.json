@@ -119,6 +119,7 @@
   "p": "/api/state",
   "status": 200,
   "body": {
+   "amIAdmin": "bool",
    "feed": {
     "list": null,
     "len": 0
@@ -128,6 +129,10 @@
     "poolLeft": "num"
    },
    "hidden": {
+    "list": null,
+    "len": 0
+   },
+   "notices": {
     "list": null,
     "len": 0
    }
@@ -667,6 +672,14 @@
  },
  {
   "m": "GET",
+  "p": "/api/draw/react",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/ddz/state",
   "status": 404,
   "body": {
@@ -1142,6 +1155,7 @@
      },
      "len": 1
     },
+    "react": "null",
     "revealEndsAt": "null",
     "round": "num",
     "roundEndsAt": "null",
@@ -1338,6 +1352,10 @@
      "text": "回归测试留言"
     },
     "len": 1
+   },
+   "notices": {
+    "list": null,
+    "len": 0
    },
    "ok": "bool"
   }
@@ -1768,6 +1786,7 @@
   "p": "/api/state",
   "status": 200,
   "body": {
+   "amIAdmin": "bool",
    "feed": {
     "list": {
      "card": "null",
@@ -1787,6 +1806,10 @@
     "poolLeft": "num"
    },
    "hidden": {
+    "list": null,
+    "len": 0
+   },
+   "notices": {
     "list": null,
     "len": 0
    }
