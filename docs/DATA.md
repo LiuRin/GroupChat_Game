@@ -86,8 +86,8 @@
 各游戏专属：
 
 - `gomoku`：`black`/`white`/`blackName`/`whiteName`、`turn`、`board`（15×15，0 空 1 黑 2 白）、`last`、`moves`、`winner`、`winline`。按 `max(最后动作, 双方座位最后轮询)` 计时，双方静默 3 小时回收；上限 24 间。
-- `draw`：`round`、`phase`、`painterIdx`、`word`、`strokes`（`{seq, color, width, pts[]}`，坐标 0–1000 归一化）、`clearSeq`、`roundEndsAt`、`feed`、`log`、`correctToken`。
-- `spy`：`round`、`words`（词对）、`players[].role/word/alive/desc`、`votes`、`result`。
+- `draw`：`round`、`phase`、`painterIdx`、`word`、`strokes`（`{seq, color, width, pts[]}`，坐标 0–1000 归一化）、`clearSeq`、`roundEndsAt`、`feed`、`log`、`correctToken`、`_touchTick`/`_touchSeen`（每个座位已看到的补笔 tick）/`_touchLog`（被原地覆盖的 `{seq, tick}`，**同 seq 只留最新一条**，按最小已读游标裁剪）。
+- `spy`：`round`、`words`（词对）、`players[].role/word/alive/left`、`desc`、`roundDesc`、`votes`、`result`、`winner`、`endReason`（`null` / `"short"` 人数不足 / `"tie"` 连续平票，已结束且无胜方时区分文案）。
 - `duel`：`round`、`goAt`（服务器时间戳，客户端倒计时用）、`clicks`（token → 到达毫秒）、`results`。
 
 ### 内存态（不落盘）
