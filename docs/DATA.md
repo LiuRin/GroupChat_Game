@@ -109,7 +109,7 @@
 `kind`：`signature`（签名卡，单轴下全部是这种）/ `crowd`（群像卡，需要 `crowd` 字段）。
 8 个 id：`worker` `repeater` `gamer` `maker` `teacher` `tech` `qmark` `passer`。
 
-> **`id` 只描述特征，不写真实人名。** 结果页只出卡片，猜人去留言区。这是用户拍板的边界。
+> **`id` 只描述特征，不写真实人名。** 结果页只出卡片，认领角色在留言板的「角色认领」里。这是用户拍板的边界。
 
 ### `trivia.json`（群史认证彩蛋 8 题）
 

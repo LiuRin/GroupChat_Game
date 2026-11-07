@@ -451,11 +451,80 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .mychip.worn{color:var(--amber);border-color:rgba(242,181,68,.7)}
 .mychip.badgechip{color:var(--ink);border-color:var(--line2)}
 @media(prefers-reduced-motion:no-preference){
-  .worn-np,.ach-tile.worn{animation:npShine 3.2s ease-in-out infinite}
+  .worn-np,.ach-tile.worn,.mychip.npchip.worn{animation:npShine 3.2s ease-in-out infinite}
   @keyframes npShine{0%,100%{box-shadow:0 0 0 0 rgba(242,181,68,0)}
     50%{box-shadow:0 0 12px 1px rgba(242,181,68,.3)}}
 }
 @media(max-width:760px){.ach-wear{min-height:40px}}
+/* 成就解锁揭幕（js/achfx.js）：只在新解锁时出现。铭牌级大卡 + 一道扫光，
+   普通成就沿用右下角 toast（.achfx-mini）。不设无限动效，避免和 npShine 打架。 */
+.achfx-mask{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;
+  padding:20px;background:rgba(8,9,12,.82);backdrop-filter:blur(3px);cursor:pointer}
+/* 遮罩不做透明度动画：动画被禁用 / 无头截图 / 首帧未渲染时，浮层也必须完整可见。
+   仪式感全交给卡片的 transform 上浮、徽记弹出和那道扫光；离场才用 forwards 淡出。 */
+.achfx-card{position:relative;width:min(420px,100%);text-align:center;cursor:default;overflow:hidden;
+  border:1px solid rgba(242,181,68,.72);border-radius:16px;padding:34px 26px 24px;
+  background:radial-gradient(120% 90% at 50% 0%,rgba(242,181,68,.16),transparent 62%),var(--surface2);
+  box-shadow:0 0 0 1px rgba(242,181,68,.18),0 24px 70px rgba(0,0,0,.55),0 0 46px rgba(242,181,68,.2);
+  animation:achfxRise .62s cubic-bezier(.2,1.1,.3,1)}
+.achfx-card::before{content:'';position:absolute;top:-60%;left:-70%;width:46%;height:220%;pointer-events:none;
+  opacity:0;background:linear-gradient(90deg,transparent,rgba(255,235,180,.16),transparent);transform:rotate(22deg);
+  animation:achfxSheen 1.5s ease-out .42s}
+.achfx-kicker{font-family:var(--mono);font-size:11px;letter-spacing:.22em;color:var(--amber);opacity:.9}
+.achfx-seal{font-size:30px;color:var(--amber);line-height:1;margin:14px 0 10px;
+  text-shadow:0 0 22px rgba(242,181,68,.7);animation:achfxPop .7s cubic-bezier(.2,1.6,.4,1) .18s}
+.achfx-name{font-size:30px;font-weight:600;letter-spacing:.06em;color:#f5d489;
+  text-shadow:0 2px 20px rgba(242,181,68,.35)}
+.achfx-desc{font-size:13px;color:var(--muted);margin-top:10px;line-height:1.7}
+.achfx-rule{font-size:11px;color:var(--muted);margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.achfx-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.achfx-acts .btn{min-height:40px}
+.achfx-mask.out{animation:achfxFadeOut .3s ease forwards}
+.achfx-mini{color:var(--amber)}
+@keyframes achfxFadeOut{to{opacity:0}}
+@keyframes achfxRise{from{transform:translateY(22px) scale(.92)}to{transform:none}}
+@keyframes achfxSheen{0%{left:-70%;opacity:0}20%{opacity:1}100%{left:130%;opacity:0}}
+@keyframes achfxPop{from{transform:scale(.3) rotate(-40deg)}to{transform:none}}
+@media(prefers-reduced-motion:reduce){
+  .achfx-mask,.achfx-card,.achfx-card::before,.achfx-seal,.achfx-mask.out{animation:none}
+  .achfx-mask{backdrop-filter:none}
+}
+@media(max-width:500px){.achfx-name{font-size:25px}.achfx-card{padding:28px 18px 20px}}
+/* 铭牌解锁 · 全站金色播报条（js/achfx.js::renderTicker）
+   fixed 顶栏 36px，body 让位避免遮 header；关过的一条不再重复弹。 */
+body.has-ach-ticker{padding-top:36px}
+body.has-ach-ticker #hbAlert{top:102px}   /* 与红包临时提醒错开，别叠在一起 */
+.ach-ticker{position:fixed;top:0;left:0;right:0;z-index:95;height:36px;
+  display:flex;align-items:center;gap:10px;padding:0 12px;
+  background:linear-gradient(90deg,#3A2A0E,#5A4212 45%,#3A2A0E);
+  border-bottom:1px solid rgba(242,181,68,.75);
+  box-shadow:0 2px 14px rgba(0,0,0,.35);color:#F6DC9C;font-size:12.5px}
+.ach-ticker-mark{flex:none;color:var(--amber);font-size:15px;
+  animation:achTickerGlow 2.4s ease-in-out infinite}
+.ach-ticker-txt{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+.ach-ticker-txt>b{flex:none;color:#FFE6A8;font-weight:600}
+.ach-ticker-txt>span{overflow:hidden;text-overflow:ellipsis}
+.ach-ticker-days{flex:none;font-family:var(--mono);font-size:11px;color:#E9C77A;opacity:.85}
+.ach-ticker-go,.ach-ticker-x{flex:none;border:1px solid rgba(242,181,68,.5);
+  background:rgba(0,0,0,.18);color:#FFE6A8;border-radius:6px;height:26px;
+  font-family:inherit;cursor:pointer;font-size:11.5px}
+.ach-ticker-go{padding:0 10px}
+.ach-ticker-x{width:26px;padding:0;line-height:1}
+.ach-ticker-go:hover,.ach-ticker-x:hover{background:rgba(242,181,68,.2)}
+@keyframes achTickerGlow{0%,100%{opacity:.6;text-shadow:none}
+  50%{opacity:1;text-shadow:0 0 10px rgba(242,181,68,.9)}}
+@media(prefers-reduced-motion:reduce){.ach-ticker-mark{animation:none}}
+@media(max-width:760px){
+  .ach-ticker{gap:6px;padding:0 8px;font-size:11.5px}
+  .ach-ticker-days,.ach-ticker-txt>b{display:none}
+  .ach-ticker-go{min-height:28px}
+}
+/* 战报区置顶卡：金色底 + 「置顶 · 剩 N 天」标签 */
+.feed-item.ach-pinned{background:linear-gradient(120deg,rgba(242,181,68,.13),var(--surface) 65%);
+  border:1px solid rgba(242,181,68,.55)}
+.ach-pin-tag{display:inline-block;margin-right:8px;padding:1px 7px;border-radius:10px;
+  background:rgba(242,181,68,.18);color:var(--amber);font-family:var(--mono);
+  font-size:10px;letter-spacing:.04em;vertical-align:1px}
 .g-board-wrap{display:flex;justify-content:center;margin:2px 0 14px}
 #gBoard{display:block;border:1px solid var(--line);border-radius:8px;background:var(--bg2);
   touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
@@ -788,6 +857,36 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mychip{font-size:11px;color:var(--muted);background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:3px 9px}
 .mychip.npchip{color:var(--amber);border-color:rgba(242,181,68,.55);background:rgba(242,181,68,.08)}
 .mycard-curve{font-size:11.5px;color:var(--hint);margin:0 0 9px}
+.mycard-extra{font-size:11px;color:var(--muted);line-height:1.75;margin:0 0 9px;
+  padding-top:8px;border-top:1px solid var(--line)}
+/* 官方公告 / bug 反馈区（js/notice.js）：公告走金框、bug 走蓝框，表态与评论复用留言能力 */
+.nt-strip{margin:0 0 18px}
+.nt-card{background:var(--surface);border:1px solid var(--line2);border-radius:10px;
+  padding:12px 14px;margin-bottom:8px}
+.nt-card.official{border-color:rgba(242,181,68,.55);
+  background:linear-gradient(120deg,rgba(242,181,68,.10),var(--surface) 65%)}
+.nt-card.bug{border-color:rgba(91,176,230,.45)}
+.nt-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.nt-tag{font-family:var(--mono);font-size:10px;letter-spacing:.04em;border-radius:10px;padding:2px 8px}
+.nt-tag.official{color:var(--amber);background:rgba(242,181,68,.16)}
+.nt-tag.bug{color:var(--sky);background:rgba(91,176,230,.14)}
+.nt-by{font-size:11px;color:var(--hint)}
+.nt-text{font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.nt-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.nt-like,.nt-cmt{font-family:inherit;font-size:11.5px;color:var(--muted);background:var(--bg2);
+  border:1px solid var(--line);border-radius:12px;padding:4px 10px;min-height:32px;cursor:pointer}
+.nt-like.on{color:var(--amber);border-color:rgba(242,181,68,.6)}
+.nt-like:hover,.nt-cmt:hover{color:var(--amber);border-color:var(--amber)}
+.nt-thread{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.nt-c{font-size:12px;color:var(--muted);line-height:1.7;margin-bottom:4px}
+.nt-c b{color:var(--ink);font-weight:500}
+.nt-form{display:flex;gap:6px;margin-top:8px}
+.nt-input{flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line);border-radius:6px;
+  color:var(--ink);padding:7px 9px;font-family:inherit;font-size:12px;min-height:36px}
+.nt-compose{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.nt-compose #ntText{flex:1;min-width:160px;background:var(--bg2);border:1px solid var(--line);
+  border-radius:6px;color:var(--ink);padding:7px 9px;font-family:inherit;font-size:12px;min-height:36px}
+@media(max-width:760px){.nt-like,.nt-cmt,.nt-compose .btn,.nt-form .btn{min-height:40px}}
 .mycard .btn{display:flex;width:100%}
 .mycard-guest{background:var(--surface);border:1px dashed var(--line2);border-radius:10px;padding:14px;
   display:flex;flex-direction:column;gap:6px}
@@ -1340,6 +1439,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         </div>
       </section>
     </div>
+    <div class="home-feed nt-strip" id="noticeStrip"></div>
     <div id="homeComposer"></div>
     <div class="home-feed" id="homeFeed"></div>
     </div><!-- /home-main -->
@@ -1424,7 +1524,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">04 / board</span></div>
     <div id="boardComposer"></div>
     <div class="board-head" style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 16px">
-      <div><div class="section-title" style="margin-bottom:2px">认领墙</div><div class="hint">按角色分组；点类型名可以看它在说什么</div></div>
+      <div><div class="section-title" style="margin-bottom:2px">留言一览</div><div class="hint">按角色认领分组；点类型名看它在说什么</div></div>
       <button class="btn small" id="boardRefresh">刷新</button>
     </div>
     <div id="boardList"></div>

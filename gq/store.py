@@ -114,7 +114,7 @@ def normalize(data):
         m.setdefault("id", "m%04d" % (i + 1))
         m.setdefault("card", None)
         if m.get("card") not in VALID_CARDS:
-            m["card"] = None  # 历史脏数据自愈：旧测试留过非法卡 id，会让前端认领墙渲染崩溃
+            m["card"] = None  # 历史脏数据自愈：旧测试留过非法卡 id，会让前端角色认领分组渲染崩溃
         m.setdefault("comments", [])
         if not isinstance(m["comments"], list):
             m["comments"] = []
