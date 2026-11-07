@@ -311,6 +311,12 @@ function quizResumeLocal(){
   renderQuestion();
   return true;
 }
+function quizRestart(){
+  S.idx=0; S.results={}; S.quizAnswers=[]; S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
+  S.lastByLane={main:null};
+  try{ localStorage.removeItem('gq-quiz-progress'); }catch(e){}
+  renderQuestion();
+}
 function quizHome(){
   // I-20：已测且登录 → 直接恢复上次结果卡（首测固化），隐藏「开始」只留重测入口
   // A-19：重测进行中（已答 ≥1 题）不恢复——原 if(!S.idx) 在「点了开始还没答第 1 题」
@@ -343,12 +349,7 @@ function quizRestored(a){
     +'<div class="result-actions"><button class="btn" id="quizRedo">重新测一次 · 新一周的奖励还能领</button>'
     +'<button class="btn" id="triviaGo">彩蛋：群史认证 · '+S.TRIVIA.length+' 题 →</button></div>'
     +'<div id="triviaMount"></div>';
-  $('quizRedo').onclick=function(){
-    S.idx=0; S.results={}; S.quizAnswers=[]; S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
-    S.lastByLane={main:null};
-    try{ localStorage.removeItem('gq-quiz-progress'); }catch(e){}
-    renderQuestion();
-  };
+  $('quizRedo').onclick=quizRestart;
   $('triviaGo').onclick=renderTrivia;
   wireCardActions('main', a.id);   // 恢复页同样接上「去角色认领 / 收起」两颗按钮
 }
@@ -429,7 +430,7 @@ function renderResult(){
     +'<button class="btn" id="triviaGo">彩蛋：群史认证 · '+S.TRIVIA.length+' 题 →</button></div>'
     +'<div id="triviaMount"></div>'
     +'<div class="q-foot">卡只描述特征，不点真名。「收起」只作用于这一张，不需要说明理由。</div>';
-  $('again').onclick=quizHome;
+  $('again').onclick=quizRestart;   // F-03：quizHome 在已答题时直接 return，绑它等于死按钮
   // 交卷：POST /api/quiz/done {pass,sig,answers} → {ok,gain,pts}。
   // gain=0 属正常（本周已领，或同 IP 本周已领过）；只有真失败才提示重测——没网不补发。
   if(S.PASS&&S.quizAnswers.length===S.QS.length){
@@ -918,7 +919,10 @@ function soloOver(stageId,game,label,unit,over,gain){
     +'<div style="margin:12px 0">最高 <b>'+over.level+'</b> '+unit+' · '+esc(over.tier||'')+'</div>'
     +'<div class="hint">'+(gain?('+'+gain+' 分已入账（今天头 150 分全额，往后越玩越少）'):'这局没拿到分，再来一把')+'</div>'
     +'<div style="margin-top:16px"><button class="btn primary" id="'+game+'Go">再来一局</button></div></div>';
-  $(game+'Go').onclick=window[game+'Start'];
+  // F-04：ESM 顶层函数不会挂到 window 上，window[game+'Start'] 永远是 undefined
+  // ——「再来一局」点不动。直接按游戏名绑到本地函数。
+  var restart = game === 'chimp' ? chimpStart : game === 'num' ? numStart : game === 'seq' ? seqStart : null;
+  $(game+'Go').onclick = restart || function(){};
 }
 
 /* ---- chimp ---- */

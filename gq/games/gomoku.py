@@ -325,7 +325,9 @@ def gomoku_join(h, payload):
             # a finished game stays finished: flipping an "over" room back
             # to playing would strand a full board with no rematch button
             if room["status"] != "over":
-                room["status"] = "playing"
+                # K-01：黑位可能已被 leave 清空（leave 会置 None 并回 waiting），
+                # 白位入座只有两边都有人才开打；原来无脑置 playing 会让空座房间卡死。
+                room["status"] = "playing" if room["black"] else "waiting"
             room["activity"] = time.time()
             save_state(data)
             h._json({"room": code, "token": room["white"], "color": "white",
