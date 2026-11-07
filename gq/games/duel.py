@@ -10,7 +10,7 @@ from gq.auth import pass_id
 from gq.playlog import log_play
 from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_min
 from gq.registry import register
-from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, find_player, game_rooms, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
+from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, ensure_host, find_player, game_rooms, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, save_state
 from urllib.parse import parse_qs, urlparse
 
@@ -256,8 +256,7 @@ def duel_arm(h, payload):
         if len(room["players"]) < 2:
             h._json({"error": "人不够，拉一位群友进来再开（单人刷不了手速）"}, 400)
             return
-        if room["host"] not in [p["token"] for p in room["players"]]:
-            room["host"] = room["players"][0]["token"]
+        ensure_host(room, code)   # G-03：删人后房主补偿统一入口，不抓 players[0]（可能是离场者）
         # 新一轮从这里起算，也是唯一安全的清人点：此刻还没进 armed，删行不影响任何进行中的判定
         room["round"] += 1
         room["status"] = "armed"

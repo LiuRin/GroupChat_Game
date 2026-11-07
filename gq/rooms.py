@@ -326,6 +326,30 @@ def resume_player(p, room, now=None, force=False):
     return True
 
 
+def ensure_host(room, code=None):
+    """统一房主补偿：host 必须指向一位**在座且未离场**的玩家。
+
+    删人 / 清座 / 换 token 后一律走这里，别再内联改 host——S-01/G-03 反复漏修
+    就是因为同一条规则散在 settle/join/start/draw/spy 各处。优先仍在轮询的座位
+    （last_active_token 已排除 left 幽灵）；无人在座时先摘成 None，等新入座者接管。
+    返回 True = 改过（调用方据此决定 save_state）。
+    """
+    host = room.get("host")
+    seats = {p["token"] for p in room["players"] if not p.get("left")}
+    if host and host in seats:
+        return False
+    nxt = last_active_token(room, code)
+    if nxt:
+        if nxt == host:
+            return False
+        room["host"] = nxt
+        return True
+    if host is not None:
+        room["host"] = None
+        return True
+    return False
+
+
 def settle_shared_room(data, game, room, code, now=None):
     """把「宽限已过」的离开者转成最终态，返回 True = 房间变了（调用方负责 save_state）。
 
@@ -345,11 +369,8 @@ def settle_shared_room(data, game, room, code, now=None):
     if hard:
         room["players"] = [p for p in room["players"] if p["token"] not in gone_tokens]
         changed = True
-    if room.get("host") in gone_tokens:
-        nxt = last_active_token(room, code)
-        if nxt and nxt != room["host"]:
-            room["host"] = nxt
-            changed = True
+    # 删人后房主键可能悬空；非 hard 分支里房主也可能已离场——统一在此补偿
+    changed = ensure_host(room, code) or changed
     return changed
 
 
@@ -475,8 +496,8 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                     vac["token"] = token
                     vac["name"] = name
                     vac["pass"] = pid0
-                    if room.get("host") == old_tok:
-                        room["host"] = token   # 房主走了，接管座位的顶上
+                    # G-03：房主补偿统一走 ensure_host（不能只看 old_tok，也不能抓 players[0]）
+                    ensure_host(room, code)
                     room["activity"] = time.time()
                     save_state(data)
                     h._json({"room": code, "token": token,
@@ -499,6 +520,8 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                     cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
                 name = cand
             room["players"].append({"token": token, "name": name, "pass": pid0, "score": 0})
+            # 删空后的新座 / 房主悬空：统一补偿，房主键落到实际在座的人
+            ensure_host(room, code)
             room["activity"] = time.time()
             save_state(data)
             h._json({"room": code, "token": token, "state": GAMES[game]["view"](room, code, token, data=data)})
@@ -543,10 +566,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             if room.get("phase") == "over":
                 # 再来一局：真正离开的人不再占座
                 room["players"] = [p for p in room["players"] if not p.get("left")]
-                if room["host"] not in {p["token"] for p in room["players"]}:
-                    nxt = last_active_token(room, code)
-                    if nxt:
-                        room["host"] = nxt
+                ensure_host(room, code)
             alive = [p for p in room["players"] if not p.get("left")]
             if len(alive) < seats:
                 h._json({"error": "{}要 {} 个人，还差 {}".format(display, seats, seats - len(alive))}, 400)
