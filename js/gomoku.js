@@ -7,7 +7,7 @@
    ① 画布是整块重绘、不是增量：任何视觉变化都得进 gApply 的 boardKey，否则画面不动。
    ② 座位 / 观战身份以服务端 state.you 为准，localStorage 里的 G.color 只是缓存。
    ③ 按钮不在 render 里绑 onclick：boot.js 用 [data-g] 全局委托调 gAction，重绘后无需重绑。 */
-import { $, esc, toastPts, notify } from './core.js';
+import { $, esc, toastGrant, HARDSHIP_TIP, notify } from './core.js';
 import { S } from './store.js';
 import { avImg, loadLeaderboard, seatPubAttr, seatNameHtml } from './room.js';
 import { apiPost, getKinv } from './http.js';
@@ -209,8 +209,8 @@ function gResign(){
     if(err){ gStatus(err,true); return; }
     G.key=''; G.chromeKey='';
     gApply(d.state);
-    if(d.ptsGain) toastPts(d.ptsGain,'五子棋');
-    gStatus('已投降，这局记一负'+(d.ptsGain?(' · 安慰 +'+d.ptsGain+' 分'):''));
+    if(d.ptsGain) toastGrant(d.ptsGain,'五子棋',d.hardship);
+    gStatus(d.hardship?HARDSHIP_TIP:('已投降，这局记一负'+(d.ptsGain?(' · 安慰 +'+d.ptsGain+' 分'):'')));
   });
 }
 function gToggleStickers(){
@@ -425,7 +425,7 @@ function gTap(e){
   gPost('/api/gomoku/move',{room:G.room,token:G.token,r:r,c:c},function(err,d){
     if(err){ gStatus(err,true); return; }
     gApply(d.state);
-    if(d.ptsGain){ gStatus('这局拿下 +'+d.ptsGain+' 分'); toastPts(d.ptsGain,'五子棋'); }
+    if(d.ptsGain){ gStatus(d.hardship?HARDSHIP_TIP:('这局拿下 +'+d.ptsGain+' 分')); toastGrant(d.ptsGain,'五子棋',d.hardship); }
   });
 }
 

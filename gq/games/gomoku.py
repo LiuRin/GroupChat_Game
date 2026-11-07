@@ -351,13 +351,14 @@ def _settle_rated(data, room, winner, report):
     sp = room.setdefault("seatPass", {})
     loser = "white" if winner == "black" else "black"
 
-    def grant(pid, pts):
+    def grant(pid, pts, flag):
         # 曲线批：五子棋原先自己记账发分，现改走 points 漏斗——日 15 局 cap（曲线批 ×3），
-        # 到账按当日名义累计分五档衰减。
-        return grant_daily(data, pid, "gk", GK_DAILY, pts)
+        # 到账按当日名义累计分五档衰减；次数用尽改发 1 分辛苦分（flag 标记）。
+        return grant_daily(data, pid, "gk", GK_DAILY, pts, out=flag)
 
-    w_gain = grant(sp.get(winner), GK_AWARD["win"])
-    l_gain = grant(sp.get(loser), GK_AWARD["lose"])
+    wflag, lflag = {}, {}
+    w_gain = grant(sp.get(winner), GK_AWARD["win"], wflag)
+    l_gain = grant(sp.get(loser), GK_AWARD["lose"], lflag)
     w_pid, l_pid = sp.get(winner), sp.get(loser)
     if w_pid:
         st_inc(pass_record(data, w_pid), "gk_w")
@@ -371,7 +372,8 @@ def _settle_rated(data, room, winner, report):
     extra = {"winner": winner, "swap": bool(room.get("swapped"))}
     log_play("gomoku", w_pid, pass_display(data, w_pid), "win", GK_AWARD["win"], extra)
     log_play("gomoku", l_pid, pass_display(data, l_pid), "lose", GK_AWARD["lose"], extra)
-    return w_gain, l_gain
+    return w_gain, l_gain, {winner: bool(wflag.get("hardship")),
+                            loser: bool(lflag.get("hardship"))}
 
 
 def gomoku_move(h, payload):
@@ -414,6 +416,7 @@ def gomoku_move(h, payload):
         room["moves"] += 1
         line = win_line(room["board"], r, c)
         gain = 0
+        hard = False
         if line:
             room["status"] = "over"
             room["winner"] = color
@@ -432,17 +435,21 @@ def gomoku_move(h, payload):
             # rated win/loss/draw, first GK_DAILY games per pass per day
             sp = room.setdefault("seatPass", {})
             other = "white" if color == "black" else "black"
+            hard = False
 
             if line:
-                gain, _lgain = _settle_rated(
+                gain, _lgain, hards = _settle_rated(
                     data, room, color,
                     "{} 五子棋战胜了 {}".format(
                         pass_display(data, sp.get(color)),
                         pass_display(data, sp.get(other))))
+                hard = hards.get(color, False)
             else:
                 # 平局：双方同档安慰分 + gk_d（胜负结算走 _settle_rated，这里保持原样内联）
-                gain = grant_daily(data, sp.get(color), "gk", GK_DAILY, GK_AWARD["draw"])
+                f = {}
+                gain = grant_daily(data, sp.get(color), "gk", GK_DAILY, GK_AWARD["draw"], out=f)
                 grant_daily(data, sp.get(other), "gk", GK_DAILY, GK_AWARD["draw"])
+                hard = bool(f.get("hardship"))
                 w_pid, l_pid = sp.get(color), sp.get(other)
                 for pid2 in (w_pid, l_pid):
                     if pid2:
@@ -452,7 +459,8 @@ def gomoku_move(h, payload):
                 log_play("gomoku", l_pid, pass_display(data, l_pid), "draw", GK_AWARD["draw"], extra)
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": room_view(room, code, token, data=data), "ptsGain": gain})
+        h._json({"state": room_view(room, code, token, data=data), "ptsGain": gain,
+                 "hardship": hard})
     return
 
 
@@ -579,14 +587,15 @@ def gomoku_resign(h, payload):
         room["winline"] = None
         room["swapOffer"] = False
         sp = room.setdefault("seatPass", {})
-        _w_gain, gain = _settle_rated(
+        _w_gain, gain, hards = _settle_rated(
             data, room, other,
             "{} 投降认负，{} 五子棋获胜".format(
                 pass_display(data, sp.get(color)),
                 pass_display(data, sp.get(other))))
         room["activity"] = time.time()
         save_state(data)
-        h._json({"state": room_view(room, code, token, data=data), "ptsGain": gain})
+        h._json({"state": room_view(room, code, token, data=data), "ptsGain": gain,
+                 "hardship": hards.get(color, False)})
     return
 
 

@@ -47,9 +47,12 @@ def spy_check_over(room, data):
             pts = 8 if room["winner"] == "civilian" else (12 if room["winner"] == "spy" else 0)
             if not win:
                 pts = 2
-            granted = grant_daily(data, p.get("pass"), "sp", 15, pts)  # 次数墙 5×3，曲线批
+            flag = {}
+            granted = grant_daily(data, p.get("pass"), "sp", 15, pts, out=flag)  # 次数墙 5×3，曲线批
             if granted and p.get("token"):
                 room.setdefault("_gains", {})[p["token"]] = granted
+                if flag.get("hardship"):
+                    room.setdefault("_hardship", {})[p["token"]] = True
             if p.get("pass"):
                 rec = pass_record(data, p["pass"])
                 st_inc(rec, "sp_n")
@@ -200,6 +203,7 @@ def spy_view(r, code, token, data=None):
                       for p in r["players"] if p["token"] in r.get("desc", {})]
     if over:
         st["myGain"] = (r.get("_gains") or {}).get(token, 0)
+        st["myHardship"] = bool((r.get("_hardship") or {}).get(token))
     return st
 
 
@@ -558,6 +562,7 @@ def spy_start_again(h, payload):
         room["votes"] = {}
         room["winner"] = None
         room["_gains"] = {}   # 重开清上一局的结算缓存,不然次局结束弹的是旧数字
+        room["_hardship"] = {}
         room["log"] = ["第 1 轮描述开始，每人一句（{} 个卧底在这局里）".format(spy_n)]
         room["activity"] = time.time()
         save_state(data)

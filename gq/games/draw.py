@@ -77,6 +77,7 @@ def draw_start_round(room, word):
     room["correctName"] = None
     # 本轮每个 token 的到账分；reveal 时按 token 下发 myGain，每轮开始清空
     room["_gains"] = {}
+    room["_hardship"] = {}
     # painterIdx 是绝对下标（只增不减、取模防越界）：对局中 players 不删行，下标才稳
     painter = room["players"][room["painterIdx"] % len(room["players"])]
     room["log"] = ["第 {} 轮：{} 来画（{} 秒）".format(room["round"], painter["name"], DRAW_ROUND_SECS)]
@@ -98,6 +99,7 @@ def draw_begin_picking(room):
     room["correctToken"] = None
     room["correctName"] = None
     room["_gains"] = {}
+    room["_hardship"] = {}
     painter = room["players"][room["painterIdx"] % len(room["players"])]
     room["log"] = ["第 {} 轮：{} 选词中".format(room["round"], painter["name"])]
 
@@ -133,15 +135,22 @@ def draw_on_guess(room, data, me):
         room["correctToken"] = me["token"]
         room["correctName"] = me["name"]
     gains = room.setdefault("_gains", {})
+    hards = room.setdefault("_hardship", {})
     # 抽卡积分走 grant_daily：cap 45 = 每日 15 局 × 3；到账还会被收益曲线衰减，
-    # 所以实际可能小于 8/4/6，且「到账 0 也算用掉一次」
-    g1 = grant_daily(data, me.get("pass"), "dw", 45, 8 if n == 1 else 4)  # 次数墙 15×3，曲线批
+    # 所以实际可能小于 8/4/6；次数用尽则改发 1 分辛苦分（g1/g2 仍为正）
+    f1 = {}
+    g1 = grant_daily(data, me.get("pass"), "dw", 45, 8 if n == 1 else 4, out=f1)  # 次数墙 15×3，曲线批
     if g1 and me.get("token"):
         gains[me["token"]] = gains.get(me["token"], 0) + g1
+        if f1.get("hardship"):
+            hards[me["token"]] = True
     if n == 1:
-        g2 = grant_daily(data, painter.get("pass"), "dw", 45, 6)
+        f2 = {}
+        g2 = grant_daily(data, painter.get("pass"), "dw", 45, 6, out=f2)
         if g2 and painter.get("token"):
             gains[painter["token"]] = gains.get(painter["token"], 0) + g2
+            if f2.get("hardship"):
+                hards[painter["token"]] = True
         add_report(data, "{} 猜中了 {} 的画（词：{}）".format(
             me["name"], painter["name"], room.get("word")), me.get("pass"))
     if me.get("pass"):
@@ -179,7 +188,8 @@ def draw_end_round(room, data):
         room["log"].append("本轮 {} 人猜对（{}），词是「{}」".format(
             len(hits), names, room.get("word")))
     else:
-        room["_gains"] = {}  # 没人猜中：清掉上一轮的入账，别让 view 读到旧账
+        room["_gains"] = {}
+        room["_hardship"] = {}
         room["log"].append("时间到，没人猜出来。词是「{}」".format(room.get("word")))
 
 
@@ -376,6 +386,7 @@ def draw_view(r, code, token, since, data=None):
     if over_round:
         # myGain 只在 reveal 取得到：_gains 每轮开始就清空，过时就没了
         st["myGain"] = (r.get("_gains") or {}).get(token, 0)
+        st["myHardship"] = bool((r.get("_hardship") or {}).get(token))
     return st
 
 
