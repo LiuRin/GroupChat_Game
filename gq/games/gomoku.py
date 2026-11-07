@@ -7,7 +7,8 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 """
 # 状态机：status（waiting/playing/over）× turn（black/white）；座位只有 black/white 两个。
 # 其余进房的人都是观战：PRESENCE[code]["specs"] 里的内存 tag，不落 state.json。
-# 心跳口径：带 token 的 GET state 就是心跳；leftB/leftW 是离场时间戳，0 = 在场。
+# 心跳口径：带 token 的 GET state 就是心跳。PRESENCE 里 tk/leftT 按 token 记账（唯一真源），
+# black/white/leftB/leftW 只是 room_view 按当前座位 token 派生的缓存（换边后自动指向新人）。
 import math, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
@@ -134,9 +135,11 @@ def seat_takeable(room, pres, color, now):
     seat_tok = room["black"] if color == "black" else room["white"]
     if seat_tok is None:
         return True
-    if pres.get("leftB" if color == "black" else "leftW"):
+    # 按座位 token 查（不按颜色槽）：seat_take 会在 room_view 之外直接调用，
+    # 换边后颜色槽可能还没重算，按 token 查才不会把接盘判错人
+    if (pres.get("leftT") or {}).get(seat_tok):
         return True
-    seen = pres.get(color)
+    seen = (pres.get("tk") or {}).get(seat_tok)
     if seen is not None:
         return now - seen >= TAKEOVER_STALE
     # PRESENCE is empty after a restart: fall back to the persisted last action,
@@ -164,19 +167,34 @@ def room_view(r, code, token="", data=None):
     st["whitePid"] = _spass.get("white") or None
     st["blackNp"] = nameplate_of(data, _spass.get("black"))
     st["whiteNp"] = nameplate_of(data, _spass.get("white"))
+    # 心跳按 token 记（tk/leftT），颜色槽只是每轮按「当前座位 token」重算的派生缓存。
+    # 换边/再来一局会交换黑/白座位：颜色槽如果自己存心跳，换完就指向上一个主人，
+    # 投降守卫会读到投降者自己的心跳而放行离线对手（批 2 P2 的刷分口）。token 不随
+    # 颜色变，所以任何座位调整都天然跟着人走，不需要在每个 swap 点手动搬心跳。
+    tk = pres.setdefault("tk", {})
+    lt = pres.setdefault("leftT", {})
     if token and token == r["black"]:
-        pres["black"] = now
-        pres["leftB"] = 0
+        tk[token] = now
+        lt[token] = 0
         st["you"] = "black"
     elif token and token == r["white"]:
-        pres["white"] = now
-        pres["leftW"] = 0
+        tk[token] = now
+        lt[token] = 0
         st["you"] = "white"
     elif token and token in specs:
         specs[token]["seen"] = now
         st["you"] = "spec"
     for k in [k for k, v in specs.items() if now - v.get("seen", 0) > SPEC_TTL]:
         del specs[k]
+    # 换座/认领会产生新 token：不在座位上的旧 token 记账没有意义，顺手清掉防内存堆积
+    for k in [k for k in tk if k not in (r["black"], r["white"])]:
+        del tk[k]
+    for k in [k for k in lt if k not in (r["black"], r["white"])]:
+        del lt[k]
+    pres["black"] = tk.get(r["black"])
+    pres["white"] = tk.get(r["white"])
+    pres["leftB"] = lt.get(r["black"], 0)
+    pres["leftW"] = lt.get(r["white"], 0)
     st["specs"] = [v["name"] for v in specs.values()][:20]
     st["takeable"] = {"black": seat_takeable(r, pres, "black", now),
                       "white": seat_takeable(r, pres, "white", now)}
@@ -292,14 +310,10 @@ def gomoku_join(h, payload):
                     _tok = uuid.uuid4().hex
                     if _color == "black":
                         room["black"], room["blackName"] = _tok, name
-                        _pk, _lk = "black", "leftB"
                     else:
                         room["white"], room["whiteName"] = _tok, name
-                        _pk, _lk = "white", "leftW"
                     room.setdefault("seatPass", {})[_color] = pid0
-                    _pres = PRESENCE.setdefault(code, {})
-                    _pres[_pk] = time.time()
-                    _pres[_lk] = 0
+                    # 心跳交给下面的 room_view 按新 token 记账（颜色槽那里是派生缓存）
                     if room["status"] != "over":
                         room["status"] = "playing" if (room["black"] and room["white"]) else "waiting"
                     room["activity"] = time.time()
@@ -574,11 +588,15 @@ def gomoku_resign(h, payload):
         if room["status"] == "over":
             h._json({"error": "这局已经结束了"}, 400)
             return
-        # 对手在场才允许投降：左跑旗标、或心跳距今超过 TAKEOVER_STALE 都算不在
+        # 对手在场才允许投降：左跑旗标、或心跳距今超过 TAKEOVER_STALE 都算不在。
+        # 按「对手当前座位的 token」查心跳，不按颜色槽：换边/再来一局后黑↔白会改主人，
+        # 颜色槽里躺的是投降者自己换边前的心跳，必然把离线对手判成在场（批 2 P2 刷分口）。
+        # token 跟着人走，所以这里不需要在 swap/rematch 里再做一次心跳搬迁。
         pres = PRESENCE.setdefault(code, {})
         now = time.time()
-        opp_seen = pres.get(other)
-        opp_left = pres.get("leftB" if other == "black" else "leftW")
+        opp_tok = room.get(other)
+        opp_seen = (pres.get("tk") or {}).get(opp_tok)
+        opp_left = (pres.get("leftT") or {}).get(opp_tok)
         if opp_left or opp_seen is None or now - opp_seen >= TAKEOVER_STALE:
             h._json({"error": "对面已经不在了，不用投降——退出房间就行"}, 400)
             return
@@ -622,10 +640,12 @@ def gomoku_leave(h, payload):
                 color = "white"
             else:
                 color = None
+            # 离场旗标/被动心跳都记在 token 上；颜色槽由 room_view 派生，
+            # 换边后不会把 A 的离场状态错算到 B 头上
             if color and mode == "active":
-                pres["leftB" if color == "black" else "leftW"] = now
+                pres.setdefault("leftT", {})[token] = now
             elif color:
-                pres[color] = now
+                pres.setdefault("tk", {})[token] = now
                 room["activity"] = now
                 save_state(data)
     h._json({"ok": True})
@@ -657,10 +677,10 @@ def gomoku_chat(h, payload):
         now = time.time()
         pid = None
         if token == room["black"]:
-            name, seat_key, spec_tok = room["blackName"], "chatB", None
+            name, seat_key, spec_tok = room["blackName"], token, None
             pid = (room.get("seatPass") or {}).get("black")
         elif token == room["white"]:
-            name, seat_key, spec_tok = room["whiteName"], "chatW", None
+            name, seat_key, spec_tok = room["whiteName"], token, None
             pid = (room.get("seatPass") or {}).get("white")
         elif token in specs:
             name, seat_key, spec_tok = specs[token]["name"], None, token
@@ -674,10 +694,12 @@ def gomoku_chat(h, payload):
                 h._json({"error": "这张图不在你的图鉴里，先去抽一张"}, 403)
                 return
         if seat_key:
-            if now - pres.get(seat_key, 0) < CHAT_COOLDOWN:
+            # 冷却也按 token 记：换边后颜色槽会改名，按 chatB/chatW 存会串人
+            chatT = pres.setdefault("chatT", {})
+            if now - chatT.get(seat_key, 0) < CHAT_COOLDOWN:
                 h._json({"error": "弹幕发太快了，缓缓"}, 429)
                 return
-            pres[seat_key] = now
+            chatT[seat_key] = now
         else:
             if now - specs[spec_tok].get("chatAt", 0) < CHAT_COOLDOWN:
                 h._json({"error": "弹幕发太快了，缓缓"}, 429)
@@ -740,8 +762,8 @@ def gomoku_takeover(h, payload):
         else:
             room["white"], room["whiteName"] = token, spec["name"]
         room.setdefault("seatPass", {})[seat] = spec.get("pass")
-        pres[seat] = now
-        pres["leftB" if seat == "black" else "leftW"] = 0
+        pres.setdefault("tk", {})[token] = now
+        pres.setdefault("leftT", {})[token] = 0
         if room["status"] != "over":
             room["status"] = "playing" if (room["black"] and room["white"]) else "waiting"
         room["activity"] = time.time()
