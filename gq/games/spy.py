@@ -10,7 +10,7 @@ from gq.auth import pass_id
 from gq.playlog import log_play
 from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.registry import register
-from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, find_player, game_rooms, heartbeat_stale, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
+from gq.rooms import MAX_NAME, PRESENCE, _clean_nick, alloc_code, beat, clean_game_rooms, find_player, game_rooms, heartbeat_stale, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, load_words, save_state
 from urllib.parse import parse_qs, urlparse
 
@@ -263,11 +263,33 @@ def spy_join(h, payload):
                 h._json({"room": code, "token": tok, "state": spy_view(room, code, tok, data=data)})
                 return
             if room["status"] == "lobby":
-                room["players"] = [p for p in room["players"] if p is not me]
+                # S-01 同写法：宽限已过、带旧 token 重进时不能再「删行后走新座」——
+                # room["host"] 还指着被删掉的旧 token，房间会永久「等房主发牌」。
+                # 原位续座换新 token，房主身份一并交还（旧 token 就是凭证）。
+                was_host = room.get("host") == tok
+                token = uuid.uuid4().hex
+                pid0 = pass_id(payload)
+                if pid0:
+                    pass_record(data, pid0)["name"] = _clean_nick(name)
+                names = [p["name"] for p in room["players"] if p is not me]
+                if name in names:
+                    cand = "%s·%s" % (name, (pid0 or uuid.uuid4().hex)[-4:])
+                    while cand in names:
+                        cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
+                    name = cand
+                old_pass = me.get("pass")
+                me["token"] = token
+                me["name"] = name
+                me["pass"] = pid0 or old_pass
+                resume_player(me, room, now, force=True)
+                if was_host:
+                    room["host"] = token
+                room["activity"] = now
                 save_state(data)
-            else:
-                h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
+                h._json({"room": code, "token": token, "state": spy_view(room, code, token, data=data)})
                 return
+            h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
+            return
         # 终局（status=over）也发座：不然「来晚了挂成观战」的人永远出不来——
         # again 从不回 lobby，发词直接 playing
         # I-37（2026-11-07 用户报障）：同一通行证在一间房只占一个位——
@@ -279,13 +301,34 @@ def spy_join(h, payload):
             # 已知坑：宽限过期后（is_gone 为真、房间又不在 lobby）这里仍会把旧 token 发回去，
             # 那个 token 的 left 没人清，之后 describe/vote 全被 403「你已经离开这局了」。
             # 与 gq/rooms.py 的壳不一致（那个壳会转观战），改的时候两边一起改。
-            if is_gone(_same, time.time()) and room["status"] == "lobby":
-                room["players"] = [p for p in room["players"] if p is not _same]
+            now = time.time()
+            if is_gone(_same, now) and room["status"] == "lobby":
+                # S-01 同写法：原位续座换新 token，房主身份一并交还（旧 token 就是凭证）。
+                was_host = room.get("host") == _same["token"]
+                token = uuid.uuid4().hex
+                pid0 = pass_id(payload)
+                if pid0:
+                    pass_record(data, pid0)["name"] = _clean_nick(name)
+                names = [p["name"] for p in room["players"] if p is not _same]
+                if name in names:
+                    cand = "%s·%s" % (name, (pid0 or uuid.uuid4().hex)[-4:])
+                    while cand in names:
+                        cand = "%s·%s" % (name, uuid.uuid4().hex[-4:])
+                    name = cand
+                old_pass = _same.get("pass")
+                _same["token"] = token
+                _same["name"] = name
+                _same["pass"] = pid0 or old_pass
+                resume_player(_same, room, now, force=True)
+                if was_host:
+                    room["host"] = token
+                room["activity"] = now
                 save_state(data)
-            else:
-                h._json({"room": code, "token": _same["token"],
-                            "state": spy_view(room, code, _same["token"], data=data)})
+                h._json({"room": code, "token": token, "state": spy_view(room, code, token, data=data)})
                 return
+            h._json({"room": code, "token": _same["token"],
+                        "state": spy_view(room, code, _same["token"], data=data)})
+            return
         if room["status"] not in ("lobby", "over") or len(room["players"]) >= 8:
             h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
             return
@@ -302,6 +345,10 @@ def spy_join(h, payload):
             name = cand
         room["players"].append({"token": token, "name": name, "pass": pid0,
                                 "alive": True, "role": None, "word": None})
+        # 同类第三处（宽限清理把座位删空 / host 悬空）：新进来的人得能接管房主，
+        # 否则房间一直「等房主发牌」——与 G-03 同款补偿。
+        if room.get("host") not in [p["token"] for p in room["players"]]:
+            room["host"] = token
         room["activity"] = time.time()
         save_state(data)
         h._json({"room": code, "token": token, "state": spy_view(room, code, token, data=data)})
