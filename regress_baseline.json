@@ -271,7 +271,15 @@
       "list": null,
       "len": 0
      },
+     "nps": {
+      "list": null,
+      "len": 0
+     },
      "phase": "null",
+     "pids": {
+      "list": null,
+      "len": 0
+     },
      "status": "official",
      "wait": "num"
     },
@@ -432,7 +440,10 @@
       "SR": "num",
       "SSR": "num"
      },
-     "ssr": "null"
+     "ssr": {
+      "list": "01",
+      "len": 4
+     }
     },
     "len": 2
    }
@@ -465,6 +476,22 @@
  {
   "m": "GET",
   "p": "/api/gomoku/rematch",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/swap",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/resign",
   "status": 404,
   "body": {
    "error": "not found"
@@ -950,6 +977,8 @@
     "blackAv": "",
     "blackLeft": "num",
     "blackName": "回归房",
+    "blackNp": "null",
+    "blackPid": "ID",
     "blackSeen": "num",
     "board": {
      "list": {
@@ -970,6 +999,8 @@
      "len": 0
     },
     "status": "waiting",
+    "swapOffer": "bool",
+    "swapped": "bool",
     "takeable": {
      "black": "bool",
      "white": "bool"
@@ -979,6 +1010,8 @@
     "whiteIn": "bool",
     "whiteLeft": "num",
     "whiteName": "",
+    "whiteNp": "null",
+    "whitePid": "null",
     "whiteSeen": "null",
     "winline": "null",
     "winner": "null",
@@ -1001,7 +1034,9 @@
       "av": "",
       "here": "bool",
       "left": "bool",
-      "name": "回归房"
+      "name": "回归房",
+      "np": "null",
+      "pid": "ID"
      },
      "len": 1
     },
@@ -1045,7 +1080,9 @@
       "mine": "bool",
       "missed": "null",
       "name": "回归房",
+      "np": "null",
       "num": "num",
+      "pid": "ID",
       "role": "null",
       "submitted": "null",
       "voted": "null",
@@ -1076,6 +1113,7 @@
   "body": {
    "room": "ID",
    "state": {
+    "art": "null",
     "clearSeq": "num",
     "code": "ID",
     "correctName": "null",
@@ -1098,6 +1136,8 @@
       "here": "bool",
       "left": "bool",
       "name": "回归房",
+      "np": "null",
+      "pid": "ID",
       "score": "num"
      },
      "len": 1
@@ -1151,6 +1191,8 @@
       "left": "bool",
       "name": "回归房",
       "ncards": "num",
+      "np": "null",
+      "pid": "ID",
       "score": "num"
      },
      "len": 1
@@ -1205,6 +1247,8 @@
       },
       "nHand": "num",
       "name": "回归房",
+      "np": "null",
+      "pid": "ID",
       "pts": "num",
       "riichi": "bool",
       "river": {
