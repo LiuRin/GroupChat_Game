@@ -198,6 +198,7 @@ function mjRender(){
         +'<label class="hint" style="display:inline">底注</label>'
         +'<input id="mjBet" class="g-code-in" type="number" min="0" step="250" style="width:110px" value="'+(st.bet||0)+'">'
         +'<span class="hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</span>'
+        +'<label class="hint" style="display:inline;white-space:nowrap"><input type="checkbox" id="mjEast"> 东风战（只打 4 局）</label>'
         +'<button class="btn primary" data-mjact="start">开局 →</button></div>';
       if(st.seats.length<4) html+='<div class="hint" style="margin-bottom:14px">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友。</div>';
     } else {
@@ -289,6 +290,11 @@ function mjRender(){
       bar+='<span class="hint">'+esc(st.claimFrom||'')+' 打出 '+mjTileName(st.claimTile)+' · '+(csecs!=null?csecs+'s':'')+' 内决定</span>';
     } else if(you.isTurn){
       var selName=MJ.sel!=null?mjTileName(MJ.sel):null;
+      if(you.tenpai){
+        bar+='<div class="hint" style="display:block;margin:6px 0">'+(you.waits&&you.waits.length?('已听牌 · 待: <b>'+esc(you.waits.join(' '))+'</b>'):'已听牌（待的牌无役或已断张）')+'</div>';
+      } else if(you.isTurn){
+        bar+='<div class="hint" style="display:block;margin:6px 0">尚未听牌</div>';
+      }
       bar+='<button class="btn primary" data-mjact="discard"'+(MJ.sel==null?' disabled':'')+'>打 '+(selName||'…')+'</button>';
       if(o.riichi) bar+='<button class="btn" data-mjact="riichi"'+(MJ.sel==null?' disabled':'')+'>立直</button>';
       if(o.tsumo) bar+='<button class="btn primary" data-mjact="tsumo">自摸！</button>';
@@ -327,7 +333,9 @@ function mjBind(){
     var act=b.getAttribute('data-mjact');
     b.onclick=function(){
       if(act==='start'){ var bEl=document.getElementById('mjBet');
-        roomPost('/api/mj/start',{room:MJ.room,token:MJ.token,bet:bEl?Math.max(0,parseInt(bEl.value,10)||0):undefined},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
+        var eastEl=document.getElementById('mjEast');
+        roomPost('/api/mj/start',{room:MJ.room,token:MJ.token,bet:bEl?Math.max(0,parseInt(bEl.value,10)||0):undefined,
+          eastOnly:!!(eastEl&&eastEl.checked)},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
       else if(act==='discard'){ if(MJ.sel!=null) mjAct({kind:'discard',tile:MJ.sel}); }
       else if(act==='riichi'){ if(MJ.sel!=null) mjAct({kind:'riichi',tile:MJ.sel}); }
       else if(act==='tsumo'){ mjAct({kind:'tsumo'}); }
@@ -431,6 +439,8 @@ function renderMj(){
       urlCode:q, backHtml:awayBanner('mj'),
       lb:{rows:'mjRows',title:'璃魂头名榜',sub:'生涯半庄头名'}});
     $('mjCreate').onclick=mjCreate; $('mjJoin').onclick=mjJoin;
+    p.innerHTML+='<div class="panel" style="margin-top:16px"><details><summary class="section-title" style="cursor:pointer">役种速查（新手先看这个）</summary>'
+      +'<div class="d-list">'+MJ_YAKU_HELP+'</div></details></div>';
     if($('mjBack')) $('mjBack').onclick=function(){
       awayBack('mj','mjStatus',function(r,t){ MJ.room=r;MJ.token=t;mjSave(); },renderMj);
     };
@@ -451,4 +461,11 @@ function renderMj(){
   mjStartTick();
 }
 
-export { MJ, mjStopPoll, mjFetch, renderMj, mjSave };  // mjSave 同 ddzSave：roomAutoJoin 要用（I-32）
+var MJ_YAKU_HELP =
+  '<div class="d-item"><b>1 番</b>立直 · 门前自摸 · 平和 · 断幺九 · 役牌（三元牌/自风/场风）· 一发 · 里宝计番</div>'
+  +'<div class="d-item"><b>2 番</b>三色同顺 · 一气通贯 · 混全带幺九 · 七对子 · 对对和 · 三杠子 · 双立直 · 三色同刻</div>'
+  +'<div class="d-item"><b>3-6 番</b>混一色 · 纯全带幺九 · 二杯口 · 小三元</div>'
+  +'<div class="d-item"><b>役满</b>国士无双 · 大三元 · 四暗刻 · 清一色九莲宝灯（鸣牌后就别想了——门前限定的一律作废）</div>'
+  +'<div class="d-item"><b>新手三句话</b>① 别拆对子，先凑顺子 ② 字牌单张早点打 ③ 看见「听牌 · 待」就等着荣和或自摸，别乱鸣牌破听</div>';
+
+export { MJ, mjStopPoll, mjFetch, renderMj, mjSave };  // mjSave 同 ddzSave：roomAutoJoin 要用（I-32）  // mjSave 同 ddzSave：roomAutoJoin 要用（I-32）
