@@ -30,6 +30,7 @@ def hit_score(n):
 def draw_setup_game(room):
     """开局定总轮数 = 开局时在场人数（每人画一轮）。中途进来的人只能猜。"""
     room["totalRounds"] = max(1, len([p for p in room["players"] if not p.get("left")]))
+    room["reactions"] = {}   # 作品反应按轮次存（拍板口：跟作品存档同生命周期），开局清空
 
 
 def draw_players(room):
@@ -221,7 +222,62 @@ def draw_tick(room, data, now):
     if room["phase"] == "reveal":
         if now > room.get("revealEndsAt", 0):
             return draw_advance(room, data)
+        # 兜底二：点齐后有人离场使 need 降到已满足——轮询惰性补推进
+        if _react_quorum(room, (room.get("reactions") or {}).get(str(room.get("round"))) or {}):
+            return draw_advance(room, data)
+        return False
     return False
+
+
+def _react_quorum(room, cur):
+    """反应点齐判定：所有未离开玩家（含画师）都表过态——与「全员猜对提前收轮」同口径。"""
+    alive = [p for p in room["players"] if not p.get("left")]
+    return bool(alive) and all(p["token"] in cur for p in alive)
+
+
+def draw_react(h, payload):
+    """作品反应（2026-11-07 拍板，I-25b 的落地方案）：reveal 窗口内对画师作品点赞/点踩。
+    四口拍定：聚合计数（不公开谁点了什么，敢踩不伤人）/ 不折算积分（纯表达，不新开铸分口）/
+    点齐口径 = 所有未离开玩家 / 反应跟作品存档同生命周期（按轮次存、随房间态落盘，
+    以后作品墙/纪念册可显示「N 赞 N 踩」）。点齐 → 立即 draw_advance；
+    8 秒自动轮转保留为兜底（挂机的人卡不住场）。再点同票 = 取消，点另一票 = 改票。"""
+    code, token = str(payload.get("room", "")), str(payload.get("token", ""))
+    vote = payload.get("vote")
+    if vote not in (1, -1):
+        h._json({"error": "反应只有赞（1）和踩（-1）"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        room = live_shared_room(data, "draw", code)
+        me = find_player(room, token) if room else None
+        if room is None or me is None:
+            h._json({"error": "房间不存在，或你不在座位上"}, 404)
+            return
+        if room["phase"] != "reveal":
+            h._json({"error": "反应只在揭晓那几秒有"}, 400)
+            return
+        cur = room.setdefault("reactions", {}).setdefault(str(room["round"]), {})
+        if cur.get(token) == vote:
+            del cur[token]          # 再点同票 = 取消
+        else:
+            cur[token] = vote       # 首点 / 换票
+        advanced = _react_quorum(room, cur) and draw_advance(room, data)
+        if advanced:
+            room["activity"] = time.time()
+        save_state(data)
+        h._json({"state": draw_view(room, code, token, 0, data=data), "advanced": advanced})
+    return
+
+
+def _react_view(r, token):
+    """reveal 窗口的反应聚合计数（拍板：不公开谁点了什么，只给总数 + 自己的票）。"""
+    if r["phase"] != "reveal":
+        return None
+    cur = (r.get("reactions") or {}).get(str(r.get("round"))) or {}
+    up = sum(1 for v in cur.values() if v == 1)
+    alive = [p for p in r["players"] if not p.get("left")]
+    return {"up": up, "down": len(cur) - up, "mine": cur.get(token, 0),
+            "have": len(cur), "need": len(alive)}
 
 
 def draw_view(r, code, token, since, data=None):
@@ -255,6 +311,7 @@ def draw_view(r, code, token, since, data=None):
           "correctName": r.get("correctName"),
           "hitCount": len(hits),
           "wordLen": (len(r.get("word") or "") if r["phase"] == "draw" else None),
+          "react": _react_view(r, token),
           "art": (r.get("art") or {}).get(str(r["round"])) if (r["phase"] == "reveal" or r["status"] != "playing") else None,
           "strokes": strokes[since:] if since <= len(strokes) else [],
           "strokesLen": len(strokes),
@@ -600,7 +657,7 @@ def draw_art(h, payload):
     return
 
 
-_routes = {"create": draw_create, "join": draw_join, "word": draw_word, "stroke": draw_stroke, "guess": draw_guess, "start": draw_start_next, "next": draw_start_next, "art": draw_art}
+_routes = {"create": draw_create, "join": draw_join, "word": draw_word, "stroke": draw_stroke, "guess": draw_guess, "start": draw_start_next, "next": draw_start_next, "art": draw_art, "react": draw_react}
 
 
 # ---------- 段位（I-04 批次 C 自 gq/points.py 随游戏迁入） ----------
