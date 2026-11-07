@@ -363,11 +363,19 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
             return "点数不足 1000，立不了直"
         if not mj_is_tenpai(room, me["token"]):
             return "没听牌不能立直"
+        # R-1：打出变换——摸牌折回手牌再移除
+        hand_snapshot = hand[:]
+        drawn_snapshot = room["drawn"]
         if not is_drawn:
-            # R-1：同打手牌一致，摸牌折回手牌再移除
             hand.append(room["drawn"])
             hand.remove(tile)
             room["drawn"] = None
+        # R-8：打出后校验仍听牌——原代码只查打牌前的 13 张就放行，玩家可打出
+        # 破坏听型的张后自毁。is_drawn 时手牌不变，天然校验通过
+        if not mj_is_tenpai(room, me["token"]):
+            room["hands"][me["token"]] = hand_snapshot
+            room["drawn"] = drawn_snapshot
+            return "打出这张就不是听牌了，换一张立"
         room["riichi"][me["token"]] = True
         room["ippatsu"][me["token"]] = True
         room["daburu"][me["token"]] = room["firstAround"] < 4 and not any(
@@ -582,6 +590,9 @@ def _finish_kakan(room, data, me, token, tile, now):
     if tile in hand:
         hand.remove(tile)      # tile 也可能就是刚摸的那张（已不在手牌数组）
     room["drawn"] = None
+    # R-5：加杠也是杠——kans/doraCount 要 +1，四杠散了计数不能漏
+    room["kans"] += 1
+    room["doraCount"] += 1
     if room["kans"] >= 4:
         return mj_abortive(room, data, "四杠散了", now)
     room["drawn"] = room["deadwall"].pop()
@@ -727,11 +738,12 @@ def mj_ryuukyoku(room, data, now):
             "、".join(room["players"][i]["name"] for i in tenpai), 3000 // (4 - len(tenpai))))
     renchan = room["dealer"] in tenpai
     room["honba"] += 1
-    room["hand"] += 1
+    # R-7：荒牌流局亲听连庄——局数不进（标准规则），否则东风战下流局提前耗完 4 局
+    if not renchan:
+        room["hand"] += 1
+        room["dealer"] = (room["dealer"] + 1) % 4
     if room["hand"] >= room.get("totalHands", 8):
         return mj_settle_game(room, data, now)
-    if not renchan:
-        room["dealer"] = (room["dealer"] + 1) % 4
     mj_deal_hand(room, now, random.Random())
     return None
 
