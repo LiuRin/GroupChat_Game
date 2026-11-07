@@ -1458,6 +1458,26 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   .mj-setup__actions .btn.primary{width:100%;min-width:0}
 }
 /* ===== /mj 大厅设置卡 v2 ===== */
+
+/* ===== 手机横屏矮视口：压缩 header，把竖向空间还给牌桌/棋盘 ===== */
+.hdr-fold,.hdr-unfold{display:none;align-items:center;justify-content:center;gap:0;
+  width:44px;height:44px;padding:0;background:none;border:1px solid var(--line);border-radius:6px;
+  color:var(--hint);font-size:14px;line-height:1;cursor:pointer;flex:none}
+.hdr-fold:hover,.hdr-unfold:hover{color:var(--amber);border-color:var(--amber)}
+/* 折叠态在竖屏/桌面也要留一个展开入口，避免横屏折起后转屏被卡住 */
+body.hdr-folded header{display:none}
+body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-index:40;
+  background:rgba(11,15,23,.72);border-color:rgba(242,181,68,.4)}
+@media (orientation:landscape) and (max-height:500px){
+  header{height:44px;min-height:44px;padding-bottom:0}
+  .brand{min-height:44px;gap:8px}
+  .brand-name{display:none}
+  .live{display:none}
+  .days-strip{display:none}
+  .hdr-right{gap:6px;flex-wrap:nowrap}
+  .days{padding:2px 8px;font-size:10px;line-height:1.3}
+  .hdr-fold{display:flex}
+}
 </style>
 </head>
 <body>
@@ -1475,7 +1495,9 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
     <span class="days" id="daysPill">服务器生命剩余 <b id="daysLeft" class="mono">30</b> 天</span>
   </div>
   <span class="days-strip" id="daysStrip" aria-hidden="true"><span id="daysStripFill"></span></span>
+  <button class="hdr-fold" id="hdrFold" type="button" aria-label="收起顶栏" title="收起顶栏">▴</button>
 </header>
+<button class="hdr-unfold" id="hdrUnfold" type="button" aria-label="展开顶栏" title="展开顶栏">▾</button>
 
 <main>
   <!-- HOME -->
@@ -1770,5 +1792,15 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 <script type="module" src="vendor/dawn-bg.js"></script>
 <script type="module" src="/js/boot.js"></script>
 <script type="module" src="/js/cover.js"></script>
+<script>
+/* 横屏折叠顶栏：只记本机偏好（不强求跨设备同步） */
+(function(){
+  var KEY='gq-hdr-folded', fold=document.getElementById('hdrFold'), unfold=document.getElementById('hdrUnfold');
+  function apply(v){ document.body.classList.toggle('hdr-folded', !!v); }
+  try{ apply(localStorage.getItem(KEY)==='1'); }catch(e){}
+  if(fold) fold.addEventListener('click',function(){ try{localStorage.setItem(KEY,'1');}catch(e){} apply(true); });
+  if(unfold) unfold.addEventListener('click',function(){ try{localStorage.setItem(KEY,'0');}catch(e){} apply(false); });
+})();
+</script>
 </body>
 </html>
