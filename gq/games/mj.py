@@ -110,7 +110,7 @@ def mj_room(code, token, name, pid):
             "turnDeadline": None, "doraCount": 1, "firstAround": 0, "kans": 0,
             "wall": [], "deadwall": [], "dora": [],
             "hands": {}, "melds": {}, "rivers": {}, "riichi": {}, "ippatsu": {},
-            "points": [START_PTS] * 4, "log": [], "standings": [], "_gains": {}}
+            "furiten": {}, "points": [START_PTS] * 4, "log": [], "standings": [], "_gains": {}}
 
 
 def mj_deal_hand(room, now, rng):
@@ -128,6 +128,7 @@ def mj_deal_hand(room, now, rng):
     room["rivers"] = {p["token"]: [] for p in room["players"]}
     room["riichi"] = {p["token"]: False for p in room["players"]}
     room["ippatsu"] = {p["token"]: False for p in room["players"]}
+    room["furiten"] = {p["token"]: False for p in room["players"]}
     room["daburu"] = {p["token"]: False for p in room["players"]}
     room["doraCount"] = 1
     room["kans"] = 0
@@ -190,6 +191,15 @@ def mj_dora_indicators(room):
     return room["deadwall"][:room["doraCount"]]
 
 
+def mj_ura_indicators(room):
+    """里宝指示牌：紧接表宝指示牌之后的同一批张（杠几次就多亮几张）。
+
+    M-08：原来里宝直接复用表宝指示牌，立直和牌宝牌翻倍算。deadwall 共 14 张，
+    表宝从头部取、里宝紧随其后，岭上补牌从尾部 pop，三批互不重叠。"""
+    n = room["doraCount"]
+    return room["deadwall"][n:2 * n]
+
+
 def mj_is_menzen(room, token):
     # R-2（P1 修复）：门清 = 没有明牌副露（暗杠 opened=False 不破坏门清）。
     # 原写法 all(m["opened"]) 方向写反——碰吃后恒判门清、暗杠后反而判非门清
@@ -227,7 +237,7 @@ def mj_eval(room, seat, win_tile, is_tsumo, is_rinshan=False, is_chankan=False,
         kyoutaku_number=room["kyoutaku"], tsumi_number=room["honba"],
         options=MJ_OPTIONS)
     # 里宝指示牌只对立的直生效（库内部也只在 riichi / 双立直时才数里宝）。
-    ura = mj_dora_indicators(room) if riichi else None
+    ura = mj_ura_indicators(room) if riichi else None
     res = HandCalculator.estimate_hand_value(
         tiles, win_tile, melds=mj_meld_objs(room, token),
         dora_indicators=mj_dora_indicators(room), ura_dora_indicators=ura,
@@ -320,7 +330,30 @@ def mj_is_tenpai(room, token):
         return False
     sh = Shanten().calculate_shanten(closed,
                                      use_chiitoitsu=not melds, use_kokushi=not melds)
-    return sh - 2 * len(melds) <= 0
+    # M-06：库按闭手张数自己推出已有几组副露（init_mentsu=(14-张数)//3），
+    # 再减 2×组数是重复扣减——副露玩家 1 向听会被当听牌。按库返回值直接判。
+    return sh <= 0
+
+
+def mj_furiten_block(room, token, seat):
+    """振听（M-09，只影响荣和，自摸不受限）：
+    - 临时振听：本局上一次听牌过的荣和机会点了「过」（furiten[token]=True，打牌时清）；
+    - 永久振听：自家牌河里已有任意一张当前听得起的牌（每局重新计算）。
+    手里不是 13 张（含副露折算）的过渡态一律不判，避免喂库崩溃。"""
+    if (room.get("furiten") or {}).get(token):
+        return True
+    river = {t34(x["t"]) for x in (room["rivers"].get(token) or [])}
+    if not river:
+        return False
+    closed = mj_closed_34(room, token)
+    if sum(closed) != 13 - 3 * len(room["melds"].get(token) or []):
+        return False
+    for ty in river:
+        if closed[ty] >= 4:
+            continue
+        if mj_eval(room, seat, ty * 4, False) is not None:
+            return True
+    return False
 
 
 # ---------- 鸣牌候选（服务端权威，只发"合法的"） ----------
@@ -337,7 +370,9 @@ def mj_claims_for(room, tile, from_seat, now=None):
         cnt = sum(1 for t in hand if t34(t) == d34)
         kinds = []
         # 这里只为「给不给荣和按钮」预演一次；真结算在 mj_resolve_rons 里重算。
-        if mj_eval(room, i, tile, False, is_houtei=not room["wall"]):
+        # M-09：振听者不给荣和按钮（临时过牌 + 自家河里有听牌张都算）。
+        if (mj_eval(room, i, tile, False, is_houtei=not room["wall"])
+                and not mj_furiten_block(room, p["token"], i)):
             kinds.append("ron")
         if cnt >= 3 and not room["riichi"].get(p["token"]):
             kinds.append("kan")   # 立直后暗杠以外的杠全禁：明杠破门清 → OPEN_HAND_RIICHI 永远和不了
@@ -364,6 +399,8 @@ def _open_call_window(room, data, me, tile, now):
     """牌已进河。四风连打检查 -> 建鸣牌窗口 -> 或进 wait 等 tick 推进。"""
     seat = room["players"].index(me)
     room["drawn"] = None
+    # M-09：自己打牌即解除临时振听（永久振听另按牌河实时判）。
+    room.setdefault("furiten", {})[me["token"]] = False
     room["firstDiscards"].append(t34(tile))
     # 四风连打：第一巡四家首打同一种风牌 -> 途中流局（鸣牌后 firstAround 置 99，不再命中）。
     if (room["firstAround"] < 4 and len(room["firstDiscards"]) == 4
@@ -503,10 +540,13 @@ def mj_resolve_rons(room, data, now, is_chankan=False):
     for idx, (seat, res) in enumerate(winners):
         cost = res.cost
         # 立直棒只归「这批赢家里的第一个」：双响时不能把同一批供托领两遍。
-        gain = cost["main"] + cost["main_bonus"] + (cost["kyoutaku_bonus"] if idx == 0 else 0)
+        # M-02：供托是立直时已扣进池子的钱，只补给和牌者；放铳者只付
+        # 「手牌点数 + 本场」，不再额外替池子付一遍（否则每根立直棒净蒸发 1000）。
+        base = cost["main"] + cost["main_bonus"]
+        gain = base + (cost["kyoutaku_bonus"] if idx == 0 else 0)
         deltas[seat] += gain
         # 双响时同一个放铳者要付两份，点数可为负（v1 不处理负分/破产）。
-        deltas[from_seat] -= gain
+        deltas[from_seat] -= base
         parts.append("{} {}番{}符 {}点".format(
             room["players"][seat]["name"], res.han, res.fu, gain))
         mj_log_hand(room, "ron", seat, res=res, tile=tile, from_seat=from_seat, gain=gain)
@@ -519,7 +559,10 @@ def mj_resolve_rons(room, data, now, is_chankan=False):
     room["log"].append("{} 荣和 {} 的 {}（{}）".format(
         "、".join(room["players"][s]["name"] for s, _ in winners),
         room["players"][from_seat]["name"], tile_zh(tile), "；".join(parts)))
-    mj_end_hand(room, data, renchan=from_seat == room["dealer"], now=now)
+    # M-03：连庄看「和牌者是不是亲家」，不是放铳者——原写法亲家放铳会无限连庄、
+    # 亲家荣和反而换庄。双响时任一和牌者是亲家即连庄。
+    renchan = any(seat == room["dealer"] for seat, _ in winners)
+    mj_end_hand(room, data, renchan=renchan, now=now)
     return True
 
 
@@ -537,6 +580,12 @@ def mj_do_call(room, data, me, kind, tiles, now):
         return "你不能这样鸣"
     if any("ron" in (o or []) for i, o in pending["offers"].items() if i != seat):
         return "这张牌有人荣和，鸣不了"   # 荣和 > 杠碰吃（模块头注释承诺的优先级）
+    # M-10：碰/杠优先于吃——下家不能抢在别人碰/杠之前把同一张吃走。
+    others = [o or [] for i, o in pending["offers"].items() if i != seat]
+    if kind == "chi" and any("pon" in o or "kan" in o for o in others):
+        return "这张牌有人要碰/杠，吃不了"
+    if kind == "pon" and any("kan" in o for o in others):
+        return "这张牌有人要杠，碰不了"
     if kind in ("chi", "pon", "kan") and room["riichi"].get(me["token"]):
         return "立直后不能再吃碰杠"
     tile = pending["tile"]
@@ -906,6 +955,9 @@ def mj_act(room, data, me, payload, now):
         if seat not in pending["offers"] and kind != "pass":
             return "轮不到你鸣"
         if kind == "pass":
+            if "ron" in (pending["offers"].get(seat) or []):
+                # M-09：能荣却点了过 -> 临时振听，直到自己下一次打牌（自摸不受限）。
+                room.setdefault("furiten", {})[me["token"]] = True
             pending["offers"].pop(seat, None)
             if not pending["offers"]:
                 # 全员都点了「过」：立即推进，别死等 8 秒窗口（一局被 N×8s 拖长）
@@ -970,6 +1022,10 @@ def mj_auto(room, data, now):
             if kakan_me:
                 return _finish_kakan(room, data, kakan_me, pending["kakanToken"], pending["tile"], now) is None
             return False
+        # M-09：窗口超时/代打全过等同于「能荣却过了」-> 标临时振听。
+        for i, o in (pending.get("offers") or {}).items():
+            if "ron" in (o or []):
+                room.setdefault("furiten", {})[room["players"][i]["token"]] = True
         room["pending"] = None
         room["phase"] = "wait"
         # I-14③：全过与下家摸牌并在同一次 tick 连做，砍掉「再等一次轮询」的 ~700ms
