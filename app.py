@@ -1,0 +1,1483 @@
+import hashlib
+import hmac
+import json
+import math
+import os
+import random
+import re
+import sqlite3
+import sys
+import threading
+import time
+import uuid
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+
+from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SIG,
+                     PBKDF2_ITERS, REG_CAP, SECRET, gate_cookie_ok, gate_note_fail,
+                     gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
+from gq.games import memory as mem
+from gq.games import mines as mn
+from gq.games import hongbao as hb
+from gq import gacha
+from gq.registry import GAMES, ROOM_GAMES
+
+
+def _maint_check(game):
+    """Maintenance gate: returns 503 body dict or None. Toggle via ops.py maint."""
+    if game not in ROOM_GAMES:
+        return None
+    data = load_state()
+    mt = data.get("maintenance", {}).get(game)
+    if mt and mt.get("on"):
+        return {"error": mt.get("reason") or "维护中，稍后再来", "maintenance": True}
+    return None
+from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
+                      PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, find_player, game_rooms, is_gone, last_active_token, live_shared_room, resume_player, room_last_seen, settle_shared_room)
+from gq.playlog import log_play
+from gq.points import (
+                     ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, curve_award,
+                       curve_state, grant_daily,
+                       grant_solo, pass_display, pass_record, nameplate_of, report_fix_names,
+                       rx_tier, set_appearance, st_inc, st_max, st_min)
+from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
+                      STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
+                      TYPES_DATA, VALID_CARDS, load_state, load_words, next_id,
+                      normalize, save_state, today)
+
+# 注册表装配（I-04 批次 A）：扫一遍 gq.games 包，游戏模块 import 即自注册。
+# 新游戏 = 在 gq/games/ 落一个 py 文件（模块底部 register()），app.py 零编辑。
+import pkgutil as _pkgutil
+from gq.games import __path__ as _games_path
+for _mod in _pkgutil.iter_modules(_games_path):
+    if not _mod.name.startswith("_"):
+        __import__("gq.games." + _mod.name)
+
+HOST = os.environ.get("HOST", "127.0.0.1")
+PORT = int(os.environ.get("PORT", "8787"))
+MAX_MESSAGE = 1000
+MAX_COMMENT = 140
+MAX_BOARD = 200
+MAX_SCORES = 300
+
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+}
+
+# static serving is a whitelist: state.json / app.py / validate.py / the word
+# banks must never be downloadable, so anything not listed here is a plain 404
+STATIC_EXACT = {"index.html"}
+STATIC_DIRS = {"vendor", "stickers", "js"}
+STATIC_DATA = {"questions.json", "personalities.json", "trivia.json"}
+
+
+def static_allowed(rel):
+    parts = rel.replace("\\", "/").split("/")
+    if ".." in parts:
+        return False    # vendor/../state.json 这类三层穿越，路径检查拦不住
+    if len(parts) == 1 and parts[0] in STATIC_EXACT:
+        return True
+    if len(parts) == 2 and parts[1] and parts[0] in STATIC_DIRS:
+        return True
+    if len(parts) == 3 and parts[0] == "vendor" and parts[1] and parts[2]:
+        return True     # vendor/mahjong/1m.svg：牌面这类静态资源包（仍禁 ..）
+    if len(parts) == 2 and parts[0] == "data" and parts[1] in STATIC_DATA:
+        return True
+    return False
+
+
+TOKENS = {}
+LAST_SUBMIT = [0.0]
+LAST_TEXT = [""]
+
+
+RX_DAILY = 30   # 曲线批：次数墙 ×3（限流交给递减曲线，别让墙先把「上限晚点来」挡死）
+RX_TIERS = ((250, 10), (400, 7), (10 ** 9, 4))
+QUIZ_AWARD = 10
+VISIT_AWARD = 5
+GACHA_SSR_CEILING = 200   # 拍板口 13（2026-11-07 拍板）：距上次 SSR 攒满 200 抽必出，
+                          # 计数在 st.gacha_pity，跨池共享；调这里 = 改保底强度
+
+# anything unauthenticated gets this, byte-identical on every path: a generic
+# nginx-style 401 with zero fingerprint of what is behind the door.
+DENIED_HTML = (
+    "<html>\r\n"
+    "<head><title>401 Authorization Required</title></head>\r\n"
+    "<body>\r\n"
+    "<center><h1>401 Authorization Required</h1></center>\r\n"
+    "<hr><center>nginx</center>\r\n"
+    "</body>\r\n"
+    "</html>\r\n"
+)
+
+# ---------- scanner log ----------
+# unauthenticated hits (401 / correct ?k= / throttled) go to access.log as JSONL,
+# one line each: bots and port scanners show up with ip / ua / what they probed.
+# authenticated requests are only counted in memory -- browsers poll the state
+# api every second, per-request lines would drown the interesting stuff.
+# rotates to access.log.1 at SCAN_LOG_MAX; never enters git (*.log ignored).
+SCAN_LOG = os.path.join(ROOT, "access.log")
+SCAN_LOG_OLD = os.path.join(ROOT, "access.log.1")
+SCAN_LOG_MAX = 5 * 1024 * 1024
+_scan_lock = threading.Lock()
+_scan_seen = {"ok": 0}  # authenticated request counter (since process start)
+
+
+def scan_note(ip, method, raw_path, status, k="", ua=""):
+    rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "ip": ip, "m": method,
+           "path": raw_path[:160], "st": status}
+    if k:
+        rec["k"] = k[:32]
+    if ua:
+        rec["ua"] = ua[:160]
+    line = json.dumps(rec, ensure_ascii=False) + "\n"
+    with _scan_lock:
+        try:
+            if os.path.exists(SCAN_LOG) and os.path.getsize(SCAN_LOG) > SCAN_LOG_MAX:
+                os.replace(SCAN_LOG, SCAN_LOG_OLD)
+        except OSError:
+            pass
+        try:
+            with open(SCAN_LOG, "a", encoding="utf-8") as f:
+                f.write(line)
+        except OSError:
+            pass  # logging must never take the site down
+
+
+def scan_count_ok():
+    with _scan_lock:
+        _scan_seen["ok"] += 1
+
+
+def week_key():
+    y, w, _ = date.today().isocalendar()
+    return "%04d-W%02d" % (y, w)
+
+
+def grade_quiz(answers):
+    # mirrors the client grading so a claimed quiz completion can be checked;
+    # lanes/types are read from the live data files (the quiz rewrite may change both)
+    score, last = {}, {}
+    for q, pick in zip(QUESTIONS_DATA, answers):
+        dims = q["options"][pick]["dims"]
+        for d in dims:
+            score[d] = score.get(d, 0) + 1
+        last[q["lane"]] = dims[0]
+    lanes = sorted(set(q["lane"] for q in QUESTIONS_DATA))
+    out = {}
+    for lane in lanes:
+        pool = [t["id"] for t in TYPES_DATA if t.get("lane") == lane]
+        if not pool:
+            continue
+        best = max(score.get(k, 0) for k in pool)
+        winners = [k for k in pool if score.get(k, 0) == best]
+        lid = last.get(lane)
+        out[lane] = lid if len(winners) > 1 and lid in winners else winners[0]
+    return out
+
+
+# ---------- 官方公告 / bug 汇报（2026-11-07 用户拍板：管理员 = 琉小凜） ----------
+def admin_pids():
+    """管理员白名单，每次请求读一次以便热生效；此文件不在 STATIC_DATA 白名单里，不会外泄。"""
+    try:
+        with open(os.path.join(ROOT, "data", "admins.json"), encoding="utf-8") as f:
+            return set(json.load(f).get("pids", []))
+    except (ValueError, OSError, AttributeError):
+        return set()
+
+
+def notice_list(data):
+    """公告 + bug 汇报：未过期置顶在前，其余按新→旧，最多 12 条。"""
+    now = time.time()
+    kinds = [m for m in data.get("messages", []) if m.get("kind") in ("notice", "bug")]
+    live = [m for m in kinds if m.get("pin_until", 0) > now]
+    rest = [m for m in kinds if not (m.get("pin_until", 0) > now)]
+    return (live[::-1] + rest[::-1])[:12]
+
+
+def plays_stats(pid):
+    """只读 plays.db：活跃天数 / 对局数 / 最爱玩法。库不在或查询失败一律给 0，不阻塞档案。"""
+    out = {"activeDays": 0, "plays": 0, "favGame": ""}
+    db = os.path.join(ROOT, "plays.db")
+    if not os.path.exists(db):
+        return out
+    try:
+        con = sqlite3.connect(db)
+        try:
+            row = con.execute(
+                "select count(distinct date(ts)), count(*) from plays where pid=?", (pid,)
+            ).fetchone()
+            out["activeDays"], out["plays"] = row[0] or 0, row[1] or 0
+            fav = con.execute(
+                "select game, count(*) c from plays where pid=? group by game order by c desc limit 1",
+                (pid,)
+            ).fetchone()
+            if fav:
+                out["favGame"] = fav[0]
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError):
+        pass
+    return out
+
+
+def social_stats(data, pid, plays):
+    """关系型统计：我发过多少留言 / 收到多少赞。只读 state，不改数据。"""
+    msg_n, like_n = 0, 0
+    for m in data.get("messages", []):
+        # 公告 / bug 汇报不是闲聊留言，别混进「我发过多少条」
+        if m.get("pid") == pid and not m.get("kind"):
+            msg_n += 1
+            like_n += len(m.get("likes", []))
+    return {"msgCount": msg_n, "likeGot": like_n,
+            "activeDays": plays["activeDays"], "plays": plays["plays"],
+            "favGame": plays["favGame"]}
+
+
+def public_feed(data):
+    # 首页闲聊只收「没认领角色、也不是公告/bug」的留言；公告走 /api/state 的 notices 单独渲染
+    return [m for m in data["messages"] if not m.get("card") and not m.get("kind")]
+
+
+def ranked(scores):
+    best = {}
+    for s in scores:
+        if not isinstance(s, dict):
+            continue
+        name = str(s.get("name", "")).strip()
+        ms = s.get("ms")
+        if not name or not isinstance(ms, (int, float)) or isinstance(ms, bool):
+            continue
+        ms = int(ms)
+        # 分组键：新条目带 k（pass id / anon:token）= 同一身份取最好成绩；
+        # 老条目没有 k，按名字回退（历史数据兼容）
+        key = s.get("k") or ("name:" + name)
+        if key not in best or ms < best[key][0]:
+            best[key] = (ms, name)
+    out = [{"name": v[1], "ms": v[0], "k": k} for k, v in best.items()]
+    out.sort(key=lambda x: x["ms"])
+    return out
+
+
+def too_soon(text):
+    now = time.time()
+    if text == LAST_TEXT[0] and now - LAST_SUBMIT[0] < 10:
+        return True
+    LAST_TEXT[0] = text
+    LAST_SUBMIT[0] = now
+    return False
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def _game_tier(g, *args):
+    # 段位声明随游戏走（I-04 批次 C）：游戏模块 register(tier_fn=...)，这里查表
+    ent = GAMES.get(g)
+    return ent["tier_fn"](*args) if ent and ent.get("tier_fn") else None
+
+
+def tiers_view(st):
+    # 档案页段位总览：旧五件 + 新四件（记忆三件按生涯最高，扫雷按已有最佳难度的那档）
+    msec, mdiff = st.get("mines_best_inter"), "inter"
+    if msec is None and st.get("mines_best_beg") is not None:
+        msec, mdiff = st["mines_best_beg"], "beg"
+    if msec is None and st.get("mines_best_exp") is not None:
+        msec, mdiff = st["mines_best_exp"], "exp"
+    return {"gomoku": _game_tier("gomoku", st.get("gk_w", 0)),
+            "duel": _game_tier("duel", st.get("duel_best")),
+            "spy": _game_tier("spy", st.get("sp_w", 0)),
+            "draw": _game_tier("draw", st.get("dw_g", 0)),
+            "rx": rx_tier(st.get("rx_best")),
+            "ddz": _game_tier("ddz", st.get("dz_w", 0) + st.get("dz_f", 0)),
+            "mj": _game_tier("mj", st.get("mj_1", 0)),
+            "chimp": mem.tier("chimp", st.get("chimp_best") or 0),
+            "num": mem.tier("num", st.get("num_best") or 0),
+            "seq": mem.tier("seq", st.get("seq_best") or 0),
+            "mines": mn.tier(msec, mdiff)}
+
+
+def board_view(data, msgs):
+    # messages/comments store the author's pass id; the display name is
+    # resolved at read time, so registering or renaming updates old entries too
+    out = []
+    for m in msgs:
+        m = dict(m)
+        m["name"] = pass_display(data, m.get("pid"))
+        cs = m.get("comments")
+        if cs:
+            m["comments"] = [dict(c, name=pass_display(data, c.get("pid"))) for c in cs]
+        out.append(m)
+    return out
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+class Handler(BaseHTTPRequestHandler):
+    def version_string(self):
+        # Server header must not announce BaseHTTP/Python -- the whole gate
+        # disguise (stock 401 everywhere) depends on looking generic
+        return "nginx"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _gate(self):
+        # True = may proceed; False = a response was already written
+        # (stock 401 / 303 redirect + cookie after a correct ?k=CODE)
+        if gate_cookie_ok(self.headers.get("Cookie", "")):
+            scan_count_ok()
+            return True
+        path, _, raw = self.path.partition("?")
+        ip = self.client_address[0]
+        k = ""
+        rest = []
+        for p in raw.split("&"):
+            if not p:
+                continue
+            if p.startswith("k="):
+                k = unquote(p[2:])
+            else:
+                rest.append(p)
+        k_try = k  # keep the guess for the log even when throttling swallows it
+        if k and gate_throttled(ip):
+            k = ""  # too many wrong tries: treat as if no code was offered at all
+        if k and hmac.compare_digest(k, ACCESS_CODE):
+            gate_note_ok(ip)
+            # keep k in the redirect target: the frontend captures it from the
+            # address bar into localStorage (invite links then carry it) and
+            # immediately scrubs the URL via history.replaceState
+            k_raw = next(p[2:] for p in raw.split("&") if p.startswith("k="))
+            loc = path or "/"
+            params = rest + ["k=" + k_raw]
+            loc += "?" + "&".join(params)
+            self.send_response(303)
+            self.send_header("Set-Cookie",
+                             "gq_gate=" + GATE_SIG + "; Max-Age=2592000; Path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Location", loc)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            scan_note(ip, self.command, self.path, 303, k=k_try,
+                      ua=self.headers.get("User-Agent", ""))
+            return False
+        if k:
+            gate_note_fail(ip)
+        # every unauthenticated request gets the same stock 401: pages and api
+        # alike, no fingerprint, no hint that a passcode exists
+        self._send(401, DENIED_HTML, "text/html")
+        scan_note(ip, self.command, self.path, 401, k=k_try,
+                  ua=self.headers.get("User-Agent", ""))
+        return False
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+        raw = body if isinstance(body, bytes) else body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if not getattr(self, "_head_only", False):
+            self.wfile.write(raw)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False))
+
+    def _safe_path(self, url_path):
+        rel = url_path.lstrip("/").split("?")[0]
+        if rel == "":
+            rel = "index.html"
+        full = os.path.normpath(os.path.join(ROOT, rel))
+        if not full.startswith(ROOT + os.sep) and full != os.path.join(ROOT, "index.html"):
+            return None
+        return full
+
+    def do_HEAD(self):
+        # HEAD must look like GET (same stock 401 etc.) minus the body: the
+        # default 501 error page would fingerprint the server as http.server
+        self._head_only = True
+        self.do_GET()
+
+    do_OPTIONS = do_HEAD  # same disguise; nobody here needs real OPTIONS
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if not self._gate():
+            return
+        if path == "/api/gate/code":
+            # invite-link self-heal: anyone past the gate is authorized to know
+            # the code, so let the frontend refill KINV when localStorage is empty
+            self._json({"code": ACCESS_CODE})
+            return
+        if path == "/api/state":
+            qs0 = parse_qs(urlparse(self.path).query)
+            hb_pid = pass_id({"pass": qs0.get("pass", [""])[0], "sig": qs0.get("sig", [""])[0]})
+            with LOCK:
+                data = load_state()
+                if hb_pid:
+                    hb.note_online(hb_pid)      # state 轮询捎带在线心跳（红包触发用）
+                hb_changed = hb.hb_tick(data)
+                out = {"hidden": data["hidden"], "feed": board_view(data, public_feed(data)),
+                       "hb": hb.public(data),
+                       "notices": board_view(data, notice_list(data)),
+                       "amIAdmin": bool(hb_pid and hb_pid in admin_pids())}
+                if hb_changed:
+                    save_state(data)
+                self._json(out)
+            return
+        if path == "/api/hb/status":
+            qs0 = parse_qs(urlparse(self.path).query)
+            hb_pid = pass_id({"pass": qs0.get("pass", [""])[0], "sig": qs0.get("sig", [""])[0]})
+            with LOCK:
+                data = load_state()
+                self._json(hb.my_status(data, hb_pid))
+            return
+        if path == "/api/rooms":
+            # 活跃房间大厅：只列还有人的房；无人僵尸房不再显示「0/2 对局中」
+            with LOCK:
+                data = load_state()
+                now = time.time()
+                out = []
+                caps = {"gomoku": 2, "duel": 2, "spy": 9, "draw": 8, "ddz": 3, "mj": 4}
+                for game in ("gomoku", "spy", "draw", "duel", "ddz", "mj"):
+                    rooms = game_rooms(data, game)
+                    clean_game_rooms(rooms, game)
+                    for code, room in rooms.items():
+                        # gomoku 房没有 players 字段，座位名在 blackName/whiteName；
+                        # 其余游戏用 players 列表，left+grace 到期的算已离开
+                        # I-31②③：names / avs / pids / nps 四个数组**按座位一一对齐**（原来 avs 把没设头像的
+                        # 人滤掉了，前端 avs[i] 与 names[i] 会串位）；头像缺就交空串，前端 avImg 自己兜底首字。
+                        if game == "gomoku":
+                            _sp = room.get("seatPass") or {}
+                            _sk = [k for k in ("black", "white") if room.get(k + "Name")]
+                            names = [room.get(k + "Name") for k in _sk]
+                            avs = [avatar_of(data, _sp.get(k)) for k in _sk]
+                            pids = [_sp.get(k) or None for k in _sk]
+                        else:
+                            _ps = [p for p in (room.get("players") or [])
+                                   if not is_gone(p, now)]
+                            names = [p.get("name", "?") for p in _ps]
+                            avs = [avatar_of(data, p.get("pass")) for p in _ps]
+                            pids = [p.get("pass") or None for p in _ps]
+                        nps = [nameplate_of(data, x) for x in pids]
+                        # 只有 PRESENCE 里有心跳才算「房里有人」：服务重启后内存态为空，
+                        # 老 activity 不该把一个早散场的房伪装成活跃
+                        pres = PRESENCE.get(code) or {}
+                        seen = bool(pres.get("members") or pres.get("black") or pres.get("white"))
+                        alive = seen and (now - room_last_seen(room, code)) <= ROOM_ACTIVE_WINDOW
+                        status = room.get("status")
+                        ended = status in ("over", "results") or room.get("phase") == "over"
+                        if not alive and not ended:
+                            continue          # 没人也没结束 = 僵尸对局房，不进大厅
+                        if not names and not ended:
+                            continue
+                        out.append({"game": game, "code": code,
+                                    "n": len(names) if alive else 0, "cap": caps[game],
+                                    "status": status, "phase": room.get("phase"),
+                                    "alive": alive, "ended": ended,
+                                    "wait": max(0, caps[game] - len(names)),
+                                    "names": names if alive else [],
+                                    "avs": avs if alive else [],
+                                    "pids": pids if alive else [], "nps": nps if alive else []})
+                out.append({"game": "hb", "code": "", "n": hb.online_count(), "cap": 0,
+                            "status": "official", "phase": None, "names": [], "pids": [], "nps": [],
+                            "alive": True, "ended": False, "wait": 0})
+                self._json({"rooms": out})
+            return
+        if path == "/api/board":
+            with LOCK:
+                data = load_state()
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+        if path == "/api/scores":
+            with LOCK:
+                data = load_state()
+                all_best = ranked(data["scores"])
+                all_avg = ranked(data.get("scores_avg", []))
+            self._json({"scores": all_best[:20], "total": len(all_best),
+                        "scoresAvg": all_avg[:20], "totalAvg": len(all_avg)})
+            return
+        if path == "/api/stickers":
+            # src holds original sticker filenames (authoring metadata): never send it out
+            try:
+                with open(STICKERS, encoding="utf-8") as f:
+                    cards = json.load(f)
+            except (ValueError, OSError):
+                self._json({"error": "not found"}, 404)
+                return
+            for c in cards:
+                if isinstance(c, dict):
+                    c.pop("src", None)
+            self._json(cards)
+            return
+        if path == "/api/gacha/pools":
+            # 池列表 + UP 池预览（配置驱动：加池即出现，前端零改动）
+            self._json(gacha.showcase())
+            return
+        # ---------- registry: /api/{game}/state 通用形态（I-04 批次 A，B 批起全部游戏走这里） ----------
+        # 两种形态：state_fn 自定义（gomoku/duel/spy/draw，各有结算/清理逻辑），
+        # 或 view+tick 通用形态（ddz/mj 及牌桌壳游戏）。惰性 tick：轮询即心跳。
+        _sp = path.split("/")
+        if len(_sp) == 4 and _sp[1] == "api" and _sp[3] == "state":
+            _mt = _maint_check(_sp[2])
+            if _mt:
+                self._json(_mt, 503)
+                return
+            _ent = GAMES.get(_sp[2])
+            if _ent and _ent.get("state_fn"):
+                _ent["state_fn"](self)
+                return
+            if _ent and _ent.get("view"):
+                qs = parse_qs(urlparse(self.path).query)
+                code, token = qs.get("room", [""])[0], qs.get("token", [""])[0]
+                with LOCK:
+                    data = load_state()
+                    room = live_shared_room(data, _sp[2], code)
+                    if room is None:
+                        PRESENCE.pop(code, None)
+                        self._json({"error": "房间不存在，或已经过期"}, 404)
+                        return
+                    me = find_player(room, token) if token else None
+                    now = time.time()
+                    settled = settle_shared_room(data, _sp[2], room, code, now)
+                    resumed = bool(me and resume_player(me, room, now))
+                    ticked = bool(_ent["tick"] and _ent["tick"](room, data, now))
+                    if ticked or resumed or settled:
+                        save_state(data)
+                    self._json({"state": _ent["view"](room, code, token, now, data=data)})
+                return
+        if path == "/api/leaderboard":
+            qs = parse_qs(urlparse(self.path).query)
+            board = qs.get("board", ["gomoku"])[0]
+            lspan = qs.get("span", ["all"])[0]        # 拍板口 11：span=week = 本周最快副榜
+            mdiff = qs.get("diff", ["inter"])[0]      # 扫雷三难度独立榜
+            if mdiff not in ("beg", "inter", "exp"):
+                mdiff = "inter"
+            lside = qs.get("side", ["ou"])[0]         # 欧非榜方向：ou=欧皇（idx 降序）/ chou=非酋（升序）
+            with LOCK:
+                data = load_state()
+                rows = []
+                for pid, rec in data.get("passes", {}).items():
+                    st = rec.get("st", {})
+                    nm = pass_display(data, pid)
+                    if board == "pts":
+                        # 积分总榜：签到/游戏/留言的通货，0 分的不占位
+                        if rec.get("pts", 0) > 0:
+                            rows.append({"name": nm, "pid": pid,
+                                         "pts": rec.get("pts", 0),
+                                         "cards": len(rec.get("owned", []))})
+                    elif board == "gomoku" and st.get("gk_w", 0) + st.get("gk_l", 0) > 0:
+                        # I-31①（2026-11-07 拍板）：胜率 = gk_w/(gk_w+gk_l) 不含平局（围棋惯例）；
+                        # 门槛 胜+负 ≥10 才出 rate（仿 luck n≥10，防 1 战 100%），不足给 None 前端显示「—」
+                        w_, l_ = st.get("gk_w", 0), st.get("gk_l", 0)
+                        rows.append({"name": nm, "wins": w_, "tier": _game_tier("gomoku", w_),
+                                     "w": w_, "l": l_,
+                                     "rate": round(w_ * 100.0 / (w_ + l_)) if w_ + l_ >= 10 else None})
+                    elif board == "duel" and st.get("duel_best") is not None:
+                        rows.append({"name": nm, "ms": st["duel_best"], "tier": _game_tier("duel", st["duel_best"])})
+                    elif board == "spy" and st.get("sp_w", 0) > 0:
+                        rows.append({"name": nm, "wins": st["sp_w"], "tier": _game_tier("spy", st["sp_w"])})
+                    elif board == "draw" and st.get("dw_g", 0) > 0:
+                        rows.append({"name": nm, "guesses": st["dw_g"], "tier": _game_tier("draw", st["dw_g"])})
+                    elif board == "ddz" and st.get("dz_w", 0) + st.get("dz_f", 0) > 0:
+                        wins = st.get("dz_w", 0) + st.get("dz_f", 0)
+                        rows.append({"name": nm, "wins": wins, "tier": _game_tier("ddz", wins)})
+                    elif board == "mj" and st.get("mj_1", 0) > 0:
+                        firsts = st["mj_1"]
+                        rows.append({"name": nm, "firsts": firsts, "tier": _game_tier("mj", firsts)})
+                    elif board == "duel" and lspan == "week" and st.get("duel_week_best") is not None:
+                        rows.append({"name": nm, "ms": st["duel_week_best"]})
+                    elif board == "rx" and lspan == "week" and st.get("rx_week_best") is not None:
+                        rows.append({"name": nm, "ms": st["rx_week_best"]})
+                    elif board == "rx" and st.get("rx_best") is not None:
+                        rows.append({"name": nm, "ms": st["rx_best"], "tier": rx_tier(st["rx_best"])})
+                    elif board in ("chimp", "num", "seq") and st.get(mem.BEST[board]) is not None:
+                        best = st[mem.BEST[board]]
+                        rows.append({"name": nm, "level": best, "tier": mem.tier(board, best)})
+                    elif board == "mines" and st.get("mines_best_" + mdiff) is not None:
+                        secs = st["mines_best_" + mdiff]
+                        # I-18：榜单 n/w 取分难度计数（综合口径只在个人资料显示）
+                        mn_, mw = st.get("mines_n_" + mdiff, 0), st.get("mines_w_" + mdiff, 0)
+                        rows.append({"name": nm, "secs": secs, "diff": mdiff, "tier": mn.tier(secs, mdiff),
+                                     "n": mn_, "w": mw,
+                                     "rate": round(mw * 100.0 / mn_) if mn_ else None})
+                    elif board == "luck":
+                        n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
+                        if n >= 10:
+                            rows.append({"name": nm, "n": n, "ssr": ssr,
+                                         "idx": round((ssr / n) / gacha.luck_base(st), 2)})
+                if board == "pts":
+                    rows.sort(key=lambda x: -x["pts"])
+                elif board in ("duel", "rx"):
+                    rows.sort(key=lambda x: x["ms"])   # span=week 分支同 ms 排序,走这里
+                elif board in ("chimp", "num", "seq"):
+                    rows.sort(key=lambda x: -x["level"])
+                elif board == "mines":
+                    rows.sort(key=lambda x: x["secs"])
+                elif board == "luck":
+                    # I-27：欧皇榜 idx 降序；非酋榜（side=chou）升序——必须在服务端排，Top10 截断后前端翻转让不得
+                    rows.sort(key=(lambda x: x["idx"]) if lside == "chou" else (lambda x: -x["idx"]))
+                elif board == "draw":
+                    rows.sort(key=lambda x: -x["guesses"])
+                elif board == "mj":
+                    rows.sort(key=lambda x: -x["firsts"])
+                else:
+                    rows.sort(key=lambda x: -x["wins"])
+            self._json({"rows": rows[:10] if board == "pts" else rows[:8]})
+            return
+        if path == "/api/reports":
+            with LOCK:
+                data = load_state()
+                now = time.time()
+                all_reps = data.get("reports", [])
+                # 铭牌播报在 pin_until 之前一律置顶，不受「只取最近 12 条」影响；
+                # 到期后自动回落到普通战报，不需要清理任务。
+                pinned = [r for r in all_reps if r.get("pin_until", 0) > now]
+                pinned.sort(key=lambda r: r.get("ts", 0), reverse=True)
+                pinned = pinned[:3]
+                normal = [r for r in all_reps if not (r.get("pin_until", 0) > now)][-12:]
+                rows = pinned + normal
+                self._json({"reports": [{"t": r.get("t", ""),
+                                         "txt": report_fix_names(data, r.get("txt", "")),
+                                         "pid": r.get("pid"),
+                                         "pin": 1 if r.get("pin_until", 0) > now else 0,
+                                         "days": (int(math.ceil((r.get("pin_until", 0) - now) / 86400))
+                                                  if r.get("pin_until", 0) > now else 0),
+                                         "ts": r.get("ts", 0)}
+                                        for r in rows]})
+            return
+        if path.startswith("/api/"):
+            self._json({"error": "not found"}, 404)
+            return
+        full = self._safe_path(path)
+        rel = path.lstrip("/") or "index.html"  # "/" 在 _safe_path 里映射到 index.html
+        if full is None or not static_allowed(rel) or not os.path.isfile(full):
+            self._json({"error": "not found"}, 404)
+            return
+        ext = os.path.splitext(full)[1].lower()
+        with open(full, "rb") as f:
+            self._send(200, f.read(), MIME.get(ext, "application/octet-stream"))
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            self._json({"error": "bad request"}, 400)
+            return
+        if not gate_cookie_ok(self.headers.get("Cookie", "")):
+            # same stock 401 as _gate: unauthenticated POSTs must be
+            # indistinguishable from any other locked path
+            self._send(401, DENIED_HTML, "text/html")
+            scan_note(self.client_address[0], "POST", path, 401,
+                      ua=self.headers.get("User-Agent", ""))
+            return
+        scan_count_ok()
+
+        # I-11 护栏：注册名额满（50）后，匿名（无有效通行证）不能再玩/加分。
+        # 只在「没带有效 pass 签名」时才查一次 users 数，已登录请求零额外 IO。
+        # 放行清单 = 登录（拿身份）与 boot（会话初始化），其余一律 403。
+        if not pass_id(payload) and path not in ("/api/auth/login", "/api/pass/boot"):
+            with LOCK:
+                anon_blocked = len(load_state().get("users", {})) >= REG_CAP
+            if anon_blocked:
+                self._json({"error": "注册名额已满（50/50），请登录已注册的账号再玩",
+                            "full": True}, 403)
+                return
+
+        if path == "/api/hide":
+            tid = str(payload.get("id", ""))
+            if tid not in VALID_CARDS:
+                self._json({"error": "未知卡片"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                # toggle 语义（A-16）：原来是单向追加、无撤销——misclick = 全站
+                # 永久少一张速写，想恢复只能改 state.json
+                if tid not in data["hidden"]:
+                    data["hidden"].append(tid)
+                else:
+                    data["hidden"] = [x for x in data["hidden"] if x != tid]
+                save_state(data)
+                self._json({"hidden": data["hidden"]})
+            return
+
+        if path == "/api/message":
+            text = str(payload.get("text", "")).strip()
+            sticker = str(payload.get("sticker", "")).strip()
+            if not text and not sticker:
+                self._json({"error": "写点文字或选张表情再发"}, 400)
+                return
+            if len(text) > MAX_MESSAGE:
+                self._json({"error": "留言超过 1000 字"}, 400)
+                return
+            if sticker and sticker not in STICKER_IDS:
+                self._json({"error": "没这张图"}, 400)
+                return
+            if text and too_soon(text):
+                self._json({"error": "刚刚发过同样的内容，稍等一下"}, 429)
+                return
+            raw_card = payload.get("card")
+            card = str(raw_card) if raw_card is not None else None
+            if card not in VALID_CARDS:
+                card = None
+            pid = pass_id(payload)
+            raw_kind = str(payload.get("kind") or "").strip()
+            kind = raw_kind if raw_kind in ("notice", "bug") else None
+            # 官方公告只有管理员能发；bug 汇报所有群友都能发（用户 2026-11-07 拍板）
+            if kind == "notice" and pid not in admin_pids():
+                self._json({"error": "只有管理员能发官方公告"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                if sticker:
+                    rec = data.get("passes", {}).get(pid) if pid else None
+                    if not rec or sticker not in rec.get("owned", []):
+                        self._json({"error": "这张图不在你的图鉴里，先去抽一张"}, 403)
+                        return
+                msg = {
+                    "id": next_id("m"),
+                    "text": text,
+                    "card": card,
+                    "pid": pid,
+                    "comments": [],
+                }
+                if sticker:
+                    msg["sticker"] = sticker
+                if kind:
+                    msg["kind"] = kind
+                    if kind == "notice":
+                        msg["official"] = True
+                        msg["pin_until"] = time.time() + 7 * 86400  # 公告置顶 7 天
+                    else:
+                        msg["bug_status"] = "open"
+                data["messages"].append(msg)
+                if len(data["messages"]) > MAX_BOARD:
+                    # 与战报置顶同理：有效公告不能被后来的闲聊挤掉
+                    now = time.time()
+                    pinned = [m for m in data["messages"] if m.get("pin_until", 0) > now][-12:]
+                    plain = [m for m in data["messages"] if not (m.get("pin_until", 0) > now)]
+                    data["messages"] = plain[-(MAX_BOARD - len(pinned)):] + pinned
+                save_state(data)
+            # 首页闲聊与公告分两路下发，公告不再混进 feed
+            self._json({"ok": True, "feed": board_view(data, public_feed(data)),
+                        "notices": board_view(data, notice_list(data))})
+            return
+
+        if path == "/api/comment":
+            mid = str(payload.get("id", ""))
+            text = str(payload.get("text", "")).strip()
+            sticker = str(payload.get("sticker", "")).strip()
+            # 回复跟留言同规矩：文字或表情至少有一样，表情必须在回复者图鉴里
+            if not text and not sticker:
+                self._json({"error": "写点文字或选张表情再发"}, 400)
+                return
+            if len(text) > MAX_COMMENT:
+                self._json({"error": "评论超过 140 字"}, 400)
+                return
+            if sticker and sticker not in STICKER_IDS:
+                self._json({"error": "没这张图"}, 400)
+                return
+            if text and too_soon(text):
+                self._json({"error": "刚刚发过同样的内容，稍等一下"}, 429)
+                return
+            pid = pass_id(payload)
+            with LOCK:
+                data = load_state()
+                if sticker:
+                    rec = data.get("passes", {}).get(pid) if pid else None
+                    if not rec or sticker not in rec.get("owned", []):
+                        self._json({"error": "这张图不在你的图鉴里，先去抽一张"}, 403)
+                        return
+                target = next((m for m in data["messages"] if m.get("id") == mid), None)
+                if target is None:
+                    self._json({"error": "这条留言不见了"}, 404)
+                    return
+                cmt = {"id": next_id("c"), "text": text, "pid": pid}
+                if sticker:
+                    cmt["sticker"] = sticker
+                target["comments"].append(cmt)
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/message/edit":
+            # 只能改自己的留言：pid 必须与留言作者一致（服务端校验，前端只是申请）
+            mid = str(payload.get("id", ""))
+            text = str(payload.get("text", "")).strip()
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            if not text or len(text) > MAX_MESSAGE:
+                self._json({"error": "留言为空或超过 1000 字"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                target = next((m for m in data["messages"] if m.get("id") == mid), None)
+                if target is None:
+                    self._json({"error": "这条留言不见了"}, 404)
+                    return
+                if target.get("pid") != pid:
+                    self._json({"error": "只能改自己的留言"}, 403)
+                    return
+                target["text"] = text
+                target["edited"] = 1
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/message/del":
+            mid = str(payload.get("id", ""))
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                target = next((m for m in data["messages"] if m.get("id") == mid), None)
+                if target is None:
+                    self._json({"error": "这条留言不见了"}, 404)
+                    return
+                # 公告/bug 删除权（2026-11-07 用户拍板）：作者本人或管理员——
+                # bug 是群友发的，管理员要能清理；公告作者必在白名单（能发才能删）
+                if target.get("pid") != pid and pid not in admin_pids():
+                    self._json({"error": "只能删自己的留言"}, 403)
+                    return
+                data["messages"] = [m for m in data["messages"] if m.get("id") != mid]
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/message/like":
+            # 一人一赞可取消：likes 存 pid 列表，再点=取消；匿名没有身份，点不了
+            mid = str(payload.get("id", ""))
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "登录通行证才能点赞"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                target = next((m for m in data["messages"] if m.get("id") == mid), None)
+                if target is None:
+                    self._json({"error": "这条留言不见了"}, 404)
+                    return
+                likes = target.setdefault("likes", [])
+                if pid in likes:
+                    likes.remove(pid)
+                else:
+                    likes.append(pid)
+                save_state(data)
+                self._json({"ok": True, "liked": pid in likes, "likes": len(likes),
+                            "messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/comment/edit":
+            cid = str(payload.get("id", ""))
+            text = str(payload.get("text", "")).strip()
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            if not text or len(text) > MAX_COMMENT:
+                self._json({"error": "评论为空或超过 140 字"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                hit = next(((m, c) for m in data["messages"]
+                            for c in m.get("comments", []) if c.get("id") == cid), None)
+                if hit is None:
+                    self._json({"error": "这条评论不见了"}, 404)
+                    return
+                if hit[1].get("pid") != pid:
+                    self._json({"error": "只能改自己的评论"}, 403)
+                    return
+                hit[1]["text"] = text
+                hit[1]["edited"] = 1
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/comment/del":
+            cid = str(payload.get("id", ""))
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                parent = next((m for m in data["messages"]
+                               if any(c.get("id") == cid for c in m.get("comments", []))), None)
+                if parent is None:
+                    self._json({"error": "这条评论不见了"}, 404)
+                    return
+                target = next(c for c in parent["comments"] if c.get("id") == cid)
+                if target.get("pid") != pid:
+                    self._json({"error": "只能删自己的评论"}, 403)
+                    return
+                parent["comments"] = [c for c in parent["comments"] if c.get("id") != cid]
+                save_state(data)
+                self._json({"messages": board_view(data, data["messages"])})
+            return
+
+        if path == "/api/reaction/start":
+            wait_ms = random.randint(1600, 4200)
+            token = uuid.uuid4().hex
+            now = time.time()
+            with LOCK:
+                # 凭证给足 10 分钟：一轮 5 测可能拖很久（走神/回消息），90s 会把
+                # 还没交卷的人的凭证扫掉——交卷时"没有计时凭证"就是这么来的
+                for stale in [k for k, v in TOKENS.items() if now - v["start"] > 600]:
+                    del TOKENS[stale]
+                TOKENS[token] = {"start": now, "wait": wait_ms}
+            self._json({"token": token, "wait": wait_ms})
+            return
+
+        if path == "/api/reaction":
+            token = str(payload.get("token", ""))
+            name = str(payload.get("name", "")).strip()[:MAX_NAME]
+            ms = payload.get("ms")
+            board = str(payload.get("board", "best"))
+            if board not in ("best", "avg"):
+                board = "best"
+            if not name:
+                self._json({"error": "先给这次成绩起个名"}, 400)
+                return
+            if not isinstance(ms, (int, float)) or isinstance(ms, bool):
+                self._json({"error": "成绩格式不对"}, 400)
+                return
+            ms = int(ms)
+            # 双榜下限不同：单次榜 20ms（真有人单次 33ms，留着玩梗）；平均榜是
+            # 5 轮取平均，<50ms 只可能是伪造，挡掉保住平均榜含金量
+            floor_ms = 50 if board == "avg" else 20
+            if ms < floor_ms or ms > 3000:
+                self._json({"error": "这个速度不在人类范围，再来一次"}, 400)
+                return
+            with LOCK:
+                rec = TOKENS.get(token)
+            if rec is None:
+                self._json({"error": "这次没有计时凭证，重新测一次"}, 400)
+                return
+            # 前端计时可伪造：这里只挡「直接构造请求 / 没等绿灯就提交」，不防刻意作弊
+            if time.time() - rec["start"] < rec["wait"] / 1000.0 - 0.35:
+                self._json({"error": "还没等绿灯呢，重新测一次"}, 400)
+                return
+            # 一轮成绩允许双榜各上一次（平均/单次是两个指标）；同一榜只收一次防刷屏。
+            # token 不再即时消费：90s 后由 start 端的 stale 清理回收
+            with LOCK:
+                used = rec.setdefault("used", set())
+                if board in used:
+                    self._json({"error": "这个榜你已经上过了，另一个榜还能上"}, 400)
+                    return
+                used.add(board)
+            with LOCK:
+                data = load_state()
+                pid = pass_id(payload)
+                gain = 0
+                if pid:
+                    rec = pass_record(data, pid)
+                    rec["name"] = name
+                    st_min(rec, "rx_best", ms)  # 个人最快，成就和战绩页用
+                    # 拍板口 11：本周最快副榜（跨周清零）
+                    wk = time.strftime("%G-W%V")
+                    st_rx = rec.setdefault("st", {})
+                    if st_rx.get("rx_wk") != wk:
+                        st_rx["rx_wk"] = wk
+                        st_rx["rx_week_best"] = None
+                    st_min(rec, "rx_week_best", ms)
+                    check_ach(data, pid, rec)   # 反应测试此前不评估成就，漏了这声
+                    # 反应测试发放走统一漏斗（曲线批）：日 10 次 cap 不变，到账吃衰减
+                    for ceiling, pts in RX_TIERS:
+                        if ms <= ceiling:
+                            gain = grant_daily(data, pid, "rx", RX_DAILY, pts)
+                            break
+                target = data["scores_avg"] if board == "avg" else data["scores"]
+                # 榜条目绑身份：登录=通行证（显示注册名），匿名=「无名氏·尾4」。
+                # 原来只按提交的名字记账，谁都能拿别人名字交一个 20ms 把人永久钉死
+                if pid:
+                    disp = pass_display(data, pid) or name
+                    key = pid
+                else:
+                    disp = "无名氏·%s" % token[-4:]
+                    key = "anon:" + token
+                target.append({"name": disp, "ms": ms, "k": key})
+                if len(target) > MAX_SCORES:
+                    del target[:-MAX_SCORES]
+                log_play("rx", pid, disp, board, ms)
+                save_state(data)
+                all_best = ranked(data["scores"])
+                all_avg = ranked(data["scores_avg"])
+            mine = all_avg if board == "avg" else all_best
+            rank = next((i + 1 for i, s in enumerate(mine) if s.get("k") == key), None)
+            best = next((s["ms"] for s in mine if s.get("k") == key), ms)
+            self._json({
+                "board": board,
+                "scores": all_best[:20],
+                "scoresAvg": all_avg[:20],
+                "total": len(all_best),
+                "totalAvg": len(all_avg),
+                "rank": rank,
+                "best": best,
+                "ptsGain": gain,
+                "pts": pass_record(data, pid)["pts"] if pid else None,
+            })
+            return
+
+        # ---------- P2 单人游戏：记忆三件 + 扫雷（服务端出题判卷，见 gq/games/）----------
+        if path == "/api/hb/grab":
+            hb.grab(self, payload)
+            return
+        if path == "/api/chimp/start":
+            mem.start(self, "chimp", payload)
+            return
+        if path == "/api/chimp/clear":
+            mem.clear(self, "chimp", payload)
+            return
+        if path == "/api/chimp/end":
+            mem.end(self, "chimp", payload)
+            return
+        if path == "/api/num/start":
+            mem.start(self, "num", payload)
+            return
+        if path == "/api/num/clear":
+            mem.clear(self, "num", payload)
+            return
+        if path == "/api/num/end":
+            mem.end(self, "num", payload)
+            return
+        if path == "/api/seq/start":
+            mem.start(self, "seq", payload)
+            return
+        if path == "/api/seq/clear":
+            mem.clear(self, "seq", payload)
+            return
+        if path == "/api/seq/end":
+            mem.end(self, "seq", payload)
+            return
+        if path == "/api/mines/new":
+            mn.new(self, payload)
+            return
+        if path == "/api/mines/click":
+            mn.click(self, payload)
+            return
+
+        if path == "/api/auth/register":
+            # classic simplified: ID(ascii) + password + display name; a signed local
+            # pass may be linked so points/collection carry over losslessly
+            uid = str(payload.get("id", "")).strip()
+            pw = str(payload.get("password", ""))
+            name = str(payload.get("name", "")).strip()[:MAX_NAME]
+            old_pid = pass_id(payload) if payload.get("link") else None
+            if not valid_uid(uid):
+                self._json({"error": "ID 要 3-16 位英文、数字或下划线"}, 400)
+                return
+            if len(pw) < 6:
+                self._json({"error": "密码至少 6 位"}, 400)
+                return
+            if not name:
+                self._json({"error": "起个用户名"}, 400)
+                return
+            key = uid.lower()
+            with LOCK:
+                data = load_state()
+                users = data.setdefault("users", {})
+                if key in users:
+                    self._json({"error": "这个 ID 已经被占用了"}, 400)
+                    return
+                # I-11 护栏：注册名额上限 50（含 link 绑定，users 计数）
+                if len(users) >= REG_CAP:
+                    self._json({"error": "注册名额已满（50/50），暂时无法注册新账号"}, 403)
+                    return
+                new_pass = old_pid or uuid.uuid4().hex
+                salt = os.urandom(16).hex()
+                users[key] = {"display": uid, "name": name, "salt": salt,
+                              "hash": hash_pw(pw, salt), "pass": new_pass,
+                              "created": time.time()}
+                rec = pass_record(data, new_pass)
+                # 迎新礼包每个 IP 每天只发一次：堵「注册→退→匿名玩→再注册」的刷分循环
+                # 局部变量别叫 today：会和顶部 today() 函数重名，把整个 do_POST
+                # 里的 today() 都变成 UnboundLocalError（pass/boot 静默 500 的元凶）
+                tday = time.strftime("%Y-%m-%d")
+                welcomed = data.setdefault("welcomeIP", {})
+                for k in [k for k, v in welcomed.items() if v != tday]:
+                    del welcomed[k]
+                ip = self.client_address[0]
+                if welcomed.get(ip) == tday:
+                    add_report(data, "新面孔 {} 报道进站（今天这个网络的迎新礼包已经发过了）".format(name), new_pass)
+                else:
+                    welcomed[ip] = tday
+                    rec["pts"] += 180  # 迎新礼包：正好够一发十连
+                    add_report(data, "新面孔 {} 报道进站，领了 180 迎新积分".format(name), new_pass)
+                save_state(data)
+            self._json({"pass": new_pass, "sig": sign(new_pass), "name": name, "id": uid})
+            return
+
+        if path == "/api/auth/login":
+            uid = str(payload.get("id", "")).strip()
+            pw = str(payload.get("password", ""))
+            key = uid.lower()
+            now = time.time()
+            rec = AUTH_FAILS.get(key) or [0, 0]
+            if rec[1] > now and rec[0] >= AUTH_MAX_FAILS:
+                self._json({"error": "试太多次了，五分钟后再来"}, 429)
+                return
+            if rec[1] and rec[1] <= now:
+                AUTH_FAILS.pop(key, None)
+            with LOCK:
+                data = load_state()
+                user = data.get("users", {}).get(key)
+                ok = bool(user) and hmac.compare_digest(user["hash"], hash_pw(pw, user["salt"]))
+                if not ok:
+                    fail = AUTH_FAILS.setdefault(key, [0, 0])
+                    fail[0] += 1
+                    if fail[0] >= AUTH_MAX_FAILS:
+                        fail[1] = now + AUTH_LOCK
+                        self._json({"error": "试太多次了，五分钟后再来"}, 429)
+                        return
+                    self._json({"error": "ID 或密码不对"}, 403)
+                    return
+                AUTH_FAILS.pop(key, None)
+                pid = user.get("pass")
+                if not pid:  # legacy record without a binding
+                    pid = uuid.uuid4().hex
+                    user["pass"] = pid
+                    save_state(data)
+            self._json({"pass": pid, "sig": sign(pid), "name": user["name"], "id": user["display"]})
+            return
+
+        if path == "/api/pass/boot":
+            # called once per page load: issues/verifies the pass and syncs points &
+            # collection; the daily visit bonus lands here too
+            pid = pass_id(payload)
+            if not pid:
+                pid = uuid.uuid4().hex
+            with LOCK:
+                data = load_state()
+                rec = pass_record(data, pid)
+                bonus = 0
+                if rec.get("lastVisit") != today():
+                    rec["lastVisit"] = today()
+                    bonus = curve_award(rec, VISIT_AWARD)   # 每日首访进曲线，顶档之后就剩 +1
+                    rec["pts"] += bonus
+                earn_n, earn_rate = curve_state(rec)
+                save_state(data)
+            # earn = 今日名义累计 + 下一笔边际发放率（0 = 已到顶档之上，每次固定 +1）
+            self._json({"pass": pid, "sig": sign(pid), "pts": rec["pts"],
+                        "owned": rec["owned"], "bonus": bonus,
+                        "earn": {"nominal": earn_n, "rate": earn_rate}})
+            return
+
+        if path == "/api/quiz/done":
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面再测一次"}, 403)
+                return
+            answers = payload.get("answers")
+            if (not isinstance(answers, list) or len(answers) != len(QUESTIONS_DATA)
+                    or not all(isinstance(a, int) and not isinstance(a, bool) and 0 <= a < 4 for a in answers)):
+                self._json({"error": "答案对不上，重测一次吧"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                rec = pass_record(data, pid)
+                gain = 0
+                # A-20：每周小测奖每 IP 每周只发一次（I-23 迎新同款护栏）——
+                # 原来只看 pass 的 wk 标记，清 localStorage 换个新通行证就能再领
+                wk = week_key()
+                wk_ip = data.setdefault("quizWeekIP", {})
+                for k in [k for k in wk_ip if not k.endswith(wk)]:
+                    del wk_ip[k]
+                claimed = wk_ip.get(self.client_address[0] + "|" + wk)
+                if rec.get("wk") != wk and claimed is None:
+                    rec["wk"] = wk
+                    wk_ip[self.client_address[0] + "|" + wk] = pid
+                    gain = curve_award(rec, QUIZ_AWARD)   # 每周小测奖励同样进曲线
+                    rec["pts"] += gain
+                results = grade_quiz(answers)
+                if not rec.get("quiz_card"):
+                    rec["quiz_card"] = results["main"]
+                if gain:
+                    tname = next((x.get("name") for x in TYPES_DATA if x.get("id") == results["main"]), results["main"])
+                    add_report(data, "{} 测出了「{}」".format(pass_display(data, pid), tname), pid)
+                check_ach(data, pid, rec)
+                # 统计批（2026-11-07）：测完一行——result 区分是否领到周奖励，extra 带结果卡
+                log_play("quiz", pid, pass_display(data, pid),
+                         "week_bonus" if gain else "done", gain,
+                         extra={"card": results["main"]})
+                save_state(data)
+            self._json({"ok": True, "gain": gain, "pts": rec["pts"], "results": results})
+            return
+
+        if path == "/api/gacha/draw":
+            # the whole economy lands here: server-side rates, pity, ownership
+            # （I-04 批次 C：概率/价格/池成员在 data/gacha.json，引擎 gq.gacha；
+            #   pool 参数选池，缺省 base——加池改配置，不改这里）
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            n = payload.get("n")
+            n = 1 if n == 1 else (10 if n == 10 else 0)
+            if not n:
+                self._json({"error": "一次只能抽一张或十张"}, 400)
+                return
+            try:
+                _pool_name, _pool_ent = gacha.pool(str(payload.get("pool", "")) or None)
+            except KeyError:
+                self._json({"error": "没有这个卡池"}, 400)
+                return
+            cost = gacha.cost(_pool_ent, n)
+            with LOCK:
+                data = load_state()
+                rec = pass_record(data, pid)
+                if rec["pts"] < cost:
+                    self._json({"error": "积分不够，先去下棋或测反应"}, 400)
+                    return
+                rec["pts"] -= cost
+                rarities = [gacha.pick_rarity(_pool_ent) for _ in range(n)]
+                if n == 10 and not any(r in ("SR", "SSR") for r in rarities):
+                    rarities[9] = "SR"  # pity: ten-pull guarantees SR or better
+                # SSR 天井（拍板口 13，2026-11-07 拍 200 抽）：st.gacha_pity 记「距上次
+                # SSR 攒了几抽」，攒满 200 的那一抽必出 SSR（十连内落点精确到第 N 张）。
+                # 没有它 4 张老 SSR 单张期望 ≈280 抽，图鉴收藏家形同虚设
+                pity = int((rec.get("st") or {}).get("gacha_pity", 0))
+                if pity < GACHA_SSR_CEILING and not any(r == "SSR" for r in rarities):
+                    due = GACHA_SSR_CEILING - pity
+                    if due <= n:
+                        rarities[due - 1] = "SSR"           # 第 due 张必出 SSR
+                rec.setdefault("st", {})["gacha_pity"] = 0 if any(r == "SSR" for r in rarities) else pity + n
+                owned = set(rec.get("owned", []))
+                cards = []
+                for i, rar in enumerate(rarities):
+                    cid = gacha.card_for(_pool_ent, rar)
+                    if cid in owned:
+                        refund = gacha.refund_for(_pool_ent, rar)
+                        rec["pts"] += refund
+                        cards.append({"id": cid, "rarity": rar, "dupe": True, "refund": refund})
+                    else:
+                        owned.add(cid)
+                        rec["owned"] = sorted(owned)
+                        cards.append({"id": cid, "rarity": rar, "dupe": False, "refund": 0})
+                    # 统计批（2026-11-07 用户拍板）：逐抽一行——池名/第几张/重复与否，
+                    # 欧非时间线与 UP 池出货率都从这查；result=稀有度，score=卡 id
+                    log_play("gacha", pid, pass_display(data, pid), rar, int(cid),
+                             extra={"pool": _pool_name, "i": i + 1,
+                                    "dupe": cards[-1]["dupe"], "refund": cards[-1]["refund"]})
+                st_inc(rec, "gacha_n", n)
+                st_inc(rec, "gacha_n_" + _pool_name, n)   # 分池计数：欧气指数按实际抽池加权
+                ssr_hit = sum(1 for c in cards if c["rarity"] == "SSR")
+                if ssr_hit:
+                    st_inc(rec, "gacha_ssr", ssr_hit)
+                    st_inc(rec, "gacha_ssr_" + _pool_name, ssr_hit)
+                    disp = pass_display(data, pid)
+                    for c in cards:
+                        if c["rarity"] == "SSR":
+                            lb = STICKER_LABELS.get(c["id"], "No." + c["id"])
+                            add_report(data, "{} 抽到了 SSR「{}」".format(disp, lb), pid)
+                check_ach(data, pid, rec)
+                save_state(data)
+            self._json({"cards": cards, "pts": rec["pts"], "owned": rec["owned"]})
+            return
+
+        if path == "/api/pass/appearance":
+            # 换装（I-02/I-04 批次 C）：槽位制，value=None 摘下；只收已拥有的贴纸
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            slot = str(payload.get("slot", ""))
+            value = payload.get("value")
+            if value is not None and not isinstance(value, str):
+                self._json({"error": "value 得是贴纸 id 或 null"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                rec = pass_record(data, pid)
+                err = set_appearance(rec, slot, value)
+                if err:
+                    self._json({"error": err}, 400)
+                    return
+                save_state(data)
+                self._json({"ok": True, "cosmetics": rec["cosmetics"]})
+            return
+
+        if path == "/api/pass/profile":
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，刷新页面重来"}, 403)
+                return
+            with LOCK:
+                data = load_state()
+                rec = pass_record(data, pid)
+                st = rec.get("st", {})
+                n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
+                luck_idx = round((ssr / n) / gacha.luck_base(st), 2) if n >= 10 else None
+                quiz_name = None
+                if rec.get("quiz_card"):
+                    t = next((x for x in TYPES_DATA if x.get("id") == rec["quiz_card"]), None)
+                    quiz_name = t.get("name") if t else rec["quiz_card"]
+                have = set(rec.get("ach", []))
+                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": k in have} for k, nm, ds in ACH_DEFS]
+            social = social_stats(data, pid, plays_stats(pid))
+            self._json({
+                "name": pass_display(data, pid), "pts": rec.get("pts", 0),
+                "cosmetics": rec.get("cosmetics", {}),
+                "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
+                "st": st,
+                "tiers": tiers_view(st),
+                "luck": {"n": n, "ssr": ssr, "index": luck_idx},
+                "social": social,
+                "ach": achs, "quizCard": quiz_name,
+                "quizCardId": rec.get("quiz_card"),  # I-20：前端凭 id 画出完整特征卡恢复结果页
+            })
+            return
+
+        if path == "/api/pass/pub":
+            # 他人公开档案：战报/留言板点名字看一眼。只出展示字段，不含任何凭证
+            qpid = str(payload.get("pid", ""))
+            with LOCK:
+                data = load_state()
+                rec = data.get("passes", {}).get(qpid)
+                if rec is None:
+                    self._json({"error": "找不到这位群友"}, 404)
+                    return
+                st = rec.get("st", {})
+                n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
+                quiz_name = None
+                if rec.get("quiz_card"):
+                    t = next((x for x in TYPES_DATA if x.get("id") == rec["quiz_card"]), None)
+                    quiz_name = t.get("name") if t else rec["quiz_card"]
+                have = set(rec.get("ach", []))
+                # 公开档案只出已解锁的成就：未解锁的名字不剧透，也省字节
+                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": True}
+                        for k, nm, ds in ACH_DEFS if k in have]
+                self._json({
+                    "name": pass_display(data, qpid), "pts": rec.get("pts", 0),
+                    "cosmetics": rec.get("cosmetics", {}),
+                    "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
+                    "quizCard": quiz_name,
+                    "tiers": tiers_view(st),
+                    "rx_best": st.get("rx_best"),
+                    "st": st,
+                    "ach": achs,
+                })
+            return
+
+        # ---------- shared: leave a spy/draw/duel/ddz/mj room ----------
+        if path == "/api/room/leave":
+            # "active" (exit button / go spectate) is final and instant; "passive"
+            # (pagehide beacon, network loss) buys PASSIVE_GRACE so a returning tab
+            # gets its seat and host back. default active keeps old buttons as-is.
+            # lobby/finished rows drop outright; a live spy/draw row stays (vote/
+            # painter indices must not shift) and is marked left; duel live rows
+            # drop too, since results are token/name based.
+            game = str(payload.get("game", ""))
+            code = str(payload.get("room", ""))
+            token = str(payload.get("token", ""))
+            mode = str(payload.get("mode", "active")).strip().lower()
+            if mode not in ("active", "passive"):
+                mode = "active"
+            result = {"ok": True, "removed": False, "left": False}
+            if game in ROOM_GAMES:   # 注册表名单（I-04 批次 A）：新游戏 register(room_game=True) 自行进入
+                with LOCK:
+                    data = load_state()
+                    room = game_rooms(data, game).get(code)
+                    me = find_player(room, token) if room else None
+                    if room is not None and me is not None:
+                        now = time.time()
+                        finished = room["status"] in ("lobby", "over", "results")
+                        hard = finished or (game == "duel" and room["status"] in ("armed", "playing"))
+                        if hard and mode == "active":
+                            room["players"] = [p for p in room["players"] if p["token"] != token]
+                            result["removed"] = True
+                        else:
+                            me["left"] = True
+                            me["left_at"] = now
+                            result["left"] = True
+                            if mode == "passive":
+                                me["grace_until"] = now + PASSIVE_GRACE
+                                me["was_host"] = room["host"] == token
+                            else:
+                                me.pop("grace_until", None)
+                                me.pop("was_host", None)
+                        # host handover is part of the "final" side only; a passive
+                        # leave keeps the host seat reserved until the grace runs out
+                        if room["host"] == token and mode == "active":
+                            nxt = last_active_token(room, code)
+                            if nxt:
+                                room["host"] = nxt
+                        if result["removed"] and not room["players"]:
+                            del game_rooms(data, game)[code]
+                            PRESENCE.pop(code, None)
+                        else:
+                            room["activity"] = now
+                        save_state(data)
+            self._json(result)
+            return
+
+        # ---------- registry: /api/{game}/{action} 兜底分发（I-04 批次 A） ----------
+        # 游戏路由住在各自模块、import 时自注册；这里查表转发，app.py 不再为单个游戏加分支
+        if path.startswith("/api/"):
+            parts = path[5:].split("/", 1)
+            ent = GAMES.get(parts[0]) if len(parts) == 2 else None
+            fn = ent["routes"].get(parts[1]) if ent else None
+            if fn:
+                _mt = _maint_check(parts[0])
+                if _mt:
+                    self._json(_mt, 503)
+                    return
+                fn(self, payload)
+                return
+
+        self._json({"error": "not found"}, 404)
+
+
+if __name__ == "__main__":
+    from gq.store import acquire_state_lock, STATE
+    # 同一份 state 只允许一个写实例（LOCK 是进程内锁，跨进程互覆数据会丢更新）；
+    # 测试实例用 GQ_STATE=<路径> 换一份 state，见 gq/store.py。
+    if not acquire_state_lock():
+        sys.exit("state 已被另一实例锁定：%s.lock —— 同目录只能起一个写实例；"
+                 "测试实例请用 GQ_STATE=<文件路径> 换一份 state 再起。" % STATE)
+    print("group-quiz running at http://%s:%d" % (HOST, PORT))
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

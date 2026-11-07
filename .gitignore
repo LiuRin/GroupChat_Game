@@ -1,0 +1,46 @@
+# ── 运行时不进库 ─────────────────────────────
+# state.json 是线上数据（积分/图鉴/账号密码哈希/房间 token）。
+# 提交它等于把所有人的积分和密码哈希塞进 git 历史，另带 1.5 秒一次轮询造成的 diff 噪音。
+state.json
+state.json.lock
+state.json.tmp*
+state.*.tmp
+state.json.bak*
+
+# 游玩日志（运行时数据，统计用 ops.py plays）
+plays.db
+plays.db-wal
+plays.db-shm
+
+# ── 资料库不进库 ─────────────────────────────
+# 125MB 原始素材：聊天记录导出（含全群 21 万条消息）、原始表情包、截图。
+# 体积大 + 含群友真实聊天内容，不做版本管理。
+资料/
+
+# ── Python ──────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# ── 编辑器 / 系统 ────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+
+# ── 本地临时测试 ─────────────────────────────
+_tmp*/
+tmp/
+*.log
+
+# ── WorkBuddy 会话本地数据 ───────────────────
+.workbuddy/
+.wbapp_*.genie
+
+# ── 服务器备份本机副本（含 state 快照=密码哈希，同 state.json 不入库）──
+_backup/
+.tmp/

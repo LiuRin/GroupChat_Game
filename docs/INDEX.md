@@ -1,0 +1,127 @@
+# 索引
+
+> 一份总目录：**想知道某个东西在哪**，从这里查。
+> 维护规则：新增文件必须在这里登记一行；行号会漂移，**按函数名搜索**比按行号点更靠得住。
+
+## 一、按任务找路
+
+| 我想…… | 去哪 |
+|---|---|
+| 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=<ACCESS_CODE>（口令在 `gq/auth.py`，见 README 快速开始）；Windows 也可以直接双击 `start.cmd` |
+| 改一道题 / 换一张卡 | `data/questions.json` / `data/personalities.json` → 跑 `validate.py` → **重启服务** |
+| 加一张表情包 | `data/stickers.json` 加一条 + 放一张 webp 到 `stickers/` → **重启服务**（现 48 张） |
+| 开新卡池 / 调 UP 概率 | `data/gacha.json` 的 `pools` 加一节（`cards` 可按稀有度锁池，如 up1 的 SSR=头像组）→ **重启服务** |
+| 调卡池 / 抽卡概率 / 价格 / 重复返分 | `data/gacha.json`（**重启生效**），引擎 `gq/gacha.py`；加卡池 = 配置加一节，代码零改动 |
+| 换头像 / 外观装扮 | 数据模型 = pass 记录 `cosmetics` 槽位（`gq/points.py` `APPEARANCE_SLOTS`），接口 `/api/pass/appearance`，入口在图鉴页点已拥有的贴纸 |
+| 改进站口令 | `gq/auth.py` 的 `ACCESS_CODE`（**与 `start.cmd` 两处同步改**；SECRET / GATE_SIG 也都在 `gq/auth.py`） |
+| 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
+| 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（系统端点显式分支，43 处）；**全部游戏路由**走注册表分发，在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
+| 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
+| 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
+| **某游戏出 bug 临时下线** | `ops.py maint <game> on [原因]`——**不停服**，API 立刻 503，修完 off 恢复；详见 [OPS.md](OPS.md) 维护开关节 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
+| 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
+| 查某个字段什么含义 | `docs/DATA.md` |
+| 查聊天记录原文 / 统计素材 | `资料/聊天记录导出-2026-11-05/`（`fts_group.jsonl` 全文搜索） |
+| 找原始表情包原图 | `资料/群友表情包/`（文件名 = `stickers.json` 的 `src`） |
+| 部署上线 | `docs/DEPLOY.md` |
+| 看全站 UX 审计（10 份分游戏评审合并总表，149 条按根因去重） | `docs/AUDIT-ux-20261107.md`（会话工作文件；待搬 ISSUES 的候选在其第三节） |
+
+---
+
+## 二、代码地图
+
+### `app.py`（服务端入口，约 1270 行；游戏逻辑已迁 `gq/games/*.py`）
+
+| 区域 | 位置 | 内容 |
+|---|---|---|
+| 常量与配置 | 文件头 | 静态白名单 `STATIC_EXACT/STATIC_DIRS/STATIC_DATA`、数据缓存；**`SECRET` / `ACCESS_CODE` / 鉴权在 `gq/auth.py`** |
+| 需要重启才生效的缓存 | 95–160 | `VALID_CARDS` `TYPES_DATA` `QUESTIONS_DATA` `STICKER_DATA` `STICKER_POOL` `STICKER_IDS` `RATES` |
+| 鉴权 / 通行证 | `gate_cookie_ok` `sign` `pass_id` `pass_record` `valid_uid` `hash_pw` | 口令 cookie、HMAC 签名、PBKDF2 |
+| 判卷 | `pick_rarity` `grade_quiz` | 抽卡稀有度、小测判卷（服务端权威） |
+| 状态读写 | `normalize` `load_state` `save_state` | **带并发重试 + 线程唯一 tmp 名**，别改 |
+| 五子棋核心 | `clean_rooms` `new_room` `win_line` `seat_takeable` `room_view` | 五连判定、座位可接盘、统一响应视图 |
+| 多游戏共享 | **`gq/rooms.py`**（I-04 批次 A 上移）：`game_rooms` `all_taken_codes` `alloc_code` `clean_game_rooms` `find_player` `beat` `prune_members` `resume_player` `settle_shared_room` + 牌桌路由壳 `shared_room_shell` | 跨游戏房号去重、过期清理、心跳、断线宽限；`app.py` 只 import 使用 |
+| 游戏模块 | `gq/games/*.py` | 一个游戏一个文件，模块底部 `register()` 自注册（`gq/registry.py`）；gomoku/duel/spy/draw/ddz/mj 已全部迁入，`app.py` 只剩系统路由 |
+| 积分 / 生涯 / 成就 | `grant_daily` `st_inc` `st_min` `pass_display` `add_report` `check_ach` `gomoku_tier` `duel_tier` `spy_tier` `draw_tier` `rx_tier` | 每日额度、终身统计、22 个成就、五套段位 |
+| 手速对决 | `duel_finalize` `duel_view` | 按到达时间排名、抢跑判定 |
+| 谁是卧底 | `spy_alive` `spy_check_over` `spy_advance` `spy_view` | 放逐结算、平票跳过、轮转 |
+| 你画我猜 | `draw_players` `draw_end_round` `draw_view` | 画师轮换、首中结算、笔画增量 |
+| HTTP 层 | `class Handler` (846+) | `do_GET`(903) / `do_POST`(1037) 的 if 链 |
+
+**改任何 `data/*.json` 之后必须重启** —— 上面那批缓存只在进程启动时读一次。例外：`spy_words.json` / `draw_words.json` 每次开局重读。
+
+### 前端（`index.html` 壳 ~1230 行 + `js/` ES 模块，零构建）
+
+**改动前先读 [ARCHITECTURE.md](ARCHITECTURE.md)（架构与多 agent 修改守则）**。文件职责：
+
+| 文件 | 职责 | 什么时候动它 |
+|---|---|---|
+| `index.html` | head + CSS + 视图容器 + 两个 module 引用，**无业务 JS** | 加视图容器 / 改样式（CSS 全在这里，~920 行） |
+| `js/store.js` | 共享状态 `S` 对象（view/PASS/PTS/数据列表/留言板交互态/常量） | 加跨模块共享字段时 |
+| `js/core.js` | `$` `esc` `tpl`（插值默认转义）/`raw`/`toast` | 加全站基础工具时 |
+| `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
+| `js/boot.js` | 应用主体：`showView` 路由 + 小测/留言板/图鉴/红包 + 未拆游戏逻辑 | **多 agent 冲突面**——只加 import 行和 showView 分支，别大改 |
+| `js/<game>.js` | 已拆分的游戏（bug 驱动逐个外拆，见 ARCHITECTURE「修 bug 先拆分」规则） | 改该游戏的一切 |
+
+行号不写进表——**按函数名搜索**（`gApply` 里颜色以服务端 `you` 为准；`drwPostStroke` 是串行队列别改并发；`esc()` 是 XSS 防线，新渲染代码用 `tpl` 模板）。
+
+### `validate.py`（题库自检）
+
+结构校验 → 分轴 → 自洽性（每类全选自己必须判成自己）→ 28 对两两区分度（≥2 题分开）→ 2000 次随机抽样可达性。
+**出口码非 0 = 不能提交。**
+
+---
+
+## 三、数据地图
+
+| 文件 | 内容 | 进 git | 改了要做什么 |
+|---|---|---|---|
+| `state.json` | 积分/图鉴/账号/房间（运行时） | ❌ | 部署前清 rooms |
+| `data/questions.json` | 小测 18 题 | ✅ | `validate.py` + 重启 |
+| `data/personalities.json` | 8 张群友特征卡 | ✅ | `validate.py` + 重启 |
+| `data/trivia.json` | 群史认证彩蛋 8 题 | ✅ | 重启（前端 fetch，浏览器缓存需强刷） |
+| `data/stickers.json` | 48 张表情包元数据（含 `src`） | ✅ | 重启 |
+| `data/spy_words.json` | 卧底词对 129 组 | ✅ | 无需重启（每次开局重读） |
+| `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
+| `stickers/*.webp` | 网页用的 48 张图 | ✅ | 重启（大小写敏感，路径写死） |
+| `vendor/*.js` | alpine-dawn 主题 | ✅ | 不改 |
+
+字段含义见 [DATA.md](DATA.md)。
+
+---
+
+## 四、文档地图
+
+| 文件 | 作用 | 什么时候改 |
+|---|---|---|
+| `README.md` | 门面：是什么、怎么跑、去哪找 | 换路径/启动方式/依赖时 |
+| `docs/INDEX.md` | **本文件**，总索引 | 新增文件时 |
+| `docs/RULES.md` | 修改规则（硬约束） | 定新规矩时 |
+| `docs/DATA.md` | 数据字段 | 改数据结构时 |
+| `docs/API.md` | 接口清单（数量随版本增长，以它为准） | 加/改接口时 |
+| `docs/SYSTEM.md` | 系统层↔游戏层契约（模块清单、游戏注册表协议、架构铁律） | 加新游戏 / 改 `gq/*` 系统模块时 |
+| `docs/ARCHITECTURE.md` | 当前架构总览 + **多 agent 修改守则**（防撞车）+「修游戏 bug 先拆分」规则 | 改架构 / 开工前 |
+| `docs/DEPLOY.md` | 部署清单 | 换服务器/改部署方式时 |
+| `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
+| `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |
+| `docs/ISSUES.md` | **唯一权威进度与跟踪文件**（2026-11-06 由 ROADMAP+ISSUES 合并；**2026-11-07 大扫除**：1321→不足 200 行，做完的删正文只留归档索引）九节：一拍板清单 / 二开工中（三路 agent 派单）/ 三等验证 / 四已立项未排期 / 五经济批方向 / 六明确不做 / 七归档索引（编号→commit）/ 八可复用的坑 / 九改这里的规矩 | 做完一件事 / 报障 / 提需求 / 改状态时 |
+| `PROJECT-BRIEF.md` | 跨工具共享的项目结论层 | 得出结论级成果时（带日期） |
+
+---
+
+## 五、资料地图（`资料/`，不进 git，125MB）
+
+| 路径 | 大小 | 内容 | 用来做什么 |
+|---|---|---|---|
+| `资料/聊天记录导出-2026-11-05/fts_group.jsonl` | 25MB | **21.1 万条全文**，2022-12-05 → 2026-11-04 | 统计/搜索原文**首选这个** |
+| `资料/聊天记录导出-2026-11-05/group_907793802.jsonl` | 45MB | 14.7 万条带表情包元素，2024-02 → 2026-01 | 要图片/表情包元素时用 |
+| `资料/聊天记录导出-2026-11-05/essence*.json` | — | 群精华 447 条 / 对齐原文 80 条 | 找"公认名场面" |
+| `资料/聊天记录导出-2026-11-05/uid_map.json` | — | NT uid → QQ 号 | fts 里换算发言人 |
+| `资料/聊天记录导出-2026-11-05/emoji_names.json` | — | 商城表情 md5 → 名字 510 条 | 认表情包 |
+| `资料/聊天记录导出-2026-11-05/sticker_usage.json` | — | 桌面 38 张里已确名者的使用统计 | 定表情包稀有度/文案 |
+| `资料/聊天记录导出-2026-11-05/analyze*_report.txt` | — | 挖掘当天的统计快照（Top30/时段/语录/梗验证） | 快速找素材，别当最新数据 |
+| `资料/聊天记录导出-2026-11-05/README.md` | — | 导出方写的字段说明 + 缺口说明 | **数据细节以它为准** |
+| `资料/群友表情包/` | 39MB | 38 张原始表情包 | `stickers.json` 的 `src` 来源 |
+| `资料/截图-2026-11-04/` | 18MB | 13 张 QQ 截图 | 做题时的原始素材 |
+
+> 数据来源、解密参数、已知缺口都在 `资料/聊天记录导出-2026-11-05/README.md`，本文件不复述。

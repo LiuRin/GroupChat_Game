@@ -1,0 +1,430 @@
+# -*- coding: utf-8 -*-
+"""gq.points -- 经济层（P0 重构步骤 3，从 app.py 原样搬出）
+
+含：通行证记账（pass_record / grant_daily / 每日计数重置）、生涯统计助手
+（st_inc / st_min）、段位表与段位函数、成就定义与评估（check_ach）、
+战报（add_report）与显示名解析（pass_display / report_fix_names）。
+"""
+import re
+import time
+
+from gq.store import STICKER_IDS, today
+
+
+# 外观槽位（I-02/I-04 批次 C）：按 slot 建模，**别写死成单个 avatar 字段**——
+# 头像框 / 名片背景 / 聊天气泡 / 称号样式以后各占一个槽，模型不用动。
+# 素材来源现只开了贴纸（I-02 决策分叉①），上传图片是后续批次。
+# I-12 加两个佩戴槽：nameplate=铭牌（稀有役成就），badge=普通成就。
+APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
+
+# 铭牌清单：与 gq/games/mj.py 的 MJ_PLAQUE_YAKU.values()、前端 boot.js 的 NP_ACH 三处必须一致。
+# 系统层不能 import 游戏层（validate.py 的架构卫生只管单向，反向依赖同样不许），所以在这里显式列；
+# 一致性由 .tmp 单测与 docs 兜住（改动任一处都要同步另两处）。
+NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren", "mj_chinroto",
+                           "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
+                           "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou"))
+
+
+def avatar_of(data, pid):
+    """玩家头像贴纸 id（I-03）：未登录 / 未设置返回 ""，前端兜底昵称首字。"""
+    if not pid:
+        return ""
+    rec = data.get("passes", {}).get(pid)
+    av = (rec.get("cosmetics") or {}).get("avatar") if rec else None
+    return av or ""
+
+
+def nameplate_of(data, pid):
+    """佩戴中的铭牌显示名（I-31③）：没戴 / 未登录返回 None（与 gomoku 侧字段约定一致）。
+    下发名字而不是 id：前端不必再带一份成就表才能上色，`np` 有值就代表「这是个铭牌玩家」。
+    能不能戴由 set_appearance 校验（只认已解锁的铭牌），这里只负责读出来。"""
+    if not pid:
+        return None
+    rec = data.get("passes", {}).get(pid)
+    if not rec:
+        return None
+    return _ACH_NAME.get((rec.get("cosmetics") or {}).get("nameplate") or "") or None
+
+
+def pass_record(data, pid):
+    passes = data.setdefault("passes", {})
+    rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
+                                  "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0,
+                                  "name": "", "ach": [], "st": {}, "cosmetics": {}})
+    rec.setdefault("cosmetics", {})     # 老记录自愈：没有装扮位的补空槽表
+    rec.setdefault("owned", [])         # 老记录自愈：缺图鉴表的补空表（boot 直接 rec["owned"]，缺了就 500）
+    if rec.get("day") != today():
+        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0})
+    return rec
+
+
+def set_appearance(rec, slot, value):
+    """设置装扮 / 佩戴槽；返回 None=成功 或错误文案。value=None 清空该槽。
+    avatar = 已拥有的贴纸（I-02 决策分叉①；上传图另批）；
+    nameplate = 已解锁的铭牌（稀有役成就）；
+    badge = 已解锁的普通成就——铭牌不占这格，两槽不能戴同一张（I-12 拍板：双槽）。"""
+    if slot not in APPEARANCE_SLOTS:
+        return "没有这个装扮位"
+    if value is not None:
+        if not isinstance(value, str):
+            return "这个槽只认 id 或 null"
+        if slot == "avatar":
+            if value not in rec.get("owned", []):
+                return "得先拥有这张贴纸才能戴上"
+        else:
+            if (value in NAMEPLATE_IDS) != (slot == "nameplate"):
+                return ("铭牌是稀有役成就，戴在铭牌位上" if slot == "nameplate"
+                        else "这一格戴普通成就，铭牌走铭牌位")
+            if value not in rec.get("ach", []):
+                return "得先解锁这条成就才能戴上"
+    rec.setdefault("cosmetics", {})[slot] = value
+    return None
+
+
+def grant_daily(data, pid, key, cap, pts):
+    # points with a per-day counter; returns what was actually granted
+    # （曲线批之后返回**实际到账**，可能小于 pts——次数 cap 照旧，衰减另算）
+    if not pid:
+        return 0
+    rec = pass_record(data, pid)
+    if rec.get(key, 0) >= cap:
+        return 0
+    rec[key] = rec.get(key, 0) + 1
+    give = curve_award(rec, pts)
+    rec["pts"] += give
+    return give
+
+
+# ---------- 收益递减曲线（2026-11-06 拍板机制，数值 ⚖ 可调）----------
+# 按**当日名义收入**（游戏原本该给的分）累计分五档发放：越拿越少，顶档之上每次固定 +1。
+# 普通玩家（≤150/天）全程 100% 无感；重度玩家名义 750 时到账约 490，比旧的硬 cap 略松，
+# 但永远"还有得拿"。全站铸分口都从 curve_award 过（grant_daily / grant_solo / 每日首访 /
+# 每周小测），消费返还（抽卡返分）、一次性（迎新 +180）、玩家间转移（下注）、在场奖励
+# （官方红包）**不进曲线**——理由见 docs/ISSUES.md 第一部分「收益递减曲线」。
+CURVE_BANDS = ((150, 1.0), (300, 0.8), (500, 0.6), (750, 0.4))
+CURVE_TAIL = 1            # 顶档（750）之上：每次结算固定发这么多
+
+
+def _curve_reset(rec):
+    day = today()
+    if rec.get("earn_day") != day:
+        rec["earn_day"] = day
+        rec["earn_nominal"] = 0
+    return rec
+
+
+def curve_award(rec, nominal):
+    """名义 pts → 实际到账（分段边际求和）。就地推进 earn_day/earn_nominal，
+    调用方负责 `rec["pts"] += 返回值`。pts<=0 不发、也不推进累计。"""
+    nominal = int(nominal)
+    if nominal <= 0:
+        return 0
+    _curve_reset(rec)
+    base = rec.get("earn_nominal", 0)
+    cur, left, give, tail = base, nominal, 0.0, False
+    for hi, rate in CURVE_BANDS:
+        if left <= 0 or cur >= hi:
+            continue
+        seg = min(left, hi - cur)
+        give += seg * rate
+        left -= seg
+        cur += seg
+    if left > 0:
+        tail = True
+    rec["earn_nominal"] = base + nominal
+    return int(round(give)) + (CURVE_TAIL if tail else 0)
+
+
+def curve_state(rec):
+    """(当日名义累计, 下一笔的边际发放率)；发放率 0 = 已在顶档之上，每次固定 +1。"""
+    _curve_reset(rec)
+    n = rec.get("earn_nominal", 0)
+    for hi, rate in CURVE_BANDS:
+        if n < hi:
+            return n, rate
+    return n, 0.0
+
+
+# ---------- 单人游戏发放（曲线批改造）----------
+# 原「全部单人游戏共享每日 100 分预算」（2026-11-05 晚拍板）已取消：硬顶会让曲线
+# 的二档以后全部失效，I-10「一天 100 来得太早」的诉求就落不了地。现在单人同走曲线，
+# 尾档每次 +1 就是新的顶——照样能一直玩、一直上榜。
+def grant_solo(data, pid, pts):
+    if not pid:
+        return 0
+    rec = pass_record(data, pid)
+    give = curve_award(rec, pts)
+    rec["pts"] += give
+    return give
+
+
+# ---------- career stats / tiers / achievements ----------
+RXR_TIERS = ((200, "脊髓反射"), (250, "满分档"), (300, "正常人类"), (400, "反射弧偏长"), (10 ** 9, "还在加载"))
+
+ACH_DEFS = [
+    ("gk_first", "落子无悔", "赢下第一局五子棋"),
+    ("gk_ten", "棋盘钉子户", "五子棋生涯 10 胜"),
+    ("gk_thirty", "老登棋圣", "五子棋生涯 30 胜"),
+    ("duel_300", "300ms 俱乐部", "手速对决跑进 300ms"),
+    ("duel_200", "电竞选手", "手速对决跑进 200ms"),
+    ("duel_150", "闪电本闪", "手速对决跑进 150ms"),
+    ("duel_100", "你开挂了？", "手速对决跑进 100ms"),
+    ("rx_300", "正常人类", "反应测试跑进 300ms"),
+    ("rx_250", "满分档", "反应测试跑进 250ms"),
+    ("rx_200", "脊髓反射", "反应测试跑进 200ms"),
+    ("rx_150", "迅雷不及掩耳", "反应测试跑进 150ms"),
+    ("rx_100", "人体外挂", "反应测试跑进 100ms"),
+    ("rx_50", "物理学不存在了", "反应测试跑进 50ms"),
+    ("spy_first", "火眼金睛", "第一次赢下卧底局"),
+    ("spy_five", "卧底克星", "赢下 5 局卧底"),
+    ("spy_ten", "卧底影帝", "赢下 10 局卧底"),
+    ("dw_first", "灵魂画手", "第一次有人猜中你的画"),
+    ("dw_ten", "人体打印机", "你的画被猜中 10 次"),
+    ("dg_first", "读心初现", "第一次猜中别人的画"),
+    ("dg_ten", "读心术士", "猜中别人的画 10 次"),
+    ("gacha_ssr", "初尝欧气", "抽到第一张 SSR"),
+    ("gacha_3", "欧皇血脉", "累计抽到 3 张 SSR"),
+    ("gacha_full", "图鉴收藏家", "集齐全部表情包"),
+    ("quiz_done", "群内人形自走卡", "完成一次群内小测"),
+    ("rich", "小有积蓄", "积分攒到 200"),
+    ("chimp_8", "一眼记住", "数字翻牌记忆记住 8 个"),
+    ("chimp_10", "黑猩猩本猩", "数字翻牌记忆记住 10 个（京大猴子水平）"),
+    ("num_9", "电话簿成精", "验证码记忆背下 9 位"),
+    ("seq_10", "十步灯神", "顺序记忆连对 10 步"),
+    ("mines_i", "雷区老手", "扫雷中级通关一次"),
+    ("mines_e", "扫雷机器人", "扫雷高级通关一次"),
+    ("dz_first", "叫分起步", "赢下第一局斗地主"),
+    ("dz_ten", "牌桌钉子户", "斗地主生涯 10 胜"),
+    ("dz_spring", "春天制造机", "斗地主打出一次春天"),
+    ("dz_rocket", "王炸压场", "斗地主打出王炸"),
+    ("dz_backspring", "绝地反击", "斗地主打出反春天"),
+    ("mj_first", "初学立直", "麻将首次头名"),
+    ("mj_ten", "雀圣在世", "麻将头名 10 次"),
+    ("mj_han8", "倍满火力", "麻将单局和出 8 番以上"),
+    ("mj_yakuman", "役满本满", "麻将和出役满级大牌（13 番以上）"),
+    ("mj_ippatsu", "一发入魂", "立直后一发和牌"),
+    ("mj_last", "海底捞月", "麻将摸/和牌墙最后一张"),
+    ("mj_rinshan", "岭上开花", "杠上开花自摸"),
+    ("mj_chankan", "抢杠和了", "抢别人的加杠和牌"),
+    # 铭牌 · 稀有役（前端按 id 单独成组、金框展示）；判定走 mj_record_win 按 yaku_id 埋点
+    ("mj_chinitsu", "清一色", "和出清一色"),
+    ("mj_kokushi", "国士无双", "和出国士无双（十三幺）"),
+    ("mj_kokushi13", "国士无双·十三面", "和出国士无双十三面待ち（二倍役满，听牌时 13 种全单张）"),
+    ("mj_chuuren", "九莲宝灯", "和出纯正九莲宝灯"),
+    ("mj_chinroto", "清老头", "和出清老头"),
+    ("mj_ryuisou", "绿一色", "和出绿一色"),
+    ("mj_tsuisou", "字一色", "和出字一色"),
+    ("mj_daisangen", "大三元", "和出大三元"),
+    ("mj_suuankou", "四暗刻", "自摸和出四暗刻（荣和成刻的那组算明刻，不算）"),
+    ("mj_suuankou_tanki", "四暗刻単騎", "和出四暗刻単騎（二倍役满，单骑听对子）"),
+    ("mj_tenhou", "天和", "亲家起手配牌天听即和"),
+    ("mj_chiihou", "地和", "子家第一巡一发和牌"),
+]
+
+_ACH_NAME = {key: name for key, name, _desc in ACH_DEFS}   # 铭牌 id → 显示名（nameplate_of 用）
+
+
+def st_inc(rec, key, n=1):
+    st = rec.setdefault("st", {})
+    st[key] = st.get(key, 0) + n
+    return st[key]
+
+
+def st_min(rec, key, val):
+    st = rec.setdefault("st", {})
+    if st.get(key) is None or val < st[key]:
+        st[key] = val
+
+
+def st_max(rec, key, val):
+    # span/分数类"越大越好"的生涯纪录（st_min 的镜像）
+    st = rec.setdefault("st", {})
+    if st.get(key) is None or val > st[key]:
+        st[key] = val
+
+
+def pass_display(data, pid):
+    if not pid:
+        return "无名氏"
+    rec = data.get("passes", {}).get(pid, {})
+    if rec.get("name"):
+        return rec["name"]
+    for u in data.get("users", {}).values():
+        if u.get("pass") == pid and u.get("name"):
+            return u["name"]
+    return "无名氏·" + pid[-4:] if pid else "无名氏"
+
+
+def transfer(data, from_pid, to_pid, amount):
+    """积分转移原语（I-04 批次 C，炸金花下注的前置）：双方在场、转出方余额够。
+
+    只做守恒搬运，**不抽水、不设日上限**——抽水/日赢上限/破产保护是玩法层的
+    护栏，由炸金花拍板数值后套在调用处（ROADMAP「新一批」⚖ 项）。
+    调用方持 LOCK、自行 save_state。返回 None=成功，或错误文案。
+    """
+    amount = int(amount)
+    if amount <= 0:
+        return "转移数额得是正数"
+    src = data.get("passes", {}).get(from_pid)
+    dst = data.get("passes", {}).get(to_pid)
+    if src is None or dst is None:
+        return "双方都得有通行证"
+    if src.get("pts", 0) < amount:
+        return "积分不够"
+    src["pts"] = src.get("pts", 0) - amount
+    dst["pts"] = dst.get("pts", 0) + amount
+    return None
+
+
+def transfer_clamped(data, from_pid, to_pid, amount):
+    """下注结算用的余额钳制版：转出方余额不足就按余额扣（扣到 0 为止）。
+
+    陪你玩牌的人可能局中在别处花了分，结算时严格 transfer 会整笔失败
+    把结算卡死；这里改成「有多少扣多少」——守恒仍成立，输家不欠账。
+    返回实际转移数额（0 = 没动）。调用方持 LOCK、自行 save_state。
+    """
+    amount = int(amount)
+    if amount <= 0:
+        return 0
+    src = data.get("passes", {}).get(from_pid)
+    dst = data.get("passes", {}).get(to_pid)
+    if src is None or dst is None or dst is src:
+        return 0
+    amount = min(amount, max(src.get("pts", 0), 0))
+    if amount <= 0:
+        return 0
+    src["pts"] = src.get("pts", 0) - amount
+    dst["pts"] = dst.get("pts", 0) + amount
+    return amount
+
+
+def add_report(data, txt, pid=None, pin_days=0):
+    """写一条战报。pin_days>0 的是铭牌解锁播报：带绝对时间戳，置顶到到期为止。
+
+    原来的 t 只有月日时分（跨年无法判断 7 天），所以置顶判断一律用 ts/pin_until。
+    40 条上限必须保护有效置顶项，否则 7 天内战报一多就会把播报挤掉。"""
+    reps = data.setdefault("reports", [])
+    row = {"t": time.strftime("%m-%d %H:%M"), "txt": txt, "pid": pid}
+    if pin_days:
+        now = time.time()
+        row["ts"] = now
+        row["pin_until"] = now + pin_days * 86400
+        row["np"] = 1
+    reps.append(row)
+    now = time.time()
+    pinned = [r for r in reps if r.get("pin_until", 0) > now][-12:]
+    normal = [r for r in reps if not (r.get("pin_until", 0) > now)]
+    reps[:] = normal[-(40 - len(pinned)):] + pinned
+
+
+_ANON_TAG = re.compile(r"无名氏·([0-9a-f]{4})")
+
+
+def report_fix_names(data, txt):
+    # reports bake the display name in at event time; anonymous shows as
+    # 无名氏·<pid[-4:]>. re-render those to the CURRENT name so "played
+    # anonymous, registered later" reads right. last-4 collisions stay as-is.
+    def sub(m):
+        suf = m.group(1)
+        hits = [p for p in data.get("passes", {}) if p.endswith(suf)]
+        if len(hits) != 1:
+            return m.group(0)
+        disp = pass_display(data, hits[0])
+        # only swap when the pass has a real name now (account binding counts)
+        if disp == "无名氏" or disp == "无名氏·" + suf:
+            return m.group(0)
+        return disp
+    return _ANON_TAG.sub(sub, txt)
+
+
+def check_ach(data, pid, rec):
+    # achievements are pure functions over the stats block; new ones hit the report feed
+    have = set(rec.get("ach", []))
+    st = rec.get("st", {})
+    conds = {
+        "gk_first": st.get("gk_w", 0) >= 1,
+        "gk_ten": st.get("gk_w", 0) >= 10,
+        "gk_thirty": st.get("gk_w", 0) >= 30,
+        "duel_300": st.get("duel_best") is not None and st["duel_best"] <= 300,
+        "duel_200": st.get("duel_best") is not None and st["duel_best"] <= 200,
+        "duel_150": st.get("duel_best") is not None and st["duel_best"] <= 150,
+        "duel_100": st.get("duel_best") is not None and st["duel_best"] <= 100,
+        "rx_300": st.get("rx_best") is not None and st["rx_best"] <= 300,
+        "rx_250": st.get("rx_best") is not None and st["rx_best"] <= 250,
+        "rx_200": st.get("rx_best") is not None and st["rx_best"] <= 200,
+        "rx_150": st.get("rx_best") is not None and st["rx_best"] <= 150,
+        "rx_100": st.get("rx_best") is not None and st["rx_best"] <= 100,
+        "rx_50": st.get("rx_best") is not None and st["rx_best"] <= 50,
+        "spy_first": st.get("sp_w", 0) >= 1,
+        "spy_five": st.get("sp_w", 0) >= 5,
+        "spy_ten": st.get("sp_w", 0) >= 10,
+        "dw_first": st.get("dw_p", 0) >= 1,
+        "dw_ten": st.get("dw_p", 0) >= 10,
+        "dg_first": st.get("dw_g", 0) >= 1,
+        "dg_ten": st.get("dw_g", 0) >= 10,
+        "gacha_ssr": st.get("gacha_ssr", 0) >= 1,
+        "gacha_3": st.get("gacha_ssr", 0) >= 3,
+        "gacha_full": len(rec.get("owned", [])) >= len(STICKER_IDS) and STICKER_IDS,
+        "quiz_done": bool(rec.get("quiz_card")),
+        "rich": rec.get("pts", 0) >= 200,
+        "chimp_8": (st.get("chimp_best") or 0) >= 8,
+        "chimp_10": (st.get("chimp_best") or 0) >= 10,
+        "num_9": (st.get("num_best") or 0) >= 9,
+        "seq_10": (st.get("seq_best") or 0) >= 10,
+        "mines_i": st.get("mines_best_inter") is not None,
+        "mines_e": st.get("mines_best_exp") is not None,
+        "dz_first": st.get("dz_w", 0) + st.get("dz_f", 0) >= 1,
+        "dz_ten": st.get("dz_w", 0) + st.get("dz_f", 0) >= 10,
+        "dz_spring": st.get("dz_spring", 0) >= 1,
+        "dz_rocket": st.get("dz_rocket", 0) >= 1,
+        "dz_backspring": st.get("dz_backspring", 0) >= 1,
+        "mj_first": st.get("mj_1", 0) >= 1,
+        "mj_ten": st.get("mj_1", 0) >= 10,
+        "mj_han8": st.get("mj_han8", 0) >= 1,
+        "mj_yakuman": st.get("mj_yakuman", 0) >= 1,
+        "mj_ippatsu": st.get("mj_ippatsu", 0) >= 1,
+        "mj_last": st.get("mj_last", 0) >= 1,
+        "mj_rinshan": st.get("mj_rinshan", 0) >= 1,
+        "mj_chankan": st.get("mj_chankan", 0) >= 1,
+        # 铭牌 · 稀有役：mj_record_win 按 yaku_id 精确埋点的计数键
+        "mj_chinitsu": st.get("mj_chinitsu", 0) >= 1,
+        "mj_kokushi": st.get("mj_kokushi", 0) >= 1,
+        "mj_kokushi13": st.get("mj_kokushi13", 0) >= 1,
+        "mj_chuuren": st.get("mj_chuuren", 0) >= 1,
+        "mj_chinroto": st.get("mj_chinroto", 0) >= 1,
+        "mj_ryuisou": st.get("mj_ryuisou", 0) >= 1,
+        "mj_tsuisou": st.get("mj_tsuisou", 0) >= 1,
+        "mj_daisangen": st.get("mj_daisangen", 0) >= 1,
+        "mj_suuankou": st.get("mj_suuankou", 0) >= 1,
+        "mj_suuankou_tanki": st.get("mj_suuankou_tanki", 0) >= 1,
+        "mj_tenhou": st.get("mj_tenhou", 0) >= 1,
+        "mj_chiihou": st.get("mj_chiihou", 0) >= 1,
+    }
+    news = []
+    for key, name, desc in ACH_DEFS:
+        if key not in have and conds.get(key):
+            rec.setdefault("ach", []).append(key)
+            news.append((key, name))
+    if news:
+        disp = pass_display(data, pid)
+        # 铭牌级单独成条：全站金色播报 + 战报置顶 7 天（用户 2026-11-07 拍板）。
+        # 不和普通成就合并，否则「国士无双」会被淹没在一串成就名里。
+        for key, name in news:
+            if key in NAMEPLATE_IDS:
+                add_report(data, "{} 解锁铭牌「{}」".format(disp, name), pid, pin_days=7)
+        plain = [name for key, name in news if key not in NAMEPLATE_IDS]
+        if plain:
+            add_report(data, "{} 解锁成就 {}".format(
+                disp, "".join("「%s」" % n for n in plain)), pid)
+    return [name for _key, name in news]
+
+
+def rx_tier(best):
+    if best is None:
+        return "还没测过"
+    for th, name in RXR_TIERS:
+        if best <= th:
+            return name
+    return "还在加载"
+
+

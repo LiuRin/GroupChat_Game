@@ -1,0 +1,1845 @@
+[
+ {
+  "m": "GET",
+  "p": "(无口令)/api/state",
+  "status": 401,
+  "body": {
+   "_raw": "long"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/?k=<口令>",
+  "status": 200,
+  "body": {
+   "_raw": "long"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/pass/boot",
+  "status": 200,
+  "body": {
+   "bonus": "num",
+   "earn": {
+    "nominal": "num",
+    "rate": "num"
+   },
+   "owned": {
+    "list": null,
+    "len": 0
+   },
+   "pass": "ID",
+   "pts": "num",
+   "sig": "ID"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/",
+  "status": 200,
+  "body": {
+   "_bytes": "ok"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/index.html",
+  "status": 200,
+  "body": {
+   "_bytes": "ok"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/state.json",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/app.py",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/regress.py",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/data/spy_words.json",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/data/questions.json",
+  "status": 200,
+  "body": {
+   "_bytes": "ok"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/vendor/alpine-dawn.css",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/stickers/01.webp",
+  "status": 200,
+  "body": {
+   "_bytes": "ok"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gate/code",
+  "status": 200,
+  "body": {
+   "code": "ID"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/state",
+  "status": 200,
+  "body": {
+   "amIAdmin": "bool",
+   "feed": {
+    "list": null,
+    "len": 0
+   },
+   "hb": {
+    "online": "num",
+    "poolLeft": "num"
+   },
+   "hidden": {
+    "list": null,
+    "len": 0
+   },
+   "notices": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/board",
+  "status": 200,
+  "body": {
+   "messages": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/scores",
+  "status": 200,
+  "body": {
+   "scores": {
+    "list": null,
+    "len": 0
+   },
+   "scoresAvg": {
+    "list": null,
+    "len": 0
+   },
+   "total": "num",
+   "totalAvg": "num"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/stickers",
+  "status": 200,
+  "body": {
+   "list": {
+    "alias": "说了一堆小璃话",
+    "animated": "bool",
+    "bytes": "num",
+    "file": "stickers/01.webp",
+    "fmt": "png",
+    "h": "num",
+    "id": "01",
+    "label": "发完自己也愣了一下",
+    "rarity": "SSR",
+    "scene": "不用点开看内容，光这句就够群里接半小时",
+    "series": "",
+    "type": "echo",
+    "w": "num"
+   },
+   "len": 48
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/duel/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/reports",
+  "status": 200,
+  "body": {
+   "reports": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/pass/profile",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/pass/pub",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rooms",
+  "status": 200,
+  "body": {
+   "rooms": {
+    "list": {
+     "alive": "bool",
+     "cap": "num",
+     "code": "",
+     "ended": "bool",
+     "game": "hb",
+     "n": "num",
+     "names": {
+      "list": null,
+      "len": 0
+     },
+     "nps": {
+      "list": null,
+      "len": 0
+     },
+     "phase": "null",
+     "pids": {
+      "list": null,
+      "len": 0
+     },
+     "status": "official",
+     "wait": "num"
+    },
+    "len": 1
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/hb/status",
+  "status": 200,
+  "body": {
+   "online": "num",
+   "poolLeft": "num"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/hide",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/message",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/comment",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/message/edit",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/message/del",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/message/like",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/comment/edit",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/comment/del",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/reaction/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/reaction",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/auth/register",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/auth/login",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/pass/boot",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/pass/appearance",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/quiz/done",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gacha/draw",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gacha/pools",
+  "status": 200,
+  "body": {
+   "default": "base",
+   "pools": {
+    "list": {
+     "label": "群友原声",
+     "name": "base",
+     "rates": {
+      "N": "num",
+      "R": "num",
+      "SR": "num",
+      "SSR": "num"
+     },
+     "ssr": {
+      "list": "01",
+      "len": 4
+     }
+    },
+    "len": 2
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/create",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/join",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/move",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/rematch",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/swap",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/resign",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/leave",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/chat",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/takeover",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/gomoku/stepdown",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/duel/create",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/duel/join",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/duel/arm",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/duel/click",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/create",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/join",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/again",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/describe",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/vote",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/spy/skip",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/create",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/join",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/next",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/stroke",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/guess",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/react",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/ddz/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/mj/state",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/room/leave",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/chimp/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/chimp/clear",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/chimp/end",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/num/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/num/clear",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/num/end",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/seq/start",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/seq/clear",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/seq/end",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/mines/new",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/mines/click",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/draw/word",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=gomoku",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=duel",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=spy",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=draw",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=ddz",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mj",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=rx",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=pts",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": {
+     "cards": "num",
+     "name": "无名氏·ID",
+     "pid": "ID",
+     "pts": "num"
+    },
+    "len": 1
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=luck",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=luck&side=chou",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=chimp",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=num",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=seq",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mines",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mines&diff=beg",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=mines&diff=exp",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/create",
+  "status": 200,
+  "body": {
+   "color": "black",
+   "room": "ID",
+   "state": {
+    "blackAv": "",
+    "blackLeft": "num",
+    "blackName": "回归房",
+    "blackNp": "null",
+    "blackPid": "ID",
+    "blackSeen": "num",
+    "board": {
+     "list": {
+      "list": "num",
+      "len": 15
+     },
+     "len": 15
+    },
+    "chat": {
+     "list": null,
+     "len": 0
+    },
+    "code": "ID",
+    "last": "null",
+    "moves": "num",
+    "specs": {
+     "list": null,
+     "len": 0
+    },
+    "status": "waiting",
+    "swapOffer": "bool",
+    "swapped": "bool",
+    "takeable": {
+     "black": "bool",
+     "white": "bool"
+    },
+    "turn": "black",
+    "whiteAv": "",
+    "whiteIn": "bool",
+    "whiteLeft": "num",
+    "whiteName": "",
+    "whiteNp": "null",
+    "whitePid": "null",
+    "whiteSeen": "null",
+    "winline": "null",
+    "winner": "null",
+    "you": "black"
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/duel/create",
+  "status": 200,
+  "body": {
+   "room": "ID",
+   "state": {
+    "code": "ID",
+    "goAt": "null",
+    "players": {
+     "list": {
+      "av": "",
+      "here": "bool",
+      "left": "bool",
+      "name": "回归房",
+      "np": "null",
+      "pid": "ID"
+     },
+     "len": 1
+    },
+    "results": "null",
+    "round": "num",
+    "serverNow": "num",
+    "status": "lobby",
+    "you": {
+     "clicked": "bool",
+     "name": "回归房"
+    }
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/spy/create",
+  "status": 200,
+  "body": {
+   "room": "ID",
+   "state": {
+    "code": "ID",
+    "deadline": "num",
+    "desc": {
+     "list": null,
+     "len": 0
+    },
+    "host": "bool",
+    "log": {
+     "list": null,
+     "len": 0
+    },
+    "phase": "null",
+    "players": {
+     "list": {
+      "alive": "bool",
+      "av": "",
+      "here": "bool",
+      "left": "bool",
+      "mine": "bool",
+      "missed": "null",
+      "name": "回归房",
+      "np": "null",
+      "num": "num",
+      "pid": "ID",
+      "role": "null",
+      "submitted": "null",
+      "voted": "null",
+      "word": "null"
+     },
+     "len": 1
+    },
+    "round": "num",
+    "serverNow": "num",
+    "spyCount": "num",
+    "status": "lobby",
+    "winner": "null",
+    "you": {
+     "alive": "bool",
+     "name": "回归房",
+     "num": "num",
+     "role": "null",
+     "word": "null"
+    }
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/draw/create",
+  "status": 200,
+  "body": {
+   "room": "ID",
+   "state": {
+    "art": "null",
+    "clearSeq": "num",
+    "code": "ID",
+    "correctName": "null",
+    "feed": {
+     "list": null,
+     "len": 0
+    },
+    "hitCount": "num",
+    "host": "bool",
+    "log": {
+     "list": null,
+     "len": 0
+    },
+    "painterName": "回归房",
+    "phase": "null",
+    "pickingEndsAt": "null",
+    "players": {
+     "list": {
+      "av": "",
+      "here": "bool",
+      "left": "bool",
+      "name": "回归房",
+      "np": "null",
+      "pid": "ID",
+      "score": "num"
+     },
+     "len": 1
+    },
+    "react": "null",
+    "revealEndsAt": "null",
+    "round": "num",
+    "roundEndsAt": "null",
+    "serverNow": "num",
+    "status": "lobby",
+    "strokes": {
+     "list": null,
+     "len": 0
+    },
+    "strokesLen": "num",
+    "totalRounds": "null",
+    "word": "null",
+    "wordLen": "null",
+    "you": {
+     "done": "bool",
+     "isPainter": "bool",
+     "name": "回归房"
+    }
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/create",
+  "status": 200,
+  "body": {
+   "room": "ID",
+   "state": {
+    "bet": "num",
+    "bombCount": "num",
+    "code": "ID",
+    "gameNo": "num",
+    "host": "bool",
+    "log": {
+     "list": null,
+     "len": 0
+    },
+    "mult": "num",
+    "phase": "null",
+    "players": {
+     "list": {
+      "av": "",
+      "bid": "null",
+      "here": "bool",
+      "isLandlord": "bool",
+      "left": "bool",
+      "name": "回归房",
+      "ncards": "num",
+      "np": "null",
+      "pid": "ID",
+      "score": "num"
+     },
+     "len": 1
+    },
+    "serverNow": "num",
+    "status": "lobby",
+    "you": {
+     "hand": {
+      "list": null,
+      "len": 0
+     },
+     "isLandlord": "bool",
+     "isTurn": "bool",
+     "n": "num",
+     "name": "回归房"
+    }
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mj/create",
+  "status": 200,
+  "body": {
+   "room": "ID",
+   "state": {
+    "bet": "num",
+    "code": "ID",
+    "dora": {
+     "list": null,
+     "len": 0
+    },
+    "gameNo": "num",
+    "handLabel": "",
+    "host": "bool",
+    "kyoutaku": "num",
+    "log": {
+     "list": null,
+     "len": 0
+    },
+    "phase": "null",
+    "seats": {
+     "list": {
+      "av": "",
+      "here": "bool",
+      "isDealer": "bool",
+      "left": "bool",
+      "melds": {
+       "list": null,
+       "len": 0
+      },
+      "nHand": "num",
+      "name": "回归房",
+      "np": "null",
+      "pid": "ID",
+      "pts": "num",
+      "riichi": "bool",
+      "river": {
+       "list": null,
+       "len": 0
+      },
+      "riverRiichi": {
+       "list": null,
+       "len": 0
+      },
+      "wind": ""
+     },
+     "len": 1
+    },
+    "serverNow": "num",
+    "status": "lobby",
+    "turnEndsAt": "null",
+    "turnName": "回归房",
+    "wallLeft": "num"
+   },
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/auth/register",
+  "status": 400,
+  "body": {
+   "error": "密码至少 6 位"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/auth/login",
+  "status": 403,
+  "body": {
+   "error": "ID 或密码不对"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/auth/login",
+  "status": 403,
+  "body": {
+   "error": "ID 或密码不对"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/quiz/done",
+  "status": 400,
+  "body": {
+   "error": "答案对不上，重测一次吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gacha/draw",
+  "status": 400,
+  "body": {
+   "error": "积分不够，先去下棋或测反应"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/hide",
+  "status": 400,
+  "body": {
+   "error": "未知卡片"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/message",
+  "status": 200,
+  "body": {
+   "feed": {
+    "list": {
+     "card": "null",
+     "comments": {
+      "list": null,
+      "len": 0
+     },
+     "id": "ID",
+     "name": "回归房",
+     "pid": "ID",
+     "text": "回归测试留言"
+    },
+    "len": 1
+   },
+   "notices": {
+    "list": null,
+    "len": 0
+   },
+   "ok": "bool"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/reaction/start",
+  "status": 200,
+  "body": {
+   "token": "ID",
+   "wait": "num"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/hb/grab",
+  "status": 410,
+  "body": {
+   "error": "红包已经派完了，等下一轮"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/reaction",
+  "status": 400,
+  "body": {
+   "error": "这次没有计时凭证，重新测一次"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/move",
+  "status": 400,
+  "body": {
+   "error": "这一手不在这张棋盘上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/chat",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/leave",
+  "status": 200,
+  "body": {
+   "ok": "bool"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/takeover",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/stepdown",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/gomoku/rematch",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/duel/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/duel/arm",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/duel/click",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/spy/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/spy/describe",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在局里"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/spy/vote",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在局里"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/spy/skip",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在局里"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/draw/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/draw/word",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/draw/stroke",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/draw/guess",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/start",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/bid",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/ddz/play",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/room/leave",
+  "status": 200,
+  "body": {
+   "left": "bool",
+   "ok": "bool",
+   "removed": "bool"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mj/join",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mj/start",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mj/act",
+  "status": 404,
+  "body": {
+   "error": "房间不存在，或你不在座位上"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/room/leave",
+  "status": 200,
+  "body": {
+   "left": "bool",
+   "ok": "bool",
+   "removed": "bool"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/room/leave",
+  "status": 200,
+  "body": {
+   "left": "bool",
+   "ok": "bool",
+   "removed": "bool"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/message/edit",
+  "status": 404,
+  "body": {
+   "error": "这条留言不见了"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/message/like",
+  "status": 404,
+  "body": {
+   "error": "这条留言不见了"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/comment",
+  "status": 404,
+  "body": {
+   "error": "这条留言不见了"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/comment/edit",
+  "status": 404,
+  "body": {
+   "error": "这条评论不见了"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/comment/del",
+  "status": 404,
+  "body": {
+   "error": "这条评论不见了"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/message/del",
+  "status": 404,
+  "body": {
+   "error": "这条留言不见了"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/chimp/start",
+  "status": 200,
+  "body": {
+   "level": "num",
+   "lives": "num",
+   "token": "ID",
+   "view": {
+    "cells": {
+     "list": {
+      "i": "num",
+      "n": "num"
+     },
+     "len": 4
+    },
+    "cols": "num",
+    "rows": "num"
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/chimp/clear",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/chimp/end",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/num/start",
+  "status": 200,
+  "body": {
+   "level": "num",
+   "lives": "num",
+   "token": "ID",
+   "view": {
+    "digits": "ID"
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/num/clear",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/num/end",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/seq/start",
+  "status": 200,
+  "body": {
+   "level": "num",
+   "lives": "num",
+   "token": "ID",
+   "view": {
+    "pads": {
+     "list": "num",
+     "len": 1
+    }
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/seq/clear",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/seq/end",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开始一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mines/new",
+  "status": 200,
+  "body": {
+   "cols": "num",
+   "diff": "beg",
+   "mines": "num",
+   "rows": "num",
+   "token": "ID"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/mines/click",
+  "status": 400,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "GET2",
+  "p": "/api/state",
+  "status": 200,
+  "body": {
+   "amIAdmin": "bool",
+   "feed": {
+    "list": {
+     "card": "null",
+     "comments": {
+      "list": null,
+      "len": 0
+     },
+     "id": "ID",
+     "name": "回归房",
+     "pid": "ID",
+     "text": "回归测试留言"
+    },
+    "len": 1
+   },
+   "hb": {
+    "online": "num",
+    "poolLeft": "num"
+   },
+   "hidden": {
+    "list": null,
+    "len": 0
+   },
+   "notices": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET2",
+  "p": "/api/pass/boot",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET2",
+  "p": "/api/gomoku/create",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET2",
+  "p": "/api/leaderboard",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ }
+]

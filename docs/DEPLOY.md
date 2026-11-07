@@ -1,0 +1,127 @@
+# 部署清单（腾讯云 Lighthouse · 落地版）
+
+> 2026-11-05 定稿。目标实例已确认：**广州 `lhins-mhusl409`（Ubuntu-fqqI）**，2C2G / 50G SSD / 4Mbps，公网 `106.52.115.47`，**2026-12-04 包月到期**——玩 30 天，到期不续费自动释放。
+
+## 〇、已拍板的决策（别再反复讨论）
+
+| 决策 | 内容 | 拍板时间 |
+|---|---|---|
+| 无域名 | 不备案、不买证书、不上 nginx | 2026-11-05 用户拍板 |
+| HTTP 裸连 | 注册/登录密码明文过公网，已知并接受；出问题兜底 = 积分补偿 | 2026-11-05 用户拍板 |
+| 30 天下架 | 2026-12-04 实例到期释放，备份提前拉回本机 | 2026-11-05 用户拍板 |
+
+明文 HTTP 的已知边界（详见第八节）：传输无加密、无 DDoS 防护，4Mbps 被打满等于临时下线。
+
+## 一、上线前必改的两件事
+
+| # | 做什么 | 在哪 | 不改的后果 |
+|---|---|---|---|
+| 1 | **换 `ACCESS_CODE`**——给 16 位以上随机串（如 `gq-7k2m-x9fp-4tqw` 量级），别和群里公开过的任何字符串相同 | `app.py` 常量区 | 口令在群里传开，路过的陌生人直接进站。**和 HTTP/HTTPS 无关，照样必须换**。gate 自带防爆破：同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，且错误响应与"没带口令"逐字节一致，枚举者看不出这是个口（2026-11-05 增，隔离实例实测） |
+| 2 | 确认静态白名单没被放开 | `app.py` 的 `static_allowed`（`STATIC_EXACT/DIRS/DATA` 三组） | `state.json` / `app.py` 可被直读 = P0 泄露 |
+
+**`state.json` 不上传。** `load_state` 在文件缺失时自建空状态（`app.py:286-287`），全新开服最干净——本地测试账号、测试房间零残留。早期文档里"清 rooms 保留 passes/users"是针对带数据上线的场景，全新开服不需要。
+
+改完 `ACCESS_CODE` 跑自检：
+
+```bash
+python -m py_compile app.py validate.py && python validate.py
+```
+
+## 二、打包上传
+
+只传代码，不含 `资料/`（125MB）、`state.json`、`PROJECT-BRIEF.md`（内含口令历史，不上服务器）：
+
+```bash
+# 本机 Git Bash，项目根执行
+tar czf gq.tgz app.py ops.py index.html validate.py data/ stickers/ vendor/ docs/ README.md
+scp gq.tgz root@106.52.115.47:/opt/
+```
+
+服务器依赖：只要系统自带 `python3`，没有 pip install。
+
+## 三、服务器侧
+
+```bash
+mkdir -p /opt/group_quiz
+tar xzf /opt/gq.tgz -C /opt/group_quiz
+cd /opt/group_quiz && python3 -m py_compile app.py && python3 validate.py
+# 先前台试跑，确认能起
+HOST=0.0.0.0 PORT=8787 python3 app.py
+```
+
+浏览器开 `http://106.52.115.47:8787/?k=<新口令>` 确认能进（此时需先完成第四节防火墙放行）。
+
+## 四、防火墙（腾讯云控制台操作，不是服务器命令）
+
+控制台 → 轻量应用服务器 → 该实例 → **防火墙**（Lighthouse 的叫法，不叫安全组）→ 添加规则：
+
+- 应用类型：自定义，协议 `TCP`，端口 `8787`，来源 `0.0.0.0/0`
+- 22 端口（SSH）默认已有，别删
+
+## 五、systemd 常驻
+
+`/etc/systemd/system/group-quiz.service`：
+
+```ini
+[Unit]
+Description=group-quiz
+After=network.target
+
+[Service]
+User=www-data
+WorkingDirectory=/opt/group_quiz
+Environment=HOST=0.0.0.0
+Environment=PORT=8787
+ExecStart=/usr/bin/python3 /opt/group_quiz/app.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+**权限这步不能省**：目录和文件是 root 建的，`www-data` 写不了 `state.json` = 积分/账号全落不了盘：
+
+```bash
+chown -R www-data:www-data /opt/group_quiz
+systemctl daemon-reload && systemctl enable --now group-quiz
+journalctl -u group-quiz -f        # 看日志确认起来了，Ctrl+C 退出
+```
+
+## 六、冒烟（上线后按顺序点）
+
+- [ ] 无 `?k=` 访问 → 任意路径（页面/接口/POST）统一 nginx 风格 401，无 cookie 无提示
+- [ ] 带 `?k=` 的正确链接 → 直接进首页；`curl -s -c /tmp/gq.ck "http://127.0.0.1:8787/?k=<新口令>"` 后带 cookie 访问 `/api/state` 返回 200（口令正确时服务端回 303 + Set-Cookie，curl 不跟随但 cookie 照存）
+- [ ] 小测 14 题走完 → 出卡 → 群史彩蛋能答
+- [ ] 抽一次卡扣 20 分，图鉴多一张
+- [ ] 五子棋：手机 A 建房 → 手机 B 进房 → 各下一子 → 五连判胜
+- [ ] 手速 / 卧底 / 画猜 各开一局
+- [ ] 注册一个账号 → 退出 → 登录 → 积分和图鉴还在
+- [ ] `/state.json`、`/app.py`、`/data/spy_words.json` 全 404；无 cookie 直接打 `/api/state`（GET/POST 都试）→ 401 且响应体与首页 401 一致
+
+## 七、备份
+
+**2026-11-05 实际部署用的是 systemd timer**（TAT 连接器策略禁止写 cron，且 timer 比 cron 可控）：
+
+```bash
+# /etc/systemd/system/gq-backup.service （oneshot，User=www-data，cp state.json → backup/state-$(date +%F).json）
+# /etc/systemd/system/gq-backup.timer  （OnCalendar=*-*-* 04:30:00，Persistent=true）
+systemctl list-timers gq-backup.timer   # 查看下次执行时间
+ls /opt/group_quiz/backup/              # 查看已有备份（目录已建好）
+```
+
+30 天玩具，**拉回本机才算备份**（下架前必做）：
+
+```bash
+# 本机 Git Bash
+scp root@106.52.115.47:/opt/group_quiz/state.json "D:/project/4python/group_quiz/_backup/state-$(date +%F).json"
+```
+
+别在服务运行时直接编辑 `state.json`——下次 `save_state` 会覆盖掉；要改就停服务改。
+
+## 八、明文 HTTP 的已知边界（拍板记录，2026-11-05）
+
+1. **传输无加密**：密码、通行证 cookie 明文过公网。用户已知情并接受。
+2. **建议在群里提醒一句**（可直接贴）：注册别用你常用的密码。
+3. 无 DDoS 防护，4Mbps 小水管被打满 = 临时下线，重启服务/等攻击停即可。
+4. 下架流程：`systemctl disable --now group-quiz` → 控制台删 8787 防火墙规则 → **备份拉回本机** → 2026-12-04 到期不续费，自动释放。

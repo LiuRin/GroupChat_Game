@@ -1,0 +1,163 @@
+/* achfx.js — 成就解锁揭幕（2026-11-07）
+ * 背景：check_ach() 会返回新解锁列表，但各游戏结算调用点都丢弃了返回值，
+ * 回包里没有「解锁事件」。这里不碰后端协议，改用 /api/pass/profile 的全量 ach
+ * 与 localStorage 的「已见过集合」做差，差出来的就是本次新解锁。
+ * - 首次访问只建基线不庆祝，老玩家进站不会被历史成就刷屏
+ * - 铭牌（稀有役）走揭幕大卡；普通成就只走右下角小卡，不遮屏
+ * - 每个通行证独立 seen；一次最多连播 6 张；点遮罩 / Esc / 5.2s 自动收
+ * - prefers-reduced-motion:reduce 退化为静态卡，无动画
+ * - ?achfx=国士无双 可预览动效（不写 seen、不产生真实解锁）
+ */
+import { esc, toast } from './core.js';
+
+var NP = ['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
+  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou'];
+var KEY = 'gq-ach-seen-v1';
+var queue = [], busy = false, mask = null;
+
+function keyOf(){
+  var id = '';
+  try { var p = JSON.parse(localStorage.getItem('gq-pass') || 'null'); id = (p && p.id) || ''; } catch (e) {}
+  return KEY + (id ? ':' + id : '');
+}
+function readSeen(){
+  try { var s = JSON.parse(localStorage.getItem(keyOf()) || 'null'); return Array.isArray(s) ? s : null; }
+  catch (e) { return null; }
+}
+function writeSeen(ids){
+  try { localStorage.setItem(keyOf(), JSON.stringify(ids)); } catch (e) {}
+}
+function reduce(){
+  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+function isNp(a){ return NP.indexOf(a.id) >= 0; }
+
+export function syncAch(achs){
+  if (!Array.isArray(achs) || !achs.length) return;
+  var on = achs.filter(function (a) { return a && a.unlocked && a.id; })
+               .map(function (a) { return a.id; });
+  var seen = readSeen();
+  if (seen === null) { writeSeen(on); return; }        // 首次：建基线，不庆祝
+  var map = {}; seen.forEach(function (id) { map[id] = 1; });
+  var fresh = achs.filter(function (a) { return a && a.unlocked && a.id && !map[a.id]; });
+  writeSeen(on);
+  if (!fresh.length) return;
+  fresh.sort(function (a, b) { return (isNp(b) ? 1 : 0) - (isNp(a) ? 1 : 0); });
+  queue = queue.concat(fresh.slice(0, 6));  // 一次最多连播 6 张，补发成就时不刷屏
+  if (!busy) next();
+}
+
+function next(){
+  if (!queue.length) { busy = false; return; }
+  busy = true;
+  var a = queue.shift();
+  if (isNp(a)) unveil(a, next);
+  else {
+    toast('<span class="achfx-mini">✦ 解锁成就 <b>「' + esc(a.name) + '」</b></span>');
+    setTimeout(next, 850);
+  }
+}
+
+function unveil(a, done){
+  if (mask) return done();                 // 已有揭幕在播（例如预览态），不叠层
+  var m = document.createElement('div');
+  m.className = 'achfx-mask';
+  m.setAttribute('role', 'dialog');
+  m.setAttribute('aria-modal', 'true');
+  m.setAttribute('aria-label', '解锁铭牌「' + a.name + '」');
+  m.innerHTML = '<div class="achfx-card">'
+    + '<div class="achfx-kicker">铭牌 · 稀有役</div>'
+    + '<div class="achfx-seal" aria-hidden="true">✦</div>'
+    + '<div class="achfx-name">' + esc(a.name) + '</div>'
+    + '<div class="achfx-desc">' + esc(a.desc || '') + '</div>'
+    + '<div class="achfx-rule">已收入铭牌册 · 去个人资料戴上，牌桌和留言里都会亮金名</div>'
+    + '<div class="achfx-acts">'
+    + '<button class="btn small primary" type="button" data-achfx="copy">复制炫耀文案</button>'
+    + '<button class="btn small" type="button" data-achfx="close">收下 ✓</button>'
+    + '</div></div>';
+  document.body.appendChild(m);
+  mask = m;
+
+  var txt = '【群内战绩】我拿下了铭牌「' + a.name + '」· 璃魂麻将稀有役 ✦';
+  var copyBtn = m.querySelector('[data-achfx="copy"]');
+  copyBtn.onclick = function (e) {
+    e.stopPropagation();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { copyBtn.textContent = '已复制 ✓'; },
+        function () { copyBtn.textContent = '复制失败，手动截个图吧'; });
+    } else copyBtn.textContent = '复制失败，手动截个图吧';
+  };
+  var closeBtn = m.querySelector('[data-achfx="close"]');
+  closeBtn.onclick = function (e) { e.stopPropagation(); finish(); };
+  m.onclick = function (e) { if (e.target === m) finish(); };  // 只点遮罩空白处跳过，点卡片不误关
+  try { copyBtn.focus(); } catch (e) {}   // 焦点落在主操作，Enter 直接复制、Esc 仍可关
+  function onKey(e) { if (e.key === 'Escape') finish(); }
+  document.addEventListener('keydown', onKey);
+  var timer = setTimeout(finish, reduce() ? 6500 : 5200);
+
+  function finish() {
+    if (!mask) return;                     // 防重复收起导致队列重复推进
+    clearTimeout(timer);
+    document.removeEventListener('keydown', onKey);
+    var el = mask; mask = null;
+    el.classList.add('out');
+    setTimeout(function () { el.remove(); done(); }, reduce() ? 0 : 300);
+  }
+}
+
+/* ---------- 全站金色播报条 ----------
+ * 数据来自 /api/reports 里带 pin 的铭牌播报（后端按 ts 倒序、只给最近 3 条）。
+ * 飘条挂在 body 上并 fixed 定位，切到任何视图都还在；关过的一条按 ts+txt 记住，
+ * 直到出现更新的播报才再弹，避免 7 天里天天被同一条糊脸。
+ */
+function hideTicker(){
+  var el = document.getElementById('achTicker');
+  if (el) el.remove();
+  document.body.classList.remove('has-ach-ticker');
+}
+export function renderTicker(reps, onGo){
+  var pin = (reps || []).filter(function (r) { return r && r.pin; });
+  if (!pin.length) { hideTicker(); return; }
+  var top = pin[0];
+  var stamp = String(top.ts || '') + '|' + String(top.txt || '');
+  var seen = '';
+  try { seen = localStorage.getItem('gq-ach-ticker-seen') || ''; } catch (e) {}
+  if (seen === stamp) { hideTicker(); return; }
+  var el = document.getElementById('achTicker');
+  if (el && el.getAttribute('data-stamp') === stamp) return;   // 同一条别反复重建
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'achTicker';
+    el.className = 'ach-ticker';
+    el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+  }
+  el.setAttribute('data-stamp', stamp);
+  el.innerHTML = '<span class="ach-ticker-mark" aria-hidden="true">✦</span>'
+    + '<span class="ach-ticker-txt"><b>铭牌解锁 · 全站播报</b><span>' + esc(top.txt) + '</span></span>'
+    + '<span class="ach-ticker-days">置顶剩 ' + (Number(top.days) || 7) + ' 天</span>'
+    + '<button class="ach-ticker-go" type="button">看战报 →</button>'
+    + '<button class="ach-ticker-x" type="button" aria-label="收起这条播报">×</button>';
+  document.body.classList.add('has-ach-ticker');
+  el.querySelector('.ach-ticker-x').onclick = function () {
+    try { localStorage.setItem('gq-ach-ticker-seen', stamp); } catch (e) {}
+    hideTicker();
+  };
+  el.querySelector('.ach-ticker-go').onclick = function () {
+    if (typeof onGo === 'function') onGo();
+  };
+}
+
+/* 预览入口：只给验收用，不写 seen、不产生真实解锁 */
+try {
+  var _q = new URLSearchParams(location.search);
+  var q = _q.get('achfx');
+  if (q) setTimeout(function () {
+    unveil({ id: 'preview', name: q, desc: '铭牌 · 稀有役（动效预览）' }, function () {});
+  }, 700);
+  var tq = _q.get('achticker');
+  if (tq) setTimeout(function () {
+    renderTicker([{ pin: 1, ts: 'preview', days: 7,
+      txt: '琉小凜 解锁铭牌「' + tq + '」' }], function () {});
+  }, 500);
+} catch (e) {}
