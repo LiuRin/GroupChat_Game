@@ -324,19 +324,16 @@ def _react_view(r, token):
             "have": len(cur), "need": len(alive)}
 
 
-DRAW_TOUCH_KEEP = 8   # D-01：保留最近 N 笔「原地更新」的 seq，同一轮询间隔内连发多笔也能全部补回
-
-
 def _mark_touch(room, seq):
-    """记下刚动过的 seq（滚动保留最近 N 个），替代单值 strokeTouch。
-    原来只存最后一个：seq5 更新后紧接着 seq6 更新，客户端本地 seq5 还是旧点集却补不回来。"""
-    seqs = room.get("strokeTouches")
-    if not isinstance(seqs, list):
-        seqs = []
-    if seq not in seqs:
-        seqs.append(seq)
-    del seqs[:-DRAW_TOUCH_KEEP]
-    room["strokeTouches"] = seqs
+    """记下刚被原地改写的 seq（带自增 tick）。
+
+    不再用「最近 N 笔」的定长裁剪——那样一个轮询间隔里改动超过 N 笔就会丢终态。
+    这里按 tick 记账，draw_view 只回发「上次该 token 拉取之后」改过的笔，
+    且只清理所有观众都已看过的条目（见 draw_view 末尾），数量上无上限、设计上不丢。"""
+    tick = room.get("_touchTick", 0) + 1
+    room["_touchTick"] = tick
+    log = room.setdefault("_touchLog", [])
+    log.append({"seq": seq, "tick": tick})
 
 
 def draw_view(r, code, token, since, data=None):
@@ -357,14 +354,21 @@ def draw_view(r, code, token, since, data=None):
     strokes = r.get("strokes", [])
     hits = r.get("hits", [])
     # D-01：正在画的一笔会用同一个 seq 反复覆盖。对 since 已经越过它的观众，
-    # 增量切片里天然没有它，只能把「刚动过的几笔」补回去（客户端按 seq-1 覆盖本地）。
-    touch_seqs = r.get("strokeTouches")
-    if not isinstance(touch_seqs, list):
-        touch_seqs = []
-    legacy = r.get("strokeTouch")          # 兼容旧房间的持久化字段
-    if isinstance(legacy, int) and legacy not in touch_seqs:
-        touch_seqs = touch_seqs + [legacy]
-    touches = [s for s in touch_seqs if isinstance(s, int) and 1 <= s <= len(strokes) and s <= since]
+    # 增量切片里天然没有它，只能把「刚改动过的几笔」补回去（客户端按 seq-1 覆盖本地）。
+    # 按 tick 记账：只回发「该 token 上次拉取之后」被改写的 seq；同一 seq 多笔只补最终态。
+    tick = r.get("_touchTick", 0)
+    touch_log = r.get("_touchLog") or []
+    seen = (r.get("_touchSeen") or {}).get(token) if token else None
+    if seen is None:
+        seen = tick        # 新观众不回放历史改写，增量切片已够
+    last_touch = {}
+    for e in touch_log:
+        s = e.get("seq")
+        if e.get("tick", 0) <= seen:
+            continue
+        if isinstance(s, int) and 1 <= s <= len(strokes) and s <= since:
+            last_touch[s] = True
+    touches = list(last_touch)
     # 答案下发边界只有三种：本人是画师 / 已进 reveal / 房间已结束；其余一律 None
     st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
           "host": token == r["host"],
@@ -406,6 +410,20 @@ def draw_view(r, code, token, since, data=None):
         # myGain 只在 reveal 取得到：_gains 每轮开始就清空，过时就没了
         st["myGain"] = (r.get("_gains") or {}).get(token, 0)
         st["myHardship"] = bool((r.get("_hardship") or {}).get(token))
+    # 记录本 token 已看过当前 tick；只清理「所有在座观众都看过」的改动条目。
+    # 还没来拉过的座位默认 seen=0 → floor=0，条目全部保留，所以本间隔内连发多少笔都不会丢；
+    # 拉过之后再改，只会补回改过的那几笔，旧 seq 不会跨轮重复下发。
+    if token:
+        seen_map = r.setdefault("_touchSeen", {})
+        seen_map[token] = tick
+        alive = {p["token"] for p in r["players"] if not p.get("left")}
+        for k in list(seen_map):
+            if k not in alive and k != token:
+                del seen_map[k]
+        # 未拉过的在座观众按 0 计：所有座位都看过之后 floor 才前移，谁也不会漏笔
+        floor = min([seen_map.get(t, 0) for t in alive] or [tick])
+        r["_touchLog"] = [e for e in touch_log
+                          if e.get("tick", 0) > floor and 1 <= e.get("seq", 0) <= len(strokes)]
     return st
 
 
@@ -576,10 +594,14 @@ def draw_stroke(h, payload):
                 room["strokes"].pop()
             room["strokeTouch"] = None
             room["strokeTouches"] = []
+            room["_touchLog"] = []      # 板面重置：改写记录一并作废，避免跨轮重复下发
+            room["_touchSeen"] = {}
         elif kind == "clear":
             room["strokes"] = []
             room["strokeTouch"] = None
             room["strokeTouches"] = []
+            room["_touchLog"] = []      # 板面重置：改写记录一并作废，避免跨轮重复下发
+            room["_touchSeen"] = {}
             room["clearSeq"] += 1
         else:
             # 形状/范围全部服务端复核：坐标 0..2000（前端按 1000 宽缩放后回报）、
