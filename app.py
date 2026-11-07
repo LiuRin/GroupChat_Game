@@ -114,8 +114,7 @@ def static_allowed(rel):
 
 
 TOKENS = {}
-LAST_SUBMIT = [0.0]
-LAST_TEXT = [""]
+TOO_SOON = {}   # key=(通行证或 IP) -> (上一次文本, 时间戳)，按人隔离（S-04）
 
 
 RX_DAILY = 30   # 曲线批：次数墙 ×3（限流交给递减曲线，别让墙先把「上限晚点来」挡死）
@@ -304,17 +303,16 @@ def ranked(scores):
     return out
 
 
-def too_soon(text):
-    """同一文本 10 秒内重复提交 → True（挡双击与「再点一次」的重复留言）。
+def too_soon(key, text):
+    """同一身份 10 秒内重复提交同一文本 → True（挡双击与「再点一次」）。
 
-    已知局限：LAST_TEXT/LAST_SUBMIT 是模块级全局、不是按用户隔离的——两个不同的人
-    先后发同一句「1」也会命中，第二个人会收到 429。要改成按 pass/ip 记，得同时换结构。
+    S-04：按 (通行证 or IP) 分桶，别人发过同一句「1」不会再误伤你。
     """
     now = time.time()
-    if text == LAST_TEXT[0] and now - LAST_SUBMIT[0] < 10:
+    prev = TOO_SOON.get(key)
+    if prev and text == prev[0] and now - prev[1] < 10:
         return True
-    LAST_TEXT[0] = text
-    LAST_SUBMIT[0] = now
+    TOO_SOON[key] = (text, now)
     return False
 
 
@@ -681,6 +679,8 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "wins": w_, "tier": _game_tier("gomoku", w_),
                                      "w": w_, "l": l_,
                                      "rate": round(w_ * 100.0 / (w_ + l_)) if w_ + l_ >= 10 else None})
+                    elif board == "duel" and lspan == "week" and st.get("duel_week_best") is not None:
+                        rows.append({"name": nm, "ms": st["duel_week_best"]})
                     elif board == "duel" and st.get("duel_best") is not None:
                         rows.append({"name": nm, "ms": st["duel_best"], "tier": _game_tier("duel", st["duel_best"])})
                     elif board == "spy" and st.get("sp_w", 0) > 0:
@@ -693,8 +693,6 @@ class Handler(BaseHTTPRequestHandler):
                     elif board == "mj" and st.get("mj_1", 0) > 0:
                         firsts = st["mj_1"]
                         rows.append({"name": nm, "firsts": firsts, "tier": _game_tier("mj", firsts)})
-                    elif board == "duel" and lspan == "week" and st.get("duel_week_best") is not None:
-                        rows.append({"name": nm, "ms": st["duel_week_best"]})
                     elif board == "rx" and lspan == "week" and st.get("rx_week_best") is not None:
                         rows.append({"name": nm, "ms": st["rx_week_best"]})
                     elif board == "rx" and st.get("rx_best") is not None:
@@ -779,6 +777,11 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             self._json({"error": "bad request"}, 400)
             return
+        # S-03：合法 JSON 但不是对象（[]/"x"/1）时后面 .get() 会抛 AttributeError，
+        # 连接被直接重置；这里统一按坏请求回 400。
+        if not isinstance(payload, dict):
+            self._json({"error": "bad request"}, 400)
+            return
         if not gate_cookie_ok(self.headers.get("Cookie", "")):
             # same stock 401 as _gate: unauthenticated POSTs must be
             # indistinguishable from any other locked path
@@ -828,14 +831,14 @@ class Handler(BaseHTTPRequestHandler):
             if sticker and sticker not in STICKER_IDS:
                 self._json({"error": "没这张图"}, 400)
                 return
-            if text and too_soon(text):
+            pid = pass_id(payload)
+            if text and too_soon(pid or ("ip:" + self.client_address[0]), text):
                 self._json({"error": "刚刚发过同样的内容，稍等一下"}, 429)
                 return
             raw_card = payload.get("card")
             card = str(raw_card) if raw_card is not None else None
             if card not in VALID_CARDS:
                 card = None
-            pid = pass_id(payload)
             raw_kind = str(payload.get("kind") or "").strip()
             kind = raw_kind if raw_kind in ("notice", "bug") else None
             # 官方公告只有管理员能发；bug 汇报所有群友都能发（用户 2026-11-07 拍板）
@@ -892,10 +895,10 @@ class Handler(BaseHTTPRequestHandler):
             if sticker and sticker not in STICKER_IDS:
                 self._json({"error": "没这张图"}, 400)
                 return
-            if text and too_soon(text):
+            pid = pass_id(payload)
+            if text and too_soon(pid or ("ip:" + self.client_address[0]), text):
                 self._json({"error": "刚刚发过同样的内容，稍等一下"}, 429)
                 return
-            pid = pass_id(payload)
             with LOCK:
                 data = load_state()
                 if sticker:
