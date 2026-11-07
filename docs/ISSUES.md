@@ -99,8 +99,7 @@
 
 - [ ] **复核 waves 2–4**：小测 / 抽卡 / 扫雷 / 记忆 / 红包 / 卧底 / 画猜 / 五子棋 还没跑独立复核 agent（wave 1 只跑了 mj + rooms/duel/ddz）
 - [ ] **拍板口 18**：扫雷 chord 数字快开 + 重打同一张图（用户未拍）
-- [ ] **duel_best 口径混存**：延迟补偿后新纪录（rt 值）与旧纪录（到包值）共存同一字段，跨口径不可比——`docs/DATA.md` 该记一笔
-- [x] **基线已重存（2026-11-07 完成）**：R-5/R-7/R-8/rt-floor/bet-stepper/maint 等改动后已跑过 `regress.py --save --force`。当前 **`regress.py` = 176 条**（形状基线，`regress_baseline.json`）+ 本轮新增 **`scenario_tests.py` = 20 条**（行为场景），合计 **196 条**。两者含义不同：后者只覆盖本轮修复的 6 类场景（杠后张数 / 房主收敛 / 补笔 / 作品白名单 / 卧底 left / 流局快照），不能替代形状基线
+- [x] **基线已重存（2026-11-07 完成）**：R-5/R-7/R-8/rt-floor/bet-stepper/maint 等改动后已跑过 `regress.py --save --force`。当前 **`regress.py` = 176 条**（形状基线，`regress_baseline.json`）+ 本轮新增 **`scenario_tests.py` = 25 条**（行为场景），合计 **201 条**。两者含义不同：后者只覆盖本轮修复的 7 类场景（杠后张数 / 房主收敛 / 补笔 / 作品白名单 / 卧底 left / 流局快照 / 手速纪录口径），不能替代形状基线
 
 **已入库**：UI 路牌桌 v2（第一版 `js/ddz.js`/`js/mj.js`/`index.html` 已随 `36ab407` 入库——那三份里 B 路只动了末行 export 和 8 行 CSS，其余台面重构与后续迭代均已并入 HEAD，工作树干净）；A 路已全部入库（`gq/games/gomoku.py:85` swapOffer / `:212` resign，`js/gomoku.js`、`js/spy.js`；原 commit 号已因历史重写失效）；B 路已入库 `36ab407`。
 
@@ -239,7 +238,8 @@
 | **UX 审计批 1** | 全站 10 游戏真人视角评审 185 条 → 按根因去重 149 → 复现门判定 A49/B4/C92/D2/推测2（全表 docs/AUDIT-ux-20261107.md）；A 类 48 条修复：麻将副露判和/一发/荣和优先/加杠/双立直/立直禁杠/吃校验/秒过推进、斗地主纯飞机+四带一对/叫分手牌滚动/报错条前置、共享房 TTL/心跳判活/over 补座/重名尾缀、扫雷恢复优先+吞点击回归、卧底幽灵票/_gains/over 发座/描述期跳过、小测恢复页死按钮/进度续答/hide toggle/匿名周分每 IP 一周、抽卡欧气按池/UP 池文案/防抖、手速延迟补偿/单人轮/战报频控/冒名榜绑 pass、红包角标同步、越屏提醒 | 无法逐项追溯（原 `82cf1b8` 失效；修复散见 `gq/games/*`、`js/*`，行为验收记录已丢） |
 | **UX 审计批 2** | 拍板口 10–13：手速延迟补偿（本地 rt + 物理可行区间采信）、duel/rx 本周最快副榜（span=week，ISO 周键清零）、UP 池锁定（base 显式 4 张老 SSR）、SSR 200 抽天井（gacha_pity） | 无法逐项追溯（原 `a9dd80d` 失效；`gq/games/duel.py:46`、`app.py:658` 可定位部分） |
 | **UX 审计批 3** | 拍板口 14–17：麻将役种速查+听牌/待牌下发（副露后也算）+东风战开关（START_OPT_KEYS 透传）、画猜作品存档（画师自动快照，房内留 5 张）、卧底 3 人局禁开/平票×2 自动作废/判重只查本轮、越屏提醒（标题闪烁+合成音） | 无法逐项追溯（原 `d669375` 失效；`gq/games/mj.py:15`、`gq/games/draw.py:341`、`gq/games/spy.py:102` 可定位部分） |
-| **基线重存** | **现状 196 条**：`regress.py` 176（形状基线）+ `scenario_tests.py` 20（行为场景）；165→167 那次的「10 处漂移 + gomoku resign/swap」已被后续多次重存吸收 | `regress_baseline.json`（176 条）、[scenario_tests.py](../scenario_tests.py)（20 条）；原 commit `9335e8e` 已失效 |
+| **基线重存** | **现状 201 条**：`regress.py` 176（形状基线）+ `scenario_tests.py` 25（行为场景）；165→167 那次的「10 处漂移 + gomoku resign/swap」已被后续多次重存吸收 | `regress_baseline.json`（176 条）、[scenario_tests.py](../scenario_tests.py)（25 条）；原 commit `9335e8e` 已失效 |
+| 手速 duel_best 口径 | 老纪录=到包值（含网络）、新纪录=本地 rt，同字段混存不可比。**不清空、不重写老纪录**：加 `duel_best_cal` / `duel_best_rt`（周榜 `duel_week_best_cal/_rt`），缺标记的老记录按 arrival 解释；榜单/档案/封面前端加注；`DATA.md` 已补口径。老数据无法换算（无逐次上传延迟数据） | `gq/games/duel.py:372` `duel_board_row`、`app.py:683`、`js/boot.js:692`、`js/cover.js:298`、`scenario_tests.py` 的 `test_duel_cal`（5 条断言） |
 
 ---
 
