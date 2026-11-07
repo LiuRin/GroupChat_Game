@@ -416,10 +416,10 @@ function wireCardActions(lane, id){
     var hiding=S.HIDDEN.indexOf(id)<0;
     if(hiding&&!confirm('收起后全站都看不到这张速写（再点一次「已收起这张速写」就能恢复），确定？')) return;
     apiPost('/api/hide',{id:id})
-      .then(function(r){ return r.json(); }).then(function(d){ S.HIDDEN=d.hidden||[]; renderResult(); });
+      .then(function(r){ return r.json(); }).then(function(d){ S.HIDDEN=d.hidden||[]; renderResult(true); });
   };
 }
-function renderResult(){
+function renderResult(skipDone){
   try{ localStorage.removeItem('gq-quiz-progress'); }catch(e){}
   S.LANES.forEach(function(lane){ S.results[lane]=grade(lane); });
   var a=byId(S.results.main);
@@ -433,7 +433,8 @@ function renderResult(){
   $('again').onclick=quizRestart;   // F-03：quizHome 在已答题时直接 return，绑它等于死按钮
   // 交卷：POST /api/quiz/done {pass,sig,answers} → {ok,gain,pts}。
   // gain=0 属正常（本周已领，或同 IP 本周已领过）；只有真失败才提示重测——没网不补发。
-  if(S.PASS&&S.quizAnswers.length===S.QS.length){
+  // skipDone：收起/恢复卡片这类「只是重画页面」的调用不能再交一次卷（P3 双 done 记录）。
+  if(!skipDone&&S.PASS&&S.quizAnswers.length===S.QS.length){
     apiPost('/api/quiz/done',{pass:S.PASS.id,sig:S.PASS.sig,answers:S.quizAnswers})
       .then(function(r){ return r.json(); })
       .then(function(d){
@@ -1295,6 +1296,8 @@ function hbGrabDirect(){
   // 任意视图一键抢：单人游戏玩到一半点悬浮球/播报条，绝不跳页打断
   if(!HB.info||!HB.info.active) return;
   if(!S.PASS||!S.PASS.id){ toast('登录通行证才能抢红包'); return; }
+  // 2026-11-07 拍板：抢红包必须注册账号；匿名给可理解的引导，不只甩 403
+  if(!S.PASS.reg){ toast('抢红包要注册账号：匿名通行证只能围观，点右上角头像注册后就能抢'); return; }
   if(HB.grabbed[HB.info.active.id]!=null){ toast('这轮已经抢过了 · +'+HB.grabbed[HB.info.active.id]+' 分'); return; }
   roomPost('/api/hb/grab',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
     if(err){ toast(err); return; }
@@ -1323,7 +1326,9 @@ function renderHb(){
         ?('<b>+'+mine+' 分</b><span>这个红包你已经抢过了</span>')
         :('<b>'+act.total+' 分</b><span>拆 '+act.nPieces+' 份 · 剩 '+act.left+' 份 · <span id="hbCount">--s</span></span>'))
       +'</div>';
-    if(mine==null) html+='<button class="btn primary big" id="hbGo">拼手气，抢 →</button>';
+    if(mine==null) html+=(S.PASS&&S.PASS.reg)
+      ? '<button class="btn primary big" id="hbGo">拼手气，抢 →</button>'
+      : '<div class="hint" style="display:block;margin-top:10px">匿名通行证只能围观：注册账号后即可抢红包（右上角头像进注册）</div>';
   } else {
     html+='<div class="hb-big"><b>--</b><span>还没开包 · 在线 '+info.online+' 人'+(info.online<3?'（差 '+(3-info.online)+' 人）':'（已达标，随机开）')+'</span></div>';
   }
@@ -2276,11 +2281,11 @@ function passBoot(){
     .then(function(r){ return r.json(); })
     .then(function(d){
       var same=(p&&p.id)===d.pass;
-      S.PASS={id:d.pass,sig:d.sig,name:same&&p.name,uid:same&&p.uid,authed:!!(same&&p.authed)};
+      S.PASS={id:d.pass,sig:d.sig,name:same&&p.name,uid:same&&p.uid,authed:!!(same&&p.authed),reg:!!d.reg};
       try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){}
       ptsSet(d.pts||0);
       S.CURVE=d.earn||null;   // 今日名义累计 + 下一档发放率，首页小档案那行提示吃它
-      if(d.bonus) toastPts(d.bonus,'每日签到');
+      if(d.bonus) toastPts(d.bonus,'每日首访');
       if(d.owned){ S.owned={}; d.owned.forEach(function(id){ S.owned[id]=1; }); saveOwned(); renderDex(); }
       authChip();
       if(S.view==='home'){ renderMyCard(); renderPtsBoard(); }  // PASS 就绪后重画档案卡与「你」的名次
@@ -2382,7 +2387,7 @@ function openPassModal(){
       .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
       .then(function(res){
         if(!res.ok){ setStatus('pmStatus',res.d.error||'没成','err'); return; }
-        S.PASS={id:res.d.pass,sig:res.d.sig,name:res.d.name,uid:res.d.id,authed:true};
+        S.PASS={id:res.d.pass,sig:res.d.sig,name:res.d.name,uid:res.d.id,authed:true,reg:true};
         passSave(); authChip(); closeTypeDetail(); passBoot();
         setStatus('pmStatus','','ok');
       })
