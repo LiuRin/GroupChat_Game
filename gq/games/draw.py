@@ -331,6 +331,11 @@ def draw_view(r, code, token, since, data=None):
     over_round = r["phase"] == "reveal"
     strokes = r.get("strokes", [])
     hits = r.get("hits", [])
+    # D-01：正在画的一笔会用同一个 seq 反复覆盖。对 since 已经越过它的观众，
+    # 增量切片里天然没有它，只能把「刚动过的那一笔」补回去（客户端按 seq-1 覆盖本地）。
+    touch = r.get("strokeTouch")
+    if not (isinstance(touch, int) and 1 <= touch <= len(strokes)):
+        touch = None
     # 答案下发边界只有三种：本人是画师 / 已进 reveal / 房间已结束；其余一律 None
     st = {"code": r["code"], "status": r["status"], "phase": r["phase"], "round": r["round"],
           "host": token == r["host"],
@@ -355,7 +360,9 @@ def draw_view(r, code, token, since, data=None):
           # 作品快照只在 reveal / 已结束下发，别提前把画师的画漏给正在猜的人
           "art": (r.get("art") or {}).get(str(r["round"])) if (r["phase"] == "reveal" or r["status"] != "playing") else None,
           # 增量：since = 客户端已有的条数；注意被原地覆盖的旧 seq（<= since）不会重发
-          "strokes": strokes[since:] if since <= len(strokes) else [],
+          # （D-01：把刚覆盖的那一笔额外补回，见上方 touch）
+          "strokes": (strokes[since:] if since <= len(strokes) else [])
+                     + ([strokes[touch - 1]] if touch and touch <= since else []),
           "strokesLen": len(strokes),
           "clearSeq": r.get("clearSeq", 0)}
     if is_painter and r["phase"] == "picking":
@@ -534,8 +541,10 @@ def draw_stroke(h, payload):
         if kind == "undo":
             if room["strokes"]:
                 room["strokes"].pop()
+            room["strokeTouch"] = None
         elif kind == "clear":
             room["strokes"] = []
+            room["strokeTouch"] = None
             room["clearSeq"] += 1
         else:
             # 形状/范围全部服务端复核：坐标 0..2000（前端按 1000 宽缩放后回报）、
@@ -562,8 +571,10 @@ def draw_stroke(h, payload):
                     h._json({"error": "画不下了，清一下再画"}, 400)
                     return
                 room["strokes"].append({"seq": seq, "points": points, "c": color, "w": w})
+                room["strokeTouch"] = seq
             elif 1 <= seq <= len(room["strokes"]):
                 room["strokes"][seq - 1] = {"seq": seq, "points": points, "c": color, "w": w}
+                room["strokeTouch"] = seq
         room["activity"] = time.time()
         save_state(data)
         # len is the authoritative stroke count: the client reconciles its
@@ -713,7 +724,10 @@ def draw_art(h, payload):
     if not (isinstance(rnd, int) and not isinstance(rnd, bool)):
         h._json({"error": "轮数不对"}, 400)
         return
-    if not img.startswith("data:image/") or len(img) > 400_000:
+    # F-01：dataURL 会原样落进房间、再由前端拼进 <img src="...">，必须只收干净的
+    # base64 图像——引号/尖括号/空白都可能闭合属性注入脚本（前端已加 esc，这里再兜一层）。
+    if (not img.startswith("data:image/") or len(img) > 400_000
+            or any(ch in img for ch in '"\'<>\n\r\t ')):
         # 40 万字符上限：art 会跟着房间落进 state.json，不能无上限收
         h._json({"error": "图片格式不对或太大"}, 400)
         return
