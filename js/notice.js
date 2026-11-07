@@ -91,9 +91,12 @@ export function renderNotices(list, amIAdmin) {
       + '<button class="btn small" type="button" data-nt-send="1">发送</button></div>'
       + '</div></div>';
   }).join('');
+  // 长公告 + 换行（用户实测反馈）：单行 input 换 textarea，上限对齐服务端 MAX_MESSAGE=1000。
+  // Enter 在 textarea 里是换行不是发送——发送只走按钮（doNew），onkeydown 不再拦 ntText。
   var compose = '<div class="nt-compose">'
-    + '<input id="ntText" maxlength="200" placeholder="'
-    + (amIAdmin ? '写一条官方公告，或者点右边汇报 bug' : '发现了啥问题？在这儿说一声') + '">'
+    + '<textarea id="ntText" maxlength="1000" rows="' + (amIAdmin ? 3 : 2) + '" placeholder="'
+    + (amIAdmin ? '写一条官方公告（可换行，1000 字内），点「发公告」送达' : '发现了啥问题？在这儿说一声（可换行）')
+    + '"></textarea>'
     + (amIAdmin ? '<button class="btn small primary" type="button" data-nt-new="notice">发公告</button>' : '')
     + '<button class="btn small" type="button" data-nt-new="bug">汇报 bug</button></div>';
   box.innerHTML = head + body + compose;
@@ -117,6 +120,6 @@ export function renderNotices(list, amIAdmin) {
   box.onkeydown = function (e) {
     if (e.key !== 'Enter') return;
     if (e.target.classList.contains('nt-input')) { doComment(e.target.closest('[data-nt]')); return; }
-    if (e.target.id === 'ntText') { doNew(amIAdmin ? 'notice' : 'bug'); }
+    // ntText 是 textarea：Enter=换行（多行公告刚需），发送走按钮
   };
 }
