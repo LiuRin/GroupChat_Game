@@ -124,6 +124,8 @@ QUIZ_AWARD = 10
 VISIT_AWARD = 5
 GACHA_SSR_CEILING = 200   # 拍板口 13（2026-11-07 拍板）：距上次 SSR 攒满 200 抽必出，
                           # 计数在 st.gacha_pity，跨池共享；调这里 = 改保底强度
+GACHA_DEDUPE_SEC = 1.0    # 批 2 P3：同人/同池/同档位 1 秒内的重复 POST 只扣一次
+GACHA_RECENT = {}         # pid -> {"ts", "n", "pool", "cards"}；纯内存，进程重启即清
 
 # anything unauthenticated gets this, byte-identical on every path: a generic
 # nginx-style 401 with zero fingerprint of what is behind the door.
@@ -1383,6 +1385,18 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = load_state()
                 rec = pass_record(data, pid)
+                now = time.time()
+                # 批 2 P3：双击兜底。前端已有 in-flight 锁，但请求毫秒级返回时第二次
+                # click 会落在锁释放之后，仍可能发第二次 POST。同人/同池/同档位 1 秒内
+                # 只扣一次；第二次回放第一份 cards（余额/图鉴按当前状态重算），不重复出货。
+                hit = GACHA_RECENT.get(pid)
+                if (hit and now - hit["ts"] < GACHA_DEDUPE_SEC
+                        and hit["n"] == n and hit["pool"] == _pool_name):
+                    self._json({"cards": hit["cards"], "pts": rec["pts"],
+                                "owned": rec.get("owned", []), "dedupe": True})
+                    return
+                for k in [k for k, v in GACHA_RECENT.items() if now - v["ts"] > 30]:
+                    del GACHA_RECENT[k]
                 if rec["pts"] < cost:
                     self._json({"error": "积分不够，先去下棋或测反应"}, 400)
                     return
@@ -1429,6 +1443,9 @@ class Handler(BaseHTTPRequestHandler):
                             add_report(data, "{} 抽到了 SSR「{}」".format(disp, lb), pid)
                 check_ach(data, pid, rec)
                 save_state(data)
+                # 记下这次结果，供 1 秒内的重复 POST 回放（内存态，不落盘）
+                GACHA_RECENT[pid] = {"ts": now, "n": n, "pool": _pool_name,
+                                     "cards": [dict(c) for c in cards]}
             self._json({"cards": cards, "pts": rec["pts"], "owned": rec["owned"]})
             return
 
