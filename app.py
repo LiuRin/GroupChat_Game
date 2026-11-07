@@ -60,7 +60,7 @@ from gq.points import (
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
                       TYPES_DATA, VALID_CARDS, load_state, load_words, next_id,
-                      normalize, save_state, today)
+                      normalize, registered_pass, save_state, today)
 
 # 注册表装配（I-04 批次 A）：扫一遍 gq.games 包，游戏模块 import 即自注册。
 # 新游戏 = 在 gq/games/ 落一个 py 文件（模块底部 register()），app.py 零编辑。
@@ -215,6 +215,57 @@ def grade_quiz(answers):
         lid = last.get(lane)
         out[lane] = lid if len(winners) > 1 and lid in winners else winners[0]
     return out
+
+
+def pass_boot_accounting(data, pid):
+    """通行证 boot 记账（调用方必须持 LOCK）：建/取档案，每日首访 +5 **只发给注册账号**。
+
+    2026-11-07 用户拍板：匿名通行证照发、照样能玩，但不再送首访分。`lastVisit` 只在
+    真发奖时推进 —— 匿名不签到，所以同一通行证当天注册（link）后仍能领到一次；同一天
+    重复 boot 因 lastVisit 已是今天而不再发，可重复执行、不会重复发放。
+    老数据零改动：只影响后续发放，不重算、不扣减任何人已有的 pts。
+    """
+    rec = pass_record(data, pid)
+    reg = registered_pass(data, pid)
+    bonus = 0
+    if reg and rec.get("lastVisit") != today():
+        rec["lastVisit"] = today()
+        bonus = curve_award(rec, VISIT_AWARD)   # 每日首访进曲线，顶档之后就剩 +1
+        rec["pts"] += bonus
+    return rec, bonus, reg
+
+
+def quiz_done_accounting(data, pid, answers, ip):
+    """小测完成记账（调用方必须持 LOCK）：每周奖每 IP 每周一次，结果卡**每次完成都覆盖**。
+
+    返回 (gain, results, rec)。P2 用户拍板：重测以最近一次为准（原实现只在首次写入
+    quiz_card，导致重测后卡片永远停在第一次的结果）。
+    """
+    rec = pass_record(data, pid)
+    gain = 0
+    # A-20：每周小测奖每 IP 每周只发一次（I-23 迎新同款护栏）——
+    # 原来只看 pass 的 wk 标记，清 localStorage 换个新通行证就能再领
+    wk = week_key()
+    wk_ip = data.setdefault("quizWeekIP", {})
+    for k in [k for k in wk_ip if not k.endswith(wk)]:
+        del wk_ip[k]
+    claimed = wk_ip.get(ip + "|" + wk)
+    if rec.get("wk") != wk and claimed is None:
+        rec["wk"] = wk
+        wk_ip[ip + "|" + wk] = pid
+        gain = curve_award(rec, QUIZ_AWARD)   # 每周小测奖励同样进曲线
+        rec["pts"] += gain
+    results = grade_quiz(answers)
+    rec["quiz_card"] = results["main"]
+    if gain:
+        tname = next((x.get("name") for x in TYPES_DATA if x.get("id") == results["main"]), results["main"])
+        add_report(data, "{} 测出了「{}」".format(pass_display(data, pid), tname), pid)
+    check_ach(data, pid, rec)
+    # 统计批（2026-11-07）：测完一行——result 区分是否领到周奖励，extra 带结果卡
+    log_play("quiz", pid, pass_display(data, pid),
+             "week_bonus" if gain else "done", gain,
+             extra={"card": results["main"]})
+    return gain, results, rec
 
 
 # ---------- 官方公告 / bug 汇报（2026-11-07 用户拍板：管理员 = 琉小凜） ----------
@@ -1277,23 +1328,18 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/pass/boot":
             # called once per page load: issues/verifies the pass and syncs points &
-            # collection; the daily visit bonus lands here too
+            # collection; 每日首访 +5 只发给注册账号（2026-11-07 拍板）
             pid = pass_id(payload)
             if not pid:
                 pid = uuid.uuid4().hex
             with LOCK:
                 data = load_state()
-                rec = pass_record(data, pid)
-                bonus = 0
-                if rec.get("lastVisit") != today():
-                    rec["lastVisit"] = today()
-                    bonus = curve_award(rec, VISIT_AWARD)   # 每日首访进曲线，顶档之后就剩 +1
-                    rec["pts"] += bonus
+                rec, bonus, reg = pass_boot_accounting(data, pid)
                 earn_n, earn_rate = curve_state(rec)
                 save_state(data)
             # earn = 今日名义累计 + 下一笔边际发放率（0 = 已到顶档之上，每次固定 +1）
             self._json({"pass": pid, "sig": sign(pid), "pts": rec["pts"],
-                        "owned": rec["owned"], "bonus": bonus,
+                        "owned": rec["owned"], "bonus": bonus, "reg": reg,
                         "earn": {"nominal": earn_n, "rate": earn_rate}})
             return
 
@@ -1309,31 +1355,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with LOCK:
                 data = load_state()
-                rec = pass_record(data, pid)
-                gain = 0
-                # A-20：每周小测奖每 IP 每周只发一次（I-23 迎新同款护栏）——
-                # 原来只看 pass 的 wk 标记，清 localStorage 换个新通行证就能再领
-                wk = week_key()
-                wk_ip = data.setdefault("quizWeekIP", {})
-                for k in [k for k in wk_ip if not k.endswith(wk)]:
-                    del wk_ip[k]
-                claimed = wk_ip.get(self.client_address[0] + "|" + wk)
-                if rec.get("wk") != wk and claimed is None:
-                    rec["wk"] = wk
-                    wk_ip[self.client_address[0] + "|" + wk] = pid
-                    gain = curve_award(rec, QUIZ_AWARD)   # 每周小测奖励同样进曲线
-                    rec["pts"] += gain
-                results = grade_quiz(answers)
-                if not rec.get("quiz_card"):
-                    rec["quiz_card"] = results["main"]
-                if gain:
-                    tname = next((x.get("name") for x in TYPES_DATA if x.get("id") == results["main"]), results["main"])
-                    add_report(data, "{} 测出了「{}」".format(pass_display(data, pid), tname), pid)
-                check_ach(data, pid, rec)
-                # 统计批（2026-11-07）：测完一行——result 区分是否领到周奖励，extra 带结果卡
-                log_play("quiz", pid, pass_display(data, pid),
-                         "week_bonus" if gain else "done", gain,
-                         extra={"card": results["main"]})
+                gain, results, rec = quiz_done_accounting(
+                    data, pid, answers, self.client_address[0])
                 save_state(data)
             self._json({"ok": True, "gain": gain, "pts": rec["pts"], "results": results})
             return

@@ -3,8 +3,9 @@
 
 规则：
   - 在线 >= 3 人（30 秒心跳窗口）时，随机 8-20 分钟自动开一局
-  - 单包 20-30 分随机，拆 3-5 份拼手气（微信式随机拆分，先到先得，
-    第一个点的未必拿最多；手气最佳开包结束后上战报）
+  - 单包总额 = 发包时刻在线人数 × 8~12 分（上限 120），拆 3-5 份拼手气
+    （微信式随机拆分，先到先得，第一个点的未必拿最多；手气最佳开包结束后上战报）
+  - **抢红包必须注册账号**（2026-11-07 拍板）：匿名通行证只能看不能抢，堵「换 pid 在同一包多抢」
   - 每人每局限抢一次；60 秒没抢完的份额退回当日池
   - 当日池 600 分（2026-11-06 拍板 240→600），发完即止，零点重置；池子记在 state.json（重启不丢）
   - 红包积分直接入账 pts，不占单人游戏 100 分共享预算
@@ -20,7 +21,7 @@ import uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
 from gq.points import add_report, pass_display, pass_record, st_inc
-from gq.store import LOCK, load_state, save_state, today
+from gq.store import LOCK, load_state, registered_pass, save_state, today
 
 POOL_DAILY = 600          # 当日全站红包总额度（2026-11-06 拍板 240 → 600，旋钮含义见 _open）
 PER_HEAD = (8, 12)        # 单包总额 = 发包时刻在线人数 × 8~12 分（人少包小、人多包大）
@@ -172,6 +173,12 @@ def grab(handler, payload):
         # 红包直接加 pts，必须能落到一个通行证档案上；游客没有档案，没处记账
         if not pid:
             handler._json({"error": "带通行证才能抢红包"}, 403)
+            return
+        # 2026-11-07 拍板：只认注册账号。匿名通行证能无限领、同一人换 pid 在同包多抢；
+        # 放在 PACKET 判定之前，匿名在没有活动包时也能收到「去注册」而不是「已派完」。
+        if not registered_pass(data, pid):
+            handler._json({"error": "抢红包需要注册账号：匿名通行证只能围观",
+                           "needRegister": True}, 403)
             return
         if not PACKET or now > PACKET["ends_at"]:
             handler._json({"error": "红包已经派完了，等下一轮"}, 410)
