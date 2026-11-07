@@ -771,12 +771,13 @@ def mj_settle_game(room, data, now):
     room["phase"] = "over"
     gains = {}
     # I-11 下注结算：每人按（最终点数−25000)×底注÷25000 换算积分变动。
-    # 麻将点数全为 100 的整数倍、底注强制 250 的倍数 → 每人变动恒为整数，无四舍五入。
-    # 但供托（立直棒）余棒不回到点数池，四人变动之和 ≠ 0——余差由头名找平，保证守恒。
+    # 底注自 2026-11-07 放宽到 5 的倍数（原 250 整倍数才能整除）→ 除不尽时
+    # 每人四舍五入取最接近的整分（|误差|<0.5 分），余数随头名找平一起兜底，
+    # 总和严格守恒（供托余棒不回池的漂移本来也走这条路径找平）。
     bet = room.get("bet") or 0
     bets = {}
     if bet:
-        changes = [((room["points"][i] - START_PTS) * bet) // 25000
+        changes = [((room["points"][i] - START_PTS) * bet + 12500) // 25000
                    for i in range(len(room["players"]))]
         changes[order[0]] -= sum(changes)   # 头名找平：总和归零
         pays = [(room["players"][i].get("pass"), -changes[i])
