@@ -687,6 +687,9 @@ function achSectionHtml(achs,showAll,worn){
   };
   return block('铭牌 · 稀有役',np,true,'np')+block('牌桌 · 斗地主 / 麻将',t,!np.length)+block('其它成就',o,false);
 }
+/* 手速纪录口径标记（2026-11-07）：rt=本地反应时（不含网络），arrival=到包值（含网络）。
+   服务端对缺 *_cal 的老纪录按 arrival 下发，所以这里只认 rt 与否即可。 */
+function duelCalTag(cal){ return cal==='rt' ? '本地计时' : '含网络延迟'; }
 /* 战绩格：个人资料与群友档案共用（I-28：短内容一行一条占满整行，右侧大片死白）。
    字段口径不变：ddz=dz_w 地主胜 / dz_f 农民胜 / dz_spring 春天；mj=mj_1..mj_4 各顺位次数。
    容器要带 .d-list.stats，样式在 index.html。 */
@@ -698,7 +701,8 @@ function statRowsHtml(st){
   function c(k,v,wide){ return '<div class="d-item'+(wide?' wide':'')+'"><b>'+k+'</b><span>'+v+'</span></div>'; }
   return [
     c('五子棋','胜 '+(st.gk_w||0)+' · 负 '+(st.gk_l||0)+' · 平 '+(st.gk_d||0)),
-    c('手速对决',st.duel_best?('最快 '+st.duel_best+' ms'):'还没跑过'),
+    c('手速对决',st.duel_best?('最快 '+st.duel_best+' ms（'+duelCalTag(st.duel_best_cal)+'）'
+      +(st.duel_best_cal!=='rt'&&st.duel_best_rt!=null?(' · 本地计时最快 '+st.duel_best_rt+' ms'):'')):'还没跑过'),
     c('反应测试',st.rx_best?('最快 '+st.rx_best+' ms'):'还没测过'),
     c('谁是卧底','赢 '+(st.sp_w||0)+' / 玩 '+(st.sp_n||0)+' 局'),
     c('你画我猜','猜中 '+(st.dw_g||0)+' 次 · 画被猜中 '+(st.dw_p||0)+' 次',1),
@@ -1506,16 +1510,16 @@ function renderDuel(){
     p.innerHTML=roomLobbyHtml({title:'手速对决',pfx:'duel',
       sub:'2-8 人同一间房。板子随机变绿，变绿那瞬间抢点，服务端按到达顺序排名：第一名 +10，依次递减。每天前 30 轮记积分。',
       urlCode:q})
-      +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>手速榜</b><span>生涯最快</span></div><div id="duelRows"><div class="empty">加载中…</div></div></div>'
+      +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>手速榜</b><span>生涯最快 · 新纪录本地计时 / 旧纪录含网络</span></div><div id="duelRows"><div class="empty">加载中…</div></div></div>'
       +'<div class="lb" style="margin-top:14px"><div class="lb-head"><b>本周最快</b><span>每周一清零，人人有机会</span></div><div id="duelWeekRows"><div class="empty">加载中…</div></div></div>';
     $('duelCreate').onclick=dulCreate; $('duelJoin').onclick=dulJoin;
     if(q) $('duelCode').value=q;
     if(presetName()) $('duelName').value=presetName();
     loadLeaderboard('duel','duelRows',function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms · '+esc(x.tier)+'</div>';
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms · '+esc(x.tier)+' · '+duelCalTag(x.cal)+'</div>';
     });
     loadLeaderboard('duel&span=week','duelWeekRows',function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms</div>';
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms · '+duelCalTag(x.cal)+'</div>';
     });
     return;
   }

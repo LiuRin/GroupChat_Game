@@ -297,6 +297,10 @@
       }
       if (c.stat && st[c.stat[0]] != null) {
         b.textContent = st[c.stat[0]] + c.stat[1];
+        /* 手速纪录口径混存：rt=本地反应时、老纪录=到包值（含网络），封面也标出来 */
+        if (c.stat[0] === 'duel_best') {
+          b.textContent += (st.duel_best_cal === 'rt' ? '（本地计时）' : '（含网络延迟）');
+        }
         if (lab) lab.textContent = '个人最佳';
         return;
       }

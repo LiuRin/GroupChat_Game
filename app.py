@@ -35,6 +35,7 @@ from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SI
 from gq.games import memory as mem
 from gq.games import mines as mn
 from gq.games import hongbao as hb
+from gq.games import duel as duel_mod
 from gq import gacha
 from gq.registry import GAMES, ROOM_GAMES
 
@@ -679,10 +680,16 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "wins": w_, "tier": _game_tier("gomoku", w_),
                                      "w": w_, "l": l_,
                                      "rate": round(w_ * 100.0 / (w_ + l_)) if w_ + l_ >= 10 else None})
-                    elif board == "duel" and lspan == "week" and st.get("duel_week_best") is not None:
-                        rows.append({"name": nm, "ms": st["duel_week_best"]})
-                    elif board == "duel" and st.get("duel_best") is not None:
-                        rows.append({"name": nm, "ms": st["duel_best"], "tier": _game_tier("duel", st["duel_best"])})
+                    elif board == "duel":
+                        # 手速榜口径（2026-11-07）：老纪录=到包值(含网络)、新纪录=本地 rt，
+                        # 同一字段混存。duel_board_row 补 `cal` 标记（缺标记按旧口径 arrival），
+                        # 前端据此加注，避免把两种口径排成一条「突然变快」的榜。
+                        d_row = duel_mod.duel_board_row(st, lspan)
+                        if d_row:
+                            d_row["name"] = nm
+                            if lspan != "week":
+                                d_row["tier"] = _game_tier("duel", d_row["ms"])
+                            rows.append(d_row)
                     elif board == "spy" and st.get("sp_w", 0) > 0:
                         rows.append({"name": nm, "wins": st["sp_w"], "tier": _game_tier("spy", st["sp_w"])})
                     elif board == "draw" and st.get("dw_g", 0) > 0:
