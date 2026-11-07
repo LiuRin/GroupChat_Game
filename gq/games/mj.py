@@ -410,7 +410,10 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
         hand_snapshot = hand[:]
         drawn_snapshot = room["drawn"]
         if not is_drawn:
-            hand.append(room["drawn"])
+            # M-01：鸣牌后 drawn 为 None（吃碰杠已把摸牌用完/岭上另存），
+            # 直接 append 会把 None 混进手牌，后续 sorted(hand, key=t34) 崩溃。
+            if room.get("drawn") is not None:
+                hand.append(room["drawn"])
             hand.remove(tile)
             room["drawn"] = None
         # R-8：打出后校验仍听牌——原代码只查打牌前的 13 张就放行，玩家可打出
@@ -436,7 +439,9 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
     else:
         # R-1（P0 修复）：打手牌张时，刚摸的牌要折回手牌——原来 drawn 被下游
         # _open_call_window 无条件清掉，闭牌从此少一张，玩家永久听不了牌/和不了牌
-        hand.append(room["drawn"])
+        # M-01：吃碰后 drawn 为 None，不能把 None 折进手牌（否则 sorted 崩、房间 500）。
+        if room.get("drawn") is not None:
+            hand.append(room["drawn"])
         hand.remove(tile)
         room["drawn"] = None
     room["rivers"][me["token"]].append({"t": tile, "riichi": False})
@@ -642,6 +647,10 @@ def _finish_kakan(room, data, me, token, tile, now):
     hand = room["hands"].get(token) or []
     if tile in hand:
         hand.remove(tile)      # tile 也可能就是刚摸的那张（已不在手牌数组）
+        # M-04：加杠张取自手牌时，原来摸到的那张不能丢——先折回手牌再补岭上，
+        # 否则玩家平白少一张牌（杠后张数错、听不了/和不了）。
+        if room.get("drawn") is not None:
+            hand.append(room["drawn"])
     room["drawn"] = None
     # R-5：加杠也是杠——kans/doraCount 要 +1，四杠散了计数不能漏
     room["kans"] += 1
@@ -681,6 +690,10 @@ def mj_ankan(room, data, me, tile, now):
     hand_part = same[:len(same) - (1 if drawn_used else 0)]
     for t in hand_part:
         hand.remove(t)
+    # M-05：暗杠张全取自手牌时，原来摸到的那张要折回手牌再补岭上，
+    # 否则和 M-04 同根因——玩家平白少一张牌。
+    if not drawn_used and room.get("drawn") is not None:
+        hand.append(room["drawn"])
     room["drawn"] = None
     room["melds"][me["token"]].append(
         {"type": "kan", "tiles": sorted(same, key=t34), "opened": False, "from": -1})
