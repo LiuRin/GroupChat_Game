@@ -13,7 +13,7 @@ with open(QUESTIONS, encoding="utf-8") as f:
 with open(PERSONALITIES, encoding="utf-8") as f:
     types = json.load(f)
 
-# 单轴：群友特征卡（按真实群行为分 8 类，命中特征不点名，猜人去留言区）
+# 单轴：群友特征卡（按真实群行为分 8 类，命中特征不点名，角色认领在留言板）
 LANES = ("main",)
 ids = [t["id"] for t in types]
 lane_ids = {l: [t["id"] for t in types if t.get("lane") == l] for l in LANES}

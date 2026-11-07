@@ -5,6 +5,7 @@ import math
 import os
 import random
 import re
+import sqlite3
 import sys
 import threading
 import time
@@ -170,10 +171,67 @@ def grade_quiz(answers):
     return out
 
 
+# ---------- 官方公告 / bug 汇报（2026-11-07 用户拍板：管理员 = 琉小凜） ----------
+def admin_pids():
+    """管理员白名单，每次请求读一次以便热生效；此文件不在 STATIC_DATA 白名单里，不会外泄。"""
+    try:
+        with open(os.path.join(ROOT, "data", "admins.json"), encoding="utf-8") as f:
+            return set(json.load(f).get("pids", []))
+    except (ValueError, OSError, AttributeError):
+        return set()
+
+
+def notice_list(data):
+    """公告 + bug 汇报：未过期置顶在前，其余按新→旧，最多 12 条。"""
+    now = time.time()
+    kinds = [m for m in data.get("messages", []) if m.get("kind") in ("notice", "bug")]
+    live = [m for m in kinds if m.get("pin_until", 0) > now]
+    rest = [m for m in kinds if not (m.get("pin_until", 0) > now)]
+    return (live[::-1] + rest[::-1])[:12]
+
+
+def plays_stats(pid):
+    """只读 plays.db：活跃天数 / 对局数 / 最爱玩法。库不在或查询失败一律给 0，不阻塞档案。"""
+    out = {"activeDays": 0, "plays": 0, "favGame": ""}
+    db = os.path.join(ROOT, "plays.db")
+    if not os.path.exists(db):
+        return out
+    try:
+        con = sqlite3.connect(db)
+        try:
+            row = con.execute(
+                "select count(distinct date(ts)), count(*) from plays where pid=?", (pid,)
+            ).fetchone()
+            out["activeDays"], out["plays"] = row[0] or 0, row[1] or 0
+            fav = con.execute(
+                "select game, count(*) c from plays where pid=? group by game order by c desc limit 1",
+                (pid,)
+            ).fetchone()
+            if fav:
+                out["favGame"] = fav[0]
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError):
+        pass
+    return out
+
+
+def social_stats(data, pid, plays):
+    """关系型统计：我发过多少留言 / 收到多少赞。只读 state，不改数据。"""
+    msg_n, like_n = 0, 0
+    for m in data.get("messages", []):
+        # 公告 / bug 汇报不是闲聊留言，别混进「我发过多少条」
+        if m.get("pid") == pid and not m.get("kind"):
+            msg_n += 1
+            like_n += len(m.get("likes", []))
+    return {"msgCount": msg_n, "likeGot": like_n,
+            "activeDays": plays["activeDays"], "plays": plays["plays"],
+            "favGame": plays["favGame"]}
+
+
 def public_feed(data):
-    # Home only sees chit-chat: messages that did not claim any type.
-    # Type-claim messages stay behind /api/board so the wall is not spoiled.
-    return [m for m in data["messages"] if not m.get("card")]
+    # 首页闲聊只收「没认领角色、也不是公告/bug」的留言；公告走 /api/state 的 notices 单独渲染
+    return [m for m in data["messages"] if not m.get("card") and not m.get("kind")]
 
 
 def ranked(scores):
@@ -388,7 +446,9 @@ class Handler(BaseHTTPRequestHandler):
                     hb.note_online(hb_pid)      # state 轮询捎带在线心跳（红包触发用）
                 hb_changed = hb.hb_tick(data)
                 out = {"hidden": data["hidden"], "feed": board_view(data, public_feed(data)),
-                       "hb": hb.public(data)}
+                       "hb": hb.public(data),
+                       "notices": board_view(data, notice_list(data)),
+                       "amIAdmin": bool(hb_pid and hb_pid in admin_pids())}
                 if hb_changed:
                     save_state(data)
                 self._json(out)
@@ -592,10 +652,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/reports":
             with LOCK:
                 data = load_state()
+                now = time.time()
+                all_reps = data.get("reports", [])
+                # 铭牌播报在 pin_until 之前一律置顶，不受「只取最近 12 条」影响；
+                # 到期后自动回落到普通战报，不需要清理任务。
+                pinned = [r for r in all_reps if r.get("pin_until", 0) > now]
+                pinned.sort(key=lambda r: r.get("ts", 0), reverse=True)
+                pinned = pinned[:3]
+                normal = [r for r in all_reps if not (r.get("pin_until", 0) > now)][-12:]
+                rows = pinned + normal
                 self._json({"reports": [{"t": r.get("t", ""),
                                          "txt": report_fix_names(data, r.get("txt", "")),
-                                         "pid": r.get("pid")}
-                                        for r in data.get("reports", [])[-12:]]})
+                                         "pid": r.get("pid"),
+                                         "pin": 1 if r.get("pin_until", 0) > now else 0,
+                                         "days": (int(math.ceil((r.get("pin_until", 0) - now) / 86400))
+                                                  if r.get("pin_until", 0) > now else 0),
+                                         "ts": r.get("ts", 0)}
+                                        for r in rows]})
             return
         if path.startswith("/api/"):
             self._json({"error": "not found"}, 404)
@@ -674,6 +747,12 @@ class Handler(BaseHTTPRequestHandler):
             if card not in VALID_CARDS:
                 card = None
             pid = pass_id(payload)
+            raw_kind = str(payload.get("kind") or "").strip()
+            kind = raw_kind if raw_kind in ("notice", "bug") else None
+            # 官方公告只有管理员能发；bug 汇报所有群友都能发（用户 2026-11-07 拍板）
+            if kind == "notice" and pid not in admin_pids():
+                self._json({"error": "只有管理员能发官方公告"}, 403)
+                return
             with LOCK:
                 data = load_state()
                 if sticker:
@@ -690,12 +769,24 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 if sticker:
                     msg["sticker"] = sticker
+                if kind:
+                    msg["kind"] = kind
+                    if kind == "notice":
+                        msg["official"] = True
+                        msg["pin_until"] = time.time() + 7 * 86400  # 公告置顶 7 天
+                    else:
+                        msg["bug_status"] = "open"
                 data["messages"].append(msg)
                 if len(data["messages"]) > MAX_BOARD:
-                    data["messages"] = data["messages"][-MAX_BOARD:]
+                    # 与战报置顶同理：有效公告不能被后来的闲聊挤掉
+                    now = time.time()
+                    pinned = [m for m in data["messages"] if m.get("pin_until", 0) > now][-12:]
+                    plain = [m for m in data["messages"] if not (m.get("pin_until", 0) > now)]
+                    data["messages"] = plain[-(MAX_BOARD - len(pinned)):] + pinned
                 save_state(data)
-            # Home gets only chit-chat; claimed messages stay in the board.
-            self._json({"ok": True, "feed": board_view(data, public_feed(data))})
+            # 首页闲聊与公告分两路下发，公告不再混进 feed
+            self._json({"ok": True, "feed": board_view(data, public_feed(data)),
+                        "notices": board_view(data, notice_list(data))})
             return
 
         if path == "/api/comment":
@@ -1241,6 +1332,7 @@ class Handler(BaseHTTPRequestHandler):
                     quiz_name = t.get("name") if t else rec["quiz_card"]
                 have = set(rec.get("ach", []))
                 achs = [{"id": k, "name": nm, "desc": ds, "unlocked": k in have} for k, nm, ds in ACH_DEFS]
+            social = social_stats(data, pid, plays_stats(pid))
             self._json({
                 "name": pass_display(data, pid), "pts": rec.get("pts", 0),
                 "cosmetics": rec.get("cosmetics", {}),
@@ -1248,6 +1340,7 @@ class Handler(BaseHTTPRequestHandler):
                 "st": st,
                 "tiers": tiers_view(st),
                 "luck": {"n": n, "ssr": ssr, "index": luck_idx},
+                "social": social,
                 "ach": achs, "quizCard": quiz_name,
                 "quizCardId": rec.get("quiz_card"),  # I-20：前端凭 id 画出完整特征卡恢复结果页
             })
