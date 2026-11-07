@@ -194,15 +194,22 @@ function mjRender(){
     var html=roomTopHtml('mj',st)
       +'<div class="ddz-seatline">'+st.seats.map(mjSeatLine).join('')+'</div>';
     if(st.host){
-      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0;align-items:center;gap:10px;flex-wrap:wrap">'
-        +'<label class="hint" style="display:inline">底注</label>'
-        +'<div class="bet-stepper"><button class="bet-btn" data-bet="-250">−</button><span class="bet-val mono">' + (MJ.bet||0) + '</span><button class="bet-btn" data-bet="250">+</button></div>'
-        +'<span class="hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</span>'
-        +'<label class="hint" style="display:inline;white-space:nowrap"><input type="checkbox" id="mjEast"> 东风战（只打 4 局）</label>'
-        +'<button class="btn primary" data-mjact="start">开局 →</button></div>';
-      if(st.seats.length<4) html+='<div class="hint" style="margin-bottom:14px">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友。</div>';
+      /* 设置卡 v2：分组标题 + 两列设置区 + 独立操作行（仅视觉，钩子 data-mjact/#mjEast/data-bet 全保留） */
+      html+='<section class="mj-setup">'
+        +'<p class="mj-setup__label">对局设置</p>'
+        +'<div class="mj-setup__fields">'
+        +'<div class="mj-field"><label>底注</label>'
+        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-250" aria-label="底注减 250">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="250" aria-label="底注加 250">+</button></div>'
+        +'<small class="mj-field__hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</small></div>'
+        +'<div class="mj-field"><label>东风战</label>'
+        +'<label class="mj-toggle"><input type="checkbox" id="mjEast"><span class="mj-toggle__track"></span><span class="mj-toggle__txt">只打 4 局收官</span></label>'
+        +'<small class="mj-field__hint">关=半庄（8 局） · 开=东风战（4 局）</small></div>'
+        +'</div>'
+        +'<div class="mj-setup__actions"><button class="btn primary" data-mjact="start">开局 →</button></div>'
+        +'</section>';
+      if(st.seats.length<4) html+='<p class="mj-wait">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友。</p>';
     } else {
-      html+='<div class="hint" style="margin-bottom:14px">等房主开局（4 人齐了就能开）'+(st.bet?(' · 底注 <b>'+st.bet+'</b>'):' · 无积分纯玩')+'。</div>';
+      html+='<p class="mj-wait">等房主开局（4 人齐了就能开）'+(st.bet?(' · 底注 '+st.bet+' ') :' · 无积分纯玩 ')+'</p>';
     }
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
     host.innerHTML=html; mjBind(); return;
@@ -212,11 +219,16 @@ function mjRender(){
       +'<div class="solo-result" style="text-align:left"><div class="tag">半庄终了 · '+esc(st.handLabel||'')+''+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
       +st.standings.map(function(s){ var chg=s.chg?(' · <b>'+(s.chg>0?'+':'')+s.chg+' 分</b>'):'';
         return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+s.pts+' 点'+chg+'</div>'; }).join('')
-      +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap">'
-        +'<label class="hint" style="display:inline">底注</label>'
-        +'<div class="bet-stepper"><button class="bet-btn" data-bet="-250">−</button><span class="bet-val mono">' + (MJ.bet||0) + '</span><button class="bet-btn" data-bet="250">+</button></div>'
-        +'<button class="btn primary" data-mjact="start">再来一局 →</button></div>'
-        :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
+      +(st.host?'<section class="mj-setup" style="margin-top:14px">'
+        +'<p class="mj-setup__label">下一局设置</p>'
+        +'<div class="mj-setup__fields">'
+        +'<div class="mj-field"><label>底注</label>'
+        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-250" aria-label="底注减 250">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="250" aria-label="底注加 250">+</button></div>'
+        +'<small class="mj-field__hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</small></div>'
+        +'</div>'
+        +'<div class="mj-setup__actions"><button class="btn primary" data-mjact="start">再来一局 →</button></div>'
+        +'</section>'
+        :'<p class="mj-wait" style="display:block;margin-top:10px">等房主开下一局</p>')
       +'</div>'
       +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
     host.innerHTML=html2; mjBind(); return;
@@ -329,16 +341,18 @@ function mjBind(){
     mh0.addEventListener('touchend',function(){ MJ_TOUCH=false; },{passive:true});
     mh0.addEventListener('touchcancel',function(){ MJ_TOUCH=false; },{passive:true});
   }
+  /* 底注步进器（拍板口）：值存 MJ.bet 模块变量，轮询重建不冲；±250 步进，下限 0 */
+  Array.prototype.forEach.call(document.querySelectorAll('.bet-stepper [data-bet]'),function(b){
+    b.onclick=function(){
+      var d=parseInt(b.getAttribute('data-bet'),10)||0;
+      MJ.bet=Math.max(0,(MJ.bet||0)+d);
+      var box=b.closest('.bet-stepper'), vEl=box?box.querySelector('.bet-val'):null;
+      if(vEl) vEl.textContent=MJ.bet;
+    };
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjact]'),function(b){
     var act=b.getAttribute('data-mjact');
     b.onclick=function(){
-      if(e.target.closest('[data-bet]')){
-        var d=Math.abs(parseInt(e.target.closest('[data-bet]').getAttribute('data-bet'),10)||250);
-        var dir=e.target.closest('[data-bet]').getAttribute('data-bet');
-        MJ.bet=Math.max(0,(MJ.bet||0)+(dir.startsWith('-')?-d:d));
-        var vEl=document.querySelector('.bet-val'); if(vEl) vEl.textContent=MJ.bet;
-        return;
-      }
       if(act==='start'){ var betVal=MJ.bet||0;
         var eastEl=document.getElementById('mjEast');
         roomPost('/api/mj/start',{room:MJ.room,token:MJ.token,bet:betVal>0?betVal:undefined,
