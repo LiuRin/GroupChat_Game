@@ -199,6 +199,7 @@ def duel_join(h, payload):
                 return
             if room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not me]
+                ensure_host(room, code)   # 删行后房主键必须落到在场的人
                 save_state(data)
             else:
                 h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
@@ -211,6 +212,7 @@ def duel_join(h, payload):
         if _same is not None:
             if is_gone(_same, time.time()) and room["status"] == "lobby":
                 room["players"] = [p for p in room["players"] if p is not _same]
+                ensure_host(room, code)   # 同 pass 旧位清掉后房主补偿
                 save_state(data)
             else:
                 h._json({"room": code, "token": _same["token"],
@@ -229,6 +231,7 @@ def duel_join(h, payload):
         if pid0:
             pass_record(data, pid0)["name"] = name
         room["players"].append({"token": token, "name": name, "pass": pid0})
+        ensure_host(room, code)   # 新座/删空后接管房主键
         room["activity"] = time.time()
         save_state(data)
         h._json({"room": code, "token": token, "state": duel_view(room, code, token, data=data)})
