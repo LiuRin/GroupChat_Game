@@ -836,6 +836,8 @@ def mj_nine(room, data, me, now):
 def mj_abortive(room, data, reason, now):
     """途中流局：亲家连庄（同局重打）、本场+1、供托留在桌上。"""
     room["pending"] = None
+    # M-04：窗口期流局/作废同样要丢弃抢杠快照，否则残值会活到下一局（潜伏泄漏）。
+    room.pop("_kakanDrawn", None)
     # 途中流局不吃听牌罚符、不动点数；立直棒留在桌上（不清 kyoutaku），本场 +1 后重发。
     room["log"].append("{}——途中流局，{} 连庄".format(reason, room["players"][room["dealer"]]["name"]))
     mj_log_hand(room, "ryuukyoku", None, reason=reason)
@@ -847,6 +849,7 @@ def mj_abortive(room, data, reason, now):
 def mj_ryuukyoku(room, data, now):
     """荒牌流局：3000 点由未听分摊给听牌；亲听连庄。"""
     room["pending"] = None
+    room.pop("_kakanDrawn", None)   # M-04：荒牌流局同样丢弃抢杠快照
     tenpai = [i for i in range(4)
               if mj_is_tenpai(room, room["players"][i]["token"])]
     room["log"].append("牌墙摸空，流局（听牌 {} 家）".format(len(tenpai)))
