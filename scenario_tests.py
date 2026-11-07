@@ -11,9 +11,18 @@
 load_state/save_state/LOCK 全部 monkeypatch 成内存字典，不读写真实 state.json。
 """
 import contextlib
+import http.client
+import json
+import os
+import shutil
+import socket
+import subprocess
 import sys
+import tempfile
 import time
 import traceback
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
 
 sys.path.insert(0, __file__.rsplit("\\", 1)[0])
 
@@ -531,10 +540,317 @@ def test_hb_register_only():
         HB.pass_id, HB.log_play, HB.PACKET, HB._POOL = old_pid, old_log, old_pkt, old_pool
 
 
+# ============ 12. 批 3：真实 HTTP 全链路（不直调内部函数）============
+# 上一轮「假绿」的教训：函数内存正确、落盘为空，断言照样绿。本节的每条断言都
+# 起一个真实 app.py 子进程（独立端口 + 临时 GQ_STATE），走 HTTP 拿响应/读落盘 state。
+from gq.auth import ACCESS_CODE
+
+
+class Srv:
+    """临时实例：独立端口 + 临时 state.json，绝不碰仓库里的真实 state。"""
+
+    def __init__(self):
+        self.dir = tempfile.mkdtemp(prefix="gq_http_")
+        self.state = os.path.join(self.dir, "state.json")
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = s.getsockname()[1]
+        s.close()
+        env = dict(os.environ, HOST="127.0.0.1", PORT=str(self.port), GQ_STATE=self.state)
+        self.proc = subprocess.Popen([sys.executable, "app.py"], cwd=ROOT, env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.cookie = self._boot()
+
+    def _boot(self):
+        # 轮询到服务就绪，并按真实门禁路径（?k=）换 cookie
+        deadline = time.time() + 30
+        last = None
+        while time.time() < deadline:
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=2)
+                c.request("GET", "/?k=" + ACCESS_CODE)
+                r = c.getresponse()
+                r.read()
+                sc = r.getheader("Set-Cookie") or ""
+                c.close()
+                return sc.split(";")[0]
+            except OSError as e:
+                last = e
+                time.sleep(0.05)
+        raise RuntimeError("HTTP 服务未就绪: %r" % (last,))
+
+    def _conn(self):
+        return http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+
+    def post(self, path, payload):
+        body = json.dumps(payload).encode("utf-8")
+        c = self._conn()
+        c.request("POST", path, body=body,
+                  headers={"Content-Type": "application/json", "Content-Length": str(len(body)),
+                           "Cookie": self.cookie})
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        try:
+            obj = json.loads(raw.decode("utf-8") or "{}")
+        except ValueError:
+            obj = {}
+        return r.status, obj
+
+    def get(self, path):
+        c = self._conn()
+        c.request("GET", path, headers={"Cookie": self.cookie})
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        try:
+            obj = json.loads(raw.decode("utf-8") or "{}")
+        except ValueError:
+            obj = {}
+        return r.status, obj
+
+    def read_state(self):
+        with open(self.state, encoding="utf-8") as f:
+            return json.load(f)
+
+    def close(self):
+        try:
+            self.proc.terminate()
+            self.proc.wait(5)
+        except Exception:
+            self.proc.kill()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def _acc(sv, uid, name):
+    _, r = sv.post("/api/auth/register", {"id": uid, "password": "pw123456", "name": name})
+    return r
+
+
+def _spy_room(sv, prefix, n):
+    accs = [_acc(sv, "%s%d" % (prefix, i), "%s%d" % (prefix, i)) for i in range(n)]
+    _, a = sv.post("/api/spy/create", {"name": accs[0]["name"], "pass": accs[0]["pass"], "sig": accs[0]["sig"]})
+    code, toks = a["room"], [a["token"]]
+    for x in accs[1:]:
+        _, b = sv.post("/api/spy/join", {"room": code, "name": x["name"], "pass": x["pass"], "sig": x["sig"]})
+        toks.append(b["token"])
+    return accs, code, toks
+
+
+def _draw_http_room(sv, prefix, word):
+    a = _acc(sv, "%s_a" % prefix, "%sA" % prefix)
+    b = _acc(sv, "%s_b" % prefix, "%sB" % prefix)
+    _, r1 = sv.post("/api/draw/create", {"name": "%sA" % prefix, "pass": a["pass"], "sig": a["sig"]})
+    code, ta = r1["room"], r1["token"]
+    _, r2 = sv.post("/api/draw/join", {"room": code, "name": "%sB" % prefix,
+                                       "pass": b["pass"], "sig": b["sig"]})
+    tb = r2["token"]
+    sv.post("/api/draw/start", {"room": code, "token": ta})
+    sv.post("/api/draw/word", {"room": code, "token": ta, "word": word})
+    return code, ta, tb
+
+
+def http_draw_touch(sv):
+    """P1/P2：连续两次覆盖同一笔 → HTTP 增量必须拿到终态；再拉不重发；日志折叠不膨胀。"""
+    code, ta, tb = _draw_http_room(sv, "dr", "猫")
+    stroke = {"room": code, "token": ta, "kind": "add", "seq": 1,
+              "points": [[10, 10], [20, 20]], "c": "#000000", "w": 2}
+    sv.post("/api/draw/stroke", stroke)
+    # 观众先拉一次全量：让 tb 的游标落在 tick1
+    st, g0 = sv.get("/api/draw/state?room=%s&token=%s&since=0" % (code, tb))
+    rec("HTTP 画猜 首拉含 seq1", st == 200 and [x["seq"] for x in g0["state"]["strokes"]] == [1],
+        "status=%s strokes=%s" % (st, [x["seq"] for x in g0["state"]["strokes"]]))
+    # 同一 seq 覆盖：重发终态
+    stroke["points"] = [[30, 30], [40, 40]]
+    sv.post("/api/draw/stroke", stroke)
+    st, g1 = sv.get("/api/draw/state?room=%s&token=%s&since=1" % (code, tb))
+    got = g1["state"]["strokes"]
+    rec("P1 HTTP 同 seq 覆盖后 since=1 拿到终态", st == 200 and len(got) == 1
+        and got[0]["seq"] == 1 and got[0]["points"] == [[30, 30], [40, 40]],
+        "status=%s strokes=%s" % (st, got))
+    # 再拉一次：不重发
+    st, g2 = sv.get("/api/draw/state?room=%s&token=%s&since=1" % (code, tb))
+    rec("P1 HTTP 再拉不重发旧 seq", st == 200 and g2["state"]["strokes"] == [],
+        "strokes=%s" % (g2["state"]["strokes"],))
+    disk = sv.read_state()
+    room = disk["draw"]["rooms"][code]
+    rec("P1 落盘 _touchSeen 非空且跟随 tick", room.get("_touchSeen", {}).get(tb) == room.get("_touchTick"),
+        "seen=%r tick=%r" % (room.get("_touchSeen"), room.get("_touchTick")))
+    # 两个座位都拉过之后，旧改写条目被游标裁剪掉
+    sv.get("/api/draw/state?room=%s&token=%s&since=0" % (code, ta))
+    sv.get("/api/draw/state?room=%s&token=%s&since=1" % (code, tb))
+    disk = sv.read_state()
+    room = disk["draw"]["rooms"][code]
+    rec("P1 HTTP 游标裁剪后落盘日志清空", room.get("_touchLog") == [],
+        "log=%r" % (room.get("_touchLog"),))
+
+    # P2：同一 seq 反复覆盖 10 次 vs 100 次，日志条数与 state 体积都不线性增长
+    def overwrite(times):
+        for i in range(times):
+            sv.post("/api/draw/stroke", {"room": code, "token": ta, "kind": "add", "seq": 1,
+                                         "points": [[50 + i, 50 + i]], "c": "#000000", "w": 2})
+
+    overwrite(10)
+    d10 = sv.read_state()
+    log10 = len(d10["draw"]["rooms"][code].get("_touchLog") or [])
+    size10 = os.path.getsize(sv.state)
+    overwrite(90)
+    d100 = sv.read_state()
+    log100 = len(d100["draw"]["rooms"][code].get("_touchLog") or [])
+    size100 = os.path.getsize(sv.state)
+    rec("P2 HTTP 100 次覆盖日志折叠为 1 条、体积不膨胀",
+        log10 == 1 and log100 == 1 and size100 - size10 < 300,
+        "log10=%d log100=%d size10=%d size100=%d delta=%d" % (log10, log100, size10, size100, size100 - size10))
+
+
+def http_draw_leave_guess(sv):
+    """P5：已离场（主动）的玩家再猜中 → 403，不再记分。"""
+    code, ta, tb = _draw_http_room(sv, "dl", "苹果")
+    st0, _ = sv.post("/api/draw/guess", {"room": code, "token": tb, "text": "错的"})
+    sv.post("/api/room/leave", {"game": "draw", "room": code, "token": tb, "mode": "active"})
+    st1, b1 = sv.post("/api/draw/guess", {"room": code, "token": tb, "text": "苹果"})
+    rec("P5 HTTP 画猜离场后猜中 403", st0 == 200 and st1 == 403,
+        "before=%s after=%s err=%r" % (st0, st1, b1.get("error")))
+
+
+def http_spy_settle(sv):
+    """P3：结算只给在场者发分；主动/宽限内被动离场者完全不发。"""
+    accs, code, toks = _spy_room(sv, "st", 5)
+    st, _ = sv.post("/api/spy/start", {"room": code, "token": toks[0]})
+    if st != 200:
+        rec("P3 HTTP 开局 5 人", False, "start=%s" % st)
+        return
+    rec("P3 HTTP 开局 5 人（含离场前）", True, "start=200 seats=5")
+    disk = sv.read_state()
+    room = disk["spy"]["rooms"][code]
+    pl = room["players"]
+    spy_i = next(i for i, p in enumerate(pl) if p["role"] == "spy")
+    spy = pl[spy_i]
+    civs = [p for p in pl if p["role"] == "civilian"]
+    l1, l2 = civs[0]["token"], civs[1]["token"]
+    before = {p["pass"]: disk["passes"][p["pass"]]["pts"] for p in pl if p.get("pass")}
+    sv.post("/api/room/leave", {"game": "spy", "room": code, "token": l1, "mode": "active"})
+    sv.post("/api/room/leave", {"game": "spy", "room": code, "token": l2, "mode": "passive"})
+    active = [p["token"] for p in pl if p["token"] not in (l1, l2)]
+    for i, t in enumerate(active):
+        sv.post("/api/spy/describe", {"room": code, "token": t, "text": "说法%d" % i})
+    for t in active:
+        sv.post("/api/spy/vote", {"room": code, "token": t,
+                                 "target": "abstain" if t == spy["token"] else spy_i})
+    st, v = sv.get("/api/spy/state?room=%s&token=%s" % (code, toks[0]))
+    vs = v.get("state", {})
+    after = sv.read_state()
+    room2 = after["spy"]["rooms"][code]
+    gains = room2.get("_gains") or {}
+    leaver_pts_ok = all(after["passes"][p["pass"]]["pts"] == before[p["pass"]]
+                        and "sp_n" not in after["passes"][p["pass"]].get("st", {})
+                        for p in room2["players"] if p["token"] in (l1, l2))
+    gains_ok = (all(gains.get(t) == 0 or gains.get(t) is None for t in (l1, l2))
+                and all(gains.get(p["token"]) == (8 if p["role"] == "civilian" else 2)
+                        for p in room2["players"] if p["token"] not in (l1, l2)))
+    # 离场者通过 HTTP 看到的 myGain 也必须是 0
+    mg_ok = True
+    for t in (l1, l2):
+        _, lv = sv.get("/api/spy/state?room=%s&token=%s" % (code, t))
+        mg_ok = mg_ok and lv.get("state", {}).get("myGain") == 0
+    rec("P3 HTTP 结算：在场者 8/2、离场者 0（含被动宽限内）",
+        st == 200 and vs.get("status") == "over" and vs.get("winner") == "civilian"
+        and leaver_pts_ok and gains_ok and mg_ok,
+        "status=%s winner=%s gains=%r leaver_pts_ok=%s myGain0=%s"
+        % (vs.get("status"), vs.get("winner"), gains, leaver_pts_ok, mg_ok))
+
+
+def http_spy_ghost_seat(sv):
+    """P4：宽限内被动离开的人不算开局人数——4 座只剩 3 个真在场 → start 400。"""
+    accs, code, toks = _spy_room(sv, "gh", 4)
+    sv.post("/api/room/leave", {"game": "spy", "room": code, "token": toks[3], "mode": "passive"})
+    st, b = sv.post("/api/spy/start", {"room": code, "token": toks[0]})
+    room = sv.read_state()["spy"]["rooms"][code]
+    present = len([p for p in room["players"] if not p.get("left")])
+    rec("P4 HTTP again/start 按真正在场算人（幽灵不凑数）",
+        st == 400 and present == 3 and "人不够" in str(b.get("error", "")),
+        "start=%s present=%d err=%r" % (st, present, b.get("error")))
+
+
+def http_spy_desc_retry(sv):
+    """P6：改稿后旧词释放；判重只针对当前有效提交。"""
+    accs, code, toks = _spy_room(sv, "de", 4)
+    sv.post("/api/spy/start", {"room": code, "token": toks[0]})
+    sv.post("/api/spy/describe", {"room": code, "token": toks[0], "text": "红"})
+    sv.post("/api/spy/describe", {"room": code, "token": toks[0], "text": "绿"})
+    st, b = sv.post("/api/spy/describe", {"room": code, "token": toks[1], "text": "红"})
+    disk = sv.read_state()
+    room = disk["spy"]["rooms"][code]
+    rec("P6 HTTP 改稿后旧值释放（B 可用「红」）", st == 200
+        and room["desc"].get(toks[1]) == "红",
+        "status=%s desc=%r err=%r" % (st, room["desc"].get(toks[1]), b.get("error")))
+
+
+def http_spy_skip_vote(sv):
+    """P7：房主 skip 不得覆盖已提交的有效票（用计票结果做可观测断言）。"""
+    accs, code, toks = _spy_room(sv, "sk", 4)
+    sv.post("/api/spy/start", {"room": code, "token": toks[0]})
+    disk = sv.read_state()
+    room = disk["spy"]["rooms"][code]
+    pl = room["players"]
+    spy_i = next(i for i, p in enumerate(pl) if p["role"] == "spy")
+    spy_tok = pl[spy_i]["token"]
+    civs = [p for p in pl if p["role"] == "civilian"]
+    b_tok, c_tok, d_tok = civs[0]["token"], civs[1]["token"], civs[2]["token"]
+    b_i = next(i for i, p in enumerate(pl) if p["token"] == b_tok)
+    for i, t in enumerate(toks):
+        sv.post("/api/spy/describe", {"room": code, "token": t, "text": "说法%d" % i})
+    # B 先投 spy；房主 skip B（已投）；C 投 spy，D 投 B，spy 弃权
+    sv.post("/api/spy/vote", {"room": code, "token": b_tok, "target": spy_i})
+    sv.post("/api/spy/skip", {"room": code, "token": toks[0], "target": b_i})
+    sv.post("/api/spy/vote", {"room": code, "token": c_tok, "target": spy_i})
+    sv.post("/api/spy/vote", {"room": code, "token": d_tok, "target": b_i})
+    sv.post("/api/spy/vote", {"room": code, "token": spy_tok, "target": "abstain"})
+    st, v = sv.get("/api/spy/state?room=%s&token=%s" % (code, toks[0]))
+    vs = v.get("state", {})
+    rec("P7 HTTP skip 不覆盖已投票：卧底仍被 2 票放逐", st == 200
+        and vs.get("status") == "over" and vs.get("winner") == "civilian",
+        "status=%s phase=%s winner=%s" % (vs.get("status"), vs.get("phase"), vs.get("winner")))
+
+
+def http_spy_tie_end(sv):
+    """P8：连续两轮平票 → endReason=tie；前端文案有专属分支。"""
+    accs, code, toks = _spy_room(sv, "ti", 4)
+    sv.post("/api/spy/start", {"room": code, "token": toks[0]})
+    for rnd in (1, 2):
+        for i, t in enumerate(toks):
+            sv.post("/api/spy/describe", {"room": code, "token": t, "text": "第%d轮说法%d" % (rnd, i)})
+        for i, t in enumerate(toks):
+            sv.post("/api/spy/vote", {"room": code, "token": t, "target": (i + 1) % 4})
+    st, v = sv.get("/api/spy/state?room=%s&token=%s" % (code, toks[0]))
+    vs = v.get("state", {})
+    src = open(os.path.join(ROOT, "js", "spy.js"), encoding="utf-8").read()
+    rec("P8 HTTP 平票解散带 endReason=tie + 专属文案", st == 200
+        and vs.get("status") == "over" and vs.get("winner") is None
+        and vs.get("endReason") == "tie"
+        and "endReason==='tie'" in src and "连续两轮平票" in src,
+        "status=%s winner=%r reason=%r" % (vs.get("status"), vs.get("winner"), vs.get("endReason")))
+
+
+def test_http_batch3():
+    sv = Srv()
+    try:
+        for fn in (http_draw_touch, http_draw_leave_guess, http_spy_settle,
+                   http_spy_ghost_seat, http_spy_desc_retry, http_spy_skip_vote,
+                   http_spy_tie_end):
+            try:
+                fn(sv)
+            except Exception:
+                rec(fn.__name__ + " HTTP 异常", False, traceback.format_exc())
+    finally:
+        sv.close()
+
+
 def main():
     for fn in (test_mj, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
-               test_hongbao_doc, test_visit_registered_only, test_hb_register_only):
+               test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
+               test_http_batch3):
         try:
             fn()
         except Exception:
