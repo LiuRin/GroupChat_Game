@@ -801,11 +801,18 @@ function loadOwned(){
 }
 function saveOwned(){ try{ localStorage.setItem('gq-owned',JSON.stringify(S.owned)); }catch(e){} }
 var DRWBUSY=false;
+/* 抽卡上锁/解锁：一次请求期间锁住两个按钮，请求结束（成功/业务失败/网络异常）必须解锁。
+   旧写法只在开始置 true、没有任何地方复位，抽过一次就再也点不动（只能刷新页面）。 */
+function drawBusy(on){
+  DRWBUSY=on;
+  var b1=$('draw1'), b2=$('draw10');
+  if(b1) b1.disabled=on;
+  if(b2) b2.disabled=on;
+}
 function doDraw(n){
   if(!S.PASS){ $('drawResult').innerHTML='<div class="err">通行证还没就绪，刷新一下再抽。</div>'; return; }
   if(DRWBUSY) return;   // in-flight 防抖：连点会并发扣分、响应乱序互相覆盖
-  DRWBUSY=true;
-  var b1=$('draw1'), b2=$('draw10'); if(b1) b1.disabled=true; if(b2) b2.disabled=true;
+  drawBusy(true);
   $('drawResult').innerHTML='<div class="empty">卡池转着呢…</div>';
   // 抽卡经济全在服务端：价格、概率、十连保底 SR、200 抽 SSR 天井都在 /api/gacha/draw 里算；
   // 前端只渲染返回的 cards，重复卡按稀有度返还（refund 合计回显），owned 会被服务端整份覆盖。
@@ -824,7 +831,10 @@ function doDraw(n){
           : '<div class="gten">'+arr.map(function(s){ return stickerHtml(s,true); }).join('')+'</div>');
       renderDex();
     })
-    .catch(function(){ $('drawResult').innerHTML='<div class="err">连不上了，稍后再试</div>'; });
+    .catch(function(){ $('drawResult').innerHTML='<div class="err">连不上了，稍后再试</div>'; })
+    // 链尾统一解锁：成功、业务失败、异常都会走到这里。
+    // 用 then 的两个回调而不是 finally，避免依赖 ES2018（也兼容老 WebView）
+    .then(function(){ drawBusy(false); }, function(){ drawBusy(false); });
 }
 function stickerHtml(s,small){
   var t=byId(s.type);
