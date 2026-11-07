@@ -109,6 +109,43 @@ def cmd_top(data, args):
     return 0
 
 
+def cmd_maint(data, args):
+    """维护开关：args = [game, action, *reason]。"""
+    game = args[0] if args else ""
+    action = args[1] if len(args) > 1 else ""
+    reason = " ".join(args[2:]) if len(args) > 2 else ""
+    if action == "list" or not game or game == "list":
+        mt = data.get("maintenance", {})
+        on = [(g, v.get("reason", "")) for g, v in sorted(mt.items()) if v.get("on")]
+        if on:
+            for g, r in on:
+                print("  {} : {}".format(g, r))
+        else:
+            print("  (无维护中的游戏)")
+        return 0
+    if action not in ("on", "off"):
+        print("用法: python ops.py maint <game> on|off [原因]")
+        return 2
+    if action == "on":
+        if game not in ("gomoku", "spy", "draw", "duel", "ddz", "mj"):
+            print("未知游戏: " + game + "（可选: gomoku spy draw duel ddz mj）")
+            return 2
+        mt = data.setdefault("maintenance", {})
+        mt[game] = {"on": True, "reason": reason or "维护中"}
+        app.save_state(data)
+        print("  {} 维护中: {}".format(game, mt[game]["reason"]))
+        return 0
+    if action == "off":
+        mt = data.get("maintenance", {})
+        if game in mt:
+            mt[game]["on"] = False
+            app.save_state(data)
+            print("  {} 维护结束".format(game))
+        else:
+            print("  {} 不在维护列表".format(game))
+        return 0
+
+
 def cmd_scan(data, args):
     """只读 access.log（JSONL）：谁在扫端口、试了什么、用什么 UA。"""
     n = int(args[0]) if args else 15
@@ -256,6 +293,7 @@ COMMANDS = {
     "recheck": (cmd_recheck, 0),
     "plays": (cmd_plays, 0),
     "hands": (cmd_hands, 0),
+    "maint": (cmd_maint, 1),
 }
 
 

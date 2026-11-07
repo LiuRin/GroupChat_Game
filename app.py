@@ -22,6 +22,17 @@ from gq.games import mines as mn
 from gq.games import hongbao as hb
 from gq import gacha
 from gq.registry import GAMES, ROOM_GAMES
+
+
+def _maint_check(game):
+    """Maintenance gate: returns 503 body dict or None. Toggle via ops.py maint."""
+    if game not in ROOM_GAMES:
+        return None
+    data = load_state()
+    mt = data.get("maintenance", {}).get(game)
+    if mt and mt.get("on"):
+        return {"error": mt.get("reason") or "维护中，稍后再来", "maintenance": True}
+    return None
 from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
                       PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, find_player, game_rooms, is_gone, last_active_token, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
@@ -547,6 +558,10 @@ class Handler(BaseHTTPRequestHandler):
         # 或 view+tick 通用形态（ddz/mj 及牌桌壳游戏）。惰性 tick：轮询即心跳。
         _sp = path.split("/")
         if len(_sp) == 4 and _sp[1] == "api" and _sp[3] == "state":
+            _mt = _maint_check(_sp[2])
+            if _mt:
+                self._json(_mt, 503)
+                return
             _ent = GAMES.get(_sp[2])
             if _ent and _ent.get("state_fn"):
                 _ent["state_fn"](self)
@@ -1447,6 +1462,10 @@ class Handler(BaseHTTPRequestHandler):
             ent = GAMES.get(parts[0]) if len(parts) == 2 else None
             fn = ent["routes"].get(parts[1]) if ent else None
             if fn:
+                _mt = _maint_check(parts[0])
+                if _mt:
+                    self._json(_mt, 503)
+                    return
                 fn(self, payload)
                 return
 
