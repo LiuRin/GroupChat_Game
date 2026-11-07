@@ -167,6 +167,12 @@ def clear(handler, game, payload):
         return
     s["lives"] -= 1
     if s["lives"] <= 0:
+        # P1：先原子摘除会话再结算。dict.pop 在 GIL 下是原子的，并发重复提交也只有一个
+        # 线程能摘到；其余（以及之后任何 /clear、/end）一律走「这一局已经过期」。
+        # 原来没摘除，自然结算后还能再交一次再结算，前端 soloAbandon 的 /end 又补一刀。
+        if SESSIONS.pop(token, None) is None:
+            handler._json({"error": "这一局已经过期，重新开始一局吧"}, 400)
+            return
         result = _finalize(s)
         handler._json({"ok": False, "over": True, "level": result["level"],
                        "gain": result["gain"], "pts": result["pts"],
