@@ -995,6 +995,7 @@ function numShow(digits){
   $('numIn').onkeydown=function(e){ if(e.key==='Enter') numSubmit(); };
 }
 function numSubmit(){
+  var gen=NM.gen;   // 交卷时快照：setTimeout 回调里要跟它比，别引用 numStart 的局部变量
   var v=$('numIn').value.trim();
   if(!/^\d+$/.test(v)){ numMsg('只填数字',true); return; }
   $('numGo').disabled=true;
@@ -1019,7 +1020,8 @@ function numSubmit(){
 }
 function numFlash(msg,color,ms){
   $('numStage').innerHTML='<div class="solo-result"><div class="solo-big" style="color:'+color+'">'+msg+'</div>'
-    +'<div class="hint">马上来下一串…</div></div>';
+    +'<div class="hint">马上来下一串…</div>'
+    +'<div class="composer-status" id="numStatus"></div></div>';   // 整块替换后要留回状态位，否则这段窗口里的报错无处可写
 }
 
 /* ---- seq ---- */
