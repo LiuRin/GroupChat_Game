@@ -250,6 +250,34 @@ def gomoku_join(h, payload):
             h._json({"room": code, "token": token, "color": color,
                         "state": room_view(room, code, token, data=data)})
             return
+        # I-37（2026-11-07 用户报障）：同一通行证回房认领自己原来的座位——
+        # 原逻辑只认 token，token 丢了（清缓存/换浏览器）就从对家空位进去，
+        # 一个人坐两头自己和自己下。pass_id 验过 sig，按 pid 认领不冒领；
+        # 旧座有人（另一标签页）也照样移交——一个通行证一间房只有一个座位。
+        pid0 = pass_id(payload)
+        # spec:1 = 明确「只看不下」：跳过认领，落观战位（旧座保持 left，想回来下不带 spec 即可）
+        if pid0 and room["status"] != "over" and not payload.get("spec"):
+            _sp = room.get("seatPass") or {}
+            for _color in ("black", "white"):
+                if _sp.get(_color) == pid0:
+                    _tok = uuid.uuid4().hex
+                    if _color == "black":
+                        room["black"], room["blackName"] = _tok, name
+                        _pk, _lk = "black", "leftB"
+                    else:
+                        room["white"], room["whiteName"] = _tok, name
+                        _pk, _lk = "white", "leftW"
+                    room.setdefault("seatPass", {})[_color] = pid0
+                    _pres = PRESENCE.setdefault(code, {})
+                    _pres[_pk] = time.time()
+                    _pres[_lk] = 0
+                    if room["status"] != "over":
+                        room["status"] = "playing" if (room["black"] and room["white"]) else "waiting"
+                    room["activity"] = time.time()
+                    save_state(data)
+                    h._json({"room": code, "token": _tok, "color": _color,
+                                "state": room_view(room, code, _tok, data=data)})
+                    return
         # spec:1 = spectator-only join: never claim a vacant seat
         if room["white"] is None and not payload.get("spec"):
             room["white"] = uuid.uuid4().hex
@@ -642,6 +670,13 @@ def gomoku_takeover(h, payload):
         specs = pres.setdefault("specs", {})
         if token not in specs:
             h._json({"error": "先以观战进房，才能接盘"}, 403)
+            return
+        # I-37：同一通行证不能坐两头——想接的位是对家（自己的 pass 在对面）就拒绝；
+        # 接的就是自己走掉的旧座则放行（等同认领归还）
+        _other = "white" if want == "black" else "black"
+        _my_pid = specs.get(token, {}).get("pass")
+        if _my_pid and _my_pid == (room.get("seatPass") or {}).get(_other):
+            h._json({"error": "这个房里你已经坐在对家了"}, 400)
             return
         now = time.time()
         options = [c for c in ("black", "white") if seat_takeable(room, pres, c, now)]

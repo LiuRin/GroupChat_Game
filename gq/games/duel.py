@@ -176,6 +176,19 @@ def duel_join(h, payload):
             else:
                 h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
                 return
+        # I-37（2026-11-07 用户报障）：同一通行证在一间房只占一个位——
+        # 在座就还原会话（跨标签/重开页面），走掉了就清旧位落到下面的正常入座，
+        # 别让同一个 pass 复制出第二个人自己跟自己玩。pass_id 验过 sig，不冒领。
+        pid0 = pass_id(payload)
+        _same = next((p for p in room["players"] if pid0 and p.get("pass") == pid0), None)
+        if _same is not None:
+            if is_gone(_same, time.time()) and room["status"] == "lobby":
+                room["players"] = [p for p in room["players"] if p is not _same]
+                save_state(data)
+            else:
+                h._json({"room": code, "token": _same["token"],
+                            "state": duel_view(room, code, _same["token"], data=data)})
+                return
         if room["status"] != "lobby":
             h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
             return
