@@ -245,7 +245,11 @@ def duel_click(h, payload):
             h._json({"error": "这一轮已经结束了"}, 400)
             return
         if token not in room["clicks"]:
-            room["clicks"][token] = {"t": time.time()}
+            # 拍板口 10：前端上报的本地反应时 rt 要落库——finalize 靠它做延迟补偿。
+            # 原来只存 t 不存 rt → finalize 读到的 rt 恒 None → 补偿链整条是死代码
+            rt_raw = payload.get("rt")
+            rt = int(rt_raw) if isinstance(rt_raw, (int, float)) and not isinstance(rt_raw, bool) and rt_raw >= 0 else None
+            room["clicks"][token] = {"t": time.time(), "rt": rt}
         before = room["status"]
         duel_finalize(room, data)
         room["activity"] = time.time()
