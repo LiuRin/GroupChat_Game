@@ -7,6 +7,7 @@ import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTop
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
 var DDZ={room:null,token:null,view:null,poll:null,key:'',sel:[]};
+DDZ.bet=0;   // 拍板口：底注存模块变量，轮询重建不冲
 var DDZ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var DDZ_DRAGSEL=false;  // I-16：PC 鼠标拖选进行中，同 I-13 挂起重绘（拖过 1 秒会撞上轮询整块重建）
 var DDZ_RN=['3','4','5','6','7','8','9','10','J','Q','K','A','2'];
@@ -161,7 +162,9 @@ function ddzRender(){
     if(st.host&&st.status==='lobby'){
       html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0;align-items:center;gap:10px;flex-wrap:wrap">'
         +'<label class="hint" style="display:inline">底注</label>'
-        +'<input id="ddzBet" class="g-code-in" type="number" min="0" step="10" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<div class="bet-stepper"><button class="bet-btn" data-bet="-10">−</button>'
+        +'<span class="bet-val mono">'+(DDZ.bet||0)+'</span>'
+        +'<button class="bet-btn" data-bet="10">+</button></div>'
         +'<span class="hint">0=纯玩 · 最低 10 · 最多可能输 2×底注</span>'
         +'<button class="btn primary" data-ddact="start">开局 →</button></div>';
       if(st.players.length<3) html+='<div class="hint" style="margin-bottom:14px">斗地主要 3 个人，还差 '+(3-st.players.length)+' 位。甩房号给群友。</div>';
@@ -179,7 +182,9 @@ function ddzRender(){
         +(s.win?'胜':'负')+' · 局内 '+s.score+' 分'+chg+'</div>'; }).join('')
       +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap">'
         +'<label class="hint" style="display:inline">底注</label>'
-        +'<input id="ddzBet" class="g-code-in" type="number" min="0" step="10" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<div class="bet-stepper"><button class="bet-btn" data-bet="-10">−</button>'
+        +'<span class="bet-val mono">'+(DDZ.bet||0)+'</span>'
+        +'<button class="bet-btn" data-bet="10">+</button></div>'
         +'<button class="btn primary" data-ddact="start">再来一局 →</button></div>'
         :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
       +'</div>';
@@ -244,8 +249,15 @@ function ddzBindShell(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-ddact]'),function(b){
     var act=b.getAttribute('data-ddact');
     b.onclick=function(){
-      if(act==='start'){ var bEl=document.getElementById('ddzBet');
-        roomPost('/api/ddz/start',{room:DDZ.room,token:DDZ.token,bet:bEl?Math.max(0,parseInt(bEl.value,10)||0):undefined},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
+      if(e.target.closest('[data-bet]')){
+        var d=Math.abs(parseInt(e.target.closest('[data-bet]').getAttribute('data-bet'),10)||10);
+        var dir=e.target.closest('[data-bet]').getAttribute('data-bet');
+        DDZ.bet=Math.max(0,(DDZ.bet||0)+(dir.startsWith('-')?-d:d));
+        var vEl=document.querySelector('.bet-val'); if(vEl) vEl.textContent=DDZ.bet;
+        return;
+      }
+      if(act==='start'){ var betVal=DDZ.bet||0;
+        roomPost('/api/ddz/start',{room:DDZ.room,token:DDZ.token,bet:betVal>0?betVal:undefined},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
       else if(act==='play'){ ddzPlayCards(); }
       else if(act==='pass'){ roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:[]},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
       else if(act==='clearsel'){ DDZ.sel=[]; ddzRender(); }

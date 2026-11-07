@@ -6,7 +6,8 @@ import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
-var MJ={room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
+var MJ={
+MJ.bet=0;room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
 var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
 /* I-15 专属样式（js 注入，不动 index.html 的 923 行 CSS）：同型高亮 + 倒计时警示脉动 */
@@ -196,7 +197,7 @@ function mjRender(){
     if(st.host){
       html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0;align-items:center;gap:10px;flex-wrap:wrap">'
         +'<label class="hint" style="display:inline">底注</label>'
-        +'<input id="mjBet" class="g-code-in" type="number" min="0" step="250" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<div class="bet-stepper"><button class="bet-btn" data-bet="-250">−</button><span class="bet-val mono">' + (MJ.bet||0) + '</span><button class="bet-btn" data-bet="250">+</button></div>'
         +'<span class="hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</span>'
         +'<label class="hint" style="display:inline;white-space:nowrap"><input type="checkbox" id="mjEast"> 东风战（只打 4 局）</label>'
         +'<button class="btn primary" data-mjact="start">开局 →</button></div>';
@@ -214,7 +215,7 @@ function mjRender(){
         return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+s.pts+' 点'+chg+'</div>'; }).join('')
       +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap">'
         +'<label class="hint" style="display:inline">底注</label>'
-        +'<input id="mjBet" class="g-code-in" type="number" min="0" step="250" style="width:110px" value="'+(st.bet||0)+'">'
+        +'<div class="bet-stepper"><button class="bet-btn" data-bet="-250">−</button><span class="bet-val mono">' + (MJ.bet||0) + '</span><button class="bet-btn" data-bet="250">+</button></div>'
         +'<button class="btn primary" data-mjact="start">再来一局 →</button></div>'
         :'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
       +'</div>'
@@ -332,9 +333,16 @@ function mjBind(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjact]'),function(b){
     var act=b.getAttribute('data-mjact');
     b.onclick=function(){
-      if(act==='start'){ var bEl=document.getElementById('mjBet');
+      if(e.target.closest('[data-bet]')){
+        var d=Math.abs(parseInt(e.target.closest('[data-bet]').getAttribute('data-bet'),10)||250);
+        var dir=e.target.closest('[data-bet]').getAttribute('data-bet');
+        MJ.bet=Math.max(0,(MJ.bet||0)+(dir.startsWith('-')?-d:d));
+        var vEl=document.querySelector('.bet-val'); if(vEl) vEl.textContent=MJ.bet;
+        return;
+      }
+      if(act==='start'){ var betVal=MJ.bet||0;
         var eastEl=document.getElementById('mjEast');
-        roomPost('/api/mj/start',{room:MJ.room,token:MJ.token,bet:bEl?Math.max(0,parseInt(bEl.value,10)||0):undefined,
+        roomPost('/api/mj/start',{room:MJ.room,token:MJ.token,bet:betVal>0?betVal:undefined,
           eastOnly:!!(eastEl&&eastEl.checked)},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
       else if(act==='discard'){ if(MJ.sel!=null) mjAct({kind:'discard',tile:MJ.sel}); }
       else if(act==='riichi'){ if(MJ.sel!=null) mjAct({kind:'riichi',tile:MJ.sel}); }
