@@ -18,20 +18,40 @@
 系统层与游戏层的边界（validate.py 强制）：游戏模块只准 import
 gq.{auth,store,points,playlog,rooms,registry} + gq.games 包内 + 标准库 + vendored mahjong，
 禁止 import app.py。
+
+实际签名还多两个可选参数（上面的列表写于批次 A，后加的）：state_fn = 自定义
+GET /api/{name}/state（有它就不走 view/tick，gomoku/duel/spy/draw 在用）、tier_fn = 该游戏的
+段位函数（app.py 查表调用，没注册则前端段位显示「—」）。
+坑：重复 register 同名会整条覆盖 GAMES[name]，而 ROOM_GAMES 只会追加——改名要两处都照顾到。
+启动时 app.py 用 pkgutil 遍历 gq/games/ 逐个 import：放个新 py 文件就会被自动注册，不用登记。
 """
 
+# 运行期只读：各游戏模块 import 时写入一次，路由分发逐请求查表，所以整张表不加锁。
+# 字段集合实际还含 tier_fn（见 register）；下面这行注释写于批次 A、没列全。
 GAMES = {}  # name -> {"routes": dict, "view": fn|None, "tick": fn|None, "state_fn": fn|None, "playing_ttl": int|None}
 
 # 房间游戏名单（房号分配 / room/leave / 大厅的唯一事实源）。spy/draw/duel 是 B 批
 # 待迁移的老游戏，先占位——与 2026-11-06 前 app.py 硬编码元组逐一相同，零漂移；
 # 新游戏 register(room_game=True) 自行追加。
+# 是 list 不是 set：房号分配（rooms.all_taken_codes）与大厅都读它，去重靠下面的 in 判断。
+# gomoku 刻意不在这张名单里（它有自己的路由）；它的房号避让由 all_taken_codes 单独补上。
 ROOM_GAMES = ["spy", "draw", "duel", "ddz", "mj"]
 
 
 def register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None,
              state_fn=None, tier_fn=None):
+    """注册一个游戏（在游戏模块底部调一次，import 即生效）。
+
+    routes 是位置参数、没有默认值——只有 view/state_fn 的模块也得显式传 None。
+    name 直接当 URL 段用（`/api/{name}/action`），同时是 state.json 里 rooms 的挂载键：
+    改名 = 老客户端全部 404，老房间也读不出来。
+    """
+    # 整条覆盖：想给已注册的游戏补字段，必须把原有字段一起传回，否则会被 None 冲掉。
+    # routes=None 等价 {}；playing_ttl=None 时由 rooms.shared_ttl 回落到默认 TTL。
+    # view 与 state_fn 同时传时，GET state 优先走 state_fn（app.py 先查它），view 形同虚设。
     GAMES[name] = {"routes": routes or {}, "view": view, "tick": tick,
                    "state_fn": state_fn, "playing_ttl": playing_ttl,
                    "tier_fn": tier_fn}
+    # 去重靠 list 的 in：同一游戏重复 register(room_game=True) 也只占一条
     if room_game and name not in ROOM_GAMES:
         ROOM_GAMES.append(name)

@@ -31,12 +31,20 @@ GRAB_WINDOW = 60.0        # 开包后 60 秒没抢完 → 剩余退回池子
 ONLINE_WINDOW = 30.0      # 30 秒内有心跳算在线
 MIN_ONLINE = 3            # 在线门槛（用户拍板：必须 >= 3）
 INTERVAL = (8 * 60, 20 * 60)   # 两包之间的随机间隔
+                               # 这两个数和 POOL_DAILY / PER_HEAD 是一套旋钮：期望 14 分钟一包、
+                               # 平均包 40 分左右 → 600 分约 4 小时烧完（详见 _open 的说明）
 
 # 内存态（重启即清，无所谓）：心跳、当前红包、下次开包时间
+# 重启的实际代价：PACKET 丢 → 没抢完的份额不会退回（池子在 _open 时已扣），最多蒸发一包；
+# NEXT_AT 丢 → 重新随机排程；ONLINE 丢 → 在线数短暂回落为 0。别为这些加持久化。
 ONLINE = {}               # pid -> last seen ts
 PACKET = None             # {"id","ends_at","pieces","i","grabbed":{pid:[name,amt]}}
+# 用单元素 list 装标量：_open / hb_tick 里就地改 NEXT_AT[0]，不必每处写 global
+# （PACKET 是给整个 dict 换引用，所以那个仍然要 global）
 NEXT_AT = [None]          # 下次开包时间戳；None = 未排程
 _POOL = None              # {"day","left"} 的内存镜像，懒加载自 state.json
+                          # 注意它只是镜像，从不参与记账：扣/退都直接改 data["hb"]["left"]，
+                          # 所以镜像过期也不会导致超发
 
 
 def note_online(pid):
@@ -45,11 +53,17 @@ def note_online(pid):
         return
     now = time.time()
     ONLINE[pid] = now
+    # 清扫窗口放到判定窗口的 4 倍（120s）：给 30s 边界上抖动的 pid 留余量，免得反复进出；
+    # 真正的「算不算在线」仍然只认 ONLINE_WINDOW（见 online_count）
     for k in [k for k, v in ONLINE.items() if now - v > ONLINE_WINDOW * 4]:
         del ONLINE[k]
 
 
 def online_count():
+    """当前在线人数：30 秒内有心跳的 pid 去重计数（发包规模就按它算）。
+
+    `_` 开头的键是保留位（非玩家用途），不参与计数。
+    """
     now = time.time()
     return sum(1 for k, v in ONLINE.items()
                if not k.startswith("_") and now - v <= ONLINE_WINDOW)
@@ -74,6 +88,8 @@ def _split(total, n):
     for i in range(n - 1):
         left = n - i
         cap = rem - (left - 1)          # 给后面每份至少留 1 分
+        # 均值取「剩余公平值的 2 倍」：前几份容易偏大、末份兜底，这就是「拼手气」的手感来源，
+        # 也是「第一个点的人未必拿最多」的原因
         mean = max(1, 2 * rem // left)  # 双均值：有惊喜有垫底
         amt = random.randint(1, max(1, min(cap, mean)))
         pieces.append(amt)
@@ -90,6 +106,7 @@ def _open(data, now):
     每 14 分钟一包 ≈ 4 小时烧完；间歇在线的日子自动铺满全天。想让清闲的工作日也全天
     有包只调这个数（800–1000），机制不动。emission 跟着注意力走 = 不惩罚蹲守的人。"""
     total = min(PACKET_CAP, online_count() * random.randint(*PER_HEAD))
+    # 三重截断的顺序有意义：先按人数定价 → 再被池余量截 → 最后兜 PACKET_CAP，任何一步都不超发
     total = min(total, int(data["hb"]["left"]))   # 池里剩多少发多少，绝不超发
     pieces = _split(total, random.randint(*PIECES))
     global PACKET
@@ -105,11 +122,14 @@ def _close(data, reason):
     global PACKET
     p, PACKET = PACKET, None
     refund = sum(p["pieces"][p["i"]:])
+    # 「抢完」（done）时 i 已走到末尾，refund 必然是 0——所以这里只判 timeout 不是漏写
     if reason == "timeout" and refund:
         rec = data["hb"]
+        # 退款封顶 POOL_DAILY：跨天重置与退款同时发生时不至于把池子撑破
         rec["left"] = min(POOL_DAILY, rec["left"] + refund)
     grabbed = p["grabbed"]
     if grabbed:
+        # grabbed 的值是 [name, amt]，取最大要按索引 1（金额）比，别按整个 list 比
         best_pid, best = max(((pid, v) for pid, v in grabbed.items()),
                              key=lambda kv: kv[1][1])
         add_report(data, "红包手气最佳：{} 抢走 {} 分（{} 人抢了官方红包）".format(
@@ -122,9 +142,12 @@ def hb_tick(data, now=None):
     rec = _pool(data)
     changed = False
     global PACKET
+    # 两个收包条件：到点超时、份额抢完。抢完通常已在 grab 里收过，这里一并兜住，
+    # 免得空包一直挂到超时（前端会看到一个 0 份额的「进行中」红包）
     if PACKET and (now >= PACKET["ends_at"] or PACKET["i"] >= len(PACKET["pieces"])):
         _close(data, "timeout" if PACKET["i"] < len(PACKET["pieces"]) else "done")
         changed = True
+    # 首次 tick 只排程不开包：给第一次轮询一个完整的随机间隔，避免服务一启动就弹包
     if NEXT_AT[0] is None:
         NEXT_AT[0] = now + random.uniform(*INTERVAL)
     if now >= NEXT_AT[0] and not PACKET:
@@ -133,17 +156,20 @@ def hb_tick(data, now=None):
             changed = True
         else:
             # 条件不满足：往后顺延 1 分钟再试，别每秒空转
+            # 顺延而不是重抽 INTERVAL——否则一次低峰错过就要再干等 8-20 分钟
             NEXT_AT[0] = now + 60.0
     return changed
 
 
 def grab(handler, payload):
     """抢红包：LOCK 内原子判定，先到先得。"""
+    # 判定重复 / 扣份额 / 加 pts / 收包必须同一把锁，否则两个人能拿到同一份
     with LOCK:
         data = load_state()
         now = time.time()
         _pool(data)
         pid = pass_id(payload)
+        # 红包直接加 pts，必须能落到一个通行证档案上；游客没有档案，没处记账
         if not pid:
             handler._json({"error": "带通行证才能抢红包"}, 403)
             return
@@ -153,11 +179,14 @@ def grab(handler, payload):
         if pid in PACKET["grabbed"]:
             handler._json({"error": "这个红包你已经抢过了"}, 400)
             return
+        # 份额是开包时就算好的定长数组，按下标顺序发：这就是「先到先得、金额不重算」的实现
         amt = PACKET["pieces"][PACKET["i"]]
         PACKET["i"] += 1
         name = pass_display(data, pid)
         PACKET["grabbed"][pid] = [name, amt]
         rec = pass_record(data, pid)
+        # 红包直加 pts，**不进** curve_award、也不占单人游戏的日预算：
+        # 在场奖励属于「不进曲线」的那一类（口径见 points.py 曲线注释）
         rec["pts"] += amt
         st_inc(rec, "hb_n")
         st_inc(rec, "hb_sum", amt)
@@ -165,6 +194,7 @@ def grab(handler, payload):
         if st.get("hb_best") is None or amt > st["hb_best"]:
             st["hb_best"] = amt
         log_play("hb", pid, name, "grab", amt)
+        # 必须在 _close 之前深拷贝名单：下面抢完就会把 PACKET 置 None，回包时已经读不到
         taken = {k: list(v) for k, v in PACKET["grabbed"].items()}
         if PACKET["i"] >= len(PACKET["pieces"]):
             _close(data, "done")
@@ -179,6 +209,8 @@ def public(data):
     """塞进 /api/state 响应的红包情报：活跃包的公开面 + 池子余量。"""
     now = time.time()
     rec = data.get("hb") or {}
+    # 跨天了但 tick 还没跑过时，poolLeft 直接按满额展示——只是给前端看的预估，
+    # 真正的重置在 _pool 里做
     out = {"poolLeft": rec.get("left") if rec.get("day") == today() else POOL_DAILY,
            "online": online_count()}
     if PACKET and now <= PACKET["ends_at"]:

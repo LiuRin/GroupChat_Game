@@ -37,11 +37,16 @@ TYPE_NAME = {"single": "单张", "pair": "对子", "triple": "三张", "triple1"
 
 
 def card_value(c):
+    """牌号 → 比大小的点数（3..15，小王 16、大王 17）。
+
+    编码是 13 点 × 4 花色：0..51，`c // 4` 就是点数下标；52/53 是两张王。
+    """
     # 出牌比大小的序：3..2 是 3..15，小王 16 大王 17
     return 3 + c // 4 if c < 52 else c - 36
 
 
 def card_label(c):
+    """牌号 → 中文牌面（如 `3♠`、`小王`、`大王`），日志/战报用。"""
     if c == 52:
         return "小王"
     if c == 53:
@@ -50,11 +55,13 @@ def card_label(c):
 
 
 def cards_label(cards):
+    """一组牌 → 按点数排好的一行文本（只用于日志与结算展示）。"""
     return " ".join(card_label(c) for c in sorted(cards, key=card_value))
 
 
 # ---------- 牌型判定：返回 (type, value, n) 或 None ----------
 def _consecutive(vs):
+    """已排序的整数序列是否严格连续递增 1（顺子/连对/飞机共用）。"""
     return all(vs[i + 1] - vs[i] == 1 for i in range(len(vs) - 1))
 
 
@@ -134,6 +141,7 @@ def ddz_beats(last, cur):
 
 # ---------- 房间与流程 ----------
 def ddz_room(code, token, name, pid):
+    """新房间骨架（lobby）。hands 按 token 存、底牌单独放，任何 view 都只带自己的手牌。"""
     return {"code": code, "created": time.time(), "activity": time.time(),
             "host": token, "status": "lobby", "phase": None,
             "players": [{"token": token, "name": name, "pass": pid, "score": 0}],
@@ -177,6 +185,7 @@ def ddz_begin_bid(room, now):
 
 
 def ddz_current(room):
+    """当前该行动的人：叫分看 bidTurn、出牌看 turn；座位号越界返回 None。"""
     idx = room["bidTurn"] if room["phase"] == "bidding" else room["turn"]
     if 0 <= idx < len(room["players"]):
         return room["players"][idx]
@@ -266,6 +275,8 @@ def ddz_settle(room, data, winner_token, now):
     bet = room.get("bet") or 0
     bets = {}
     if bet:
+        # 注意：下注结算走 settle_bets → transfer_clamped，不经过 grant_daily，
+        # 所以 DDZ_BID_CAP 这个「每日 10 局」计数管不到带底注的局（见审计报告 G-10）。
         lp = room["players"][li]
         if landlord_won:
             pays = [(p.get("pass"), bet) for p in room["players"]
@@ -469,6 +480,7 @@ def ddz_view(r, code, token, now=None, data=None):
 # ---------- 路由（I-04 批次 A 自 app.py if-chain 迁入；create/join/start 走 gq.rooms 牌桌壳） ----------
 
 def ddz_bid(h, payload):
+    """路由：叫分。整个「读 state → 改 → 存」都在 LOCK 内，避免两个请求交错改同一房间。"""
     code, token = str(payload.get("room", "")), str(payload.get("token", ""))
     with LOCK:
         data = load_state()
@@ -489,6 +501,7 @@ def ddz_bid(h, payload):
 
 
 def ddz_play(h, payload):
+    """路由：出牌（cards=[] 表示过）。牌型/是否管得上/手牌有没有，全部在 ddz_on_play 里校验。"""
     code, token = str(payload.get("room", "")), str(payload.get("token", ""))
     cards = payload.get("cards")
     if not isinstance(cards, list):
@@ -521,6 +534,7 @@ _routes["play"] = ddz_play
 DDZ_TIERS = ((30, "赌圣"), (15, "牌桌霸主"), (8, "顺子猎人"), (3, "叫分新手"), (0, "刚摸牌"))
 
 def ddz_tier(wins):
+    """段位按「地主胜 + 农民胜」的总胜场（dz_w + dz_f）。"""
     for th, name in DDZ_TIERS:
         if wins >= th:
             return name

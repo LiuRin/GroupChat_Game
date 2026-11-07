@@ -126,6 +126,7 @@ SHARED_LOBBY_TTL = 10 * 60
 START_OPT_KEYS = {"eastOnly"}   # 开局选项白名单：shell 只透传这些键（游戏自读自校验）
 SHARED_PLAYING_TTL = 5 * 60
 DUEL_PLAYING_TTL = 2 * 60
+# 下面这些常量单位一律秒（TTL / 心跳新鲜度 / 断线宽限）；GAME_CAP 例外，是「每个游戏最多几个房」。
 PRESENCE_TTL = 20       # heartbeat freshness for "someone is still here"
 ROOM_ACTIVE_WINDOW = 90  # 大厅判定「房里还有人」的宽限：超过就没有心跳了
 GAME_CAP = 16
@@ -135,14 +136,22 @@ PASSIVE_GRACE = 60   # an accidental disconnect keeps its seat/host for a minute
 # room code -> {"black"/"white": last poll ts, "leftB"/"leftW": left ts (0 = here),
 #               "specs": {token: {"name": str, "seen": ts, "chatAt": ts}},
 #               "chatB"/"chatW": last chat ts, "chat": [{"n": name, "t": text}]}
+# 两套形状共存：共享牌桌只写 `members`（beat 写的 token→ts），gomoku 自己用
+# black/white/leftB/leftW/specs/chat*。键都是房号，所以房号必须全局唯一（见 all_taken_codes）。
+# 纯内存态：进程重启即空，所有「谁在线」的判断都会退化成「全都离线」。
 PRESENCE = {}
 
 
 def find_player(room, token):
+    """按 token 找座位，返回座位 dict 或 None。token 是入座凭证：换了 token 就是新人。"""
     return next((p for p in room["players"] if p["token"] == token), None)
 
 
 def is_gone(p, now=None):
+    """是否已彻底离场：left 已置，且没有宽限（主动退出）或宽限已过（被动掉线）。
+
+    宽限内返回 False——别拿它判「座位上没人」，它回答的是「这个人还算不算数」。
+    """
     # a player is truly gone once they left with no grace (active exit) or with
     # an expired one (passive disconnect); inside the grace they still count
     if not p or not p.get("left"):
@@ -159,10 +168,15 @@ def heartbeat_stale(room, code, token, now=None):
 
 
 def beat(pres, code, token):
+    """记一次心跳（state 轮询即心跳）。只写内存、不进 state.json，也不持 LOCK。"""
     pres.setdefault("members", {})[token] = time.time()
 
 
 def prune_members(pres):
+    """清掉超时没心跳的成员（防止 PRESENCE 无限增长）。
+
+    注意下面的 20 是字面量，跟 PRESENCE_TTL 同值但不同源——改常量不会同步到这里。
+    """
     members = pres.get("members", {})
     now = time.time()
     for k in [k for k, v in members.items() if now - v > 20]:
@@ -171,6 +185,10 @@ def prune_members(pres):
 
 # ---------- 2. 共享房基建 ----------
 def room_last_seen(room, code):
+    """房间最后一次「有效活动」的 ts：动作时间与玩家心跳取最大。
+
+    观战轮询刻意不算——两边座位都走了，房间就该被 TTL 回收。
+    """
     # action time plus player heartbeats. Spectator polls do NOT keep a room
     # alive: if both seats are gone, the room should eventually be reclaimed.
     pres = PRESENCE.get(code) or {}
@@ -183,6 +201,11 @@ def room_last_seen(room, code):
 
 
 def game_rooms(data, game):
+    """取（必要时建）data[game]["rooms"]，返回的是活引用，改完由调用方 save_state。
+
+    旧数据里这个键可能不是 dict：就地重置成空表，别让脏数据把清理流程卡死。
+    调用方必须持 LOCK（否则 load→改→save 之间会被别的线程覆盖）。
+    """
     store = data.setdefault(game, {})
     if not isinstance(store, dict):
         store = data[game] = {}
@@ -193,6 +216,10 @@ def game_rooms(data, game):
 
 
 def all_taken_codes(data):
+    """所有已占房号（gomoku + 每个房间游戏）：分配时统一避让。
+
+    房号挂在各游戏自己的 rooms 下，但 PRESENCE 以房号为键，跨游戏撞号会互相踩。
+    """
     taken = set(game_rooms(data, "gomoku").keys())
     for game in ROOM_GAMES:
         taken.update(game_rooms(data, game).keys())
@@ -200,6 +227,10 @@ def all_taken_codes(data):
 
 
 def alloc_code(data):
+    """随机房号（4 位，1000–9999）：撞号就重抽，最多 50 次；抽不到返回 None。
+
+    返回 None 是「房号空间快满了」，调用方必须当失败处理，不能拿去建房。
+    """
     taken = all_taken_codes(data)
     for _ in range(50):
         cand = str(random.randint(1000, 9999))
@@ -209,6 +240,8 @@ def alloc_code(data):
 
 
 def shared_ttl(game, room):
+    """房间回收 TTL（秒）：大厅/已结束留 SHARED_LOBBY_TTL；对局中先看注册表 playing_ttl，
+    没注册再按游戏回退（duel 单独一档，其余用 SHARED_PLAYING_TTL）。"""
     # lobby / finished rooms linger so people can regroup; a live synchronous
     # match is reclaimed quickly once everyone has gone offline.
     if room.get("status") in ("lobby", "over", "results"):
@@ -220,10 +253,15 @@ def shared_ttl(game, room):
 
 
 def shared_expired(game, room, code, now=None):
+    """房间是否已超 TTL 没人。纯判断，不删——删除由调用方做（要连带清 PRESENCE）。"""
     return (now or time.time()) - room_last_seen(room, code) > shared_ttl(game, room)
 
 
 def clean_game_rooms(rooms, game):
+    """就地回收：先按 TTL 删过期房，再把数量压到 GAME_CAP 以内（超了淘汰最久没活动的）。
+
+    两处删除都要连带 PRESENCE.pop——否则内存里的心跳会留下没人认领的房号。
+    """
     now = time.time()
     # 推导式里只能用推导式自己的 k：曾错写成引用外层待赋值的 code，
     # 房间列表一非空就 UnboundLocalError（潜伏 bug，首次建卧底房时引爆）
@@ -237,6 +275,10 @@ def clean_game_rooms(rooms, game):
 
 
 def live_shared_room(data, game, code):
+    """取房间；顺手把过期的删掉并落盘（命中过期会 save_state，是有副作用的读）。
+
+    返回 None = 房间不存在或刚过期。调用方必须持 LOCK。
+    """
     rooms = game_rooms(data, game)
     room = rooms.get(code)
     if room is not None and shared_expired(game, room, code):
@@ -248,6 +290,10 @@ def live_shared_room(data, game, code):
 
 
 def last_active_token(room, code):
+    """房主候选人：优先还在轮询的人，其次最近出现过的未离场玩家；一个都没有返回 None。
+
+    不能把房主交给已离场（left）的幽灵，否则房主键会指向没人能操作的座位。
+    """
     # host handover: prefer someone still polling, then the most recently seen
     # non-left player; never hand the room to a ghost
     pres = PRESENCE.get(code) or {}
@@ -261,6 +307,11 @@ def last_active_token(room, code):
 
 
 def resume_player(p, room, now=None, force=False):
+    """撤销一次 left（宽限内回来，或 force=True 强制收回）。
+
+    返回 True 表示真的复活了，调用方据此决定要不要 save_state；False = 什么都没改。
+    顺手恢复「离开前是房主」的身份（was_host 标记）。
+    """
     # a token coming back inside the grace undoes a passive leave, host included.
     # active exits carry no grace, so they never resume -- unless the caller passes
     # force=True (fixed-seat card tables reclaiming a live hand, see I-07).
@@ -276,6 +327,11 @@ def resume_player(p, room, now=None, force=False):
 
 
 def settle_shared_room(data, game, room, code, now=None):
+    """把「宽限已过」的离开者转成最终态，返回 True = 房间变了（调用方负责 save_state）。
+
+    lobby/over/results 与 duel 的 armed/playing 可以整行删人；其余对局中只换房主，
+    不删行——投票编号、画者索引都靠 players 的下标/顺序。
+    """
     # walk-audit hook: expired passive leaves become final here. live spy/draw
     # rows stay so vote/painter indices never shift; lobby/finished/duel rows drop
     now = now or time.time()
@@ -310,6 +366,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
              注意别叫 start，曾与内层路由函数同名遮蔽成递归（I-04 批次 A 实流抽查抓到）
     """
     def create(h, payload):
+        """建房：抽房号、房主入座（名字按 MAX_NAME 截断，登录了就顺手更新档案名）。"""
         name = str(payload.get("name", "")).strip()[:MAX_NAME]
         if not name:
             h._json({"error": "先起个名字"}, 400)
@@ -333,6 +390,10 @@ def shared_room_shell(game, display, seats, factory, start_fn):
         return
 
     def join(h, payload):
+        """入座。分支有先后：原 token 续座 → 局间补空位 → 观战 → 新座，顺序不能重排。
+
+        「先认 token 再认空位」保证刷新/断线回来拿到的还是自己那把牌，而不是另开一个座位。
+        """
         name = str(payload.get("name", "")).strip()[:MAX_NAME]
         code = str(payload.get("room", "")).strip()
         tok = str(payload.get("token", ""))
@@ -420,6 +481,10 @@ def shared_room_shell(game, display, seats, factory, start_fn):
         return
 
     def start(h, payload):
+        """房主开局：校验身份/阶段/底注/人数，然后交给 start_fn 发牌。
+
+        阶段校验放过 phase=over（「再来一局」走那条分支），其余非 lobby 一律拒绝。
+        """
         code, token = str(payload.get("room", "")), str(payload.get("token", ""))
         with LOCK:
             data = load_state()
@@ -443,11 +508,13 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             if berr:
                 h._json({"error": berr}, 400)
                 return
+            # 门槛只查还在座位上的人：已离场的会在下面被清掉，别让幽灵的余额拦住开局
             alive_early = [p for p in room["players"] if not p.get("left")]
             werr = check_bet_wealth(data, game, bet, alive_early)
             if werr:
                 h._json({"error": werr}, 400)
                 return
+            # 落盘既是给前端展示本局底注，也是下一局「房主没填就沿用上局」的来源
             room["bet"] = bet
             if room.get("phase") == "over":
                 # 再来一局：真正离开的人不再占座

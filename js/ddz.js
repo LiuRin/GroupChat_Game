@@ -1,11 +1,18 @@
 /* ddz.js — 斗地主前端（前端拆分步 5 第二个游戏）
  * 从 boot.js 逐字迁出（2026-11-06）：会话/轮询/渲染/绑定/开房进房。
  * 依赖：core.js（$/esc）、store.js（S）、room.js（房壳全套） */
+/* 本文件最容易踩的坑：
+   ① 轮询每 1000ms 用 host.innerHTML 整块重建牌桌——只写在 DOM 上的状态会丢，
+      所以选中牌、底注都存在模块变量 DDZ.sel / DDZ.bet 里。
+   ② 事件分两类：document 级点牌 / 拖选委托只在模块顶层注册一次；按钮的 onclick
+      每次重建后由 ddzBindShell 重绑（直接赋值，重复执行安全）。 */
 import { $, esc, toastPts } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
 
+// view 是最近一次 /api/ddz/state 的原样 state（权威态）；room/token 是会话；
+// sel 是本地选牌（渲染态，只影响高亮与按钮，出牌时随请求体上行）。
 var DDZ={room:null,token:null,view:null,poll:null,key:'',sel:[]};
 DDZ.bet=0;   // 拍板口：底注存模块变量，轮询重建不冲
 var DDZ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
@@ -15,9 +22,15 @@ var DDZ_ST=['♠','♥','♣','♦'];
 var DDZ_TYPE={single:'单张',pair:'对子',triple:'三张',triple1:'三带一',triple2:'三带对',
   straight:'顺子',pairseq:'连对',plane:'飞机',plane1:'飞机带小翼',plane2:'飞机带大翼',
   four2:'四带二',four2p:'四带两对',bomb:'炸弹',rocket:'王炸'};
+// 停轮询的唯一入口：boot.js 的 showView 切走本视图时调，renderDdz 重进房间前也调，
+// 防止两串 setInterval 叠着跑（重复请求 + 重复重建）。
 function ddzStopPoll(){ if(DDZ.poll){ clearInterval(DDZ.poll); DDZ.poll=null; } }
+// 会话落盘（localStorage 'gq-ddz'）：只存房号 + token。token 是座位的唯一凭据，
+// 落盘后才能刷新页面继续坐着；换设备或清缓存就等于丢了座位。
 function ddzSave(){ try{ localStorage.setItem('gq-ddz',JSON.stringify({room:DDZ.room,token:DDZ.token})); }catch(e){} }
 function ddzLoad(){ var s=null; try{ s=JSON.parse(localStorage.getItem('gq-ddz')||'null'); }catch(e){} DDZ.room=(s&&s.room)||null; DDZ.token=(s&&s.token)||null; }
+// 牌号是前后端共享编码：0–51 = 13 点数 × 4 花色（`c/4` 取点数下标、`c%4` 取花色），52 小王 / 53 大王。
+// 点数表 DDZ_RN、花色表 DDZ_ST 必须和 gq/games/ddz.py 的 `card_value` 对齐，改编码要两边同改。
 function ddzCardMeta(c){
   if(c===52||c===53) return {joker:true,big:c===53};
   var su=c%4; return {r:DDZ_RN[Math.floor(c/4)], s:DDZ_ST[su], red:(su===1||su===3)};
@@ -27,12 +40,15 @@ function ddzCardHtml(c,small,sel){
   var rank=m.joker?'王':m.r, suit=m.joker?(m.big?'大':'小'):m.s;
   return '<span class="'+cls+'" data-card="'+c+'"><b>'+rank+'</b><i>'+suit+'</i></span>';
 }
+// 统一走 roomPollSafe：HTTP 404 = 房间被回收或过期，属于正常终态，不当网络错误重试。
 function ddzFetch(){
   roomPollSafe('/api/ddz/state?room='+encodeURIComponent(DDZ.room)+'&token='+encodeURIComponent(DDZ.token||''),function(d,gone){
     if(gone){ DDZ.room=null;DDZ.token=null;ddzSave();awayClear('ddz');renderDdz();roomStatus('ddzStatus','上次的房间已经过期了',true); return; }
     if(d) ddzApply(d.state);
   });
 }
+// 1 秒一拍：叫分 15 秒、出牌 30 秒，慢一拍就会出现「已经超时、界面还写着能点」。
+// 只在「本视图可见且标签页在前台」时真正发请求；切走屏由 boot.js showView 停表，这里再守一道。
 function ddzStartPoll(){
   ddzStopPoll();
   DDZ.poll=setInterval(function(){
@@ -40,6 +56,8 @@ function ddzStartPoll(){
     ddzFetch();
   },1000);
 }
+// apply 只做三件事：存权威 state、补一次性副作用（结算弹分）、修剪本地选牌；
+// DOM 重建全交给 ddzRender。别在这里读 DOM——手势进行中会提前 return，此时只有数据在更新。
 function ddzApply(st){
   DDZ.view=st;
   // 站内实到分（服务端算好随 over 下发）：只在进入 over 的那一拍弹一次
@@ -110,6 +128,8 @@ function tableLogHtml(log,title){
       return '<div class="log-item"><span class="log-dot"></span><span>'+esc(l)+'</span></div>';
     }).join('')+'</div></div>';
 }
+// 剩余秒数用「服务端截止时刻 − 服务端当前时刻」算：两个数来自同一份 state，
+// 本地时钟快慢不参与，所以不用像 mj 那样维护 skew。
 function ddzTimerSec(st,ms){
   if(!ms) return null;
   return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
@@ -137,6 +157,8 @@ function ddzFit(){
   box.style.setProperty('--ddzsuittop',Math.round(w*0.52)+'px');
 }
 window.addEventListener('resize',ddzFit);
+// render 只吃 DDZ.view（上一次 apply 的权威态）和本地 DDZ.sel / DDZ.bet，本身不发请求；
+// 所有行动都是「先 roomPost 上行，回调拿到新 state 再 apply」，单向下行。
 function ddzRender(){
   var st=DDZ.view, p=$('ddzPanel');
   if(!st||!p) return;
@@ -147,6 +169,7 @@ function ddzRender(){
   // $('dTurn').innerHTML，刷新 / 中途进房时节点尚不存在 → TypeError → 整桌空白。
   var inGame=(st.status==='playing'&&st.phase!=='over');
   var bidding=inGame&&st.phase==='bidding';
+  // you 缺席 = 观战位：没有手牌也没有行动权，下面所有按钮都天然不出现
   var myTurn=inGame&&!!(st.you&&st.you.isTurn);
   var secs=inGame?ddzTimerSec(st, bidding?st.bidEndsAt:st.turnEndsAt):null;
   var turnTxt=inGame
@@ -175,6 +198,7 @@ function ddzRender(){
     host.innerHTML=html; ddzBindShell(); ddzFit(); return;
   }
   if(st.phase==='over'){
+    // standings 由服务端算好：{name, role, score, chg, win}；chg 是站内积分增减（0 = 纯玩或未记分），前端只排版。
     var sgs=st.standings||[];
     html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · '+(st.spring?'春天！':'')+st.mult+' 倍'+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
       +sgs.map(function(s){ var chg=s.chg?(' · <b>'+(s.chg>0?'+':'')+s.chg+' 分</b>'):'';
@@ -238,6 +262,8 @@ function ddzRender(){
   // I-13：回写重建前的手牌横滚位置
   if(prevScroll>0){ var pc=host.querySelector('.pcards'); if(pc) pc.scrollLeft=prevScroll; }
 }
+// 每次 host.innerHTML 重建后都要重跑；这里一律用 onclick= 直接赋值（可重复执行），
+// 而 document 级的点牌 / 拖选委托只在模块顶层注册一次，不要搬进来。
 function ddzBindShell(){
   // I-13：手势护栏——触摸滚动期间推迟整块重绘（touchend/cancel 后下一拍自然跟上）
   var pc0=document.querySelector('.pcards');
@@ -288,6 +314,7 @@ function ddzBindShell(){
     };
   });
 }
+// 点牌走全局委托而不是逐张绑定：手牌每秒重建，逐张 onclick 会在重建瞬间丢掉点击目标。
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest) return;
   if(ddzSwallowClick(e)) return;
@@ -347,12 +374,14 @@ document.addEventListener('pointermove',function(e){
   DDZ_DRAG.last=el;
   ddzSetCard(el,DDZ_DRAG.mode);
 });
+// 松手兜底挂在 window：鼠标移出牌区再松开也要解除「挂起重绘」，否则整桌会一直停在旧画面。
 window.addEventListener('pointerup',function(){ DDZ_DRAG.on=false; DDZ_DRAGSEL=false; });
 function ddzSwallowClick(e){
   if(!DDZ_DRAG.sw) return false;
   DDZ_DRAG.sw=false;
   return !!(e.target&&e.target.closest&&e.target.closest('.pcards [data-card]'));
 }
+// 只在服务端确认成功后清空选牌：出牌被拒（管不上 / 不是你的回合）时选择保留，玩家改牌不用重选。
 function ddzPlayCards(){
   if(!DDZ.sel.length){ roomStatus('ddzStatus','先点牌再出',true); return; }
   roomPost('/api/ddz/play',{room:DDZ.room,token:DDZ.token,cards:DDZ.sel.slice().sort(function(a,b){ return a-b; })},function(err,d){
@@ -382,6 +411,8 @@ function ddzJoin(){
     else awayAbandon('ddz',d.room);
   });
 }
+// 进房 / 回大厅的唯一入口（boot.js showView 与邀请自动进房都调它）：先重载会话、停旧轮询、
+// 清本地选中，再按有无 room 分流；牌桌分支先同步拉一次 state 再起轮询，缩短首屏空窗。
 function renderDdz(){
   var p=$('ddzPanel');
   ddzLoad(); ddzStopPoll(); DDZ.key=''; DDZ.sel=[];

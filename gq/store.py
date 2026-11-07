@@ -4,6 +4,9 @@
 含：项目根路径、state.json 读写（带并发重试 + 线程唯一 tmp 名，别改）、
 数据文件缓存（题库/卡片/表情包，只在进程启动时读一次，改 data/*.json 必须重启）。
 本模块不依赖 app.py 的任何东西；上层（app.py / gq.auth / gq.points）从这里 import。
+
+最容易踩的三点：`LOCK` 只管进程内（跨进程看 acquire_state_lock）；写盘是全量覆盖，
+没有增量路径；`data/*.json` 的缓存是 import 期一次性读的，改完配置必须重启进程。
 """
 import json
 import os
@@ -18,6 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("GQ_STATE") or os.path.join(ROOT, "state.json")
 PERSONALITIES = os.path.join(ROOT, "data", "personalities.json")
 STICKERS = os.path.join(ROOT, "data", "stickers.json")
+# 进程内可重入锁：load_state → 改 → save_state 整段必须持它。跨进程互斥不归它管
+# （见下面的 acquire_state_lock），所以裸跑两个实例照样会互相覆盖。
 LOCK = threading.RLock()
 
 
@@ -32,6 +37,7 @@ _STATE_LOCK_FD = None
 def acquire_state_lock():
     """非阻塞独占 STATE；抢到返回 True（锁保持到进程退出），抢不到返回 False。"""
     global _STATE_LOCK_FD
+    # 锁文件与 state 同目录；靠内核在进程退出/崩溃时自动释放，残留 .lock 文件本身无害
     fd = os.open(STATE + ".lock", os.O_CREAT | os.O_RDWR)
     try:
         try:
@@ -50,6 +56,7 @@ def acquire_state_lock():
 
 
 def load_card_ids():
+    """合法角色卡 id 集合；文件缺失/损坏回落空集——此时 normalize 会把所有 card 清成 None。"""
     try:
         with open(PERSONALITIES, encoding="utf-8") as f:
             return {str(t["id"]) for t in json.load(f)}
@@ -58,6 +65,7 @@ def load_card_ids():
 
 
 def load_master(path):
+    """读 data/*.json；读取或解析失败回落空 list（宁可少个功能，也不让进程起不来）。"""
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -72,11 +80,13 @@ STICKER_DATA = load_master(STICKERS)
 STICKER_IDS = set()
 STICKER_POOL = {}
 STICKER_LABELS = {}
+# 模块级一次性建索引：缺 id 或 rarity 的脏条目直接跳过（进不了卡池，也不算进图鉴）
 for c in STICKER_DATA:
     if isinstance(c, dict) and c.get("id") and c.get("rarity"):
         cid = str(c["id"])
         STICKER_IDS.add(cid)
         STICKER_POOL.setdefault(str(c["rarity"]), []).append(cid)
+        # 缺 label 时用 "No.<id>" 兜底，前端原样显示
         STICKER_LABELS[cid] = str(c.get("label") or ("No." + cid))
 
 
@@ -86,6 +96,7 @@ def next_id(prefix):
 
 
 def load_words(game):
+    """读卧底/画猜词库（每次调用都重读，允许热替换）；内容不是非空 list 就回落 []。"""
     # re-read on every call so spy/draw word files can be hot-swapped without a restart
     path = os.path.join(ROOT, "data", ("spy_words.json" if game == "spy" else "draw_words.json"))
     try:
@@ -97,10 +108,16 @@ def load_words(game):
 
 
 def today():
+    """本地日期 `YYYY-MM-DD`：每日计数、收益曲线、战报跨天的分界都按它算（用服务器时区）。"""
     return time.strftime("%Y-%m-%d")
 
 
 def normalize(data):
+    """补齐顶层键 + 逐条自愈 message/comment（补 id、清非法 card）；只改内存，返回同一个 dict。
+
+    它是 load_state 的唯一出口：旧 state.json 全靠这里兼容，新增顶层键必须在这儿 setdefault，
+    否则第一次读到老文件时上层会 KeyError。
+    """
     data.setdefault("hidden", [])
     data.setdefault("messages", [])
     data.setdefault("maintenance", {})
@@ -133,6 +150,7 @@ def normalize(data):
 
 
 def load_state():
+    """读 state：每次都是新解析出来的 dict（改它不会自动落盘）；读不到就返回空骨架，不抛异常。"""
     # browsers poll this file every second or two; on Windows a read can collide
     # with os.replace (sharing violation) -- retry briefly instead of "losing" everything
     last_err = None
@@ -149,9 +167,14 @@ def load_state():
 
 
 def save_state(data):
+    """全量覆盖写：先写本线程独占的 tmp，再 os.replace 原子替换。
+
+    三次重试都失败会 raise——宁可让上层报 500，也不静默丢数据。
+    """
     # per-thread tmp name: two writers must never share one tmp file
     tmp = "%s.%d.tmp" % (STATE, threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as f:
+        # indent=2 + 不转义中文：state.json 要能直接看、能 diff
         json.dump(data, f, ensure_ascii=False, indent=2)
     # Windows 上目标文件被瞬时占用（读方正在开 / 杀毒索引）replace 会拒绝：
     # 短重试三次，和 load_state 的读重试对偶

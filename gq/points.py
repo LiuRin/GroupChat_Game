@@ -4,6 +4,9 @@
 含：通行证记账（pass_record / grant_daily / 每日计数重置）、生涯统计助手
 （st_inc / st_min）、段位表与段位函数、成就定义与评估（check_ach）、
 战报（add_report）与显示名解析（pass_display / report_fix_names）。
+
+最易踩：本模块只改内存 dict，持 LOCK 与 save_state 一律是调用方的事；
+重复性发分必须过 curve_award（一次性、玩家间转移、消费返还按下面的约定不走曲线）。
 """
 import re
 import time
@@ -47,12 +50,17 @@ def nameplate_of(data, pid):
 
 
 def pass_record(data, pid):
+    """取（必要时建）通行证档案；缺字段就地补齐，跨天重置每日计数字段。
+
+    返回活引用——调用方持 LOCK、改完自行 save_state。每日计数键：gk/rx/du/sp/dw/dz/mj。
+    """
     passes = data.setdefault("passes", {})
     rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
                                   "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0,
                                   "name": "", "ach": [], "st": {}, "cosmetics": {}})
     rec.setdefault("cosmetics", {})     # 老记录自愈：没有装扮位的补空槽表
     rec.setdefault("owned", [])         # 老记录自愈：缺图鉴表的补空表（boot 直接 rec["owned"]，缺了就 500）
+    # 跨天只清「每天几次」的计数：pts / 生涯 st / 成就 / 图鉴一律不动
     if rec.get("day") != today():
         rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0})
     return rec
@@ -72,6 +80,7 @@ def set_appearance(rec, slot, value):
             if value not in rec.get("owned", []):
                 return "得先拥有这张贴纸才能戴上"
         else:
+            # 两槽互斥写成异或：铭牌只能进 nameplate 位，普通成就只能进 badge 位
             if (value in NAMEPLATE_IDS) != (slot == "nameplate"):
                 return ("铭牌是稀有役成就，戴在铭牌位上" if slot == "nameplate"
                         else "这一格戴普通成就，铭牌走铭牌位")
@@ -82,6 +91,7 @@ def set_appearance(rec, slot, value):
 
 
 def grant_daily(data, pid, key, cap, pts):
+    """每日限次发放：先占次数再算分（到账 0 也算用掉一次），返回实际到账（可能 < pts）。"""
     # points with a per-day counter; returns what was actually granted
     # （曲线批之后返回**实际到账**，可能小于 pts——次数 cap 照旧，衰减另算）
     if not pid:
@@ -106,6 +116,7 @@ CURVE_TAIL = 1            # 顶档（750）之上：每次结算固定发这么�
 
 
 def _curve_reset(rec):
+    """跨天把当日名义累计清零；earn_day/earn_nominal 是曲线私有字段，与档案的 day 独立。"""
     day = today()
     if rec.get("earn_day") != day:
         rec["earn_day"] = day
@@ -122,6 +133,7 @@ def curve_award(rec, nominal):
     _curve_reset(rec)
     base = rec.get("earn_nominal", 0)
     cur, left, give, tail = base, nominal, 0.0, False
+    # 分段边际：每段只对「还没用掉的名义额度」按该段费率计价，不是整笔套最高档
     for hi, rate in CURVE_BANDS:
         if left <= 0 or cur >= hi:
             continue
@@ -129,6 +141,7 @@ def curve_award(rec, nominal):
         give += seg * rate
         left -= seg
         cur += seg
+    # 越过最后一档的部分不按比例发，只加固定 CURVE_TAIL——「顶档之后照样一直能拿」靠它
     if left > 0:
         tail = True
     rec["earn_nominal"] = base + nominal
@@ -150,6 +163,7 @@ def curve_state(rec):
 # 的二档以后全部失效，I-10「一天 100 来得太早」的诉求就落不了地。现在单人同走曲线，
 # 尾档每次 +1 就是新的顶——照样能一直玩、一直上榜。
 def grant_solo(data, pid, pts):
+    """单人游戏发分：同走曲线、没有每日硬顶（尾档 +1 就是新的顶）。返回实际到账。"""
     if not pid:
         return 0
     rec = pass_record(data, pid)
@@ -159,6 +173,7 @@ def grant_solo(data, pid, pts):
 
 
 # ---------- career stats / tiers / achievements ----------
+# 阈值单位毫秒，表必须升序；末尾 10**9 是「怎么都够不着」的兜底档
 RXR_TIERS = ((200, "脊髓反射"), (250, "满分档"), (300, "正常人类"), (400, "反射弧偏长"), (10 ** 9, "还在加载"))
 
 ACH_DEFS = [
@@ -225,12 +240,14 @@ _ACH_NAME = {key: name for key, name, _desc in ACH_DEFS}   # 铭牌 id → 显�
 
 
 def st_inc(rec, key, n=1):
+    """生涯计数 +n，返回累计值。键名就是各游戏的埋点统计名，改名等于丢掉历史。"""
     st = rec.setdefault("st", {})
     st[key] = st.get(key, 0) + n
     return st[key]
 
 
 def st_min(rec, key, val):
+    """生涯纪录取小（毫秒类「越小越好」）。判空必须用 is None——0 也是合法纪录。"""
     st = rec.setdefault("st", {})
     if st.get(key) is None or val < st[key]:
         st[key] = val
@@ -244,6 +261,10 @@ def st_max(rec, key, val):
 
 
 def pass_display(data, pid):
+    """显示名：档案名 → 绑定账号名 → `无名氏·<pid 后 4 位>`。
+
+    最后那个格式是契约：report_fix_names 的 `_ANON_TAG` 正则按它反查，改格式要一起改。
+    """
     if not pid:
         return "无名氏"
     rec = data.get("passes", {}).get(pid, {})
@@ -312,8 +333,10 @@ def add_report(data, txt, pid=None, pin_days=0):
         row["np"] = 1
     reps.append(row)
     now = time.time()
+    # 有效置顶最多留最新 12 条：连续开铭牌也不至于把普通战报全挤掉
     pinned = [r for r in reps if r.get("pin_until", 0) > now][-12:]
     normal = [r for r in reps if not (r.get("pin_until", 0) > now)]
+    # 就地切片赋值（reps 是调用方持有的同一个 list）；置顶固定排末尾，普通项只留最近 (40-置顶数) 条
     reps[:] = normal[-(40 - len(pinned)):] + pinned
 
 
@@ -321,6 +344,10 @@ _ANON_TAG = re.compile(r"无名氏·([0-9a-f]{4})")
 
 
 def report_fix_names(data, txt):
+    """把战报里烘死的匿名占位名重渲染成当前显示名；后 4 位撞车（多个 pid 同尾）原样保留。
+
+    只改要展示的文本，不回写 data。
+    """
     # reports bake the display name in at event time; anonymous shows as
     # 无名氏·<pid[-4:]>. re-render those to the CURRENT name so "played
     # anonymous, registered later" reads right. last-4 collisions stay as-is.
@@ -338,9 +365,15 @@ def report_fix_names(data, txt):
 
 
 def check_ach(data, pid, rec):
+    """按 ACH_DEFS 全量评估成就：新达成的写进 rec["ach"] 并进战报，返回本次解锁的名字列表。
+
+    幂等：已解锁的不会再触发播报。不做 save_state，调用方负责。铭牌级单独成条并置顶。
+    """
     # achievements are pure functions over the stats block; new ones hit the report feed
     have = set(rec.get("ach", []))
     st = rec.get("st", {})
+    # 这张表与 ACH_DEFS 按 key 一一对应：新增成就两处都要加，只加 ACH_DEFS 的话
+    # conds.get(key) 是 None，永远解不开也不会报错
     conds = {
         "gk_first": st.get("gk_w", 0) >= 1,
         "gk_ten": st.get("gk_w", 0) >= 10,
@@ -420,6 +453,7 @@ def check_ach(data, pid, rec):
 
 
 def rx_tier(best):
+    """反应测试用时（毫秒）→ 段位名。阈值是「小于等于」，越大越差；None = 从没测过。"""
     if best is None:
         return "还没测过"
     for th, name in RXR_TIERS:
