@@ -439,8 +439,10 @@ function renderMj(){
       urlCode:q, backHtml:awayBanner('mj'),
       lb:{rows:'mjRows',title:'璃魂头名榜',sub:'生涯半庄头名'}});
     $('mjCreate').onclick=mjCreate; $('mjJoin').onclick=mjJoin;
-    p.innerHTML+='<div class="panel" style="margin-top:16px"><details><summary class="section-title" style="cursor:pointer">役种速查（新手先看这个）</summary>'
-      +'<div class="d-list">'+MJ_YAKU_HELP+'</div></details></div>';
+    // 役种速查用 insertAdjacentHTML——innerHTML+= 会重新解析整个容器，
+    // 把上面刚绑好的 onclick 全部冲掉（A-03 同坑）
+    p.insertAdjacentHTML('beforeend','<div class="panel" style="margin-top:16px"><details><summary class="section-title" style="cursor:pointer">役种速查（新手先看这个）</summary>'
+      +'<div class="d-list">'+MJ_YAKU_HELP+'</div></details></div>');
     if($('mjBack')) $('mjBack').onclick=function(){
       awayBack('mj','mjStatus',function(r,t){ MJ.room=r;MJ.token=t;mjSave(); },renderMj);
     };
