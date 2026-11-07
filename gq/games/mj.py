@@ -156,7 +156,9 @@ def mj_dora_indicators(room):
 
 
 def mj_is_menzen(room, token):
-    return all(m["opened"] for m in (room["melds"].get(token) or []))
+    # R-2（P1 修复）：门清 = 没有明牌副露（暗杠 opened=False 不破坏门清）。
+    # 原写法 all(m["opened"]) 方向写反——碰吃后恒判门清、暗杠后反而判非门清
+    return all(not m["opened"] for m in (room["melds"].get(token) or []))
 
 
 def mj_closed_34(room, token):
@@ -362,7 +364,10 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
         if not mj_is_tenpai(room, me["token"]):
             return "没听牌不能立直"
         if not is_drawn:
+            # R-1：同打手牌一致，摸牌折回手牌再移除
+            hand.append(room["drawn"])
             hand.remove(tile)
+            room["drawn"] = None
         room["riichi"][me["token"]] = True
         room["ippatsu"][me["token"]] = True
         room["daburu"][me["token"]] = room["firstAround"] < 4 and not any(
@@ -377,7 +382,11 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
     if is_drawn:
         room["drawn"] = None
     else:
+        # R-1（P0 修复）：打手牌张时，刚摸的牌要折回手牌——原来 drawn 被下游
+        # _open_call_window 无条件清掉，闭牌从此少一张，玩家永久听不了牌/和不了牌
+        hand.append(room["drawn"])
         hand.remove(tile)
+        room["drawn"] = None
     room["rivers"][me["token"]].append({"t": tile, "riichi": False})
     return _open_call_window(room, data, me, tile, now)
 
@@ -591,18 +600,22 @@ def mj_ankan(room, data, me, tile, now):
         return "还没轮到你"
     hand = room["hands"].get(me["token"]) or []
     d34 = t34(tile)
-    same = [t for t in hand if t34(t) == d34]
-    drawn_used = t34(room["drawn"]) == d34 and room["drawn"] not in same
+    # R-3（P1 修复）：按同型出现次数拆分——hand 里数出来几张、drawn 是不是该型，
+    # 各取所需。原代码 `room["drawn"] not in same` 是值比对，手牌里已有同 id 时
+    # 会误判 drawn_used=False，导致「手里 3 张 + 摸到第 4 张」的实战主路径必拒
+    hand_ct = sum(1 for t in hand if t34(t) == d34)
+    drawn_used = t34(room["drawn"]) == d34 and hand_ct < 4
+    total = hand_ct + (1 if drawn_used else 0)
     if tile not in hand and tile != room["drawn"]:
         return "手牌里没有这张"
-    if len(same) + (1 if drawn_used else 0) != 4:
+    if total != 4:
         return "暗杠要凑齐 4 张"
+    same = [t for t in hand if t34(t) == d34][:4]
     if drawn_used:
         same.append(room["drawn"])
-    else:
-        if tile not in hand:
-            return "手牌里没有这张"
-    for t in same:
+    # 只 remove 真在手牌数组里的张（摸牌张单独存放，不在 hand 里）
+    hand_part = same[:len(same) - (1 if drawn_used else 0)]
+    for t in hand_part:
         hand.remove(t)
     room["drawn"] = None
     room["melds"][me["token"]].append(
@@ -805,6 +818,13 @@ def mj_act(room, data, me, payload, now):
             if not pending["offers"]:
                 # 全员都点了「过」：立即推进，别死等 8 秒窗口（一局被 N×8s 拖长）
                 room["pending"] = None
+                if pending.get("chankan"):
+                    # R-6（A-51 引入的回归修复）：抢杠窗口全员过 → 加杠成立，
+                    # 必须走 _finish_kakan 分流，否则加杠被静默取消、宝牌不翻
+                    ktok = pending.get("kakanToken")
+                    kme = next((p for p in room["players"] if p["token"] == ktok), None)
+                    room["phase"] = "discard"
+                    return _finish_kakan(room, data, kme, ktok, pending["tile"], now)
                 room["phase"] = "wait"
                 mj_advance(room, data, now)
                 return None
