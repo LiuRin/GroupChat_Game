@@ -270,6 +270,7 @@ def ddz_settle(room, data, winner_token, now):
         room["spring"] = True
         room["mult"] = mult
     gains = {}
+    hards = {}
     # I-11 下注结算：固定 1:1:2 不乘倍数——地主赢收两农民各 1×底注，输则反向。
     # 先按公式算应收应付，settle_bets 守恒搬运（余额不足按余额扣，不欠账）。
     bet = room.get("bet") or 0
@@ -290,9 +291,12 @@ def ddz_settle(room, data, winner_token, now):
     for i, p in enumerate(room["players"]):
         is_winner = landlord_won if i == li else not landlord_won
         pts = (LANDLORD_WIN_PTS if i == li else FARMER_WIN_PTS) if is_winner else 0
-        got = grant_daily(data, p.get("pass"), "dz", DDZ_BID_CAP, pts) if pts else 0
+        flag = {}
+        got = grant_daily(data, p.get("pass"), "dz", DDZ_BID_CAP, pts, out=flag) if pts else 0
         if got:
             gains[p["token"]] = got
+            if flag.get("hardship"):
+                hards[p["token"]] = True
         rec = pass_record(data, p.get("pass")) if p.get("pass") else None
         if rec:
             if is_winner:
@@ -305,6 +309,7 @@ def ddz_settle(room, data, winner_token, now):
         if is_winner:
             p["score"] = p.get("score", 0) + mult
     room["_gains"] = gains
+    room["_hardship"] = hards
     room["_bets"] = bets
     side = "地主" if landlord_won else "农民"
     room["winners"] = [p["name"] for i, p in enumerate(room["players"])
@@ -474,6 +479,7 @@ def ddz_view(r, code, token, now=None, data=None):
                      "n": len(hand)}
         if r["phase"] == "over":
             st["myGain"] = (r.get("_gains") or {}).get(token, 0)
+            st["myHardship"] = bool((r.get("_hardship") or {}).get(token))
     return st
 
 

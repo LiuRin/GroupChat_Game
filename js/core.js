@@ -39,6 +39,14 @@ export function toastPts(n,label){
   toast((label?esc(label)+' ':'')+'<b>+'+n+' 分</b>');
 }
 
+/* 次数墙用尽后的辛苦分：与正常结算区分，避免玩家把保底 1 分误当成正常得分。
+   文案由用户拍板，原样使用，不要改标点。 */
+export const HARDSHIP_TIP = '今日该游戏次数已用完，只剩下辛苦分1分啦';
+export function toastGrant(n,label,hard){
+  if(hard){ toast(HARDSHIP_TIP); return; }
+  toastPts(n,label);
+}
+
 /* A-03:整壳重建后把焦点还给原输入框(手机软键盘不收)。container 内的
    activeElement 带 id 时记录 id+光标位,重建完成后恢复 */
 /* 契约：`rebuild` 必须同步重建完、新节点已挂回文档；只认带 id 的元素

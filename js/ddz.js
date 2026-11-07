@@ -6,7 +6,7 @@
       所以选中牌、底注都存在模块变量 DDZ.sel / DDZ.bet 里。
    ② 事件分两类：document 级点牌 / 拖选委托只在模块顶层注册一次；按钮的 onclick
       每次重建后由 ddzBindShell 重绑（直接赋值，重复执行安全）。 */
-import { $, esc, toastPts } from './core.js';
+import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, seatPubAttr, awaySave, awayClear, awayAbandon, awayBanner, awayBack, loadLeaderboard, presetName } from './room.js';
@@ -62,7 +62,7 @@ function ddzApply(st){
   DDZ.view=st;
   // 站内实到分（服务端算好随 over 下发）：只在进入 over 的那一拍弹一次
   if(st.phase==='over'){
-    if(st.myGain!=null&&st.myGain!==0&&!DDZ.gainToasted){ DDZ.gainToasted=true; toastPts(st.myGain,'斗地主'); }
+    if(st.myGain!=null&&st.myGain!==0&&!DDZ.gainToasted){ DDZ.gainToasted=true; toastGrant(st.myGain,'斗地主',st.myHardship); }
   } else if(DDZ.gainToasted){ DDZ.gainToasted=false; }
   if(DDZ_TOUCH||DDZ_DRAGSEL) return;  // I-13 触摸滚动 / I-16 鼠标拖选进行中：只更新数据不重建 DOM，手势结束后下一拍跟上
   // 选牌跟随手牌修剪：出的牌/被代打的牌自动从选中集里掉出去
