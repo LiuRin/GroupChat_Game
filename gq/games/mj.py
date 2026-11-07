@@ -674,6 +674,9 @@ def mj_kakan(room, data, me, tile, now):
                            "houtei": False, "chankan": True,
                            "kakanToken": me["token"], "deadline": now + CLAIM_SECS}
         room["phase"] = "call"
+        # M-04：窗口期先把手里的摸牌挪走（不让别人看到），但必须快照下来，
+        # 关窗 / 抢杠失败后由 _finish_kakan 回填——否则杠后少一张牌，永远和不了。
+        room["_kakanDrawn"] = room["drawn"]
         room["drawn"] = None
         return None
     return _finish_kakan(room, data, me, me["token"], tile, now)
@@ -687,8 +690,11 @@ def _finish_kakan(room, data, me, token, tile, now):
     """
     d34 = t34(tile)
     melds = room["melds"].get(token) or []
+    stash = room.pop("_kakanDrawn", None)   # M-04：抢杠窗口期暂存的摸牌
     target = next((m for m in melds if m["type"] == "pon" and t34(m["tiles"][0]) == d34), None)
     if target is None:
+        if room.get("drawn") is None:
+            room["drawn"] = stash        # 异常路径也别吞掉玩家的摸牌
         room["phase"] = "discard"
         return "找不到要加杠的碰"
     target["type"] = "shouminkan"
@@ -698,8 +704,9 @@ def _finish_kakan(room, data, me, token, tile, now):
         hand.remove(tile)      # tile 也可能就是刚摸的那张（已不在手牌数组）
         # M-04：加杠张取自手牌时，原来摸到的那张不能丢——先折回手牌再补岭上，
         # 否则玩家平白少一张牌（杠后张数错、听不了/和不了）。
-        if room.get("drawn") is not None:
-            hand.append(room["drawn"])
+        restore = room["drawn"] if room.get("drawn") is not None else stash
+        if restore is not None:
+            hand.append(restore)
     room["drawn"] = None
     # R-5：加杠也是杠——kans/doraCount 要 +1，四杠散了计数不能漏
     room["kans"] += 1
@@ -873,6 +880,7 @@ def mj_ryuukyoku(room, data, now):
 def mj_end_hand(room, data, renchan, now):
     """有人和了：亲家和=连庄本场+1；否则换庄本场清零。终局判定。"""
     room["pending"] = None
+    room.pop("_kakanDrawn", None)     # M-04：抢杠窗口里被抢和时，暂存摸牌随本局作废
     if renchan:
         room["honba"] += 1
         room["log"].append("亲家连庄（{} 本场）".format(room["honba"]))
