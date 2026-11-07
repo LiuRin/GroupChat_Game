@@ -19,7 +19,15 @@
         "SR": 10,
         "SSR": 20
       },
-      "source": "stickers"
+      "source": "stickers",
+      "cards": {
+        "SSR": [
+          "01",
+          "09",
+          "26",
+          "30"
+        ]
+      }
     },
     "up1": {
       "label": "UP池 · 群友头像第一弹",

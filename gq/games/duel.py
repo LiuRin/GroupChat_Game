@@ -29,8 +29,17 @@ def duel_finalize(room, data):
     gains = {}  # token -> 本局实际入账（grant_daily 可能被每日上限砍掉）
     for p in room["players"]:
         c = room["clicks"].get(p["token"])
+        arrival = int((c["t"] - room["goAt"]) * 1000) if c else None
+        rt = c.get("rt") if c else None
+        # 拍板口 10（2026-11-07 拍板）：延迟补偿——优先用前端本地反应时 rt
+        # （绿灯到点击的本机时差，不含网络往返），远程玩家不再替 RTT 买账。
+        # 只在物理可行区间收：到包时差（含上传延迟）≥ 本地反应时，留 ±120ms 抖动；
+        # 不报 / 负数 / 超前太多 → 回落到包时差（构造请求伪造 rt<arrival-120 没用，
+        # 伪造小 rt 绕不过这道墙以外还有 foul 与容差，与 reaction「只挡刻意作弊」同口径）
+        ms = rt if (isinstance(rt, int) and not isinstance(rt, bool)
+                    and 0 <= rt <= (arrival or 0) + 120) else arrival
         entries.append({"name": p["name"], "pass": p.get("pass"), "token": p["token"],
-                        "ms": int((c["t"] - room["goAt"]) * 1000) if c else None,
+                        "ms": ms,
                         "foul": bool(c and c["t"] - room["goAt"] < 0.05)})
     fair = sorted((e for e in entries if e["ms"] is not None and not e["foul"]),
                   key=lambda e: e["ms"])
@@ -55,7 +64,16 @@ def duel_finalize(room, data):
     room["_gains"] = gains  # 结算入账，view 按 token 下发 myGain，前端只在状态转换时弹一次
     for e in entries:
         if e.get("pass") and e.get("rank") and not e["foul"]:
-            st_min(pass_record(data, e["pass"]), "duel_best", e["ms"])
+            rec_e = pass_record(data, e["pass"])
+            st_min(rec_e, "duel_best", e["ms"])
+            # 拍板口 11（2026-11-07 拍板）：本周最快副榜——跨周自动清零，
+            # 新手破不了生涯纪录也有周榜可上
+            wk = time.strftime("%G-W%V")
+            st_e = rec_e.setdefault("st", {})
+            if st_e.get("duel_wk") != wk:
+                st_e["duel_wk"] = wk
+                st_e["duel_week_best"] = None
+            st_min(rec_e, "duel_week_best", e["ms"])
     champ = next((e for e in entries if e.get("rank") == 1), None)
     if champ and champ.get("pass"):
         # 战报每人每天限一条：不然单人可开轮刷分时,首页战报流被同一个人刷满

@@ -67,6 +67,8 @@ function showView(v){
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
     return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
+  }); loadLeaderboard('rx&span=week','lbWeekRows',function(x){
+    return '<div class="d-item"><b>'+esc(x.name)+'</b>本周最快 '+x.ms+' ms</div>';
   }); }
   else if(v==='gacha'){ renderDex();
     loadLeaderboard('luck','luckRows',function(x){
@@ -1331,7 +1333,7 @@ function dulApply(st){
     dulClearTimer();
     if(st.status==='armed'&&st.goAt){
       var wait=Math.max(0,st.goAt-st.serverNow);
-      DUL.goTimer=setTimeout(function(){ DUL.green=true; dulRender(); },wait);
+      DUL.goTimer=setTimeout(function(){ DUL.green=true; DUL.greenAt=Date.now(); dulRender(); },wait);
     }
   }
   var key=JSON.stringify([st.status,st.round,st.results,st.players.map(function(p){ return p.here?'1':'0'; }).join(''),st.you&&st.you.clicked]);
@@ -1375,7 +1377,8 @@ function dulRender(){
   var panel=$('dulPanel');
   if(panel&&!DUL.clicked){
     panel.onclick=function(){
-      if(st.status==='armed'){ DUL.clicked=true; dulRender(); roomPost('/api/duel/click',{room:DUL.room,token:DUL.token,round:st.round},function(err,d){ if(err){ DUL.clicked=false; roomStatus('duelStatus',err,true); } else dulApply(d.state); }); }
+      if(st.status==='armed'){ DUL.clicked=true; dulRender(); roomPost('/api/duel/click',{room:DUL.room,token:DUL.token,round:st.round,
+        rt:(DUL.greenAt?Math.max(0,Math.round(Date.now()-DUL.greenAt)):null)},function(err,d){ if(err){ DUL.clicked=false; roomStatus('duelStatus',err,true); } else dulApply(d.state); }); }
       else if(st.status==='lobby'){ roomPost('/api/duel/arm',{room:DUL.room,token:DUL.token},function(err,d){ if(err) roomStatus('duelStatus',err,true); else dulApply(d.state); }); }
     };
   }
@@ -1388,12 +1391,16 @@ function renderDuel(){
     p.innerHTML=roomLobbyHtml({title:'手速对决',pfx:'duel',
       sub:'2-8 人同一间房。板子随机变绿，变绿那瞬间抢点，服务端按到达顺序排名：第一名 +10，依次递减。每天前 30 轮记积分。',
       urlCode:q})
-      +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>手速榜</b><span>生涯最快</span></div><div id="duelRows"><div class="empty">加载中…</div></div></div>';
+      +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>手速榜</b><span>生涯最快</span></div><div id="duelRows"><div class="empty">加载中…</div></div></div>'
+      +'<div class="lb" style="margin-top:14px"><div class="lb-head"><b>本周最快</b><span>每周一清零，人人有机会</span></div><div id="duelWeekRows"><div class="empty">加载中…</div></div></div>';
     $('duelCreate').onclick=dulCreate; $('duelJoin').onclick=dulJoin;
     if(q) $('duelCode').value=q;
     if(presetName()) $('duelName').value=presetName();
     loadLeaderboard('duel','duelRows',function(x){
       return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms · '+esc(x.tier)+'</div>';
+    });
+    loadLeaderboard('duel&span=week','duelWeekRows',function(x){
+      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms</div>';
     });
     return;
   }
@@ -1965,6 +1972,9 @@ function submitScore(kind){
     .then(function(res){
       if(!res.ok){ setStatus('rStatus',res.d.error||'没上成榜','err'); return; }
       renderBoards(res.d);
+      loadLeaderboard('rx&span=week','lbWeekRows',function(x){
+        return '<div class="d-item"><b>'+esc(x.name)+'</b>本周最快 '+x.ms+' ms</div>';
+      });   // 拍板口 11:提交后立刻刷新本周榜
       R.done[kind]=true;
       var gain=res.d.ptsGain||0;
       if(gain){ ptsSet(res.d.pts); toastPts(gain,'反应测试'); }
