@@ -22,7 +22,7 @@ APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
 # 一致性由 .tmp 单测与 docs 兜住（改动任一处都要同步另两处）。
 NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren", "mj_chinroto",
                            "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
-                           "mj_tenhou", "mj_chiihou"))
+                           "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou"))
 
 
 def avatar_of(data, pid):
@@ -215,7 +215,8 @@ ACH_DEFS = [
     ("mj_ryuisou", "绿一色", "和出绿一色"),
     ("mj_tsuisou", "字一色", "和出字一色"),
     ("mj_daisangen", "大三元", "和出大三元"),
-    ("mj_suuankou", "四暗刻", "和出四暗刻（含单骑听）"),
+    ("mj_suuankou", "四暗刻", "自摸和出四暗刻（荣和成刻的那组算明刻，不算）"),
+    ("mj_suuankou_tanki", "四暗刻単騎", "和出四暗刻単騎（二倍役满，单骑听对子）"),
     ("mj_tenhou", "天和", "亲家起手配牌天听即和"),
     ("mj_chiihou", "地和", "子家第一巡一发和牌"),
 ]
@@ -395,6 +396,7 @@ def check_ach(data, pid, rec):
         "mj_tsuisou": st.get("mj_tsuisou", 0) >= 1,
         "mj_daisangen": st.get("mj_daisangen", 0) >= 1,
         "mj_suuankou": st.get("mj_suuankou", 0) >= 1,
+        "mj_suuankou_tanki": st.get("mj_suuankou_tanki", 0) >= 1,
         "mj_tenhou": st.get("mj_tenhou", 0) >= 1,
         "mj_chiihou": st.get("mj_chiihou", 0) >= 1,
     }
