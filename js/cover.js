@@ -48,6 +48,26 @@
       tags:['随机开抢','拼手气','到点关站'], tier:null, note:'看群里人多不多', lb:false }
   ];
 
+  /* 封面 CTA 只做「定位」，不做「开局」：
+     每个视图的主按钮在下面 panel 里，封面再放一个 primary「开始玩」等于同一动作点两次，
+     留言板那种没有开局概念的页面更是纯摆设。这里把封面按钮降级成导航锚——
+     点了滚到该视图真实的主控件、聚焦并短暂高亮，不代点（抽卡会扣分、开房有副作用）。 */
+  var GO = {
+    quiz:     { sel: '#quizStart', text: '去答 14 题 ↓' },
+    reaction: { sel: '#rPanel', text: '去测反应 ↓' },
+    gacha:    { sel: '#draw1', text: '去抽卡 ↓' },
+    board:    { sel: '#composerText', text: '去写一条 ↓' },
+    gomoku:   { sel: '#gCreate, #gName', text: '去开房 ↓' },
+    spy:      { sel: '#spyCreate, #spyName, [data-sact="start"]', text: '去开房 ↓' },
+    draw:     { sel: '#drawCreate, #drawName, [data-dract="start"]', text: '去开房 ↓' },
+    duel:     { sel: '#duelCreate, #duelName, #dulPanel', text: '去开一局 ↓' },
+    chimp:    { sel: '#chimpGo', text: '去翻牌 ↓' },
+    num:      { sel: '#numGo0', text: '去背验证码 ↓' },
+    seq:      { sel: '#seqGo0', text: '去记灯 ↓' },
+    mines:    { sel: '#mnDiff, #mnAgain', text: '去选难度 ↓' },
+    hb:       { sel: '#hbGo, #hbPanel', text: '看今天的红包 ↓' }
+  };
+
   /* 玩法图形：全部内联 SVG，零图片请求。stroke 用 currentColor，色相由 .cv-art 给。 */
   function svg(inner) {
     return '<svg viewBox="0 0 200 190" fill="none" stroke="currentColor" stroke-width="2" '
@@ -138,6 +158,8 @@
   function html(c) {
     var tags = c.tags.map(function (t) { return '<span class="cv-tag">' + esc(t) + '</span>'; }).join('');
     var sub = c.lb ? '看榜单 ↓' : '玩法说明 ↓';
+    var g = GO[c.v] || { sel: '.panel', text: '往下玩 ↓' };
+    var arrow = function (s) { return esc(s).replace('↓', '<span class="cv-arrow">↓</span>'); };
     return '<div class="cv-left">'
       + '<div class="cv-kicker">' + esc(c.no) + ' / ' + esc(c.en) + '</div>'
       + '<h2 class="cv-name">' + esc(c.name) + '</h2>'
@@ -149,22 +171,36 @@
       + '<div class="cv-stat-row"><span>段位</span><b data-cv-tier>—</b></div>'
       + '<div class="cv-stat-row"><span data-cv-best-label>个人最佳</span><b data-cv-best>—</b></div>'
       + '</div><div class="cv-cta">'
-      + '<button class="btn primary" type="button" data-cv-go="1">开始玩 →</button>'
-      + '<button class="btn ghost small" type="button" data-cv-sub="1" data-cv-lb="'
-      + (c.lb ? '1' : '0') + '">' + sub + '</button>'
+      + '<button class="btn ghost cv-jump" type="button" data-cv-go="1">' + arrow(g.text) + '</button>'
+      + '<button class="btn ghost cv-jump sub" type="button" data-cv-sub="1" data-cv-lb="'
+      + (c.lb ? '1' : '0') + '">' + arrow(sub) + '</button>'
       + '</div></div>';
   }
 
-  function jump(view, selector, focus) {
+  /* 定位到该视图真实的主控件：滚动 → 聚焦 → 短暂高亮。
+     mark=false（榜单/说明）只滚动，别给整块容器加焦点和光晕。
+     绝不 .click()：抽卡扣分、开房建桌都要用户自己按。 */
+  function jumpTo(view, selectors, mark) {
     var scope = document.getElementById('view-' + view);
-    var t = scope && scope.querySelector(selector);
-    if (!t) { t = scope && scope.querySelector('.panel'); }
+    if (!scope) return;
+    var t = null;
+    (selectors || '.panel').split(',').forEach(function (s) {
+      if (t) return;
+      var el = scope.querySelector(s.trim());
+      if (el && el.getBoundingClientRect().height > 0) t = el;
+    });
+    if (!t) t = scope.querySelector('.panel');
     if (!t) return;
-    t.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (focus) {
-      var b = t.querySelector('.btn.primary, .btn, button');
-      if (b) setTimeout(function () { try { b.focus({ preventScroll: true }); } catch (e) {} }, 420);
+    t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!mark) return;
+    if (t.tabIndex < 0 && !/^(INPUT|TEXTAREA|BUTTON|SELECT|A)$/.test(t.tagName)) {
+      t.setAttribute('tabindex', '-1');
     }
+    setTimeout(function () {
+      try { t.focus({ preventScroll: true }); } catch (e) {}
+      t.classList.add('cv-flash');
+      setTimeout(function () { t.classList.remove('cv-flash'); }, 1500);
+    }, 380);
   }
 
   function install() {
@@ -181,9 +217,9 @@
       head.insertAdjacentElement('afterend', box);
       box.addEventListener('click', function (e) {
         var go = e.target.closest('[data-cv-go]');
-        if (go) { jump(c.v, '.panel, #boardComposer, #boardList', true); return; }
+        if (go) { jumpTo(c.v, (GO[c.v] || {}).sel || '.panel', true); return; }
         var sub = e.target.closest('[data-cv-sub]');
-        if (sub) jump(c.v, sub.getAttribute('data-cv-lb') === '1' ? '.lb' : '.section-sub, .panel', false);
+        if (sub) jumpTo(c.v, sub.getAttribute('data-cv-lb') === '1' ? '.lb' : '.section-sub, .panel', false);
       });
     });
     loadStats();
