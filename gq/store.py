@@ -112,6 +112,17 @@ def today():
     return time.strftime("%Y-%m-%d")
 
 
+def registered_pass(data, pid):
+    """该通行证是否绑定到注册账号（`users` 里任一账号的 `pass`）。匿名通行证 = False。
+
+    不靠 rec 里的标记，直接查 users：老账号（含历史上先匿名后 `link` 注册的）都能判，
+    上线不需要任何数据迁移；匿名 pass 注册后 users.pass 就是它，立刻变 True。
+    """
+    if not pid:
+        return False
+    return any((u or {}).get("pass") == pid for u in (data.get("users") or {}).values())
+
+
 def normalize(data):
     """补齐顶层键 + 逐条自愈 message/comment（补 id、清非法 card）；只改内存，返回同一个 dict。
 
