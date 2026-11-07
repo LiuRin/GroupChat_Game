@@ -1334,60 +1334,6 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 #mjGame .g-roomline .g-code{font-weight:600;letter-spacing:.2em}
 #mjGame .ddz-seatline{margin-bottom:4px}
 
-/* setup row -> a bounded settings card */
-.g-actions:has(#mjBet){
-  display:flex;flex-wrap:wrap;align-items:center;
-  gap:10px 14px;
-  margin:14px 0 0;padding:14px 16px;
-  background:var(--bg2);border:1px solid var(--line);border-radius:10px;
-}
-.g-actions:has(#mjBet)::before{
-  content:"\5BF9\5C40\8BBE\7F6E";
-  order:0;flex:1 1 100%;
-  font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;
-  color:var(--hint);text-transform:uppercase;
-}
-.g-actions:has(#mjBet) > *{order:3}
-.g-actions:has(#mjBet) > label.hint{
-  order:1;margin:0;font-size:13px;color:var(--muted);font-weight:500;letter-spacing:.02em;
-}
-.g-actions:has(#mjBet) > #mjBet{
-  order:2;width:104px;height:40px;min-height:40px;padding:0 12px;
-  font-family:var(--mono);font-size:15px;letter-spacing:.08em;
-  text-align:center;color:var(--ink);
-  background:var(--bg);border:1px solid var(--line2);border-radius:8px;
-  appearance:textfield;-moz-appearance:textfield;
-  transition:border-color .18s ease,box-shadow .18s ease;
-}
-.g-actions:has(#mjBet) > #mjBet:focus{
-  outline:none;border-color:var(--amber);box-shadow:0 0 0 3px rgba(242,181,68,.16);
-}
-.g-actions:has(#mjBet) > #mjBet::-webkit-outer-spin-button,
-.g-actions:has(#mjBet) > #mjBet::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-.g-actions:has(#mjBet) input[type=checkbox]{
-  width:16px;height:16px;margin:0;accent-color:var(--amber);cursor:pointer;
-}
-.g-actions:has(#mjBet) > .hint:not(label){
-  order:9;flex:1 1 100%;margin:0;
-  font-size:12px;line-height:1.6;color:var(--hint);
-}
-.g-actions:has(#mjBet) > [data-mjact="start"]{
-  order:8;margin-left:auto;
-  min-width:136px;height:44px;min-height:44px;padding:0 22px;
-  font-size:14px;font-weight:600;letter-spacing:.02em;border-radius:10px;
-  box-shadow:0 6px 18px rgba(242,181,68,.18);
-}
-.g-actions:has(#mjBet) > [data-mjact="start"]:hover{box-shadow:0 8px 22px rgba(242,181,68,.28)}
-
-/* waiting hint */
-.g-actions:has(#mjBet) + .hint{
-  display:block;margin:12px 2px 0;font-size:13px;line-height:1.7;color:var(--muted);
-}
-.g-actions:has(#mjBet) + .hint::before{
-  content:"";display:inline-block;width:6px;height:6px;margin-right:8px;
-  border-radius:50%;background:var(--amber);vertical-align:2px;
-}
-
 /* exit -> footer secondary action */
 .g-actions:has([data-mjact="exit"]){
   justify-content:flex-start;margin-top:20px;padding-top:14px;border-top:1px solid var(--line);
@@ -1454,6 +1400,64 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .g-actions label.hint input[type=checkbox]{accent-color:var(--amber);margin-right:4px;vertical-align:-2px}
 
 /* ===== /牌桌房间区 UI 提升 ===== */
+
+/* ===== mj 大厅设置卡 v2：分组标题 / 两列设置区 / 暗色步进 / pill 开关（2026-11-07，仅前端视觉） ===== */
+
+.mj-setup{margin:14px 0 0;padding:16px 18px;background:var(--bg2);border:1px solid var(--line);border-radius:12px}
+.mj-setup__label{margin:0 0 12px;font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--hint)}
+.mj-setup__fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.mj-field{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mj-field>label{font-size:13px;color:var(--muted)}
+.mj-field__hint{font-size:12px;line-height:1.6;color:var(--hint)}
+
+/* 底注步进器：全暗色，数字居中等宽（ddz/mj 通用） */
+.bet-stepper{display:inline-flex;align-items:stretch;height:40px;width:100%;max-width:180px;
+  background:var(--bg);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.bet-btn{width:38px;display:flex;align-items:center;justify-content:center;
+  background:none;border:0;color:var(--muted);font-family:var(--mono);font-size:15px;cursor:pointer;
+  transition:color .18s ease,background .18s ease}
+.bet-btn:hover{color:var(--amber);background:rgba(242,181,68,.08)}
+.bet-btn:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
+.bet-val{flex:1;display:flex;align-items:center;justify-content:center;min-width:52px;
+  font-family:var(--mono);font-size:15px;letter-spacing:.08em;color:var(--ink);
+  border-left:1px solid var(--line);border-right:1px solid var(--line)}
+
+/* 东风战 pill 开关：原生 checkbox opacity:0 保留可聚焦，:focus-visible 焦点环 */
+.mj-toggle{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer;min-height:40px;user-select:none}
+.mj-toggle input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.mj-toggle__track{position:relative;flex:0 0 auto;width:40px;height:22px;border-radius:11px;
+  background:var(--surface2);border:1px solid var(--line2);transition:background .2s ease,border-color .2s ease}
+.mj-toggle__track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+  background:var(--muted);transition:transform .2s ease,background .2s ease}
+.mj-toggle input:checked+.mj-toggle__track{background:var(--amber);border-color:var(--amber)}
+.mj-toggle input:checked+.mj-toggle__track::after{transform:translateX(18px);background:var(--bg)}
+.mj-toggle input:focus-visible+.mj-toggle__track{box-shadow:0 0 0 3px rgba(242,181,68,.25)}
+.mj-toggle__txt{font-size:13px;color:var(--muted)}
+
+/* 操作行：与设置区隔一条细线，主按钮最右、唯一最高权重 */
+.mj-setup__actions{display:flex;justify-content:flex-end;align-items:center;
+  border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.mj-setup__actions .btn.primary{min-width:150px;min-height:44px;padding:0 24px;font-weight:600;border-radius:10px;
+  box-shadow:0 6px 20px rgba(242,181,68,.2);transition:box-shadow .2s ease,transform .1s ease}
+.mj-setup__actions .btn.primary:hover{box-shadow:0 8px 26px rgba(242,181,68,.32)}
+.mj-setup__actions .btn.primary:active{transform:translateY(1px)}
+
+/* 等待提示：--muted 灰 + 琥珀前置小圆点 */
+.mj-wait{margin:12px 2px 0;font-size:13px;line-height:1.7;color:var(--muted)}
+.mj-wait::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;
+  border-radius:50%;background:var(--amber);vertical-align:2px}
+
+/* 复制邀请：带图标的小 ghost，与 ROOM 徽章成组（仅 mj 房内作用域） */
+#mjGame .g-roomline .btn[data-rcopy]{border:1px solid var(--line2);padding:6px 12px;min-height:32px}
+#mjGame .g-roomline .btn[data-rcopy]::before{content:"";display:inline-block;width:9px;height:9px;margin-right:7px;
+  border:1.5px solid currentColor;border-radius:2px;vertical-align:-1px;opacity:.8}
+
+@media(max-width:640px){
+  .mj-setup{padding:14px}
+  .mj-setup__fields{grid-template-columns:1fr}
+  .mj-setup__actions .btn.primary{width:100%;min-width:0}
+}
+/* ===== /mj 大厅设置卡 v2 ===== */
 </style>
 </head>
 <body>

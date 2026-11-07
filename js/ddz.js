@@ -246,16 +246,18 @@ function ddzBindShell(){
     pc0.addEventListener('touchend',function(){ DDZ_TOUCH=false; },{passive:true});
     pc0.addEventListener('touchcancel',function(){ DDZ_TOUCH=false; },{passive:true});
   }
+  /* 底注步进器（拍板口）：值存 DDZ.bet 模块变量；与 mj 同构，修 e 未定义引用 */
+  Array.prototype.forEach.call(document.querySelectorAll('.bet-stepper [data-bet]'),function(b){
+    b.onclick=function(){
+      var d=parseInt(b.getAttribute('data-bet'),10)||0;
+      DDZ.bet=Math.max(0,(DDZ.bet||0)+d);
+      var box=b.closest('.bet-stepper'), vEl=box?box.querySelector('.bet-val'):null;
+      if(vEl) vEl.textContent=DDZ.bet;
+    };
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-ddact]'),function(b){
     var act=b.getAttribute('data-ddact');
     b.onclick=function(){
-      if(e.target.closest('[data-bet]')){
-        var d=Math.abs(parseInt(e.target.closest('[data-bet]').getAttribute('data-bet'),10)||10);
-        var dir=e.target.closest('[data-bet]').getAttribute('data-bet');
-        DDZ.bet=Math.max(0,(DDZ.bet||0)+(dir.startsWith('-')?-d:d));
-        var vEl=document.querySelector('.bet-val'); if(vEl) vEl.textContent=DDZ.bet;
-        return;
-      }
       if(act==='start'){ var betVal=DDZ.bet||0;
         roomPost('/api/ddz/start',{room:DDZ.room,token:DDZ.token,bet:betVal>0?betVal:undefined},function(err,d){ if(err) roomStatus('ddzStatus',err,true); else if(d.state) ddzApply(d.state); }); }
       else if(act==='play'){ ddzPlayCards(); }
