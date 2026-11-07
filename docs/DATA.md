@@ -48,10 +48,22 @@
 | 字段 | 含义 |
 |---|---|
 | `gk_w` / `gk_l` / `gk_d` | 五子棋胜 / 负 / 平 |
-| `duel_best` | 手速最快毫秒数（`st_min` 取最小） |
+| `duel_best` | 手速最快毫秒数（`st_min` 取最小）。**两种口径混存**：`rt`=本地反应时（不含网络），`arrival`=到包值（含上传延迟），见下方口径说明 |
+| `duel_best_cal` | `duel_best` 的口径标记：`rt` / `arrival`。**缺失 = 补偿上线前的老纪录，按 `arrival` 解释**（不要默认当成 rt） |
+| `duel_best_rt` | 仅 rt 口径的最佳值（补偿上线后才写；老纪录不换算、不写这个字段） |
+| `duel_week_best` / `duel_week_best_cal` / `duel_week_best_rt` | 本周最快的值 / 口径标记 / rt 口径最佳，跨周（ISO 周）清零 |
 | `sp_w` / `sp_n` | 卧底胜场 / 总场 |
 | `dw_g` / `dw_p` | 画猜猜中次数 / 当画师被猜中次数 |
 | `gacha_n` / `gacha_ssr` | 累计抽卡次数 / 抽到 SSR 次数 |
+
+**手速 `duel_best` 口径（2026-11-07）**：拍板口 10 的延迟补偿上线后，新纪录写入前端本地反应时 `rt`
+（不含网络往返），而补偿前的老纪录是「到包值」`arrival`（服务端收到点击的时刻 − 绿灯时刻，含上传延迟）。
+两者混存在同一字段，数值不可直接比。
+
+- **老数据不能换算**：到包值里混着每次不定的上传延迟，服务端没有逐次延迟数据，减一个常数只会造出假纪录 → 因此保留原值、只打口径标记，**不清空、不重写任何玩家纪录**。
+- 写入口径规则（`gq/games/duel.py`）：`duel_best` 仍是两种口径的最小值；只有真正刷新纪录时才同步写 `duel_best_cal`；`duel_best_rt` 每次 rt 口径有效点击都会 `st_min`。周榜同理（`duel_week_best_*`）。
+- 读出口径（`gq/games/duel.py:duel_board_row`）：`/api/leaderboard?board=duel[&span=week]` 每行带 `cal`，缺标记按 `arrival` 下发。
+- 展示口径（`js/boot.js` 手速榜与个人战绩、`js/cover.js` 封面）：逐行加注「本地计时 / 含网络延迟」，榜单仍按毫秒值排序——同口径内可比，跨口径的差异玩家一眼能看见，不再出现「突然变快」的错位。
 
 ### 账号 `users[uid]`
 
