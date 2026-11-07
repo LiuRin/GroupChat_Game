@@ -864,7 +864,9 @@ class Handler(BaseHTTPRequestHandler):
                 if target is None:
                     self._json({"error": "这条留言不见了"}, 404)
                     return
-                if target.get("pid") != pid:
+                # 公告/bug 删除权（2026-11-07 用户拍板）：作者本人或管理员——
+                # bug 是群友发的，管理员要能清理；公告作者必在白名单（能发才能删）
+                if target.get("pid") != pid and pid not in admin_pids():
                     self._json({"error": "只能删自己的留言"}, 403)
                     return
                 data["messages"] = [m for m in data["messages"] if m.get("id") != mid]

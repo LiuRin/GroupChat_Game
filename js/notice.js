@@ -48,6 +48,15 @@ function doComment(card) {
   }).catch(function () {});
 }
 
+function doDel(mid, isBug) {
+  if (!window.confirm(isBug ? '删掉这条 bug 反馈？' : '删掉这条公告？（评论一并删，不可恢复）')) return;
+  post('/api/message/del', { id: mid }).then(function (d) {
+    if (d.error) { toast('<span class="err">' + esc(d.error) + '</span>'); return; }
+    toast('已删除');
+    pull();
+  }).catch(function () {});
+}
+
 function doNew(kind) {
   var el = $('ntText'), txt = el ? el.value.trim() : '';
   if (!txt) { toast('先写点内容'); return; }
@@ -82,6 +91,8 @@ export function renderNotices(list, amIAdmin) {
       + '<div class="nt-acts">'
       + '<button class="nt-like' + (mine ? ' on' : '') + '" type="button" data-nt-like="1">👍 ' + likes + '</button>'
       + '<button class="nt-cmt" type="button" data-nt-cmt="1">评论 ' + cs.length + ' →</button>'
+      + ((amIAdmin || (isBug && m.pid && m.pid === cred().pass))
+          ? '<button class="nt-del" type="button" data-nt-del="1">删除</button>' : '')
       + '</div>'
       + '<div class="nt-thread" hidden>'
       + cs.map(function (c) {
@@ -116,6 +127,12 @@ export function renderNotices(list, amIAdmin) {
     if (send) { doComment(send.closest('[data-nt]')); return; }
     var nw = t.closest('[data-nt-new]');
     if (nw) { doNew(nw.getAttribute('data-nt-new')); return; }
+    var del = t.closest('[data-nt-del]');
+    if (del) {
+      var card = del.closest('[data-nt]');
+      doDel(card.getAttribute('data-nt'), card.classList.contains('bug'));
+      return;
+    }
   };
   box.onkeydown = function (e) {
     if (e.key !== 'Enter') return;
