@@ -103,6 +103,7 @@ def today():
 def normalize(data):
     data.setdefault("hidden", [])
     data.setdefault("messages", [])
+    data.setdefault("maintenance", {})
     data.setdefault("scores", [])
     data.setdefault("scores_avg", [])  # 反应测试平均榜（5 轮取平均，刷不了）
     data.setdefault("gomoku", {"rooms": {}})
