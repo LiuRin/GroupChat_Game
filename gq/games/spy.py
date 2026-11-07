@@ -10,7 +10,7 @@ from gq.auth import pass_id
 from gq.playlog import log_play
 from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.registry import register
-from gq.rooms import MAX_NAME, PRESENCE, _clean_nick, alloc_code, beat, clean_game_rooms, find_player, game_rooms, heartbeat_stale, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
+from gq.rooms import MAX_NAME, PRESENCE, _clean_nick, alloc_code, beat, clean_game_rooms, ensure_host, find_player, game_rooms, heartbeat_stale, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, load_words, save_state
 from urllib.parse import parse_qs, urlparse
 
@@ -302,11 +302,11 @@ def spy_join(h, payload):
         pid0 = pass_id(payload)
         _same = next((p for p in room["players"] if pid0 and p.get("pass") == pid0), None)
         if _same is not None:
-            # 已知坑：宽限过期后（is_gone 为真、房间又不在 lobby）这里仍会把旧 token 发回去，
-            # 那个 token 的 left 没人清，之后 describe/vote 全被 403「你已经离开这局了」。
-            # 与 gq/rooms.py 的壳不一致（那个壳会转观战），改的时候两边一起改。
             now = time.time()
-            if is_gone(_same, now) and room["status"] == "lobby":
+            # 宽限过期后不能再把旧 token 发回去（left 没人清，describe/vote 会永远 403）。
+            # 与 gq/rooms.py 的壳对齐：原位续座换新 token，房主身份一并交还；
+            # lobby/playing/over 通用（旧 token 就是凭证，只换发不删行）。
+            if is_gone(_same, now):
                 # S-01 同写法：原位续座换新 token，房主身份一并交还（旧 token 就是凭证）。
                 was_host = room.get("host") == _same["token"]
                 token = uuid.uuid4().hex
@@ -326,6 +326,7 @@ def spy_join(h, payload):
                 resume_player(_same, room, now, force=True)
                 if was_host:
                     room["host"] = token
+                ensure_host(room, code)
                 room["activity"] = now
                 save_state(data)
                 h._json({"room": code, "token": token, "state": spy_view(room, code, token, data=data)})
@@ -508,9 +509,9 @@ def spy_start_again(h, payload):
             h._json({"error": "你已经离开这局了"}, 403)
             return
         # G-03：房主掉线被清走后 host 会悬空——先在现有座位里补一个，再校验身份；
-        # 原来补偿写在 403 之后，永远走不到，房间会永久 403。
-        if room.get("host") not in [p["token"] for p in room["players"]] and room["players"]:
-            room["host"] = room["players"][0]["token"]
+        # 原来补偿写在 403 之后，永远走不到，房间会永久 403。统一走 ensure_host，
+        # 不能抓 players[0]（那可能是已离场者或房主本人）。
+        ensure_host(room, code)
         if token != room["host"]:
             h._json({"error": "等房主发牌"}, 403)
             return
@@ -522,8 +523,7 @@ def spy_start_again(h, payload):
             h._json({"error": "房间里没人了"}, 400)
             return
         # 清座后再确认一次房主仍有效（被补上的人也可能刚被判离场）。
-        if room["host"] not in [p["token"] for p in room["players"]]:
-            room["host"] = room["players"][0]["token"]
+        ensure_host(room, code)
         # start = deal from the lobby; again = re-deal only after a finished
         # game -- without this guard a stale tab re-deals mid-game
         if path == "/api/spy/start" and room["status"] != "lobby":
