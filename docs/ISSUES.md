@@ -238,7 +238,7 @@
 | **UX 审计批 1** | 全站 10 游戏真人视角评审 185 条 → 按根因去重 149 → 复现门判定 A49/B4/C92/D2/推测2（全表 docs/AUDIT-ux-20261107.md）；A 类 48 条修复：麻将副露判和/一发/荣和优先/加杠/双立直/立直禁杠/吃校验/秒过推进、斗地主纯飞机+四带一对/叫分手牌滚动/报错条前置、共享房 TTL/心跳判活/over 补座/重名尾缀、扫雷恢复优先+吞点击回归、卧底幽灵票/_gains/over 发座/描述期跳过、小测恢复页死按钮/进度续答/hide toggle/匿名周分每 IP 一周、抽卡欧气按池/UP 池文案/防抖、手速延迟补偿/单人轮/战报频控/冒名榜绑 pass、红包角标同步、越屏提醒 | 无法逐项追溯（原 `82cf1b8` 失效；修复散见 `gq/games/*`、`js/*`，行为验收记录已丢） |
 | **UX 审计批 2** | 拍板口 10–13：手速延迟补偿（本地 rt + 物理可行区间采信）、duel/rx 本周最快副榜（span=week，ISO 周键清零）、UP 池锁定（base 显式 4 张老 SSR）、SSR 200 抽天井（gacha_pity） | 无法逐项追溯（原 `a9dd80d` 失效；`gq/games/duel.py:46`、`app.py:658` 可定位部分） |
 | **UX 审计批 3** | 拍板口 14–17：麻将役种速查+听牌/待牌下发（副露后也算）+东风战开关（START_OPT_KEYS 透传）、画猜作品存档（画师自动快照，房内留 5 张）、卧底 3 人局禁开/平票×2 自动作废/判重只查本轮、越屏提醒（标题闪烁+合成音） | 无法逐项追溯（原 `d669375` 失效；`gq/games/mj.py:15`、`gq/games/draw.py:341`、`gq/games/spy.py:102` 可定位部分） |
-| **基线重存** | **现状 219 条**：`regress.py` 176（形状基线）+ `scenario_tests.py` 43（行为场景）；165→167 那次的「10 处漂移 + gomoku resign/swap」已被后续多次重存吸收 | `regress_baseline.json`（176 条）、[scenario_tests.py](../scenario_tests.py)（43 条）；原 commit `9335e8e` 已失效 |
+| **基线重存** | **现状 237 条**：`regress.py` 176（形状基线）+ `scenario_tests.py` 61（行为场景，其中批 3/批 2 复核新增 18 条全部走真实 HTTP 子进程）；165→167 那次的「10 处漂移 + gomoku resign/swap」已被后续多次重存吸收 | `regress_baseline.json`（176 条）、[scenario_tests.py](../scenario_tests.py)（61 条）；原 commit `9335e8e` 已失效 |
 | 手速 duel_best 口径 | 老纪录=到包值（含网络）、新纪录=本地 rt，同字段混存不可比。**不清空、不重写老纪录**：加 `duel_best_cal` / `duel_best_rt`（周榜 `duel_week_best_cal/_rt`），缺标记的老记录按 arrival 解释；榜单/档案/封面前端加注；`DATA.md` 已补口径。老数据无法换算（无逐次上传延迟数据） | `gq/games/duel.py:372` `duel_board_row`、`app.py:683`、`js/boot.js:692`、`js/cover.js:298`、`scenario_tests.py` 的 `test_duel_cal`（5 条断言） |
 
 ---
