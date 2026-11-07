@@ -1324,6 +1324,83 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   .cv-arrow{animation:none}
   .cv-flash{box-shadow:none!important}
 }
+
+/* === MJ-ROOM-BTN-PATCH v1 === */
+/* Mahjong lobby: group setup controls, demote hint text, separate primary / secondary actions. */
+/* Inject at the end of the inline style block in index.html. Pure CSS, no JS / DOM changes. */
+
+/* room header + seat chips */
+#mjGame .g-roomline{gap:12px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+#mjGame .g-roomline .g-code{font-weight:600;letter-spacing:.2em}
+#mjGame .ddz-seatline{margin-bottom:4px}
+
+/* setup row -> a bounded settings card */
+.g-actions:has(#mjBet){
+  display:flex;flex-wrap:wrap;align-items:center;
+  gap:10px 14px;
+  margin:14px 0 0;padding:14px 16px;
+  background:var(--bg2);border:1px solid var(--line);border-radius:10px;
+}
+.g-actions:has(#mjBet)::before{
+  content:"\5BF9\5C40\8BBE\7F6E";
+  order:0;flex:1 1 100%;
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;
+  color:var(--hint);text-transform:uppercase;
+}
+.g-actions:has(#mjBet) > *{order:3}
+.g-actions:has(#mjBet) > label.hint{
+  order:1;margin:0;font-size:13px;color:var(--muted);font-weight:500;letter-spacing:.02em;
+}
+.g-actions:has(#mjBet) > #mjBet{
+  order:2;width:104px;height:40px;min-height:40px;padding:0 12px;
+  font-family:var(--mono);font-size:15px;letter-spacing:.08em;
+  text-align:center;color:var(--ink);
+  background:var(--bg);border:1px solid var(--line2);border-radius:8px;
+  appearance:textfield;-moz-appearance:textfield;
+  transition:border-color .18s ease,box-shadow .18s ease;
+}
+.g-actions:has(#mjBet) > #mjBet:focus{
+  outline:none;border-color:var(--amber);box-shadow:0 0 0 3px rgba(242,181,68,.16);
+}
+.g-actions:has(#mjBet) > #mjBet::-webkit-outer-spin-button,
+.g-actions:has(#mjBet) > #mjBet::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.g-actions:has(#mjBet) input[type=checkbox]{
+  width:16px;height:16px;margin:0;accent-color:var(--amber);cursor:pointer;
+}
+.g-actions:has(#mjBet) > .hint:not(label){
+  order:9;flex:1 1 100%;margin:0;
+  font-size:12px;line-height:1.6;color:var(--hint);
+}
+.g-actions:has(#mjBet) > [data-mjact="start"]{
+  order:8;margin-left:auto;
+  min-width:136px;height:44px;min-height:44px;padding:0 22px;
+  font-size:14px;font-weight:600;letter-spacing:.02em;border-radius:10px;
+  box-shadow:0 6px 18px rgba(242,181,68,.18);
+}
+.g-actions:has(#mjBet) > [data-mjact="start"]:hover{box-shadow:0 8px 22px rgba(242,181,68,.28)}
+
+/* waiting hint */
+.g-actions:has(#mjBet) + .hint{
+  display:block;margin:12px 2px 0;font-size:13px;line-height:1.7;color:var(--muted);
+}
+.g-actions:has(#mjBet) + .hint::before{
+  content:"";display:inline-block;width:6px;height:6px;margin-right:8px;
+  border-radius:50%;background:var(--amber);vertical-align:2px;
+}
+
+/* exit -> footer secondary action */
+.g-actions:has([data-mjact="exit"]){
+  justify-content:flex-start;margin-top:20px;padding-top:14px;border-top:1px solid var(--line);
+}
+.g-actions:has([data-mjact="exit"]) [data-mjact="exit"]{color:var(--hint);font-size:12px;padding:6px 0}
+.g-actions:has([data-mjact="exit"]) [data-mjact="exit"]:hover{color:var(--rose)}
+
+@media(max-width:640px){
+  .g-actions:has(#mjBet){padding:12px}
+  .g-actions:has(#mjBet) > [data-mjact="start"]{flex:1 1 100%;margin-left:0;width:100%}
+  .g-actions:has(#mjBet) > #mjBet{width:96px}
+}
+/* === /MJ-ROOM-BTN-PATCH === */
 </style>
 </head>
 <body>
