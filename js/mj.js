@@ -12,7 +12,8 @@ import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTop
 
 // view 是最近一次服务端 state（权威态）；sel 是本地选中的牌号（渲染态）；
 // skew = serverNow − Date.now()，专供 1s 心跳把服务端毫秒戳换到本地时间轴。
-var MJ={bet:0,room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
+// east = 大厅「东风战」勾选：700ms 轮询会整块重建大厅，勾选必须存在模块变量里才不会闪回（F-05）
+var MJ={bet:0,east:false,room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
 var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
 /* I-15 专属样式（js 注入，不动 index.html 的 923 行 CSS）：同型高亮 + 倒计时警示脉动 */
@@ -261,7 +262,7 @@ function mjRender(){
         +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-5" aria-label="底注减 5">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="5" aria-label="底注加 5">+</button></div>'
         +'<small class="mj-field__hint">0=纯玩 · 最低 5（5 的倍数；除不尽时四舍五入取整，尾数由头名找平，每人 ≤±0.5 分）</small></div>'
         +'<div class="mj-field"><label>东风战</label>'
-        +'<label class="mj-toggle"><input type="checkbox" id="mjEast"><span class="mj-toggle__track"></span><span class="mj-toggle__txt">只打 4 局收官</span></label>'
+        +'<label class="mj-toggle"><input type="checkbox" id="mjEast"'+(MJ.east?' checked':'')+'><span class="mj-toggle__track"></span><span class="mj-toggle__txt">只打 4 局收官</span></label>'
         +'<small class="mj-field__hint">关=半庄（8 局） · 开=东风战（4 局）</small></div>'
         +'</div>'
         +'<div class="mj-setup__actions"><button class="btn primary" data-mjact="start">开局 →</button></div>'
@@ -413,6 +414,9 @@ function mjBind(){
       if(vEl) vEl.textContent=MJ.bet;
     };
   });
+  /* F-05：700ms 轮询整块重建大厅会清掉勾选；勾选状态存 MJ.east，重建时按它回填 */
+  var eastEl=document.getElementById('mjEast');
+  if(eastEl) eastEl.onchange=function(){ MJ.east=eastEl.checked; };
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjact]'),function(b){
     var act=b.getAttribute('data-mjact');
     b.onclick=function(){
