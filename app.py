@@ -1223,6 +1223,10 @@ class Handler(BaseHTTPRequestHandler):
                     tname = next((x.get("name") for x in TYPES_DATA if x.get("id") == results["main"]), results["main"])
                     add_report(data, "{} 测出了「{}」".format(pass_display(data, pid), tname), pid)
                 check_ach(data, pid, rec)
+                # 统计批（2026-11-07）：测完一行——result 区分是否领到周奖励，extra 带结果卡
+                log_play("quiz", pid, pass_display(data, pid),
+                         "week_bonus" if gain else "done", gain,
+                         extra={"card": results["main"]})
                 save_state(data)
             self._json({"ok": True, "gain": gain, "pts": rec["pts"], "results": results})
             return
@@ -1267,7 +1271,7 @@ class Handler(BaseHTTPRequestHandler):
                 rec.setdefault("st", {})["gacha_pity"] = 0 if any(r == "SSR" for r in rarities) else pity + n
                 owned = set(rec.get("owned", []))
                 cards = []
-                for rar in rarities:
+                for i, rar in enumerate(rarities):
                     cid = gacha.card_for(_pool_ent, rar)
                     if cid in owned:
                         refund = gacha.refund_for(_pool_ent, rar)
@@ -1277,6 +1281,11 @@ class Handler(BaseHTTPRequestHandler):
                         owned.add(cid)
                         rec["owned"] = sorted(owned)
                         cards.append({"id": cid, "rarity": rar, "dupe": False, "refund": 0})
+                    # 统计批（2026-11-07 用户拍板）：逐抽一行——池名/第几张/重复与否，
+                    # 欧非时间线与 UP 池出货率都从这查；result=稀有度，score=卡 id
+                    log_play("gacha", pid, pass_display(data, pid), rar, int(cid),
+                             extra={"pool": _pool_name, "i": i + 1,
+                                    "dupe": cards[-1]["dupe"], "refund": cards[-1]["refund"]})
                 st_inc(rec, "gacha_n", n)
                 st_inc(rec, "gacha_n_" + _pool_name, n)   # 分池计数：欧气指数按实际抽池加权
                 ssr_hit = sum(1 for c in cards if c["rarity"] == "SSR")
