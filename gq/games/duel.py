@@ -43,10 +43,14 @@ def duel_finalize(room, data):
         # （绿灯到点击的本机时差，不含网络往返），远程玩家不再替 RTT 买账。
         # 只在物理可行区间收：到包时差（含上传延迟）≥ 本地反应时，留 ±120ms 抖动；
         # 下限 50ms（人类反应不可能 <50ms，rt=0 只能是伪造——复核 agent 发现段位可刷到 0ms）
-        ms = rt if (isinstance(rt, int) and not isinstance(rt, bool)
-                    and 50 <= rt <= (arrival or 0) + 120) else arrival
+        use_rt = (isinstance(rt, int) and not isinstance(rt, bool)
+                  and 50 <= rt <= (arrival or 0) + 120)
+        ms = rt if use_rt else arrival
+        # 口径标记：history 里同一字段混存过两种值——补偿上线前的老纪录是「到包值」
+        # （arrival，含上传延迟），上线后是本地反应时（rt，不含网络）；没有这个标记
+        # 前端就无法把两者区分开，只能看到一个突然变快的榜。
         entries.append({"name": p["name"], "pass": p.get("pass"), "token": p["token"],
-                        "ms": ms,
+                        "ms": ms, "cal": "rt" if use_rt else "arrival",
                         "foul": bool(c and c["t"] - room["goAt"] < 0.05)})
     # 名次只在「有时长且没抢跑」的人之间排；未点 / 犯规者 rank=None，照旧进 results
     # （前端要显示「没点」，所以不能把人从列表里删掉）
@@ -79,17 +83,32 @@ def duel_finalize(room, data):
     for e in entries:
         if e.get("pass") and e.get("rank") and not e["foul"]:
             rec_e = pass_record(data, e["pass"])
+            st_e = rec_e.setdefault("st", {})
+            prev = st_e.get("duel_best")
             st_min(rec_e, "duel_best", e["ms"])
+            # 只在这条纪录真被刷新时改口径标记：老玩家原有的 arrival 纪录不动、不清空。
+            if prev is None or e["ms"] < prev:
+                st_e["duel_best_cal"] = e["cal"]
+            # rt 口径单独留一份（老纪录无法换算：到包值里混着每次不定的上传延迟，
+            # 服务端没有逐次延迟数据，硬减一个常数只会造假纪录）。
+            if e["cal"] == "rt":
+                st_min(rec_e, "duel_best_rt", e["ms"])
             # 拍板口 11（2026-11-07 拍板）：本周最快副榜——跨周自动清零，
             # 新手破不了生涯纪录也有周榜可上
             # `%G-W%V` 是 ISO 年 + ISO 周（跨年按周算，别改成 `%Y`）：周榜只在换周时清零，
             # 否则新手永远追不上老玩家的生涯纪录
             wk = time.strftime("%G-W%V")
-            st_e = rec_e.setdefault("st", {})
             if st_e.get("duel_wk") != wk:
                 st_e["duel_wk"] = wk
                 st_e["duel_week_best"] = None
+                st_e["duel_week_best_cal"] = None
+                st_e["duel_week_best_rt"] = None
+            prev_w = st_e.get("duel_week_best")
             st_min(rec_e, "duel_week_best", e["ms"])
+            if prev_w is None or e["ms"] < prev_w:
+                st_e["duel_week_best_cal"] = e["cal"]
+            if e["cal"] == "rt":
+                st_min(rec_e, "duel_week_best_rt", e["ms"])
     # 战报只是 feed 文案，不带分：分和纪录在上面已经写完，别在这里补账
     champ = next((e for e in entries if e.get("rank") == 1), None)
     if champ and champ.get("pass"):
@@ -348,5 +367,18 @@ def duel_tier(best):
         if best <= th:
             return name
     return "肉眼可见的慢"
+
+
+def duel_board_row(st, span="all"):
+    """手速榜一行的纪录字段（口径标记 `*_cal`）。span=week 走本周榜。
+
+    缺 `*_cal` 的记录一律按旧口径 arrival 解释：补偿上线前的纪录确实只有到包值，
+    不能默认猜成 rt，否则界面会把「含网络延迟」的旧成绩说成本地反应时。
+    """
+    key = "duel_week_best" if span == "week" else "duel_best"
+    ms = st.get(key)
+    if ms is None:
+        return None
+    return {"ms": ms, "cal": st.get(key + "_cal") or "arrival"}
 
 register("duel", tier_fn=duel_tier, routes=_routes, state_fn=duel_state, room_game=True)
