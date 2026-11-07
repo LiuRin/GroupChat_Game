@@ -832,12 +832,115 @@ def http_spy_tie_end(sv):
         "status=%s winner=%r reason=%r" % (vs.get("status"), vs.get("winner"), vs.get("endReason")))
 
 
+def _gk_room(sv, prefix):
+    a = _acc(sv, prefix + "_a", prefix + "A")
+    b = _acc(sv, prefix + "_b", prefix + "B")
+    _, r = sv.post("/api/gomoku/create", {"name": prefix + "A",
+                                          "pass": a["pass"], "sig": a["sig"]})
+    code, ta = r["room"], r["token"]
+    _, j = sv.post("/api/gomoku/join", {"room": code, "name": prefix + "B",
+                                        "pass": b["pass"], "sig": b["sig"]})
+    tb = j["token"]
+    sv.get("/api/gomoku/state?room=%s&token=%s" % (code, ta))
+    sv.get("/api/gomoku/state?room=%s&token=%s" % (code, tb))
+    return a, b, code, ta, tb
+
+
+def _pts_of(sv, pid, key="pts"):
+    return sv.read_state()["passes"][pid].get(key, 0)
+
+
+def http_gomoku_offline_resign(sv):
+    """P2 基线：对手主动离线 → 投降 400 且双方分数不动。"""
+    a, b, code, ta, tb = _gk_room(sv, "go")
+    base_a, base_b = _pts_of(sv, a["pass"]), _pts_of(sv, b["pass"])
+    sv.post("/api/gomoku/leave", {"room": code, "token": tb, "mode": "active"})
+    st, r = sv.post("/api/gomoku/resign", {"room": code, "token": ta})
+    _, v = sv.get("/api/gomoku/state?room=%s&token=%s" % (code, ta))
+    rec("HTTP 五子棋 对手离线 → 投降 400、分数不动", st == 400 and "对面" in str(r.get("error", ""))
+        and v["state"]["status"] == "playing"
+        and _pts_of(sv, a["pass"]) == base_a and _pts_of(sv, b["pass"]) == base_b,
+        "status=%s err=%r game=%s" % (st, r.get("error"), v["state"].get("status")))
+
+
+def http_gomoku_present_resign(sv):
+    """P2 基线：对手在场 → 投降正常生效，胜方 +15、负方 +3（现有败方参与分，不是扣分）。"""
+    a, b, code, ta, tb = _gk_room(sv, "gp")
+    base_a, base_b = _pts_of(sv, a["pass"]), _pts_of(sv, b["pass"])
+    st, r = sv.post("/api/gomoku/resign", {"room": code, "token": ta})
+    rec("HTTP 五子棋 对手在场 → 投降 200、胜方 +15", st == 200
+        and _pts_of(sv, b["pass"]) - base_b == 15
+        and _pts_of(sv, a["pass"]) - base_a == 3,
+        "status=%s B=%d A=%d" % (st, _pts_of(sv, b["pass"]) - base_b,
+                                 _pts_of(sv, a["pass"]) - base_a))
+
+
+def http_gomoku_swap_then_resign(sv):
+    """P2 关键路径：一手交换后，投降者执黑、离线者在白座——必须 400（旧实现会放行）。"""
+    a, b, code, ta, tb = _gk_room(sv, "gs")
+    sv.post("/api/gomoku/move", {"room": code, "token": ta, "r": 7, "c": 7})
+    st_sw, sw = sv.post("/api/gomoku/swap", {"room": code, "token": tb, "act": "swap"})
+    assert st_sw == 200, sw
+    # 换边后：B 黑（投降者），A 白（对手）；A 主动离线
+    sv.post("/api/gomoku/leave", {"room": code, "token": ta, "mode": "active"})
+    base_b = _pts_of(sv, b["pass"])
+    st, r = sv.post("/api/gomoku/resign", {"room": code, "token": tb})
+    rec("HTTP 五子棋 换边后立刻投降 → 离线对手被识别、400", st == 400
+        and "对面" in str(r.get("error", "")) and _pts_of(sv, b["pass"]) == base_b,
+        "swap=%s resign=%s err=%r" % (st_sw, st, r.get("error")))
+
+
+def http_gomoku_rematch_then_resign(sv):
+    """P2 关键路径：再来一局（座位对调）后投降，离线对手同样必须 400。"""
+    a, b, code, ta, tb = _gk_room(sv, "gr")
+    st0, _ = sv.post("/api/gomoku/resign", {"room": code, "token": ta})
+    assert st0 == 200, st0
+    st_rm, rm = sv.post("/api/gomoku/rematch", {"room": code, "token": tb})
+    assert st_rm == 200, rm
+    # rematch 对调：B 黑（投降者）、A 白（对手）；A 主动离线
+    sv.post("/api/gomoku/leave", {"room": code, "token": ta, "mode": "active"})
+    base_b = _pts_of(sv, b["pass"])
+    st, r = sv.post("/api/gomoku/resign", {"room": code, "token": tb})
+    rec("HTTP 五子棋 rematch 换座后投降 → 离线对手被识别、400", st == 400
+        and "对面" in str(r.get("error", "")) and _pts_of(sv, b["pass"]) == base_b,
+        "rematch=%s resign=%s err=%r" % (st_rm, st, r.get("error")))
+
+
+def http_gacha_double_click(sv):
+    """P3：同一请求连发两次只扣一次；1 秒后窗过期可继续抽。"""
+    _acc(sv, "gd_seed", "gdSeed")
+    a = _acc(sv, "gd_a", "gdA")
+    pid = a["pass"]
+    data = sv.read_state()
+    data["passes"][pid]["pts"] = 100
+    with open(sv.state, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    payload = {"pass": a["pass"], "sig": a["sig"], "n": 1}
+    st1, r1 = sv.post("/api/gacha/draw", payload)
+    st2, r2 = sv.post("/api/gacha/draw", payload)
+    ids1 = [c["id"] for c in r1.get("cards", [])]
+    ids2 = [c["id"] for c in r2.get("cards", [])]
+    after2 = _pts_of(sv, pid)
+    n2 = sv.read_state()["passes"][pid]["st"].get("gacha_n", 0)
+    time.sleep(1.15)
+    st3, r3 = sv.post("/api/gacha/draw", payload)
+    n3 = sv.read_state()["passes"][pid]["st"].get("gacha_n", 0)
+    rec("HTTP 抽卡双击只扣一次（1 秒内幂等回放，窗口后恢复）",
+        st1 == 200 and st2 == 200 and st3 == 200
+        and r2.get("dedupe") is True and ids1 == ids2
+        and 100 - after2 == 20 and n2 == 1 and n3 == 2 and not r3.get("dedupe"),
+        "st=%s/%s/%s dedupe=%r pts2=%d gacha_n=%s→%s ids=%r" %
+        (st1, st2, st3, r2.get("dedupe"), after2, n2, n3, ids1))
+
+
 def test_http_batch3():
     sv = Srv()
     try:
         for fn in (http_draw_touch, http_draw_leave_guess, http_spy_settle,
                    http_spy_ghost_seat, http_spy_desc_retry, http_spy_skip_vote,
-                   http_spy_tie_end):
+                   http_spy_tie_end, http_gomoku_offline_resign, http_gomoku_present_resign,
+                   http_gomoku_swap_then_resign, http_gomoku_rematch_then_resign,
+                   http_gacha_double_click):
             try:
                 fn(sv)
             except Exception:
