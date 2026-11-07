@@ -239,6 +239,34 @@ def mj_record_win(room, data, seat, res, rinshan=False, chankan=False,
     check_ach(data, pid, rec)
 
 
+def mj_log_hand(room, how, seat, res=None, tile=None, from_seat=None, gain=None,
+                reason=None, tenpai=None):
+    """牌谱落库（plays.db, game=mj_hand，2026-11-07 用户拍板）：每局和了/流局一行，
+    不做玩家可见历史——只给我们查统计 / 捞炸裂牌谱（extra.ym=true = 役满级）。
+    行结构：result=ron/tsumo/ryuukyoku，score=和牌者得点，extra={hand,honba,kyoutaku,
+    seat,from,han,fu,points,tiles,yakus,ym} / 流局 {hand,honba,reason,tenpai}。
+    extra 组装包 try——与 log_play 同纪律，日志绝不拖垮对局。"""
+    try:
+        p = room["players"][seat] if seat is not None else None
+        extra = {"hand": room.get("hand"), "honba": room.get("honba"),
+                 "kyoutaku": room.get("kyoutaku")}
+        if res is not None:
+            hand = room["hands"].get((p or {}).get("token")) or []
+            extra.update({
+                "seat": seat, "from": (room["players"][from_seat]["name"]
+                                       if from_seat is not None else None),
+                "han": res.han, "fu": res.fu, "points": gain,
+                "tiles": tiles_zh(hand + ([tile] if tile is not None else [])),
+                "yakus": [getattr(y, "name", "?") for y in (getattr(res, "yaku", None) or [])],
+                "ym": bool(res.han >= 13)})
+        else:
+            extra.update({"reason": reason, "tenpai": tenpai or []})
+        log_play("mj_hand", (p or {}).get("pass"), (p or {}).get("name") or "",
+                 how, gain, extra)
+    except Exception:
+        pass
+
+
 def mj_is_tenpai(room, token):
     """听牌判定：门清部分向听 0（副露每组再减 2；四对/国士也算）。
     中间态守卫（I-22）：Shanten 只吃完整手形——闭手 + 副露×3 必须 =13/14 张，
@@ -412,6 +440,7 @@ def mj_resolve_rons(room, data, now, is_chankan=False):
         deltas[from_seat] -= gain
         parts.append("{} {}番{}符 {}点".format(
             room["players"][seat]["name"], res.han, res.fu, gain))
+        mj_log_hand(room, "ron", seat, res=res, tile=tile, from_seat=from_seat, gain=gain)
     for i, d in enumerate(deltas):
         room["points"][i] += d
     for seat, res in winners:
@@ -632,6 +661,7 @@ def mj_tsumo(room, data, me, now):
     room["log"].append("{} 自摸 {}（{}番{}符，{}点）".format(
         me["name"], tile_zh(tile), res.han, res.fu, deltas[seat]))
     room["log"].append("和牌：" + tiles_zh(room["hands"][me["token"]] + [tile]))
+    mj_log_hand(room, "tsumo", seat, res=res, tile=tile, gain=deltas[seat])
     mj_end_hand(room, data, renchan=dealer, now=now)
     return None
 
@@ -656,6 +686,7 @@ def mj_abortive(room, data, reason, now):
     """途中流局：亲家连庄（同局重打）、本场+1、供托留在桌上。"""
     room["pending"] = None
     room["log"].append("{}——途中流局，{} 连庄".format(reason, room["players"][room["dealer"]]["name"]))
+    mj_log_hand(room, "ryuukyoku", None, reason=reason)
     room["honba"] += 1
     mj_deal_hand(room, now, random.Random())
     return None
@@ -667,6 +698,8 @@ def mj_ryuukyoku(room, data, now):
     tenpai = [i for i in range(4)
               if mj_is_tenpai(room, room["players"][i]["token"])]
     room["log"].append("牌墙摸空，流局（听牌 {} 家）".format(len(tenpai)))
+    mj_log_hand(room, "ryuukyoku", None, reason="荒牌流局",
+                tenpai=[room["players"][i]["name"] for i in tenpai])
     if 0 < len(tenpai) < 4:
         share = {1: 3000, 2: 1500, 3: 1000}[len(tenpai)]
         deltas = [0] * 4

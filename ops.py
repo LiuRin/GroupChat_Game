@@ -10,6 +10,7 @@
   python3 ops.py scan [N]                扫描者/爆破统计（读 access.log，默认近 15 条）
   python3 ops.py recheck                 补发成就：全通行证重跑 check_ach（新成就上线后用）
   python3 ops.py plays [天数]            游玩日志统计（读 plays.db，只读，服务运行中随时可看）
+  python3 ops.py hands [天数] [--ym]     麻将牌谱（--ym 只看役满级炸裂局）
 
 铁律：show/grant/resetpw/top/recheck 必须先 systemctl stop group-quiz，跑完再 start。
 服务运行时改 state.json 会被下次 save_state 覆盖（docs/RULES.md 第 5 节）。
@@ -197,6 +198,55 @@ def cmd_plays(data, args):
     return 0
 
 
+def cmd_hands(data, args):
+    """麻将牌谱查询：读 plays.db game=mj_hand（只读，服务运行中随时可看）。
+    用法：python3 ops.py hands [天数] [--ym]  （--ym = 只看役满级炸裂牌谱）"""
+    import sqlite3
+    from gq.store import ROOT
+    nums = [a for a in args if a.lstrip("-").isdigit()]
+    days = int(nums[0]) if nums else None
+    ym_only = "--ym" in args
+    db = os.path.join(ROOT, "plays.db")
+    if not os.path.exists(db):
+        print("plays.db 还不存在（还没人打过麻将）。")
+        return 0
+    conn = sqlite3.connect("file:%s?mode=ro" % db.replace(os.sep, "/"), uri=True)
+    where, pargs = ["game='mj_hand'"], []
+    if days:
+        where.append("ts >= datetime('now', 'localtime', ?)")
+        pargs.append("-%d days" % days)
+    if ym_only:
+        where.append("extra LIKE '%\"ym\": true%'")   # json.dumps 产出 "ym": true
+    rows = conn.execute(
+        "SELECT ts, name, result, score, extra FROM plays WHERE "
+        + " AND ".join(where) + " ORDER BY id DESC LIMIT 100", pargs).fetchall()
+    total = conn.execute("SELECT COUNT(*) FROM plays WHERE game='mj_hand'").fetchone()[0]
+    conn.close()
+    if not rows:
+        print("没有匹配的牌谱（全部 %d 行%s）。" % (total, "，役满级 0 行" if ym_only else ""))
+        return 0
+    print("== 麻将牌谱（%s%s，显示最近 %d 行 / 全部 %d 行）=="
+          % ("近 %d 天" % days if days else "全部", "· 仅役满" if ym_only else "", len(rows), total))
+    for ts, name, result, score, extra in rows:
+        try:
+            x = json.loads(extra) if extra else {}
+        except ValueError:
+            x = {}
+        if result == "ryuukyoku":
+            print("  %s  第%s局%s本场  流局（%s）· 听牌: %s"
+                  % (ts, x.get("hand"), x.get("honba"), x.get("reason"),
+                     "、".join(x.get("tenpai") or []) or "无"))
+        else:
+            print("  %s  第%s局%s本场  %s  %s  %s番%s符 %s点%s  %s  %s"
+                  % (ts, x.get("hand"), x.get("honba"), result,
+                     name or "(匿名)", x.get("han"), x.get("fu"), x.get("points"),
+                     ("（铳: %s）" % x["from"]) if x.get("from") else "（自摸）",
+                     x.get("tiles") or "", "、".join(x.get("yakus") or [])))
+            if x.get("ym"):
+                print("      ^^^ 役满级炸裂牌谱 ^^^")
+    return 0
+
+
 COMMANDS = {
     "show": (cmd_show, 1),
     "grant": (cmd_grant, 2),
@@ -205,6 +255,7 @@ COMMANDS = {
     "scan": (cmd_scan, 0),
     "recheck": (cmd_recheck, 0),
     "plays": (cmd_plays, 0),
+    "hands": (cmd_hands, 0),
 }
 
 
