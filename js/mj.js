@@ -26,7 +26,7 @@ var MJ_ZH={m:'万',p:'饼',s:'条'};
 function mjFile(t){
   var red=(t===16||t===52||t===88), ty=t>>2;
   var base=MJ_FILE[ty];
-  if(red) base=base.replace('5','-Dora');
+  if(red) base=base.replace('5','5-Dora');
   return base+'.svg';
 }
 function mjTileName(t){
@@ -199,8 +199,8 @@ function mjRender(){
         +'<p class="mj-setup__label">对局设置</p>'
         +'<div class="mj-setup__fields">'
         +'<div class="mj-field"><label>底注</label>'
-        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-250" aria-label="底注减 250">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="250" aria-label="底注加 250">+</button></div>'
-        +'<small class="mj-field__hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</small></div>'
+        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-5" aria-label="底注减 5">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="5" aria-label="底注加 5">+</button></div>'
+        +'<small class="mj-field__hint">0=纯玩 · 最低 5（5 的倍数；除不尽时四舍五入取整，尾数由头名找平，每人 ≤±0.5 分）</small></div>'
         +'<div class="mj-field"><label>东风战</label>'
         +'<label class="mj-toggle"><input type="checkbox" id="mjEast"><span class="mj-toggle__track"></span><span class="mj-toggle__txt">只打 4 局收官</span></label>'
         +'<small class="mj-field__hint">关=半庄（8 局） · 开=东风战（4 局）</small></div>'
@@ -223,8 +223,8 @@ function mjRender(){
         +'<p class="mj-setup__label">下一局设置</p>'
         +'<div class="mj-setup__fields">'
         +'<div class="mj-field"><label>底注</label>'
-        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-250" aria-label="底注减 250">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="250" aria-label="底注加 250">+</button></div>'
-        +'<small class="mj-field__hint">0=纯玩 · 最低 250（250 的倍数，结算不出小数）</small></div>'
+        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-5" aria-label="底注减 5">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="5" aria-label="底注加 5">+</button></div>'
+        +'<small class="mj-field__hint">0=纯玩 · 最低 5（5 的倍数；除不尽时四舍五入取整，尾数由头名找平，每人 ≤±0.5 分）</small></div>'
         +'</div>'
         +'<div class="mj-setup__actions"><button class="btn primary" data-mjact="start">再来一局 →</button></div>'
         +'</section>'
@@ -263,7 +263,7 @@ function mjRender(){
     +mjDashCell('余牌','<em>'+esc(String(st.wallLeft||0))+'</em> 张')
     +mjDashCell('表宝牌',doraHtml||'—','tiles')+'</div>';
   var html=roomTopHtml('mj',st)
-    +(st.bet?'<div class="hint" style="display:block;margin:4px 0 0">本局底注 <b>'+st.bet+'</b> 分 · 终局按（点数−25000)÷25000 换算</div>':'')
+    +(st.bet?'<div class="hint" style="display:block;margin:4px 0 0">本局底注 <b>'+st.bet+'</b> 分 · 终局按（点数−25000)×底注÷25000 换算（除不尽四舍五入，尾数头名找平）</div>':'')
     +'<div class="tbl">'
     +'<div class="tbl-head"><span class="tbl-round">半庄 · 第 '+esc(String(st.gameNo||1))+' 局</span>'+mjDash+'</div>'
     +'<div class="tbl-turn'+((turnTxt.match(/data-dl="(\d+)"/)||[])[1]&&mjLiveSecs(+turnTxt.match(/data-dl="(\d+)"/)[1])<=5?' mj-warn':'')+'">'+turnTxt+'</div>'
@@ -341,7 +341,7 @@ function mjBind(){
     mh0.addEventListener('touchend',function(){ MJ_TOUCH=false; },{passive:true});
     mh0.addEventListener('touchcancel',function(){ MJ_TOUCH=false; },{passive:true});
   }
-  /* 底注步进器（拍板口）：值存 MJ.bet 模块变量，轮询重建不冲；±250 步进，下限 0 */
+  /* 底注步进器（拍板口）：值存 MJ.bet 模块变量，轮询重建不冲；±5 步进，下限 0 */
   Array.prototype.forEach.call(document.querySelectorAll('.bet-stepper [data-bet]'),function(b){
     b.onclick=function(){
       var d=parseInt(b.getAttribute('data-bet'),10)||0;
