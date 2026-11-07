@@ -34,10 +34,9 @@ def duel_finalize(room, data):
         # 拍板口 10（2026-11-07 拍板）：延迟补偿——优先用前端本地反应时 rt
         # （绿灯到点击的本机时差，不含网络往返），远程玩家不再替 RTT 买账。
         # 只在物理可行区间收：到包时差（含上传延迟）≥ 本地反应时，留 ±120ms 抖动；
-        # 不报 / 负数 / 超前太多 → 回落到包时差（构造请求伪造 rt<arrival-120 没用，
-        # 伪造小 rt 绕不过这道墙以外还有 foul 与容差，与 reaction「只挡刻意作弊」同口径）
+        # 下限 50ms（人类反应不可能 <50ms，rt=0 只能是伪造——复核 agent 发现段位可刷到 0ms）
         ms = rt if (isinstance(rt, int) and not isinstance(rt, bool)
-                    and 0 <= rt <= (arrival or 0) + 120) else arrival
+                    and 50 <= rt <= (arrival or 0) + 120) else arrival
         entries.append({"name": p["name"], "pass": p.get("pass"), "token": p["token"],
                         "ms": ms,
                         "foul": bool(c and c["t"] - room["goAt"] < 0.05)})
