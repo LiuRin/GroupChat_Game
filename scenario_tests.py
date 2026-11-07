@@ -364,8 +364,55 @@ def test_art():
         "svg=%s png=%s" % (svg_st, png_st))
 
 
+# ============ 5. 手速纪录口径（duel_best_cal）============
+def test_duel_cal():
+    """老纪录（无 cal 标记）与新纪录（rt 口径）共存：都显示、都带口径、排序不误导。"""
+    data = _store()
+    data["passes"]["p_old"] = {"pts": 0, "st": {"duel_best": 420}}   # 补偿上线前的老纪录，无标记
+    data["passes"]["p_new"] = {"pts": 0, "st": {}}
+    data["passes"]["p_rt0"] = {"pts": 0, "st": {}}
+    patch(DU, data)
+    old_log = DU.log_play
+    DU.log_play = lambda *a, **k: None                     # 不写真实 plays.db
+    try:
+        t0 = now()
+        room = {"code": "7777", "status": "armed", "round": 1, "goAt": t0 - 5,
+                "clicks": {"old": {"t": t0 - 5 + 0.43, "rt": None},
+                           "new": {"t": t0 - 5 + 0.35, "rt": 180},
+                           "rt0": {"t": t0 - 5 + 0.20, "rt": 0}},
+                "results": None, "_gains": {}, "_hardship": {},
+                "players": [{"token": "old", "name": "Old", "pass": "p_old"},
+                            {"token": "new", "name": "New", "pass": "p_new"},
+                            {"token": "rt0", "name": "Rt0", "pass": "p_rt0"}]}
+        DU.duel_finalize(room, data)
+    finally:
+        DU.log_play = old_log
+    old_st, new_st, rt0_st = (data["passes"][p]["st"] for p in ("p_old", "p_new", "p_rt0"))
+
+    rec("手速 老纪录不重写、不补标记", old_st.get("duel_best") == 420
+        and "duel_best_cal" not in old_st and "duel_best_rt" not in old_st,
+        "old=%s" % old_st)
+    rec("手速 新纪录写 rt 口径标记 + rt 副字段", new_st.get("duel_best") == 180
+        and new_st.get("duel_best_cal") == "rt" and new_st.get("duel_best_rt") == 180,
+        "new=%s" % new_st)
+    rec("手速 rt=0 只落到包口径", rt0_st.get("duel_best") == 200
+        and rt0_st.get("duel_best_cal") == "arrival" and "duel_best_rt" not in rt0_st,
+        "rt0=%s" % rt0_st)
+
+    row_old, row_new = DU.duel_board_row(old_st), DU.duel_board_row(new_st)
+    rows = sorted([dict(name="Old", **row_old), dict(name="New", **row_new)], key=lambda r: r["ms"])
+    rec("手速榜 老/新两条都能显示且口径可辨", row_old["ms"] == 420 and row_old["cal"] == "arrival"
+        and row_new["ms"] == 180 and row_new["cal"] == "rt"
+        and [r["name"] for r in rows] == ["New", "Old"] and all(r.get("cal") for r in rows),
+        "old=%s new=%s order=%s" % (row_old, row_new, [r["name"] for r in rows]))
+    w_old, w_new = DU.duel_board_row(old_st, "week"), DU.duel_board_row(new_st, "week")
+    rec("手速本周榜同口径标记", w_old["cal"] == "arrival" and w_new["cal"] == "rt"
+        and w_old["ms"] == 430 and w_new["ms"] == 180,
+        "week old=%s new=%s" % (w_old, w_new))
+
+
 def main():
-    for fn in (test_mj, test_host, test_touch, test_art):
+    for fn in (test_mj, test_host, test_touch, test_art, test_duel_cal):
         try:
             fn()
         except Exception:
