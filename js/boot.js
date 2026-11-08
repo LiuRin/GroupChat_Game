@@ -2332,8 +2332,26 @@ function authChip(){
 }
 $('authChip').onclick=openPassModal;
 function passSave(){ try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){} }
-function openPassModal(){
+/* R1（2026-11-08）：匿名点「进对局/抽卡/抢红包」被服务端 403 needRegister 时，http.js
+ * 会把原请求挂起并调 GQ_REG_GATE 弹注册框；注册完成（或关掉弹框）后 flush 一次，
+ * http.js 用新通行证原地重发同一个请求 —— 这就是「注册后回到刚才想进的游戏」。
+ * 服务端只认 registered_pass，这里不做任何前端自判。 */
+var REG_WAITERS=[];
+function flushRegWaiters(){
+  var w=REG_WAITERS; REG_WAITERS=[];
+  for(var i=0;i<w.length;i++){ try{ w[i](); }catch(e){} }
+}
+window.GQ_REG_GATE=function(hint){
+  return new Promise(function(res){
+    REG_WAITERS.push(res);
+    openPassModal({register:true,hint:hint||'注册后才能开始'});
+  });
+};
+window.GQ_PASSINFO=function(){ return S.PASS||null; };
+
+function openPassModal(opt){
   var m=$('typeModal');
+  opt=opt||{};
   if(S.PASS&&S.PASS.authed){
     m.innerHTML='<div class="tm-card"><button class="tm-close" id="pmClose">×</button>'
       +'<div class="rc-label">通行证 / 已登录</div>'
@@ -2350,10 +2368,11 @@ function openPassModal(){
     };
     return;
   }
+  var hint=opt.hint?esc(opt.hint):'不登录也能围观；进对局/抽卡/抢红包需要先注册。';
   m.innerHTML='<div class="tm-card"><button class="tm-close" id="pmClose">×</button>'
     +'<div class="rc-label">通行证 / 登录</div>'
     +'<div class="tm-title">登录或注册</div>'
-    +'<div class="tm-sub">不登录也能玩，积分锁在这台浏览器上；登录后跨浏览器跟着你。现有积分和图鉴会自动绑进账号，一点不丢。</div>'
+    +'<div class="tm-sub">'+hint+'现有积分和图鉴会自动绑进账号，一点不丢；注册后自动回到刚才想玩的游戏。</div>'
       +'<div class="pm-form">'
       +'<input id="pmId" maxlength="16" placeholder="ID（英文/数字/下划线，3-16 位）" autocomplete="username">'
       +'<input id="pmPw" type="password" maxlength="64" placeholder="密码（至少 6 位）" autocomplete="current-password">'
@@ -2364,15 +2383,16 @@ function openPassModal(){
       +'<div class="composer-status" id="pmStatus"></div></div>'
       +'<div class="tm-foot">密码只存哈希。ID 不区分大小写。忘密码没有自助找回，找站长。</div></div>';
   m.hidden=false;
-  var reg=false;
-  $('pmClose').onclick=closeTypeDetail;
-  $('pmProfile').onclick=function(){ closeTypeDetail(); showView('profile'); };
-  $('pmToggle').onclick=function(){
-    reg=!reg;
+  var reg=!!opt.register;   // R1：门禁触发时直接落在「注册」这一档，不用再点一次切换
+  function syncReg(){
     $('pmName').hidden=!reg;
     $('pmGo').textContent=reg?'注册':'登录';
     $('pmToggle').textContent=reg?'已有账号？去登录 →':'没有账号？注册 →';
-  };
+  }
+  syncReg();
+  $('pmClose').onclick=function(){ closeTypeDetail(); flushRegWaiters(); };
+  $('pmProfile').onclick=function(){ closeTypeDetail(); flushRegWaiters(); showView('profile'); };
+  $('pmToggle').onclick=function(){ reg=!reg; syncReg(); };
   $('pmGo').onclick=function(){
     var id=$('pmId').value.trim(), pw=$('pmPw').value, name=$('pmName').value.trim();
     var body={id:id,password:pw};
@@ -2388,7 +2408,9 @@ function openPassModal(){
       .then(function(res){
         if(!res.ok){ setStatus('pmStatus',res.d.error||'没成','err'); return; }
         S.PASS={id:res.d.pass,sig:res.d.sig,name:res.d.name,uid:res.d.id,authed:true,reg:true};
-        passSave(); authChip(); closeTypeDetail(); passBoot();
+        passSave(); authChip(); closeTypeDetail();
+        flushRegWaiters();   // R1：先让挂起的原请求用新通行证重发，再刷新状态
+        passBoot();
         setStatus('pmStatus','','ok');
       })
       .catch(function(){ setStatus('pmStatus','连不上了，稍后再试','err'); });
