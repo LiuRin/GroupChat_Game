@@ -11,6 +11,9 @@ export const S = {
    * PTS 以服务端为准：只在拿到接口返回的 pts 后由 room.js 的 ptsSet 写入，
    * 本地任何地方都不要自增，否则会和下一拍响应打架。 */
   PASS:null, PTS:0,
+  /* boot 自愈标记（2026-11-08）：passBoot 失败时置 true——不改写 PASS（本地身份照常用），
+   * hbLoop 见 true 就每 10s 重试 boot，成功后复位。服务端一抖不再把人踢回登录页。 */
+  bootFailed:false,
   /* 今日收益曲线（/api/pass/boot 下发 {nominal,rate}，rate 0 = 已到顶档之上） */
   /* 实际赋值在 boot.js：S.CURVE = /api/pass/boot 响应里的 `d.earn`（不是顶层字段） */
   CURVE:null,
@@ -47,6 +50,6 @@ export const S = {
    * VIEWS 是 showView 的白名单，新增视图必须同时有 `#view-<id>` 并加进这里；
    * RATES 只是「稀有度 → 概率权重」的展示用表（合计 1），真实概率与保底在服务端。 */
   LANES:['main'],
-  VIEWS:['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','mj','profile'],
+  VIEWS:['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','mj','lianli','profile'],
   RATES:[['SSR',.05],['SR',.18],['R',.32],['N',.45]],
 };

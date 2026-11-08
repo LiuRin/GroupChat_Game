@@ -15,6 +15,7 @@ import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayC
          avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet } from './room.js';
 import { MJ, mjStopPoll, mjFetch, renderMj, mjSave } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
+import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lianli.js';
 import { MN, renderMines } from './mines.js';
 import { G, gStopPoll, gFetchState, gSetupCanvas, gBeaconLeave, gAutoJoin,
          renderGomoku, gSetBootRefresh, gAction } from './gomoku.js';
@@ -79,6 +80,7 @@ function showView(v){
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();
   if(v!=='ddz') ddzStopPoll();
+  if(v!=='lianli') lianliStopPoll();
   if(v!=='mj') mjStopPoll();
   if(v!=='seq') seqStop();
   // 这里只切 hidden 与重放入场动画，不清任何业务状态（状态由各 render*/Stop 自己管）；
@@ -122,6 +124,7 @@ function showView(v){
   else if(v==='mines') renderMines();
   else if(v==='hb') renderHb();
   else if(v==='ddz') renderDdz();
+  else if(v==='lianli') renderLianli();
   else if(v==='mj') renderMj();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
@@ -138,6 +141,7 @@ document.addEventListener('visibilitychange', function(){
   else if(S.view==='draw'&&DRW.room) drwFetch();
   else if(S.view==='duel'&&DUL.room) dulFetch(true);
   else if(S.view==='ddz'&&DDZ.room) ddzFetch();
+  else if(S.view==='lianli'&&LL.room) lianliFetch();
   else if(S.view==='mj'&&MJ.room) mjFetch();
 });
 // 全局点击委托：把卡片上的 data-* 翻译成动作，命中即 return。
@@ -1193,6 +1197,7 @@ var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手
 //   还带 notices（公告/bug，交给 js/notice.js 按数据签名决定要不要重建）与 amIAdmin；
 // 另一路 /api/rooms 是大厅列表。失败一律静默：心跳挂掉不该打断任何操作。
 function hbLoop(){
+  if(S.bootFailed) passBoot();   // boot 自愈重试：写盘故障/重启恢复后 10s 内自动续上登录态
   var q=(S.PASS&&S.PASS.id)?('?pass='+encodeURIComponent(S.PASS.id)+'&sig='+encodeURIComponent(S.PASS.sig)):'';
   fetch('/api/state'+q).then(function(r){ return r.json(); }).then(function(d){
     if(d.hb) hbApply(d.hb);
@@ -1407,7 +1412,7 @@ function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
   RINV={};
-  ['spy','draw','duel','ddz','mj'].forEach(function(g){
+  ['spy','draw','duel','ddz','mj','lianli'].forEach(function(g){
     var mm=location.search.match(new RegExp('[?&]'+g+'=(\\d{4})'));
     if(mm) RINV[g]=mm[1];
   });
@@ -2259,7 +2264,7 @@ Promise.all([
   if(S.POOLS) setPool(S.GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
   S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
   loadOwned(); if(!quizResumeLocal()) quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
-  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':'home'))))));
+  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':(RINV.lianli?'lianli':'home')))))));
   window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
   passBoot();
   setInterval(hbLoop,10000);  // 全局心跳：在线计数 + 红包情报 + 房间大厅，10 秒一拍
@@ -2288,6 +2293,7 @@ function passBoot(){
       S.PASS={id:d.pass,sig:d.sig,name:name,uid:uid,
               authed:!!(d.reg||(same&&p.authed)),reg:!!d.reg};
       try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){}
+      S.bootFailed=false;   // boot 成功：清自愈标记（hbLoop 见 false 不再重试）
       ptsSet(d.pts||0);
       S.CURVE=d.earn||null;   // 今日名义累计 + 下一档发放率，首页小档案那行提示吃它
       if(d.bonus) toastPts(d.bonus,'每日首访');
@@ -2298,11 +2304,26 @@ function passBoot(){
       if(S.view==='gomoku'&&G.urlCode) gAutoJoin(G.urlCode);  // 链接带房间号：自动进房
       autoRoomJoin();  // spy/draw/duel 邀请链接同款：boot 完自动进房
     })
-    .catch(function(){ if(!S.PASS) S.PASS={id:null,sig:null,name:null,uid:null,authed:false}; authChip(); });  // boot 挂了也要把顶栏按钮亮出来
+    .catch(function(){
+      // 2026-11-08 改（线上事故）：boot 挂了**不再把人打回游客**。旧写法把 S.PASS
+      // 直接重置成匿名——服务端一抖（重启/部署/写盘故障），刷新一次掉一次登录。
+      // pass+sig 本来就落在 localStorage、sig 无过期，沿用本地身份照常玩；
+      // S.bootFailed 置位后 hbLoop（10s 一拍）自动重试 boot，服务端恢复的那一刻
+      // 自动续上积分/图鉴同步（reg 用户的 name/uid 也会由服务端回包补齐）。
+      // 只有本地本来就没有通行证才是真游客。
+      if(p&&p.id){
+        S.PASS=p;
+        S.bootFailed=true;
+        authChip();
+      } else if(!S.PASS){
+        S.PASS={id:null,sig:null,name:null,uid:null,authed:false};
+        authChip();
+      }
+    });  // boot 挂了也要把顶栏按钮亮出来
 }
 function autoRoomJoin(){
   // spy/draw/duel 邀请链接：boot 完成后自动进房（一次性的 RINV 已被 gInit 清出地址栏）
-  ['spy','draw','duel'].some(function(g){
+  ['spy','draw','duel','lianli'].some(function(g){
     if(RINV[g] && S.view===g){ roomAutoJoin(g, RINV[g]); delete RINV[g]; return true; }
     return false;
   });
@@ -2312,13 +2333,14 @@ function roomAutoJoin(game, code){
   // SESS 取当前游戏的会话对象：showView 已经把面板渲染过一遍，*Load() 读出的
   // 暂离 token 就在里面。带着它请求，服务端才认得出「这是刚才离座的人回来了」
   // 并 force-resume 续坐（I-07）；不带 token 的旧写法会让人点了自己那桌却落成观战位。
-  var SESS={spy:SPY,draw:DRW,duel:DUL,ddz:DDZ,mj:MJ}[game];
+  var SESS={spy:SPY,draw:DRW,duel:DUL,ddz:DDZ,mj:MJ,lianli:LL}[game];
   var map={
     spy:{ok:function(d){ SPY.room=d.room; SPY.token=d.token||null; spySave(); renderSpy(); }},
     draw:{ok:function(d){ DRW.room=d.room; DRW.token=d.token||null; drwSave(); renderDraw(); }},
     duel:{ok:function(d){ DUL.room=d.room; DUL.token=d.token||null; dulSave(); renderDuel(); }},
     ddz:{ok:function(d){ DDZ.room=d.room; DDZ.token=d.token||null; ddzSave(); renderDdz(); }},
-    mj:{ok:function(d){ MJ.room=d.room; MJ.token=d.token||null; mjSave(); renderMj(); }}
+    mj:{ok:function(d){ MJ.room=d.room; MJ.token=d.token||null; mjSave(); renderMj(); }},
+    lianli:{ok:function(d){ LL.room=d.room; LL.token=d.token||null; lianliSave(); renderLianli(); }}
   };
   roomPost('/api/'+game+'/join',
     {room:code,name:name,token:(SESS&&SESS.token)||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},
@@ -2439,6 +2461,7 @@ window.addEventListener('pagehide',function(){
   roomBeaconLeave('draw',DRW.room,DRW.token);
   roomBeaconLeave('ddz',DDZ.room,DDZ.token);
   roomBeaconLeave('mj',MJ.room,MJ.token);
+  roomBeaconLeave('lianli',LL.room,LL.token);
   // A-02:单人三件离页也补一记 end 收工结算——原来只有切视图才触发,
   // 手滑关页 = 打到 level 8 一分没有
   if(CH.tok){ soloBeacon('/api/chimp/end',{token:CH.tok}); }
