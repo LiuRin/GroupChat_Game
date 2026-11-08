@@ -209,6 +209,7 @@ def _finalize(s):
     level = s["best"]
     pid = s["pid"]
     gain, pts_total = 0, None
+    flag = {}
     with LOCK:
         data = load_state()
         name = pass_display(data, pid) if pid else None
@@ -220,7 +221,7 @@ def _finalize(s):
                 log_play(game, pid, name, "level%d" % level, level)
                 return {"level": level, "gain": 0, "pts": rec.get("pts", 0)}
             # 上面那次 return 没有 save_state：st_max 对内存副本的写入一并丢弃，正合本意
-            gain = grant_solo(data, pid, points_for(game, level))
+            gain = grant_solo(data, pid, points_for(game, level), out=flag)
             # 战报门槛与 PTS 的最高档同值：只有打到该游戏的顶档才上 feed，日常刷分不刷屏；
             # gain=0 时也不上，免得出现「上了战报其实一分没得」
             if gain and level >= REPORT_MIN[game]:
@@ -231,4 +232,5 @@ def _finalize(s):
             save_state(data)
     # 打点刻意放在 LOCK 外：log_play 自带 SQLite 锁且失败静默，没必要占着全局锁做磁盘 IO
     log_play(game, pid, name, "level%d" % level, level)
-    return {"level": level, "gain": gain, "pts": pts_total}
+    return {"level": level, "gain": gain, "hardship": bool(flag.get("hardship")),
+            "pts": pts_total}
