@@ -99,11 +99,12 @@ def shape(x):
 
 
 def unit_assertions():
-    """数值规则断言（2026-11-07 拍板，用户批准进基线）：① 曲线兜底、② 辛苦分、③ 正常局不受影响。
+    """数值规则断言（2026-11-07 拍板进基线；2026-11-08 R1/R2 改口径）：① 曲线兜底、
+    ③ 正常局、② 越阈后的衰减值。
 
     直接调 gq/points.py 的纯函数，不经 HTTP 请求；body 存**原始数值**、不套 shape()——
     shape 会把所有数字压成 "num"，1→0 这种值漂移就抓不到了。确诊日期用 today()，
-    保证 earn_nominal 不被跨天重置。"""
+    保证 earn_nominal 不被跨天重置。R1 之后只有注册账号发分，这里必须绑 user。"""
     from gq.points import curve_award, grant_daily
     from gq.store import today
 
@@ -122,15 +123,15 @@ def unit_assertions():
     # ③ 正常局不受影响：名义 15（base 490）仍是 8，全新档案名义 15 仍是 15
     add("curve:base=490,nominal=15", {"award": curve_at(490, 15)})
 
-    data = {}
+    data = {"users": {"u": {"pass": "assert-normal"}}}
     first = grant_daily(data, "assert-normal", "gk", 15, 15, out={})
     rec = data["passes"]["assert-normal"]
     add("grant:正常局 nominal=15", {"award": first, "pts": rec["pts"],
                                   "earn_nominal": rec["earn_nominal"]})
 
-    # ② 次数用尽后仍 +1，带 hardship 标记；不占次数、不推进曲线名义
+    # ② R2：越过次数阈值不再发辛苦分 1，而是按曲线应得 ×0.3 向下取整；曲线名义照旧推进
     flag = {}
-    data2 = {}
+    data2 = {"users": {"u2": {"pass": "assert-cap"}}}
     grant_daily(data2, "assert-cap", "gk", 1, 15)          # 先正常用掉唯一一次
     rec2 = data2["passes"]["assert-cap"]
     nominal_before = rec2["earn_nominal"]
