@@ -16,6 +16,7 @@ import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayC
 import { MJ, mjStopPoll, mjFetch, renderMj, mjSave } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
 import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lianli.js';
+import { SK, stocksStopPoll, stocksFetch, renderStocks } from './stocks.js';
 import { MN, renderMines } from './mines.js';
 import { G, gStopPoll, gFetchState, gSetupCanvas, gBeaconLeave, gAutoJoin,
          renderGomoku, gSetBootRefresh, gAction } from './gomoku.js';
@@ -81,6 +82,7 @@ function showView(v){
   if(v!=='duel') dulStopPoll();
   if(v!=='ddz') ddzStopPoll();
   if(v!=='lianli') lianliStopPoll();
+  if(v!=='stocks') stocksStopPoll();
   if(v!=='mj') mjStopPoll();
   if(v!=='seq') seqStop();
   // 这里只切 hidden 与重放入场动画，不清任何业务状态（状态由各 render*/Stop 自己管）；
@@ -125,6 +127,7 @@ function showView(v){
   else if(v==='hb') renderHb();
   else if(v==='ddz') renderDdz();
   else if(v==='lianli') renderLianli();
+  else if(v==='stocks') renderStocks();
   else if(v==='mj') renderMj();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
@@ -142,6 +145,7 @@ document.addEventListener('visibilitychange', function(){
   else if(S.view==='duel'&&DUL.room) dulFetch(true);
   else if(S.view==='ddz'&&DDZ.room) ddzFetch();
   else if(S.view==='lianli'&&LL.room) lianliFetch();
+  else if(S.view==='stocks') stocksFetch();
   else if(S.view==='mj'&&MJ.room) mjFetch();
 });
 // 全局点击委托：把卡片上的 data-* 翻译成动作，命中即 return。
