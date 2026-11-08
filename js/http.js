@@ -36,7 +36,25 @@ export function healGateCode(){
 
 // 统一 POST：所有 /api/* 写操作的公共形状（method/headers/序列化），返回原始 fetch promise
 /* `body` 省略时发 `{}`；不显式设 credentials（同源默认带 gate cookie，别改）。
- * 返回未解析的 fetch promise：不检查 r.ok、不解析 JSON、不弹错——调用方必须自己兜。 */
-export function apiPost(url, body){
-  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body===undefined?{}:body)});
+ * R1（2026-11-08）：匿名写入口会回 403 needRegister——这里把请求挂起、弹注册框，
+ * 注册/登录完成后用新通行证重发**同一个请求**，调用方的 .then 照常拿到结果，
+ * 玩家视角就是「原地回到刚才想干的事」，不用回首页重进。 */
+function _post(url, body, mayRetry){
+  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body===undefined?{}:body)})
+    .then(function(r){
+      if(!mayRetry || r.status!==403 || url.indexOf('/api/auth/')===0
+         || typeof window.GQ_REG_GATE!=='function') return r;
+      return r.clone().json().catch(function(){ return null; }).then(function(d){
+        if(!d || !d.needRegister) return r;
+        return window.GQ_REG_GATE(d.error||'注册后才能开始').then(function(){
+          var b=body===undefined?{}:body;
+          if(b && typeof window.GQ_PASSINFO==='function'){
+            var pi=window.GQ_PASSINFO();
+            if(pi && pi.id) b=Object.assign({},b,{pass:pi.id,sig:pi.sig});
+          }
+          return _post(url,b,false);
+        });
+      });
+    });
 }
+export function apiPost(url, body){ return _post(url, body, true); }
