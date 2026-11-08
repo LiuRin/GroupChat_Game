@@ -53,10 +53,10 @@ from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
                       PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, ensure_host, find_player, game_rooms, is_gone, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
 from gq.points import (
-                     ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach, curve_award,
-                       curve_state, grant_daily,
-                       grant_solo, pass_display, pass_record, nameplate_of, report_fix_names,
-                       rx_tier, set_appearance, st_inc, st_max, st_min)
+                     ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach,
+                     curve_state, grant_daily, grant_repeat,
+                     grant_solo, pass_display, pass_record, nameplate_of, report_fix_names,
+                     rx_tier, set_appearance, st_inc, st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
                       TYPES_DATA, VALID_CARDS, load_state, load_words, next_id,
@@ -126,6 +126,98 @@ GACHA_SSR_CEILING = 200   # 拍板口 13（2026-11-07 拍板）：距上次 SSR 
                           # 计数在 st.gacha_pity，跨池共享；调这里 = 改保底强度
 GACHA_DEDUPE_SEC = 1.0    # 批 2 P3：同人/同池/同档位 1 秒内的重复 POST 只扣一次
 GACHA_RECENT = {}         # pid -> {"ts", "n", "pool", "cards"}；纯内存，进程重启即清
+
+# ---------- R1（2026-11-08 拍板）：匿名通行证只读 ----------
+# 未注册 pass 不能进对局 / 抽卡 / 抢红包；首页、排行榜、观战（不发分）保持只读。
+# 门禁只有 `_reg_gate` 一处判定，do_POST 统一调用；拒绝体固定 403 + needRegister。
+PLAY_ACTIONS = frozenset(("create", "join", "start", "next", "again", "rematch", "arm"))
+REG_ONLY_POSTS = frozenset((
+    "/api/gacha/draw", "/api/hb/grab", "/api/quiz/done",
+    "/api/reaction", "/api/mines/new",
+    "/api/chimp/start", "/api/num/start", "/api/seq/start",
+))
+JOIN_SEATS = {"duel": 2, "ddz": 3, "mj": 4, "spy": 8, "draw": 8}
+NEED_REGISTER_BODY = {"error": "注册后才能开始，注册后会自动回到这里",
+                      "needRegister": True}
+
+
+def _join_seats(data, game, payload):
+    """这次 join 会不会占座（占座=进对局；只当观众放行）。房间不存在时留给正常 404。"""
+    code = str(payload.get("room", "")).strip()
+    room = game_rooms(data, game).get(code)
+    if not isinstance(room, dict):
+        return False
+    tok = str(payload.get("token", ""))
+    if game == "gomoku":
+        if tok and tok in (room.get("black"), room.get("white")):
+            return True
+        return room.get("white") is None and not payload.get("spec")
+    players = room.get("players") or []
+    if tok and any(p.get("token") == tok for p in players):
+        return True
+    if game == "draw":
+        return len(players) < JOIN_SEATS["draw"]      # 画猜局中也能补座（L-01）
+    if game == "spy":
+        return room.get("status") in ("lobby", "over") and len(players) < JOIN_SEATS["spy"]
+    return room.get("status") == "lobby" and len(players) < JOIN_SEATS.get(game, 0)
+
+
+def _needs_registration(path, payload, data):
+    """R1 唯一判定：这个写入口是否需要注册。只认「进对局」动作，读接口不进来。"""
+    if path in REG_ONLY_POSTS:
+        return True
+    if not path.startswith("/api/"):
+        return False
+    parts = path[5:].split("/")
+    if len(parts) != 2 or parts[1] not in PLAY_ACTIONS:
+        return False
+    # gomoku 有自己的路由、不在 ROOM_GAMES（房号避让单独补），门禁这里要显式带上
+    if parts[0] not in ROOM_GAMES and parts[0] != "gomoku":
+        return False
+    if parts[1] == "join":
+        return _join_seats(data, parts[0], payload)
+    return True
+
+
+def _token_pid(data, game, payload):
+    """局内动作（start/next/again/rematch…）只带局 token，据此把 pid 找回来验注册。
+
+    这里只借签名/座位已有的身份字段（gomoku 的 seatPass、房间 players[].pid），不再造
+    第二套「谁是谁」的判断。"""
+    code = str(payload.get("room", "")).strip()
+    tok = str(payload.get("token", ""))
+    room = game_rooms(data, game).get(code)
+    if not isinstance(room, dict) or not tok:
+        return None
+    if game == "gomoku":
+        sp = room.get("seatPass") or {}
+        if tok == room.get("black"):
+            return sp.get("black")
+        if tok == room.get("white"):
+            return sp.get("white")
+        return (room.get("specs") or {}).get(tok, {}).get("pass")
+    for p in room.get("players") or []:
+        if p.get("token") == tok:
+            return p.get("pid") or p.get("pass")   # 各房间有的存 pid、有的存 pass
+    return None
+
+
+def _reg_gate(handler, path, payload):
+    """R1 唯一门禁：返回 True=放行。所有写入口都从这里过，端点内不要再复制判定。"""
+    with LOCK:
+        data = load_state()
+    if not _needs_registration(path, payload, data):
+        return True
+    pid = pass_id(payload)
+    if not pid:
+        parts = path[5:].split("/")
+        if len(parts) == 2:
+            pid = _token_pid(data, parts[0], payload)
+    if pid and registered_pass(data, pid):
+        return True
+    handler._json(NEED_REGISTER_BODY, 403)
+    return False
+
 
 # anything unauthenticated gets this, byte-identical on every path: a generic
 # nginx-style 401 with zero fingerprint of what is behind the door.
@@ -220,20 +312,19 @@ def grade_quiz(answers):
 
 
 def pass_boot_accounting(data, pid):
-    """通行证 boot 记账（调用方必须持 LOCK）：建/取档案，每日首访 +5 **只发给注册账号**。
+    """通行证 boot 记账（调用方必须持 LOCK）：每日首访 +5 **只发给注册账号**。
 
-    2026-11-07 用户拍板：匿名通行证照发、照样能玩，但不再送首访分。`lastVisit` 只在
-    真发奖时推进 —— 匿名不签到，所以同一通行证当天注册（link）后仍能领到一次；同一天
-    重复 boot 因 lastVisit 已是今天而不再发，可重复执行、不会重复发放。
-    老数据零改动：只影响后续发放，不重算、不扣减任何人已有的 pts。
+    R2（2026-11-08）：首访额度 1 次/天只作阈值——当天重复 boot 不再归零，而是按统一
+    发分口 ×0.3 向下取整（5 → 1）。匿名照旧 0（R1）。老数据零改动：不回收、不重算。
     """
     rec = pass_record(data, pid)
     reg = registered_pass(data, pid)
     bonus = 0
-    if reg and rec.get("lastVisit") != today():
-        rec["lastVisit"] = today()
-        bonus = curve_award(rec, VISIT_AWARD)   # 每日首访进曲线，顶档之后就剩 +1
-        rec["pts"] += bonus
+    if reg:
+        already = rec.get("lastVisit") == today()
+        bonus = grant_repeat(data, pid, VISIT_AWARD, over=already)
+        if not already:
+            rec["lastVisit"] = today()
     return rec, bonus, reg
 
 
@@ -242,6 +333,7 @@ def quiz_done_accounting(data, pid, answers, ip):
 
     返回 (gain, results, rec)。P2 用户拍板：重测以最近一次为准（原实现只在首次写入
     quiz_card，导致重测后卡片永远停在第一次的结果）。
+    R2（2026-11-08）：周奖额度只作阈值——越过后重测按 0.3 折算（10 → 3），不再到点归零。
     """
     rec = pass_record(data, pid)
     gain = 0
@@ -252,11 +344,12 @@ def quiz_done_accounting(data, pid, answers, ip):
     for k in [k for k in wk_ip if not k.endswith(wk)]:
         del wk_ip[k]
     claimed = wk_ip.get(ip + "|" + wk)
-    if rec.get("wk") != wk and claimed is None:
+    over = rec.get("wk") == wk or claimed is not None
+    if rec.get("wk") != wk:
         rec["wk"] = wk
+    if claimed is None:
         wk_ip[ip + "|" + wk] = pid
-        gain = curve_award(rec, QUIZ_AWARD)   # 每周小测奖励同样进曲线
-        rec["pts"] += gain
+    gain = grant_repeat(data, pid, QUIZ_AWARD, over=over)
     results = grade_quiz(answers)
     rec["quiz_card"] = results["main"]
     if gain:
@@ -851,6 +944,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "bad request"}, 400)
             return
         scan_count_ok()
+
+        # R1（2026-11-08）：匿名通行证只读——进对局/抽卡/抢红包统一在这里拒（唯一门禁）。
+        if not _reg_gate(self, path, payload):
+            return
 
         # I-11 护栏：注册名额满（50）后，匿名（无有效通行证）不能再玩/加分。
         # 只在「没带有效 pass 签名」时才查一次 users 数，已登录请求零额外 IO。
