@@ -246,20 +246,21 @@ def click(handler, payload):
         SESSIONS.pop(token, None)
         pid = s["pid"]
         gain = 0
+        flag = {}
         with LOCK:
             data = load_state()
             name = pass_display(data, pid) if pid else None
             if pid:
                 rec = pass_record(data, pid)
-                # 辛苦费也走 curve_award（名义 1 分）；输局不记 best、不跑 check_ach——
-                # 成就和纪录只认通关
-                gain = grant_solo(data, pid, 1)
+                # 辛苦费也走 curve_award（名义 1 分）；R2 越过单人阈值后 ×0.3 向下取整 = 0
+                gain = grant_solo(data, pid, 1, out=flag)
                 st_inc(rec, "mines_n")          # 踩雷也计一局（胜率分母）
                 st_inc(rec, "mines_n_" + s["diff"])  # I-18：分难度局数（榜单分口径用）
                 save_state(data)
         log_play("mines", pid, name, "lose-" + s["diff"],
                  int((time.time() - s["start"]) * 1000))
         handler._json({"mine": True, "over": True, "win": False, "gain": gain,
+                       "hardship": bool(flag.get("hardship")),
                        "mines": [{"x": mx, "y": my} for mx, my in s["mines"]]})
         return
     cells = _flood(s, x, y)
@@ -272,6 +273,7 @@ def click(handler, payload):
     SESSIONS.pop(token, None)
     pid = s["pid"]
     gain, pts_total, prev_best = 0, None, None
+    flag = {}
     with LOCK:
         data = load_state()
         name = pass_display(data, pid) if pid else None
@@ -284,7 +286,7 @@ def click(handler, payload):
             st_inc(rec, "mines_w")
             st_inc(rec, "mines_n_" + s["diff"])  # I-18：分难度局数/胜场
             st_inc(rec, "mines_w_" + s["diff"])
-            gain = grant_solo(data, pid, WIN_PTS[s["diff"]])
+            gain = grant_solo(data, pid, WIN_PTS[s["diff"]], out=flag)
             # 只有中/高级且真破纪录才上战报：9×9 刷起来太快，全上会把 feed 占满
             if s["diff"] in ("inter", "exp") and (prev_best is None or secs < prev_best):
                 add_report(data, "{} 扫雷{}通关，{}秒".format(
@@ -296,5 +298,6 @@ def click(handler, payload):
     # best 回的是**旧**纪录（新纪录已经写进 rec）：前端拿它做「破纪录了吗」的对比，
     # 别改成 st 里的新值——那样前端永远显示「没破」
     handler._json({"cells": cells, "mine": False, "over": True, "win": True,
-                   "secs": secs, "gain": gain, "pts": pts_total,
+                   "secs": secs, "gain": gain, "hardship": bool(flag.get("hardship")),
+                   "pts": pts_total,
                    "best": prev_best, "tier": tier(secs, s["diff"])})

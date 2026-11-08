@@ -39,11 +39,14 @@ export function toastPts(n,label){
   toast((label?esc(label)+' ':'')+'<b>+'+n+' 分</b>');
 }
 
-/* 次数墙用尽后的辛苦分：与正常结算区分，避免玩家把保底 1 分误当成正常得分。
-   文案由用户拍板，原样使用，不要改标点。 */
-export const HARDSHIP_TIP = '今日该游戏次数已用完，只剩下辛苦分1分啦';
+/* R2（2026-11-08）：越过当日阈值后收益 ×0.3 向下取整，不再是「辛苦分 1 分」。
+   与服务端 hardship 标记配套；文案别再写保底 1 分。 */
+export const HARDSHIP_TIP = '今日收益已降速，本局按 30% 发放';
 export function toastGrant(n,label,hard){
-  if(hard){ toast(HARDSHIP_TIP); return; }
+  if(hard){
+    toast((label?esc(label)+' ':'')+(n>0?('<b>+'+n+' 分</b> · '):'')+'今日收益已降速');
+    return;
+  }
   toastPts(n,label);
 }
 
