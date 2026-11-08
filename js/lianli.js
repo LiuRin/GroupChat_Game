@@ -147,13 +147,11 @@ function lianliRender(){
       +'</div>';
   } else {
     // lobby：座位条 + 房主开局按钮
-    if(st.host&&st.players.length>=2){
-      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-llact="start">开局 →</button></div>';
-    } else if(st.host){
-      html+='<div class="hint" style="display:block;margin:14px 0">连连看 2~4 人开局，还差 '+(2-st.players.length)+' 位。甩房号给群友。</div>'
-        +'<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn" data-llact="start" disabled>开局（人不够）</button></div>';
+    if(st.host){   // 单人也能开（自己玩通关），2~4 人轮流
+      html+='<div class="g-actions" style="justify-content:flex-start;margin:14px 0"><button class="btn primary" data-llact="start">开局 →</button></div>'
+        +(st.players.length<2?'<div class="hint" style="display:block;margin-bottom:14px">单人也能开（自己玩通关）；想对战就甩房号拉群友，2~4 人轮流。</div>':'');
     } else {
-      html+='<div class="hint" style="display:block;margin:14px 0">等房主开局（2~4 人都能开）。</div>';
+      html+='<div class="hint" style="display:block;margin:14px 0">等房主开局（1~4 人都能开）。</div>';
     }
   }
   html+=llLogHtml(st.log)
@@ -223,7 +221,7 @@ function renderLianli(){
   var q=roomUrlCode('lianli');
   if(!LL.room){
     p.innerHTML=roomLobbyHtml({title:'连连看',pfx:'lianli',
-      sub:'2~4 人限时连线：轮流点两块相同图案，连线最多 2 个拐点即消除，每对 +10 分；整局 180 秒，分高者胜。回合 20 秒超时自动过人，死局自动洗牌；对局中没满员随时能中途加入。',
+      sub:'1~4 人限时连线（单人自己玩通关）：轮流点两块相同图案，连线最多 2 个拐点即消除，每对 +10 分；整局 180 秒，分高者胜。回合 20 秒超时自动过人，死局自动洗牌；对局中没满员随时能中途加入。',
       urlCode:q});
     $('lianliCreate').onclick=lianliCreate; $('lianliJoin').onclick=lianliJoin;
     if(q) $('lianliCode').value=q;
