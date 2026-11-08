@@ -1436,10 +1436,21 @@ class Handler(BaseHTTPRequestHandler):
                 rec, bonus, reg = pass_boot_accounting(data, pid)
                 earn_n, earn_rate = curve_state(rec)
                 save_state(data)
+            user_name = user_uid = None
+            if reg:
+                for key, u in data.get("users", {}).items():
+                    if (u or {}).get("pass") == pid:
+                        user_name = u.get("name") or key
+                        user_uid = u.get("display") or key
+                        break
             # earn = 今日名义累计 + 下一笔边际发放率（0 = 已到顶档之上，每次固定 +1）
-            self._json({"pass": pid, "sig": sign(pid), "pts": rec["pts"],
-                        "owned": rec["owned"], "bonus": bonus, "reg": reg,
-                        "earn": {"nominal": earn_n, "rate": earn_rate}})
+            body = {"pass": pid, "sig": sign(pid), "pts": rec["pts"],
+                    "owned": rec["owned"], "bonus": bonus, "reg": reg,
+                    "earn": {"nominal": earn_n, "rate": earn_rate}}
+            if reg:
+                # 身份以服务端为准：本地 authed/name 丢了也能在刷新后恢复登录态
+                body.update({"name": user_name, "uid": user_uid})
+            self._json(body)
             return
 
         if path == "/api/quiz/done":

@@ -1096,10 +1096,22 @@ def http_hb_decay(sv):
         "active=%r grab=%r" % (act2 and act2.get("decayed"), g))
 
 
+def http_boot_identity(sv):
+    u = _acc(sv, "bootid", "BootId")
+    _, b = sv.post("/api/pass/boot", {"pass": u["pass"], "sig": u["sig"]})
+    rec("HTTP 注册通行证 boot 回传服务端身份（刷新可恢复登录态）",
+        b.get("reg") is True and b.get("name") == "BootId" and b.get("uid") == "bootid",
+        "reg=%r name=%r uid=%r" % (b.get("reg"), b.get("name"), b.get("uid")))
+    _, ab = sv.post("/api/pass/boot", {})
+    rec("HTTP 匿名 boot 不回传账号身份",
+        ab.get("reg") is False and ab.get("name") is None and ab.get("uid") is None,
+        "reg=%r name=%r uid=%r" % (ab.get("reg"), ab.get("name"), ab.get("uid")))
+
+
 def test_http_econ():
     sv = Srv()
     try:
-        for fn in (http_r1_gate, http_r2_econ):
+        for fn in (http_r1_gate, http_r2_econ, http_boot_identity):
             try:
                 fn(sv)
             except Exception:

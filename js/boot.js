@@ -2273,6 +2273,8 @@ fetchReports();
 //   所有写接口靠 pass+sig 认人——sig 无过期、也不能单独吊销，等于身份本身。
 // 本地把 S.PASS 存进 gq-pass 只为免登录续用；authed/name/uid 是本地字段，
 //   只有服务端回的 pass 与本地同一个（same）时才敢沿用，否则说明换了个新通行证。
+// 2026-11-08：已注册通行证（reg=true）的登录态、名字、账号以服务端 boot 回包为准——
+//   本地 authed 丢了（换设备/清存储/旧格式）也能在刷新后恢复，不再永久显示游客。
 // bonus=每日首访签到分（已进收益曲线），earn=今日名义累计+下一笔边际发放率，存进 S.CURVE。
 function passBoot(){
   var p=null;
@@ -2281,7 +2283,10 @@ function passBoot(){
     .then(function(r){ return r.json(); })
     .then(function(d){
       var same=(p&&p.id)===d.pass;
-      S.PASS={id:d.pass,sig:d.sig,name:same&&p.name,uid:same&&p.uid,authed:!!(same&&p.authed),reg:!!d.reg};
+      var name=(same&&p.name)||false, uid=(same&&p.uid)||false;
+      if(d.reg){ name=d.name||name; uid=d.uid||uid; }
+      S.PASS={id:d.pass,sig:d.sig,name:name,uid:uid,
+              authed:!!(d.reg||(same&&p.authed)),reg:!!d.reg};
       try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){}
       ptsSet(d.pts||0);
       S.CURVE=d.earn||null;   // 今日名义累计 + 下一档发放率，首页小档案那行提示吃它
