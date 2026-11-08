@@ -430,6 +430,7 @@ def test_memory_once():
     for game in ("chimp", "num", "seq"):
         store = _store()
         store["passes"]["p_mem"] = {"pts": 0, "st": {}}
+        store["users"]["u_mem"] = {"pass": "p_mem"}   # R1：匿名不再发分，这里要注册身份
         patch(MEM, store)
         old_log = MEM.log_play
         MEM.log_play = lambda *a, **k: None
@@ -460,6 +461,7 @@ def test_memory_once():
 def test_quiz_card_latest():
     data = _store()
     data["passes"]["p_q"] = {"pts": 0, "st": {}}
+    data["users"]["u_q"] = {"pass": "p_q"}      # R1：匿名不产生收益
     old_log = app.log_play
     app.log_play = lambda *a, **k: None
     try:
@@ -471,8 +473,8 @@ def test_quiz_card_latest():
         rec("小测 重测覆盖结果卡（以最近一次为准）",
             r1["main"] != r2["main"] and card1 == r1["main"] and card2 == r2["main"],
             "r1=%s card1=%s r2=%s card2=%s" % (r1["main"], card1, r2["main"], card2))
-        rec("小测 同 IP 周奖只发一次", g1 > 0 and g2 == 0
-            and data["passes"]["p_q"]["pts"] == g1,
+        rec("小测 同 IP 周奖：首测 10、越阈重测降速为 3（R2）", g1 == 10 and g2 == 3
+            and data["passes"]["p_q"]["pts"] == 13,
             "g1=%r g2=%r pts=%r" % (g1, g2, data["passes"]["p_q"]["pts"]))
     finally:
         app.log_play = old_log
@@ -505,8 +507,8 @@ def test_visit_registered_only():
     data["passes"]["p_reg"] = {"pts": 0, "st": {}}
     rec2, b2, reg2 = app.pass_boot_accounting(data, "p_reg")
     rec3, b3, _ = app.pass_boot_accounting(data, "p_reg")
-    rec("首访 注册账号发 5、同日重复 boot 不再发", b2 == 5 and b3 == 0 and reg2 is True
-        and rec3["pts"] == 5, "b2=%r b3=%r pts=%r" % (b2, b3, rec3["pts"]))
+    rec("首访 注册账号发 5、同日重复 boot 降速为 1（R2）", b2 == 5 and b3 == 1 and reg2 is True
+        and rec3["pts"] == 6, "b2=%r b3=%r pts=%r" % (b2, b3, rec3["pts"]))
     # 老匿名 pass 当天注册（link 同一 pid）后仍能领到今天这一次
     data["passes"]["p_late"] = {"pts": 50, "st": {}}
     app.pass_boot_accounting(data, "p_late")
@@ -529,9 +531,7 @@ def test_hb_register_only():
     HB._POOL = None
     HB.PACKET = {"id": "pk", "ends_at": now() + 30, "pieces": [10, 10], "i": 0, "grabbed": {}}
     try:
-        h = H(); HB.grab(h, {"pass": "p_anon"})
-        rec("红包 匿名被拒 403 且提示去注册", status(h) == 403
-            and body(h).get("needRegister") is True, "resp=%r" % (body(h),))
+        # 匿名的 403 在统一门禁（do_POST）里，直调 HB.grab 到不了那里——真实 HTTP 断言见 R1 节
         h2 = H(); HB.grab(h2, {"pass": "p_reg"})
         rec("红包 注册账号可抢", status(h2) == 200 and body(h2).get("amt") == 10
             and data["passes"]["p_reg"]["pts"] == 10,
@@ -549,7 +549,7 @@ from gq.auth import ACCESS_CODE
 class Srv:
     """临时实例：独立端口 + 临时 state.json，绝不碰仓库里的真实 state。"""
 
-    def __init__(self):
+    def __init__(self, env_extra=None):
         self.dir = tempfile.mkdtemp(prefix="gq_http_")
         self.state = os.path.join(self.dir, "state.json")
         s = socket.socket()
@@ -557,6 +557,7 @@ class Srv:
         self.port = s.getsockname()[1]
         s.close()
         env = dict(os.environ, HOST="127.0.0.1", PORT=str(self.port), GQ_STATE=self.state)
+        env.update(env_extra or {})
         self.proc = subprocess.Popen([sys.executable, "app.py"], cwd=ROOT, env=env,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.cookie = self._boot()
@@ -933,6 +934,193 @@ def http_gacha_double_click(sv):
         (st1, st2, st3, r2.get("dedupe"), after2, n2, n3, ids1))
 
 
+def _today_str():
+    return time.strftime("%Y-%m-%d")
+
+
+def _edit_state(sv, fn):
+    st = sv.read_state()
+    fn(st)
+    with open(sv.state, "w", encoding="utf-8", newline="") as f:
+        json.dump(st, f, ensure_ascii=False)
+
+
+def _anon(sv):
+    _, b = sv.post("/api/pass/boot", {})
+    return b
+
+
+def http_r1_gate(sv):
+    anon = _anon(sv)
+    ap, asig = anon["pass"], anon["sig"]
+    pts0 = 0
+    cases = (
+        ("/api/gomoku/create", {"name": "anon", "pass": ap, "sig": asig}, "匿名建房"),
+        ("/api/gacha/draw", {"n": 1, "pass": ap, "sig": asig}, "匿名抽卡"),
+        ("/api/hb/grab", {"pass": ap, "sig": asig}, "匿名抢红包"),
+        ("/api/mines/new", {"diff": "beg", "pass": ap, "sig": asig}, "匿名单人开局"),
+    )
+    for path, body, label in cases:
+        st, r = sv.post(path, body)
+        rec("R1 HTTP %s → 403 needRegister" % label,
+            st == 403 and r.get("needRegister") is True, "st=%s body=%r" % (st, r))
+
+    a = _acc(sv, "r1a", "R1A")
+    _, g = sv.post("/api/gomoku/create", {"name": "R1A", "pass": a["pass"], "sig": a["sig"]})
+    code = g["room"]
+    # 空位 join = 占座 → 匿名 403；注册 B 加入后再用 spec 观战 → 200
+    st, r = sv.post("/api/gomoku/join", {"room": code, "name": "anon", "pass": ap, "sig": asig})
+    rec("R1 HTTP 匿名加入空位（占座）→ 403 needRegister",
+        st == 403 and r.get("needRegister") is True, "st=%s body=%r" % (st, r))
+    b = _acc(sv, "r1b", "R1B")
+    st, jb = sv.post("/api/gomoku/join", {"room": code, "name": "R1B", "pass": b["pass"], "sig": b["sig"]})
+    st, sp = sv.post("/api/gomoku/join", {"room": code, "name": "anon", "pass": ap, "sig": asig, "spec": 1})
+    st2, view = sv.get("/api/gomoku/state?room=%s&token=%s" % (code, sp.get("spec", "")))
+    pts_after_spectate = sv.read_state()["passes"][ap]["pts"]
+    rec("R1 HTTP 匿名观战 200 且不发分",
+        st == 200 and sp.get("spectator") is True and st2 == 200
+        and pts_after_spectate == pts0,
+        "join=%s spec=%r view=%s pts=%r" % (st, sp.get("spectator"), st2, pts_after_spectate))
+
+    # 老匿名 pts 保留；link 注册后同一「想进的目标」重发成功（= 原地回去）
+    _edit_state(sv, lambda st: st["passes"][ap].__setitem__("pts", 37))
+    st, reg = sv.post("/api/auth/register", {"id": "r1late", "password": "pw123456",
+                                             "name": "R1Late", "link": True,
+                                             "pass": ap, "sig": asig})
+    pts_after_reg = sv.read_state()["passes"][ap]["pts"]
+    st2, g2 = sv.post("/api/gomoku/create", {"name": "anon", "pass": ap, "sig": asig})
+    st3, boot = sv.post("/api/pass/boot", {"pass": ap, "sig": asig})
+    rec("R1 HTTP link 注册后老分 37 无损、同请求重发 200、首访 +5",
+        st == 200 and reg.get("pass") == ap and pts_after_reg == 37
+        and st2 == 200 and g2.get("room") and boot.get("bonus") == 5
+        and boot.get("pts") == 42,
+        "reg=%s pts=%r create=%s bonus=%r pts=%r" %
+        (st, pts_after_reg, st2, boot.get("bonus"), boot.get("pts")))
+
+
+def http_r2_econ(sv):
+    d = _acc(sv, "r2d", "R2D")
+    _, b1 = sv.post("/api/pass/boot", {"pass": d["pass"], "sig": d["sig"]})
+    _, b2 = sv.post("/api/pass/boot", {"pass": d["pass"], "sig": d["sig"]})
+    rec("R2 HTTP 首访阈值前 5 / 阈值后 1",
+        b1.get("bonus") == 5 and b2.get("bonus") == 1,
+        "before=%r after=%r" % (b1.get("bonus"), b2.get("bonus")))
+
+    q = _acc(sv, "r2q", "R2Q")
+    n = len(app.QUESTIONS_DATA)
+    _, q1 = sv.post("/api/quiz/done", {"answers": [0] * n, "pass": q["pass"], "sig": q["sig"]})
+    _, q2 = sv.post("/api/quiz/done", {"answers": [0] * n, "pass": q["pass"], "sig": q["sig"]})
+    rec("R2 HTTP 小测阈值前 10 / 阈值后 3",
+        q1.get("gain") == 10 and q2.get("gain") == 3,
+        "before=%r after=%r" % (q1.get("gain"), q2.get("gain")))
+
+    a, b = _acc(sv, "r2a", "R2A"), _acc(sv, "r2b", "R2B")
+    pts_a0 = sv.read_state()["passes"][a["pass"]]["pts"]
+    pts_b0 = sv.read_state()["passes"][b["pass"]]["pts"]
+    _, g1 = sv.post("/api/gomoku/create", {"name": "R2A", "pass": a["pass"], "sig": a["sig"]})
+    _, j1 = sv.post("/api/gomoku/join", {"room": g1["room"], "name": "R2B", "pass": b["pass"], "sig": b["sig"]})
+    _, r1 = sv.post("/api/gomoku/resign", {"room": g1["room"], "token": j1["token"]})
+    pts_a1 = sv.read_state()["passes"][a["pass"]]["pts"]
+    pts_b1 = sv.read_state()["passes"][b["pass"]]["pts"]
+    rec("R2 HTTP 次数阈值前：赢家 +15、投降参与分 +3",
+        pts_a1 - pts_a0 == 15 and pts_b1 - pts_b0 == 3 and r1.get("ptsGain") == 3,
+        "winner=%r loser=%r ptsGain=%r" % (pts_a1 - pts_a0, pts_b1 - pts_b0, r1.get("ptsGain")))
+
+    pts_b_before = pts_b1
+
+    def seed(st):
+        st["passes"][a["pass"]]["gk"] = 15
+        st["passes"][b["pass"]]["gk"] = 15
+    _edit_state(sv, seed)
+    _, g2 = sv.post("/api/gomoku/create", {"name": "R2A", "pass": a["pass"], "sig": a["sig"]})
+    _, j2 = sv.post("/api/gomoku/join", {"room": g2["room"], "name": "R2B", "pass": b["pass"], "sig": b["sig"]})
+    _, r2 = sv.post("/api/gomoku/resign", {"room": g2["room"], "token": j2["token"]})
+    pts_a2 = sv.read_state()["passes"][a["pass"]]["pts"]
+    pts_b_after = sv.read_state()["passes"][b["pass"]]["pts"]
+    rec("R2 HTTP 次数阈值后：赢家 15→4、投降参与分 3→0 且 hardship",
+        pts_a2 - pts_a1 == 4 and r2.get("ptsGain") == 0 and r2.get("hardship") is True
+        and pts_b_after == pts_b_before,
+        "winner=%r ptsGain=%r hardship=%r loser_delta=%r" %
+        (pts_a2 - pts_a1, r2.get("ptsGain"), r2.get("hardship"), pts_b_after - pts_b_before))
+
+    c = _acc(sv, "r2m", "R2M")
+    _edit_state(sv, lambda st: st["passes"][c["pass"]].update(
+        {"earn_day": _today_str(), "earn_nominal": 750}))
+    _, m = sv.post("/api/mines/new", {"diff": "beg", "pass": c["pass"], "sig": c["sig"]})
+    last = None
+    for y in range(m["rows"]):
+        for x in range(m["cols"]):
+            st, last = sv.post("/api/mines/click", {"token": m["token"], "x": x, "y": y})
+            if last.get("over"):
+                break
+        if last.get("over"):
+            break
+    rec("R2 HTTP 单人越顶档：踩雷 gain=0 且 hardship",
+        last and last.get("mine") is True and last.get("gain") == 0
+        and last.get("hardship") is True,
+        "last=%r" % ({k: last.get(k) for k in ("mine", "gain", "hardship")} if last else None))
+
+
+def http_hb_decay(sv):
+    accs = [_acc(sv, "hb%d" % i, "HB%d" % i) for i in range(6)]
+    # 3 人在线 + GQ_HB_FAST 立刻开包
+    for a in accs[:3]:
+        sv.get("/api/state?pass=%s&sig=%s" % (a["pass"], a["sig"]))
+    _, stt = sv.get("/api/state?pass=%s&sig=%s" % (accs[0]["pass"], accs[0]["sig"]))
+    active = (stt.get("hb") or {}).get("active")
+    rec("R2 HTTP 红包阈值前开包", bool(active) and active.get("decayed") is False,
+        "active=%r" % (active and {k: active.get(k) for k in ("total", "left", "decayed")},))
+    if not active:
+        return
+    first = None
+    for a in accs:
+        st, r = sv.post("/api/hb/grab", {"pass": a["pass"], "sig": a["sig"]})
+        if first is None and st == 200:
+            first = r
+        if st != 200:
+            break
+    rec("R2 HTTP 红包阈值前金额 = nominal",
+        first and first.get("decayed") is False and first.get("amt") == first.get("nominal"),
+        "first=%r" % (first,))
+    _edit_state(sv, lambda st: st.setdefault("hb", {}).update(
+        {"day": _today_str(), "left": 0}))
+    sv.get("/api/state?pass=%s&sig=%s" % (accs[0]["pass"], accs[0]["sig"]))
+    sv.get("/api/state?pass=%s&sig=%s" % (accs[1]["pass"], accs[1]["sig"]))
+    sv.get("/api/state?pass=%s&sig=%s" % (accs[2]["pass"], accs[2]["sig"]))
+    _, stt2 = sv.get("/api/state?pass=%s&sig=%s" % (accs[0]["pass"], accs[0]["sig"]))
+    act2 = (stt2.get("hb") or {}).get("active")
+    st, g = sv.post("/api/hb/grab", {"pass": accs[0]["pass"], "sig": accs[0]["sig"]})
+    rec("R2 HTTP 红包阈值后金额 = int(nominal×0.3)",
+        act2 and act2.get("decayed") is True and st == 200
+        and g.get("decayed") is True and g.get("amt") == int(g.get("nominal", 0) * 0.3),
+        "active=%r grab=%r" % (act2 and act2.get("decayed"), g))
+
+
+def test_http_econ():
+    sv = Srv()
+    try:
+        for fn in (http_r1_gate, http_r2_econ):
+            try:
+                fn(sv)
+            except Exception:
+                rec(fn.__name__ + " HTTP 异常", False, traceback.format_exc())
+    finally:
+        sv.close()
+    sv2 = Srv(env_extra={"GQ_HB_FAST": "1"})
+    try:
+        http_hb_decay(sv2)
+    except Exception:
+        rec("http_hb_decay HTTP 异常", False, traceback.format_exc())
+    finally:
+        sv2.close()
+    src_http = open(os.path.join(ROOT, "js", "http.js"), encoding="utf-8").read()
+    src_boot = open(os.path.join(ROOT, "js", "boot.js"), encoding="utf-8").read()
+    rec("R1 前端 403 needRegister 原地重发 + 注册后 flush",
+        "GQ_REG_GATE" in src_http and "_post(url,b,false)" in src_http
+        and "REG_WAITERS" in src_boot and "flushRegWaiters()" in src_boot,
+        "http.js/boot.js 未见重发或 flush 钩子")
+
+
 def test_http_batch3():
     sv = Srv()
     try:
@@ -953,7 +1141,7 @@ def main():
     for fn in (test_mj, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
                test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
-               test_http_batch3):
+               test_http_econ, test_http_batch3):
         try:
             fn()
         except Exception:

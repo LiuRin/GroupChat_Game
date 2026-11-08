@@ -978,309 +978,55 @@
  {
   "m": "POST",
   "p": "/api/gomoku/create",
-  "status": 200,
+  "status": 403,
   "body": {
-   "color": "black",
-   "room": "ID",
-   "state": {
-    "blackAv": "",
-    "blackLeft": "num",
-    "blackName": "回归房",
-    "blackNp": "null",
-    "blackPid": "ID",
-    "blackSeen": "num",
-    "board": {
-     "list": {
-      "list": "num",
-      "len": 15
-     },
-     "len": 15
-    },
-    "chat": {
-     "list": null,
-     "len": 0
-    },
-    "code": "ID",
-    "last": "null",
-    "moves": "num",
-    "specs": {
-     "list": null,
-     "len": 0
-    },
-    "status": "waiting",
-    "swapOffer": "bool",
-    "swapped": "bool",
-    "takeable": {
-     "black": "bool",
-     "white": "bool"
-    },
-    "turn": "black",
-    "whiteAv": "",
-    "whiteIn": "bool",
-    "whiteLeft": "num",
-    "whiteName": "",
-    "whiteNp": "null",
-    "whitePid": "null",
-    "whiteSeen": "null",
-    "winline": "null",
-    "winner": "null",
-    "you": "black"
-   },
-   "token": "ID"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
   "m": "POST",
   "p": "/api/duel/create",
-  "status": 200,
+  "status": 403,
   "body": {
-   "room": "ID",
-   "state": {
-    "code": "ID",
-    "goAt": "null",
-    "players": {
-     "list": {
-      "av": "",
-      "here": "bool",
-      "left": "bool",
-      "name": "回归房",
-      "np": "null",
-      "pid": "ID"
-     },
-     "len": 1
-    },
-    "results": "null",
-    "round": "num",
-    "serverNow": "num",
-    "status": "lobby",
-    "you": {
-     "clicked": "bool",
-     "name": "回归房"
-    }
-   },
-   "token": "ID"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
   "m": "POST",
   "p": "/api/spy/create",
-  "status": 200,
+  "status": 403,
   "body": {
-   "room": "ID",
-   "state": {
-    "code": "ID",
-    "deadline": "num",
-    "desc": {
-     "list": null,
-     "len": 0
-    },
-    "endReason": "null",
-    "host": "bool",
-    "log": {
-     "list": null,
-     "len": 0
-    },
-    "phase": "null",
-    "players": {
-     "list": {
-      "alive": "bool",
-      "av": "",
-      "here": "bool",
-      "left": "bool",
-      "mine": "bool",
-      "missed": "null",
-      "name": "回归房",
-      "np": "null",
-      "num": "num",
-      "pid": "ID",
-      "role": "null",
-      "submitted": "null",
-      "voted": "null",
-      "word": "null"
-     },
-     "len": 1
-    },
-    "round": "num",
-    "serverNow": "num",
-    "spyCount": "num",
-    "status": "lobby",
-    "winner": "null",
-    "you": {
-     "alive": "bool",
-     "name": "回归房",
-     "num": "num",
-     "role": "null",
-     "word": "null"
-    }
-   },
-   "token": "ID"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
   "m": "POST",
   "p": "/api/draw/create",
-  "status": 200,
+  "status": 403,
   "body": {
-   "room": "ID",
-   "state": {
-    "art": "null",
-    "clearSeq": "num",
-    "code": "ID",
-    "correctName": "null",
-    "feed": {
-     "list": null,
-     "len": 0
-    },
-    "hitCount": "num",
-    "host": "bool",
-    "log": {
-     "list": null,
-     "len": 0
-    },
-    "painterName": "回归房",
-    "phase": "null",
-    "pickingEndsAt": "null",
-    "players": {
-     "list": {
-      "av": "",
-      "here": "bool",
-      "left": "bool",
-      "name": "回归房",
-      "np": "null",
-      "pid": "ID",
-      "score": "num"
-     },
-     "len": 1
-    },
-    "react": "null",
-    "revealEndsAt": "null",
-    "round": "num",
-    "roundEndsAt": "null",
-    "serverNow": "num",
-    "status": "lobby",
-    "strokes": {
-     "list": null,
-     "len": 0
-    },
-    "strokesLen": "num",
-    "totalRounds": "null",
-    "word": "null",
-    "wordLen": "null",
-    "you": {
-     "done": "bool",
-     "isPainter": "bool",
-     "name": "回归房"
-    }
-   },
-   "token": "ID"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
   "m": "POST",
   "p": "/api/ddz/create",
-  "status": 200,
+  "status": 403,
   "body": {
-   "room": "ID",
-   "state": {
-    "bet": "num",
-    "bombCount": "num",
-    "code": "ID",
-    "gameNo": "num",
-    "host": "bool",
-    "log": {
-     "list": null,
-     "len": 0
-    },
-    "mult": "num",
-    "phase": "null",
-    "players": {
-     "list": {
-      "av": "",
-      "bid": "null",
-      "here": "bool",
-      "isLandlord": "bool",
-      "left": "bool",
-      "name": "回归房",
-      "ncards": "num",
-      "np": "null",
-      "pid": "ID",
-      "score": "num"
-     },
-     "len": 1
-    },
-    "serverNow": "num",
-    "status": "lobby",
-    "you": {
-     "hand": {
-      "list": null,
-      "len": 0
-     },
-     "isLandlord": "bool",
-     "isTurn": "bool",
-     "n": "num",
-     "name": "回归房"
-    }
-   },
-   "token": "ID"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
   "m": "POST",
   "p": "/api/mj/create",
-  "status": 200,
+  "status": 403,
   "body": {
-   "room": "ID",
-   "state": {
-    "bet": "num",
-    "code": "ID",
-    "dora": {
-     "list": null,
-     "len": 0
-    },
-    "gameNo": "num",
-    "handLabel": "",
-    "host": "bool",
-    "kyoutaku": "num",
-    "log": {
-     "list": null,
-     "len": 0
-    },
-    "phase": "null",
-    "seats": {
-     "list": {
-      "av": "",
-      "here": "bool",
-      "isDealer": "bool",
-      "left": "bool",
-      "melds": {
-       "list": null,
-       "len": 0
-      },
-      "nHand": "num",
-      "name": "回归房",
-      "np": "null",
-      "pid": "ID",
-      "pts": "num",
-      "riichi": "bool",
-      "river": {
-       "list": null,
-       "len": 0
-      },
-      "riverRiichi": {
-       "list": null,
-       "len": 0
-      },
-      "wind": ""
-     },
-     "len": 1
-    },
-    "serverNow": "num",
-    "status": "lobby",
-    "turnEndsAt": "null",
-    "turnName": "回归房",
-    "wallLeft": "num"
-   },
-   "token": "ID"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1310,17 +1056,19 @@
  {
   "m": "POST",
   "p": "/api/quiz/done",
-  "status": 400,
+  "status": 403,
   "body": {
-   "error": "答案对不上，重测一次吧"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
   "m": "POST",
   "p": "/api/gacha/draw",
-  "status": 400,
+  "status": 403,
   "body": {
-   "error": "积分不够，先去下棋或测反应"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1344,7 +1092,7 @@
       "len": 0
      },
      "id": "ID",
-     "name": "回归房",
+     "name": "无名氏·ID",
      "pid": "ID",
      "text": "回归测试留言"
     },
@@ -1371,16 +1119,17 @@
   "p": "/api/hb/grab",
   "status": 403,
   "body": {
-   "error": "抢红包需要注册账号：匿名通行证只能围观",
+   "error": "注册后才能开始，注册后会自动回到这里",
    "needRegister": "bool"
   }
  },
  {
   "m": "POST",
   "p": "/api/reaction",
-  "status": 400,
+  "status": 403,
   "body": {
-   "error": "这次没有计时凭证，重新测一次"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1434,9 +1183,10 @@
  {
   "m": "POST",
   "p": "/api/gomoku/rematch",
-  "status": 404,
+  "status": 403,
   "body": {
-   "error": "房间不存在，或已经过期"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1450,9 +1200,10 @@
  {
   "m": "POST",
   "p": "/api/duel/arm",
-  "status": 404,
+  "status": 403,
   "body": {
-   "error": "房间不存在，或你不在座位上"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1538,9 +1289,10 @@
  {
   "m": "POST",
   "p": "/api/ddz/start",
-  "status": 404,
+  "status": 403,
   "body": {
-   "error": "房间不存在，或你不在座位上"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1580,9 +1332,10 @@
  {
   "m": "POST",
   "p": "/api/mj/start",
-  "status": 404,
+  "status": 403,
   "body": {
-   "error": "房间不存在，或你不在座位上"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1664,22 +1417,10 @@
  {
   "m": "POST",
   "p": "/api/chimp/start",
-  "status": 200,
+  "status": 403,
   "body": {
-   "level": "num",
-   "lives": "num",
-   "token": "ID",
-   "view": {
-    "cells": {
-     "list": {
-      "i": "num",
-      "n": "num"
-     },
-     "len": 4
-    },
-    "cols": "num",
-    "rows": "num"
-   }
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1701,14 +1442,10 @@
  {
   "m": "POST",
   "p": "/api/num/start",
-  "status": 200,
+  "status": 403,
   "body": {
-   "level": "num",
-   "lives": "num",
-   "token": "ID",
-   "view": {
-    "digits": "ID"
-   }
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1730,17 +1467,10 @@
  {
   "m": "POST",
   "p": "/api/seq/start",
-  "status": 200,
+  "status": 403,
   "body": {
-   "level": "num",
-   "lives": "num",
-   "token": "ID",
-   "view": {
-    "pads": {
-     "list": "num",
-     "len": 1
-    }
-   }
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1762,13 +1492,10 @@
  {
   "m": "POST",
   "p": "/api/mines/new",
-  "status": 200,
+  "status": 403,
   "body": {
-   "cols": "num",
-   "diff": "beg",
-   "mines": "num",
-   "rows": "num",
-   "token": "ID"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {
@@ -1793,7 +1520,7 @@
       "len": 0
      },
      "id": "ID",
-     "name": "回归房",
+     "name": "无名氏·ID",
      "pid": "ID",
      "text": "回归测试留言"
     },
@@ -1903,11 +1630,11 @@
   "p": "grant:次数用尽再玩一局",
   "status": "unit",
   "body": {
-   "award": 1,
+   "award": 4,
    "hardship": true,
-   "count": 1,
-   "pts_delta": 1,
-   "nominal_advanced": false
+   "count": 2,
+   "pts_delta": 4,
+   "nominal_advanced": true
   }
  }
 ]
