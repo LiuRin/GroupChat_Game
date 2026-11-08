@@ -177,19 +177,45 @@ def load_state():
     return normalize({"hidden": [], "messages": [], "scores": []})
 
 
+class StateWriteError(OSError):
+    """state.json 落盘最终失败（磁盘满 / 只读盘 / 权限），errno 已拼进文案。
+
+    app.py 的请求护栏捕它回可读 500；业务层不要裸捕它吞掉——写不进去必须让上层知道。
+    """
+
+
 def save_state(data):
     """全量覆盖写：先写本线程独占的 tmp，再 os.replace 原子替换。
 
     三次重试都失败会 raise——宁可让上层报 500，也不静默丢数据。
+    2026-11-08 线上事故加固：磁盘异常时异常冲出 HTTP handler 会把连接直接炸断
+    （前置隧道包成空 502，前端只能显示「连不上了」，真正原因全被吞掉）。现在：
+      ① replace 连败后退化为**直接覆盖写 STATE**（丢原子性保可用性——写不进去比
+         非原子更糟，目标文件本来就是我们的完整快照）；
+      ② 最终失败抛 StateWriteError（带两步的 errno 文案），journalctl 留完整栈。
     """
     # per-thread tmp name: two writers must never share one tmp file
     tmp = "%s.%d.tmp" % (STATE, threading.get_ident())
-    with open(tmp, "w", encoding="utf-8") as f:
-        # indent=2 + 不转义中文：state.json 要能直接看、能 diff
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    last_err = None
+    for attempt in range(3):
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            last_err = None
+            break
+        except OSError as e:
+            last_err = e
+            time.sleep(0.01 * (attempt + 1))
+    if last_err is not None:
+        # tmp 写不进去（多半是磁盘满 / 只读盘）：直写目标文件再试一次，死马当活马医
+        try:
+            with open(STATE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            return
+        except OSError as e2:
+            raise StateWriteError("写临时文件失败：%s；直写失败：%s" % (last_err, e2))
     # Windows 上目标文件被瞬时占用（读方正在开 / 杀毒索引）replace 会拒绝：
     # 短重试三次，和 load_state 的读重试对偶
-    last_err = None
     for attempt in range(3):
         try:
             os.replace(tmp, STATE)
@@ -197,4 +223,15 @@ def save_state(data):
         except PermissionError as e:
             last_err = e
             time.sleep(0.01 * (attempt + 1))
-    raise last_err
+    try:
+        # replace 退路：直接覆盖写。原子性换成可用性：调用方的读改写已经持 LOCK，
+        # 交错覆盖的窗口远小于「整站写功能瘫痪」的代价
+        with open(STATE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return
+    except OSError as e2:
+        raise StateWriteError("替换失败：%s；直写失败：%s" % (last_err, e2))

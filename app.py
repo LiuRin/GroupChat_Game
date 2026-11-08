@@ -24,6 +24,7 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 import uuid
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,7 +60,7 @@ from gq.points import (
                      rx_tier, set_appearance, st_inc, st_max, st_min)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
-                      TYPES_DATA, VALID_CARDS, load_state, load_words, next_id,
+                      TYPES_DATA, VALID_CARDS, StateWriteError, load_state, load_words, next_id,
                       normalize, registered_pass, save_state, today)
 
 # 注册表装配（I-04 批次 A）：扫一遍 gq.games 包，游戏模块 import 即自注册。
@@ -652,7 +653,33 @@ class Handler(BaseHTTPRequestHandler):
 
     do_OPTIONS = do_HEAD  # same disguise; nobody here needs real OPTIONS
 
+    # ---------- 请求护栏（2026-11-08 线上事故新增） ----------
+    # 事故形态：save_state 在磁盘异常时 raise，异常冲出 do_POST 把连接直接炸断，
+    # 前置隧道/代理包成**空 502**，前端只能显示「连不上了，稍后再试」——抽卡、
+    # boot（刷一次掉一次登录）全中，真正原因（Errno 28 磁盘满 / 30 只读 / 13 权限）
+    # 被吞得干干净净。护栏把每条请求包住：任何未捕获异常都回 500 JSON，
+    # StateWriteError 单独给可读文案；完整栈照打 stderr（journalctl 可查）。
+    def _crash_safe(self, fn):
+        try:
+            fn()
+        except StateWriteError as e:
+            traceback.print_exc()
+            try:
+                self._json({"error": "服务器写盘失败，本次操作没有生效（{}）。"
+                                     "请联系站长检查服务器磁盘/权限".format(e)}, 500)
+            except Exception:
+                pass
+        except Exception:
+            traceback.print_exc()
+            try:
+                self._json({"error": "服务器开小差了，请稍后再试（原因已记入服务端日志）"}, 500)
+            except Exception:
+                pass  # 响应可能已发出一半，连接上收不了尾就随它去
+
     def do_GET(self):
+        self._crash_safe(self._do_get)
+
+    def _do_get(self):
         """读路由：系统 GET 接口在前，静态文件在后（静态只走白名单）。"""
         path = self.path.split("?")[0]
         if not self._gate():
@@ -918,6 +945,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, f.read(), MIME.get(ext, "application/octet-stream"))
 
     def do_POST(self):
+        self._crash_safe(self._do_post)
+
+    def _do_post(self):
         """写路由统一入口：门禁 → 读 JSON → 注册名额护栏 → 按路径分发。
 
         顺序：先查门禁再解析 body——未认证请求必须一律 401，不能因为 body 不是
@@ -1433,9 +1463,23 @@ class Handler(BaseHTTPRequestHandler):
                 pid = uuid.uuid4().hex
             with LOCK:
                 data = load_state()
-                rec, bonus, reg = pass_boot_accounting(data, pid)
-                earn_n, earn_rate = curve_state(rec)
-                save_state(data)
+                degraded = False
+                try:
+                    rec, bonus, reg = pass_boot_accounting(data, pid)
+                    earn_n, earn_rate = curve_state(rec)
+                    save_state(data)
+                except StateWriteError:
+                    # 2026-11-08：写盘坏了也不把人挡在门外（线上事故：boot 一挂前端
+                    # 就把会话重置成匿名 → 刷新一次掉一次登录）。身份/积分/图鉴照常
+                    # 下发（只读），每日首访奖励这次不发，degraded 给前端留痕。
+                    # 重读一份 state：把 accounting 已改到内存、但没落盘的账全部丢弃，
+                    # 保证回的 pts/owned 与磁盘上的真实账本一致。
+                    traceback.print_exc()
+                    data = load_state()
+                    rec = pass_record(data, pid)
+                    bonus, reg = 0, registered_pass(data, pid)
+                    earn_n, earn_rate = curve_state(rec)
+                    degraded = True
             user_name = user_uid = None
             if reg:
                 for key, u in data.get("users", {}).items():
@@ -1445,8 +1489,11 @@ class Handler(BaseHTTPRequestHandler):
                         break
             # earn = 今日名义累计 + 下一笔边际发放率（0 = 已到顶档之上，每次固定 +1）
             body = {"pass": pid, "sig": sign(pid), "pts": rec["pts"],
-                    "owned": rec["owned"], "bonus": bonus, "reg": reg,
+                    "owned": rec.get("owned", []), "bonus": bonus, "reg": reg,
                     "earn": {"nominal": earn_n, "rate": earn_rate}}
+            if degraded:
+                # 只在降级时出现：正常路径与 regress 基线逐字节一致（前端 undefined=falsy）
+                body["degraded"] = True
             if reg:
                 # 身份以服务端为准：本地 authed/name 丢了也能在刷新后恢复登录态
                 body.update({"name": user_name, "uid": user_uid})
