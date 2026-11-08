@@ -6,12 +6,13 @@
 战报（add_report）与显示名解析（pass_display / report_fix_names）。
 
 最易踩：本模块只改内存 dict，持 LOCK 与 save_state 一律是调用方的事；
-重复性发分必须过 curve_award（一次性、玩家间转移、消费返还按下面的约定不走曲线）。
+重复性发分必须过 grant_repeat（R1 的唯一匿名拦截 + R2 的唯一 0.3 系数都在那里）；
+一次性、玩家间转移、消费返还按下面的约定不走曲线。
 """
 import re
 import time
 
-from gq.store import STICKER_IDS, today
+from gq.store import STICKER_IDS, registered_pass, today
 
 
 # 外观槽位（I-02/I-04 批次 C）：按 slot 建模，**别写死成单个 avatar 字段**——
@@ -90,28 +91,30 @@ def set_appearance(rec, slot, value):
     return None
 
 
-HARDSHIP_PTS = 1          # 次数墙用尽后的「辛苦分」：次数照旧受限，但每局至少还有 1 分
+SOFT_DECAY = 0.3          # R2（2026-11-08 拍板）：越过当日阈值后的发放系数，全站只此一处
+
+
+def soft_amount(x):
+    """R2 唯一系数入口：×0.3 向下取整、最低 0。
+
+    不兜底是刻意的：名义 1 分的渠道（踩雷、投降参与分）越阈值后 int(0.3)=0，
+    这是用户拍板的预期效果，**不要**为它加 max(1, ...)。
+    """
+    return max(0, int(x * SOFT_DECAY))
 
 
 def grant_daily(data, pid, key, cap, pts, out=None):
-    """每日限次发放：先占次数再算分（到账 0 也算用掉一次），返回实际到账（可能 < pts）。
+    """每日限次渠道：次数只作阈值（R2），不再「到点归零」。返回实际到账。
 
-    次数用尽后不再占次数、也不推进曲线名义累计，直接发 HARDSHIP_PTS 辛苦分；
-    out["hardship"]=True 供各游戏把「辛苦分」与正常结算区分开（前端据此给提示）。"""
-    # points with a per-day counter; returns what was actually granted
-    # （曲线批之后返回**实际到账**，可能小于 pts——次数 cap 照旧，衰减另算）
-    if not pid:
-        return 0
+    越过 cap 后照常计数（额度不再回收），但应得值经 grant_repeat 乘 0.3 向下取整；
+    out["hardship"]=True 表示本局已降速（回包键名沿用旧名，前端文案已改成「收益降速」）。
+    """
+    if not pid or not registered_pass(data, pid):
+        return 0                      # R1：匿名通行证不产生任何收益
     rec = pass_record(data, pid)
-    if rec.get(key, 0) >= cap:
-        rec["pts"] += HARDSHIP_PTS
-        if out is not None:
-            out["hardship"] = True
-        return HARDSHIP_PTS
+    over = rec.get(key, 0) >= cap     # 阈值判定只看「本次之前」的次数
     rec[key] = rec.get(key, 0) + 1
-    give = curve_award(rec, pts)
-    rec["pts"] += give
-    return give
+    return grant_repeat(data, pid, pts, over=over, out=out)
 
 
 # ---------- 收益递减曲线（2026-11-06 拍板机制，数值 ⚖ 可调）----------
@@ -159,6 +162,32 @@ def curve_award(rec, nominal):
     return max(1, int(round(give)) + (CURVE_TAIL if tail else 0))
 
 
+CURVE_TOP = CURVE_BANDS[-1][0]   # 750：单人曲线顶档，同时是单人渠道的「当日阈值」
+
+
+def grant_repeat(data, pid, nominal, over=False, out=None, by_curve=True):
+    """全站唯一的重复性发分口（R1/R2）：匿名不发；先算应得，越过阈值再乘 0.3 向下取整。
+
+    R1：`registered_pass` 是唯一口径，匿名通行证（含老 pass）一律 0——已有 pts 保留不动。
+    R2：系数只在 soft_amount 里算；各游戏不要再自己乘系数或加 max(1, ...) 兜底。
+    by_curve=False 只给「官方红包」这类设计上就不进曲线的在场奖励用。
+    """
+    if not pid or not registered_pass(data, pid):
+        return 0
+    rec = pass_record(data, pid)
+    give = _settle(rec, nominal, over, by_curve)
+    rec["pts"] += give
+    if over and out is not None:
+        out["hardship"] = True
+    return give
+
+
+def _settle(rec, nominal, over, by_curve=True):
+    """「先按现有曲线算应得，再乘系数」的唯一实现点。"""
+    base = curve_award(rec, nominal) if by_curve else int(nominal)
+    return soft_amount(base) if over else base
+
+
 def curve_state(rec):
     """(当日名义累计, 下一笔的边际发放率)；发放率 0 = 已在顶档之上，每次固定 +1。"""
     _curve_reset(rec)
@@ -171,16 +200,19 @@ def curve_state(rec):
 
 # ---------- 单人游戏发放（曲线批改造）----------
 # 原「全部单人游戏共享每日 100 分预算」（2026-11-05 晚拍板）已取消：硬顶会让曲线
-# 的二档以后全部失效，I-10「一天 100 来得太早」的诉求就落不了地。现在单人同走曲线，
-# 尾档每次 +1 就是新的顶——照样能一直玩、一直上榜。
-def grant_solo(data, pid, pts):
-    """单人游戏发分：同走曲线、没有每日硬顶（尾档 +1 就是新的顶）。返回实际到账。"""
-    if not pid:
+# 的二档以后全部失效，I-10「一天 100 来得太早」的诉求就落不了地。现在单人同走曲线；
+# R2（2026-11-08）把曲线顶档 750 定为阈值：越过之后应得值 ×0.3 向下取整（1 分渠道归 0）。
+def grant_solo(data, pid, pts, out=None):
+    """单人游戏发分：曲线就是它的每日阈值——越过顶档后 ×0.3 向下取整（名义 1 分 → 0）。
+
+    曲线本身照旧分段计算（先算应得），R2 只在「已到顶档」时再叠系数；没有别的硬顶。
+    """
+    if not pid or not registered_pass(data, pid):
         return 0
     rec = pass_record(data, pid)
-    give = curve_award(rec, pts)
-    rec["pts"] += give
-    return give
+    _curve_reset(rec)
+    over = rec.get("earn_nominal", 0) >= CURVE_TOP
+    return grant_repeat(data, pid, pts, over=over, out=out)
 
 
 # ---------- career stats / tiers / achievements ----------

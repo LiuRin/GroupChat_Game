@@ -14,14 +14,15 @@
 触发挂在该有的地方：前端每 1-2 秒轮询 /api/state，state 处理器里顺手调
 hb_tick()——和卧底超时、画猜收轮同一套惰性模式，无需后台线程。
 """
+import os
 import random
 import time
 import uuid
 
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import add_report, pass_display, pass_record, st_inc
-from gq.store import LOCK, load_state, registered_pass, save_state, today
+from gq.points import add_report, grant_repeat, pass_display, pass_record, soft_amount, st_inc
+from gq.store import LOCK, load_state, save_state, today
 
 POOL_DAILY = 600          # 当日全站红包总额度（2026-11-06 拍板 240 → 600，旋钮含义见 _open）
 PER_HEAD = (8, 12)        # 单包总额 = 发包时刻在线人数 × 8~12 分（人少包小、人多包大）
@@ -31,9 +32,10 @@ PIECES = (3, 5)           # 每包拆 3-5 份
 GRAB_WINDOW = 60.0        # 开包后 60 秒没抢完 → 剩余退回池子
 ONLINE_WINDOW = 30.0      # 30 秒内有心跳算在线
 MIN_ONLINE = 3            # 在线门槛（用户拍板：必须 >= 3）
-INTERVAL = (8 * 60, 20 * 60)   # 两包之间的随机间隔
+INTERVAL = ((0.0, 0.0) if os.environ.get("GQ_HB_FAST") else (8 * 60, 20 * 60))
                                # 这两个数和 POOL_DAILY / PER_HEAD 是一套旋钮：期望 14 分钟一包、
                                # 平均包 40 分左右 → 600 分约 4 小时烧完（详见 _open 的说明）
+                               # GQ_HB_FAST 只给真实 HTTP 测试用（把间隔压成 0），生产不要设
 
 # 内存态（重启即清，无所谓）：心跳、当前红包、下次开包时间
 # 重启的实际代价：PACKET 丢 → 没抢完的份额不会退回（池子在 _open 时已扣），最多蒸发一包；
@@ -103,17 +105,28 @@ def _open(data, now):
     """开一个红包：总额按**发包时刻在线人数**联动（2026-11-06 拍板），从当日池扣总额，
     拆份待抢；超时没抢完的由 _close 退回。
 
+    R2（2026-11-08）：当日池只作阈值——池余量不足一包（PACKET_MIN）时不再「到点归零」，
+    而是照常开包、每份金额经 soft_amount 乘 0.3 向下取整（可能为 0），且不再从池里扣。
+
     POOL_DAILY 这个数的含义是「满员连续在线能烧几小时」的旋钮：600 ≈ 平均包 40 ×
     每 14 分钟一包 ≈ 4 小时烧完；间歇在线的日子自动铺满全天。想让清闲的工作日也全天
     有包只调这个数（800–1000），机制不动。emission 跟着注意力走 = 不惩罚蹲守的人。"""
-    total = min(PACKET_CAP, online_count() * random.randint(*PER_HEAD))
-    # 三重截断的顺序有意义：先按人数定价 → 再被池余量截 → 最后兜 PACKET_CAP，任何一步都不超发
-    total = min(total, int(data["hb"]["left"]))   # 池里剩多少发多少，绝不超发
+    nominal = min(PACKET_CAP, online_count() * random.randint(*PER_HEAD))
+    left = int(data["hb"]["left"])
+    over = left < PACKET_MIN
+    if over:
+        total = nominal                       # 阈值后：名义照算，不从见底的池里扣
+    else:
+        total = min(nominal, left)            # 池里剩多少发多少，绝不超发
+        data["hb"]["left"] = max(0, left - total)
     pieces = _split(total, random.randint(*PIECES))
+    nominal = list(pieces)
+    if over:
+        pieces = [soft_amount(x) for x in pieces]
+        total = sum(pieces)
     global PACKET
     PACKET = {"id": uuid.uuid4().hex[:8], "opened": now, "ends_at": now + GRAB_WINDOW,
-              "pieces": pieces, "i": 0, "grabbed": {}}
-    data["hb"]["left"] = max(0, data["hb"]["left"] - total)
+              "pieces": pieces, "nominal": nominal, "i": 0, "grabbed": {}, "decayed": over}
     NEXT_AT[0] = now + random.uniform(*INTERVAL)
     add_report(data, "官方红包开抢！{} 分拆 {} 份，手快有手慢无".format(total, len(pieces)))
 
@@ -123,8 +136,9 @@ def _close(data, reason):
     global PACKET
     p, PACKET = PACKET, None
     refund = sum(p["pieces"][p["i"]:])
-    # 「抢完」（done）时 i 已走到末尾，refund 必然是 0——所以这里只判 timeout 不是漏写
-    if reason == "timeout" and refund:
+    # 「抢完」（done）时 i 已走到末尾，refund 必然是 0——所以这里只判 timeout 不是漏写。
+    # R2：降速包没有从池里扣过，超时也不能退（否则池会被凭空撑大）。
+    if reason == "timeout" and refund and not p.get("decayed"):
         rec = data["hb"]
         # 退款封顶 POOL_DAILY：跨天重置与退款同时发生时不至于把池子撑破
         rec["left"] = min(POOL_DAILY, rec["left"] + refund)
@@ -152,13 +166,15 @@ def hb_tick(data, now=None):
     if NEXT_AT[0] is None:
         NEXT_AT[0] = now + random.uniform(*INTERVAL)
     if now >= NEXT_AT[0] and not PACKET:
-        if online_count() >= MIN_ONLINE and rec["left"] >= PACKET_MIN:
+        # R2：池余量不再是开包硬门槛——不足一包时照常开，_open 里按 0.3 折算
+        if online_count() >= MIN_ONLINE:
             _open(data, now)
             changed = True
         else:
             # 条件不满足：往后顺延 1 分钟再试，别每秒空转
             # 顺延而不是重抽 INTERVAL——否则一次低峰错过就要再干等 8-20 分钟
-            NEXT_AT[0] = now + 60.0
+            # GQ_HB_FAST 下顺延也为 0，真实 HTTP 测试才能在几秒内凑够在线人数
+            NEXT_AT[0] = now + (0.0 if os.environ.get("GQ_HB_FAST") else 60.0)
     return changed
 
 
@@ -170,31 +186,22 @@ def grab(handler, payload):
         now = time.time()
         _pool(data)
         pid = pass_id(payload)
-        # 红包直接加 pts，必须能落到一个通行证档案上；游客没有档案，没处记账
-        if not pid:
-            handler._json({"error": "带通行证才能抢红包"}, 403)
-            return
-        # 2026-11-07 拍板：只认注册账号。匿名通行证能无限领、同一人换 pid 在同包多抢；
-        # 放在 PACKET 判定之前，匿名在没有活动包时也能收到「去注册」而不是「已派完」。
-        if not registered_pass(data, pid):
-            handler._json({"error": "抢红包需要注册账号：匿名通行证只能围观",
-                           "needRegister": True}, 403)
-            return
         if not PACKET or now > PACKET["ends_at"]:
             handler._json({"error": "红包已经派完了，等下一轮"}, 410)
             return
         if pid in PACKET["grabbed"]:
             handler._json({"error": "这个红包你已经抢过了"}, 400)
             return
-        # 份额是开包时就算好的定长数组，按下标顺序发：这就是「先到先得、金额不重算」的实现
+        # 份额是开包时就算好的定长数组，按下标顺序发：这就是「先到先得、金额不重算」的实现。
+        # R1 已由统一门禁保证 pid 是注册账号；R2 的 0.3 已在开包时折算进 pieces。
         amt = PACKET["pieces"][PACKET["i"]]
+        nominal = PACKET.get("nominal", PACKET["pieces"])[PACKET["i"]]
         PACKET["i"] += 1
         name = pass_display(data, pid)
         PACKET["grabbed"][pid] = [name, amt]
+        # 红包直加 pts 的唯一入口：by_curve=False（在场奖励不进曲线），匿名/越阈拦截都在里面
+        grant_repeat(data, pid, amt, by_curve=False)
         rec = pass_record(data, pid)
-        # 红包直加 pts，**不进** curve_award、也不占单人游戏的日预算：
-        # 在场奖励属于「不进曲线」的那一类（口径见 points.py 曲线注释）
-        rec["pts"] += amt
         st_inc(rec, "hb_n")
         st_inc(rec, "hb_sum", amt)
         st = rec.setdefault("st", {})
@@ -203,11 +210,12 @@ def grab(handler, payload):
         log_play("hb", pid, name, "grab", amt)
         # 必须在 _close 之前深拷贝名单：下面抢完就会把 PACKET 置 None，回包时已经读不到
         taken = {k: list(v) for k, v in PACKET["grabbed"].items()}
+        decayed = bool(PACKET.get("decayed"))
         if PACKET["i"] >= len(PACKET["pieces"]):
             _close(data, "done")
         left = (len(PACKET["pieces"]) - PACKET["i"]) if PACKET else 0
         save_state(data)
-        handler._json({"amt": amt, "left": left,
+        handler._json({"amt": amt, "nominal": nominal, "decayed": decayed, "left": left,
                        "list": [{"name": v[0], "amt": v[1]} for v in taken.values()],
                        "pts": rec.get("pts", 0)})
 
@@ -223,7 +231,7 @@ def public(data):
     if PACKET and now <= PACKET["ends_at"]:
         out["active"] = {"id": PACKET["id"], "endsAt": int(PACKET["ends_at"] * 1000),
                          "total": sum(PACKET["pieces"]), "left": len(PACKET["pieces"]) - PACKET["i"],
-                         "nPieces": len(PACKET["pieces"])}
+                         "nPieces": len(PACKET["pieces"]), "decayed": bool(PACKET.get("decayed"))}
     return out
 
 

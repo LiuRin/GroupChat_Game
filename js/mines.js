@@ -212,7 +212,9 @@ function mnTap(el,flagToggle){
       MN.done=true; mnClear(); clearInterval(MN.timer);
       d.mines.forEach(function(m){ mnCell(m.x,m.y,'boom','✱'); });
       mnCell(x,y,'boom','✱');
-      minesMsg('踩雷了 · 辛苦费 +'+d.gain+' 分',true);
+      minesMsg(d.hardship
+        ? '踩雷了 · 今日收益已降速'+(d.gain?' +'+d.gain+' 分':'，本局不加分')
+        : '踩雷了 · 辛苦费 +'+d.gain+' 分',true);
       var s=$('minesStage');
       var box=document.createElement('div');
       box.className='solo-result';
@@ -237,7 +239,8 @@ function mnTap(el,flagToggle){
       var box2=document.createElement('div');
       box2.className='solo-result';
       box2.innerHTML='<div class="tag">'+DIFF_CN[MN.diff]+' CLEAR</div><div style="margin:10px 0">'+d.secs+'s · '+esc(d.tier||'')+'</div>'
-        +'<div class="hint">+'+d.gain+' 分（今天头 150 分全额，往后越玩越少）</div>'
+        +'<div class="hint">+'+d.gain+' 分（今天头 150 分全额，往后越玩越少'
+        +(d.hardship?'；今日收益已降速':'')+')</div>'
         +'<div style="margin-top:14px"><button class="btn primary" id="mnAgain">再来一局</button></div>';
       s2.appendChild(box2);
       box2.scrollIntoView({behavior:'smooth',block:'center'});  /* I-01c 通关要看得见；I-17 配光波改 center，让棋盘和结算同屏 */
