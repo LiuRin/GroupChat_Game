@@ -45,7 +45,7 @@ from gq.store import LOCK, load_state, save_state
 LL_ROWS = 8              # 棋盘内圈行数（外圈再包一层空边，共 (rows+2)x(cols+2)）
 LL_COLS = 8
 LL_PATTERNS = 16         # 图案种数：8×8=64 张 = 16 种 × 每种恰好 4 张（偶数张才可能消完）
-LL_PLAYER_MIN = 2
+LL_PLAYER_MIN = 1        # 单人也能开（自己玩通关）；2~4 人则轮流对局
 LL_PLAYER_MAX = 4
 LL_GAME_SECS = 180       # 整局限时
 LL_TURN_SECS = 20        # 每回合限时（超时/掉线自动过人）
@@ -229,8 +229,10 @@ def lianli_new_round(room, now):
     room["winners"] = []
     room["_gains"] = {}
     room["_hardship"] = {}
-    room["log"] = ["第 {} 局开始：{} 先手 · 每对 {} 分 · 限时 {} 秒".format(
-        room["gameNo"], room["players"][0]["name"], LL_MATCH_PTS, LL_GAME_SECS)]
+    room["log"] = ["第 {} 局开始：{} 先手 · {} · 每对 {} 分 · 限时 {} 秒".format(
+        room["gameNo"], room["players"][0]["name"],
+        "单人局，自己玩通关" if len(room["players"]) == 1 else "轮流对局",
+        LL_MATCH_PTS, LL_GAME_SECS)]
 
 
 def lianli_next_turn(room, now):
@@ -543,7 +545,7 @@ def lianli_start(h, payload):
             return
         room["players"] = lianli_active(room)
         if len(room["players"]) < LL_PLAYER_MIN:
-            h._json({"error": "连连看至少要 {} 个人，先拉群友进房".format(LL_PLAYER_MIN)}, 400)
+            h._json({"error": "房间里一个人都没有，先入座再开局"}, 400)
             return
         ensure_host(room, code)
         now = time.time()
