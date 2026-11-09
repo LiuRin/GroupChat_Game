@@ -5,6 +5,7 @@
  * - CTA 只做「滚动 + 聚焦」，不替用户按开始，避免与各种开局状态机耦合
  * - 2026-11-07 晚：斗地主 / 璃魂麻将两张牌桌也纳入（用户要求全站封面款式统一）；
  *   色相不再走光谱公式，与首页两张卡的 accent 对齐（--red≈2°、--mint≈165°）
+ * - 2026-11-09：补齐后到的两个功能页 lianli / stocks（16 / 17），沿用「色相对齐首页卡」的口径
  */
 (function () {
   /* 封面配置表，字段契约：
@@ -57,7 +58,13 @@
       tags:['3 人局','叫分抢地主','春天翻倍'], tier:'ddz', note:'每天前 10 局记分', lb:true },
     { v:'mj', no:'15', en:'MAHJONG', name:'璃魂麻将', hue:165, art:'tile',
       lede:'四人半庄，立直、赤宝、里宝全都有。役种和点数交给引擎算，你只管摸牌。',
-      tags:['4 人半庄','立直赤宝','25000 起'], tier:'mj', note:'每天前 6 场记分', lb:true }
+      tags:['4 人半庄','立直赤宝','25000 起'], tier:'mj', note:'每天前 6 场记分', lb:true },
+    { v:'lianli', no:'16', en:'LIANLI', name:'连连看', hue:203, art:'link',
+      lede:'限时连线，点两块相同图案，最多两个拐点就能消掉。死局自动洗牌，没满员也能中途加入。',
+      tags:['1~4 人','180 秒','每对 +10 分'], tier:null, note:'死局自动洗牌', lb:false },
+    { v:'stocks', no:'17', en:'STOCKS', name:'模拟炒股', hue:248, art:'chart',
+      lede:'十万模拟点开局，行情每 30 秒跳一次。涨跌按 A 股配色，边玩边看金融学习卡。',
+      tags:['10 万模拟点','30 秒行情','涨红跌绿'], tier:null, note:'模拟点不抵站内分', lb:false }
   ];
 
   /* 封面 CTA 只做「定位」，不做「开局」：
@@ -81,7 +88,9 @@
     mines:    { sel: '#mnDiff, #mnAgain', text: '去选难度 ↓' },
     hb:       { sel: '#hbGo, #hbPanel', text: '看今天的红包 ↓' },
     ddz:      { sel: '#ddzCreate, #ddzName, #ddzPanel', text: '去开桌 ↓' },
-    mj:       { sel: '#mjCreate, #mjName, #mjPanel', text: '去开桌 ↓' }
+    mj:       { sel: '#mjCreate, #mjName, #mjPanel', text: '去开桌 ↓' },
+    lianli:   { sel: '#lianliCreate, #lianliName, #lianliPanel', text: '去开局 ↓' },
+    stocks:   { sel: '#skQty, [data-skact="buy"], #stocksPanel', text: '去看行情 ↓' }
   };
 
   /* 玩法图形：全部内联 SVG，零图片请求。stroke 用 currentColor，色相由 .cv-art 给。 */
@@ -179,7 +188,27 @@
       + '<circle cx="100" cy="82" r="13" fill="currentColor" fill-opacity=".28" stroke="none"/>'
       + '<circle cx="100" cy="110" r="13" fill="currentColor" fill-opacity=".5" stroke="none"/>'
       + '<rect x="26" y="64" width="36" height="98" rx="9" transform="rotate(-9 44 113)" opacity=".4"/>'
-      + '<rect x="138" y="64" width="36" height="98" rx="9" transform="rotate(9 156 113)" opacity=".4"/>'); }
+      + '<rect x="138" y="64" width="36" height="98" rx="9" transform="rotate(9 156 113)" opacity=".4"/>'); },
+    /* 连连看：格阵 + 两块同图案 + 恰好两个拐点的连线（对应「最多 2 拐点」规则） */
+    link: function () { return svg(
+      rects([18, 62, 106, 150], [26, 70, 114], 36, 36, 6, '.10')
+      + '<rect x="18" y="26" width="36" height="36" rx="6" fill="currentColor" fill-opacity=".55"/>'
+      + '<rect x="150" y="114" width="36" height="36" rx="6" fill="currentColor" fill-opacity=".55"/>'
+      + '<path d="M54 44h48v70h48" stroke-width="3" stroke-dasharray="7 6" opacity="1"/>'
+      + '<circle cx="36" cy="44" r="8" fill="currentColor" fill-opacity=".9" stroke="none"/>'
+      + '<circle cx="168" cy="132" r="8" fill="currentColor" fill-opacity=".9" stroke="none"/>'); },
+    /* 模拟炒股：带上下影线的蜡烛组（与页面内 K 线同语义，单色相装饰不引入红绿） */
+    chart: function () { return svg(
+      '<path d="M16 156h168M16 156V20" opacity=".3"/>'
+      + '<line x1="42" y1="34" x2="42" y2="130" opacity=".8"/>'
+      + '<rect x="34" y="62" width="16" height="46" rx="1" fill="currentColor" fill-opacity=".55"/>'
+      + '<line x1="84" y1="48" x2="84" y2="142" opacity=".8"/>'
+      + '<rect x="76" y="86" width="16" height="40" rx="1" fill="currentColor" fill-opacity=".24"/>'
+      + '<line x1="126" y1="26" x2="126" y2="118" opacity=".8"/>'
+      + '<rect x="118" y="52" width="16" height="50" rx="1" fill="currentColor" fill-opacity=".55"/>'
+      + '<line x1="168" y1="40" x2="168" y2="128" opacity=".8"/>'
+      + '<rect x="160" y="72" width="16" height="38" rx="1" fill="currentColor" fill-opacity=".24"/>'
+      + '<path d="M20 100h160" stroke-dasharray="4 6" opacity=".3"/>'); }
   };
 
   /* 本文件私有的精简转义：只转 & < > "（本文件的属性值一律双引号包裹，故不转单引号）。
