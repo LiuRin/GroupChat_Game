@@ -1518,7 +1518,10 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .sk-price{font-size:24px;font-weight:700}
 .up{color:var(--red,#F0736F)}   /* A股习惯：涨红 */
 .dn{color:#3FBF7F}              /* 跌绿 */
-.sk-chart{width:100%;height:150px;display:block}
+/* ECharts 容器：220px 给 K 线 + 底部缩放滑块留足空间；.sk-candle 规则留给「库加载失败」的静态兜底 */
+.sk-chart{width:100%;height:220px;display:block}
+.sk-chart-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
+.sk-chart-meta .btn{min-height:40px}
 /* K 线蜡烛：影线用非缩放描边，窄屏横向压缩时线宽不变形 */
 .sk-chart .sk-candle line{stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:.9}
 .sk-chart .sk-candle rect{stroke:none;opacity:.92}
