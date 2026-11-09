@@ -44,23 +44,36 @@ function stocksApply(st){
 /* ---------- 渲染 ---------- */
 function skChgCls(chg){ return chg>0?' up':(chg<0?' dn':''); }
 function skChgTxt(chg){ return (chg>0?'+':'')+chg.toFixed(2)+'%'; }
-// 行情 SVG 折线：hist 归一化到 600x150 视箱，涨红跌绿，虚线为今开
+/* 行情 K 线（蜡烛图）：hist 是每 30s 一个真实报价点，系统没有逐笔成交的最高/最低价，
+   所以按窗口聚合成蜡烛：open=窗口首价、close=窗口末价、high/low=窗口内真实极值。
+   全部取自已有序列，不编造数据、不改后端；最多 60 根，点多了自动放大窗口。
+   涨红跌绿沿用 A 股习惯，横向虚线仍是今开。 */
 function skChart(m){
   var h=m.hist||[]; if(h.length<2) return '';
   var W=600,H=150,pad=6;
-  var lo=Math.min.apply(null,h), hi=Math.max.apply(null,h);
+  var op=(m.open==null?h[0]:m.open);          // 今开也纳入值域，别让虚线跑出画框
+  var lo=Math.min.apply(null,h.concat([op])), hi=Math.max.apply(null,h.concat([op]));
   if(hi-lo<1e-9){ hi=lo+1; }
-  var pts=h.map(function(v,i){
-    var x=pad+(W-2*pad)*i/(h.length-1);
-    var y=H-pad-(H-2*pad)*(v-lo)/(hi-lo);
-    return x.toFixed(1)+','+y.toFixed(1);
-  }).join(' ');
-  var oy=H-pad-(H-2*pad)*(m.open-lo)/(hi-lo);
-  var cls=m.price>=m.open?'up':'dn';
+  var y=function(v){ return H-pad-(H-2*pad)*(v-lo)/(hi-lo); };
+  var step=Math.max(2,Math.ceil(h.length/60)), bars=[];
+  for(var s=0;s<h.length;s+=step){
+    var w=h.slice(s,Math.min(s+step,h.length));
+    bars.push({o:w[0],c:w[w.length-1],hi:Math.max.apply(null,w),lo:Math.min.apply(null,w)});
+  }
+  var slot=(W-2*pad)/bars.length, bw=Math.max(2,Math.min(slot*0.58,14));
+  var candles=bars.map(function(b,i){
+    var cx=pad+slot*(i+0.5), cls=(b.c>=b.o?'up':'dn');
+    var yo=y(b.o), yc=y(b.c), top=Math.min(yo,yc), bh=Math.max(1.6,Math.abs(yc-yo));
+    return '<g class="sk-candle '+cls+'">'
+      +'<line x1="'+cx.toFixed(1)+'" y1="'+y(b.hi).toFixed(1)+'" x2="'+cx.toFixed(1)+'" y2="'+y(b.lo).toFixed(1)+'"/>'
+      +'<rect x="'+(cx-bw/2).toFixed(1)+'" y="'+top.toFixed(1)+'" width="'+bw.toFixed(1)
+      +'" height="'+bh.toFixed(1)+'" rx=".8"/></g>';
+  }).join('');
+  var oy=y(op);
   return '<svg class="sk-chart" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true">'
     +'<line x1="0" y1="'+oy.toFixed(1)+'" x2="'+W+'" y2="'+oy.toFixed(1)+'" class="sk-open"/>'
-    +'<polyline points="'+pts+'" class="'+cls+'"/></svg>'
-    +'<div class="sk-range mono">'+lo.toFixed(2)+' ~ '+hi.toFixed(2)+'</div>';
+    +candles+'</svg>'
+    +'<div class="sk-range mono">最高 '+hi.toFixed(2)+' · 最低 '+lo.toFixed(2)+'</div>';
 }
 function skMarketTabs(st){
   return '<div class="sk-tabs">'+st.market.map(function(m){
