@@ -6,13 +6,16 @@
  *    状态指纹跳过无变化重绘（防重绘打断输入，lianli 同款坑）；
  * ③ 涨跌颜色按 A 股习惯：涨红跌绿；
  * ④ 学习卡文案提炼自本地金融教材包（OpenStax 经济学/金融学、Damodaran 估值），
+ *  ⑤ 行情图用本地 vendor 的 ECharts 5.5.1，**按需加载**：进本视图才注入 script，首屏零成本；
+ *    库缺失/加载失败时降级到静态 SVG K 线，绝不白屏。不引构建链、不连 CDN。
  *    附外链；模拟参数比真实市场躁动，卡里已注明。 */
 import { $, esc } from './core.js';
 import { S } from './store.js';
 import { roomStatus } from './room.js';   // 仅用状态条； stocks 无房号，不用 roomTopHtml
 import { apiPost } from './http.js';
 
-var SK={view:null,poll:null,key:'',busy:false,sel:'mykj',qty:100};
+var SK={view:null,poll:null,key:'',busy:false,sel:'mykj',qty:100,
+        chart:null,ech:null,mountToken:0};
 var SK_AUTH='';
 
 function stocksStopPoll(){ if(SK.poll){ clearInterval(SK.poll); SK.poll=null; } }
@@ -34,8 +37,10 @@ function stocksStartPoll(){
 }
 function stocksApply(st){
   SK.view=st;
+  /* 指纹只认「真的变了」的东西。serverNow 每次请求都是当前毫秒，放进去会让 10s 轮询
+     永远判定为变化 → 每次都整块重绘，既打断股数输入，又要 dispose/init 一次 ECharts。 */
   var key=JSON.stringify([st.market.map(function(m){ return [m.id,m.price,m.open,m.hist.length]; }),
-    st.me,st.top,st.serverNow]);
+    st.me,st.top]);
   if(key===SK.key) return;      // 无变化不重绘（不打断数量输入）
   SK.key=key;
   stocksRender();
@@ -44,37 +49,145 @@ function stocksApply(st){
 /* ---------- 渲染 ---------- */
 function skChgCls(chg){ return chg>0?' up':(chg<0?' dn':''); }
 function skChgTxt(chg){ return (chg>0?'+':'')+chg.toFixed(2)+'%'; }
-/* 行情 K 线（蜡烛图）：hist 是每 30s 一个真实报价点，系统没有逐笔成交的最高/最低价，
-   所以按窗口聚合成蜡烛：open=窗口首价、close=窗口末价、high/low=窗口内真实极值。
-   全部取自已有序列，不编造数据、不改后端；最多 60 根，点多了自动放大窗口。
-   涨红跌绿沿用 A 股习惯，横向虚线仍是今开。 */
-function skChart(m){
-  var h=m.hist||[]; if(h.length<2) return '';
-  var W=600,H=150,pad=6;
-  var op=(m.open==null?h[0]:m.open);          // 今开也纳入值域，别让虚线跑出画框
-  var lo=Math.min.apply(null,h.concat([op])), hi=Math.max.apply(null,h.concat([op]));
-  if(hi-lo<1e-9){ hi=lo+1; }
-  var y=function(v){ return H-pad-(H-2*pad)*(v-lo)/(hi-lo); };
-  var step=Math.max(2,Math.ceil(h.length/60)), bars=[];
+/* 行情图：ECharts candlestick（本地 vendor，按需加载）
+ * hist 是每 30s 一个真实报价点，系统没有逐笔成交的最高/最低价，所以按窗口聚合成蜡烛：
+ * 开=窗口首价、收=窗口末价、高/低=窗口内真实极值。数据全部取自已有序列，不编造、不改后端。
+ * 缩放 / 十字光标 / tooltip 交给 ECharts；手写 SVG 只在库加载失败时兜底，正常路径不执行。 */
+var SK_UP='#F0736F', SK_DN='#3FBF7F';   // A 股习惯：涨红跌绿
+function skBars(m,st){
+  var h=m.hist||[]; if(h.length<2) return null;
+  var step=Math.max(2,Math.ceil(h.length/60)), bars=[], times=[];
+  var spanMs=(st.bucketSecs||30)*1000*step;
+  var last=Math.floor((st.serverNow||Date.now())/spanMs)*spanMs;
   for(var s=0;s<h.length;s+=step){
     var w=h.slice(s,Math.min(s+step,h.length));
-    bars.push({o:w[0],c:w[w.length-1],hi:Math.max.apply(null,w),lo:Math.min.apply(null,w)});
+    bars.push([w[0],w[w.length-1],Math.min.apply(null,w),Math.max.apply(null,w)]); // ECharts: O,C,L,H
   }
-  var slot=(W-2*pad)/bars.length, bw=Math.max(2,Math.min(slot*0.58,14));
-  var candles=bars.map(function(b,i){
-    var cx=pad+slot*(i+0.5), cls=(b.c>=b.o?'up':'dn');
-    var yo=y(b.o), yc=y(b.c), top=Math.min(yo,yc), bh=Math.max(1.6,Math.abs(yc-yo));
-    return '<g class="sk-candle '+cls+'">'
-      +'<line x1="'+cx.toFixed(1)+'" y1="'+y(b.hi).toFixed(1)+'" x2="'+cx.toFixed(1)+'" y2="'+y(b.lo).toFixed(1)+'"/>'
-      +'<rect x="'+(cx-bw/2).toFixed(1)+'" y="'+top.toFixed(1)+'" width="'+bw.toFixed(1)
-      +'" height="'+bh.toFixed(1)+'" rx=".8"/></g>';
-  }).join('');
-  var oy=y(op);
-  return '<svg class="sk-chart" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true">'
-    +'<line x1="0" y1="'+oy.toFixed(1)+'" x2="'+W+'" y2="'+oy.toFixed(1)+'" class="sk-open"/>'
-    +candles+'</svg>'
-    +'<div class="sk-range mono">最高 '+hi.toFixed(2)+' · 最低 '+lo.toFixed(2)+'</div>';
+  for(var i=0;i<bars.length;i++){
+    var t=new Date(last-(bars.length-1-i)*spanMs);
+    times[i]=('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2);
+  }
+  return {bars:bars,times:times,step:step,spanMs:spanMs};
 }
+/* 首屏不背 1MB：只有进炒股视图才注入本地 vendor 的 UMD 包，且全程只加载一次 */
+function skEnsureEcharts(){
+  if(window.echarts) return Promise.resolve(true);
+  if(SK.ech) return SK.ech;
+  SK.ech=new Promise(function(res){
+    var s=document.createElement('script');
+    s.src='/vendor/echarts.min.js';
+    s.onload=function(){ res(!!window.echarts); };
+    s.onerror=function(){ SK.ech=null; res(false); };
+    document.head.appendChild(s);
+  });
+  return SK.ech;
+}
+function skOption(m,k){
+  var reduce=false;
+  try{ reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
+  var n=k.bars.length, fmt=function(v){ return (typeof v==='number'?v:0).toFixed(2); };
+  var op=(m.open==null?k.bars[0][0]:m.open);
+  return {
+    animation:!reduce,
+    backgroundColor:'transparent',
+    textStyle:{color:'#9AA7B8',fontSize:11},
+    grid:{left:6,right:8,top:12,bottom:44,containLabel:true},
+    tooltip:{
+      trigger:'axis', confine:true,
+      axisPointer:{type:'cross',lineStyle:{color:'rgba(255,255,255,.35)',width:1}},
+      backgroundColor:'#141821',borderColor:'rgba(255,255,255,.16)',borderWidth:1,
+      textStyle:{color:'#E6ECF5',fontSize:12},
+      formatter:function(ps){
+        var p=ps&&ps[0]; if(!p) return '';
+        /* ECharts 内部会把 candlestick 补成 5 维 [dataIndex,O,C,L,H]，直接读 p.data
+           会把索引当开盘价（实测出现过「开 45.00 / 最高 31.94」的荒唐值）。
+           一律按 dataIndex 回查自己的 bars，维度永远是我们定义的 O,C,L,H。 */
+        var b=k.bars[p.dataIndex]; if(!b) return '';
+        var v=b, up=v[1]>=v[0], pct=v[0]?((v[1]/v[0]-1)*100):0, col=up?SK_UP:SK_DN;
+        return '<b>'+esc(k.times[p.dataIndex]||p.axisValue)+'</b><br/>'
+          +'开 '+fmt(v[0])+'　收 <b style="color:'+col+'">'+fmt(v[1])+'</b><br/>'
+          +'最低 '+fmt(v[2])+'　最高 '+fmt(v[3])+'<br/>'
+          +'涨跌 <span style="color:'+col+'">'+(pct>=0?'+':'')+pct.toFixed(2)+'%</span>';
+      }
+    },
+    xAxis:{type:'category',data:k.times,boundaryGap:true,
+      axisLine:{lineStyle:{color:'rgba(255,255,255,.14)'}},axisTick:{show:false},
+      axisLabel:{color:'#7E93AA',fontSize:10,hideOverlap:true,interval:Math.max(0,Math.floor(n/6)-1)},
+      splitLine:{show:false}},
+    yAxis:{scale:true,position:'right',splitNumber:4,
+      axisLine:{show:false},axisTick:{show:false},
+      axisLabel:{color:'#7E93AA',fontSize:10,formatter:fmt},
+      splitLine:{lineStyle:{color:'rgba(255,255,255,.06)'}}},
+    dataZoom:[
+      {type:'inside',xAxisIndex:0,start:0,end:100,
+        zoomOnMouseWheel:true,moveOnMouseMove:true,moveOnMouseWheel:false},
+      {type:'slider',xAxisIndex:0,start:0,end:100,height:16,bottom:6,
+        borderColor:'transparent',backgroundColor:'rgba(255,255,255,.03)',
+        fillerColor:'rgba(242,181,68,.14)',
+        dataBackground:{lineStyle:{color:'rgba(255,255,255,.2)'},areaStyle:{color:'rgba(255,255,255,.06)'}},
+        selectedDataBackground:{lineStyle:{color:SK_UP},areaStyle:{color:'rgba(240,115,111,.18)'}},
+        handleStyle:{color:'#F2B544',borderColor:'#F2B544'},
+        textStyle:{color:'#7E93AA',fontSize:10}}
+    ],
+    series:[{
+      type:'candlestick',data:k.bars,
+      itemStyle:{color:SK_UP,color0:SK_DN,borderColor:SK_UP,borderColor0:SK_DN},
+      markLine:{symbol:'none',silent:true,
+        label:{formatter:'今开',color:'#8B9AB0',fontSize:10,position:'end'},
+        lineStyle:{type:'dashed',color:'rgba(255,255,255,.25)',width:1},
+        data:[{yAxis:op}]}
+    }]
+  };
+}
+/* 库加载失败时的静态兜底（只在异常情况执行，正常路径不画手写图） */
+function skFallbackSvg(m,k){
+  var W=600,H=190,pad=6, op=(m.open==null?k.bars[0][0]:m.open);
+  var lo=Math.min.apply(null,k.bars.map(function(b){return b[2];}).concat([op]));
+  var hi=Math.max.apply(null,k.bars.map(function(b){return b[3];}).concat([op]));
+  if(hi-lo<1e-9) hi=lo+1;
+  var y=function(v){ return H-pad-(H-2*pad)*(v-lo)/(hi-lo); };
+  var slot=(W-2*pad)/k.bars.length, bw=Math.max(2,Math.min(slot*0.58,14));
+  return '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true"'
+    +' style="width:100%;height:100%;display:block">'
+    +k.bars.map(function(b,i){
+      var cx=pad+slot*(i+0.5), cls=b[1]>=b[0]?'up':'dn';
+      var yo=y(b[0]),yc=y(b[1]),top=Math.min(yo,yc),bh=Math.max(1.6,Math.abs(yc-yo));
+      return '<g class="sk-candle '+cls+'"><line x1="'+cx.toFixed(1)+'" y1="'+y(b[3]).toFixed(1)
+        +'" x2="'+cx.toFixed(1)+'" y2="'+y(b[2]).toFixed(1)+'"/>'
+        +'<rect x="'+(cx-bw/2).toFixed(1)+'" y="'+top.toFixed(1)+'" width="'+bw.toFixed(1)
+        +'" height="'+bh.toFixed(1)+'" rx=".8"/></g>';
+    }).join('')+'</svg>';
+}
+function skChartBox(m,st){
+  var k=skBars(m,st); if(!k) return '<div class="hint">行情攒够两点才画图</div>';
+  var mins=Math.round(k.step*(st.bucketSecs||30)/60*10)/10;
+  return '<div class="sk-chart-meta"><span class="hint mono">← 较早 · 每根 '+mins+' 分钟 · 最新 →</span>'
+    +'<button class="btn ghost small" type="button" data-skact="latest">回到最新</button></div>'
+    +'<div id="skChart" class="sk-chart"></div>'
+    +'<div class="sk-range mono">最高 '
+    +Math.max.apply(null,k.bars.map(function(b){return b[3];})).toFixed(2)
+    +' · 最低 '+Math.min.apply(null,k.bars.map(function(b){return b[2];})).toFixed(2)+'</div>';
+}
+function skMountChart(){
+  var st=SK.view; if(!st||!$('skChart')) return;
+  var m=null;
+  for(var i=0;i<st.market.length;i++){ if(st.market[i].id===SK.sel){ m=st.market[i]; break; } }
+  if(!m) return;
+  var k=skBars(m,st); if(!k) return;
+  var tok=SK.mountToken;
+  skEnsureEcharts().then(function(ok){
+    if(tok!==SK.mountToken || !$('skChart')) return;   // 期间已重绘/切视图，丢弃这次挂载
+    var box=$('skChart');
+    if(!ok){ box.innerHTML=skFallbackSvg(m,k); return; }
+    if(SK.chart){ try{ SK.chart.dispose(); }catch(e){} SK.chart=null; }
+    SK.chart=window.echarts.init(box,null,{renderer:'canvas'});
+    SK.chart.setOption(skOption(m,k));
+  }).catch(function(){});
+}
+/* 容器宽度变了只 resize，不重建实例（保住当前缩放窗口，也不打断股数输入） */
+window.addEventListener('resize',function(){
+  if(SK.chart){ try{ SK.chart.resize(); }catch(e){} }
+});
 function skMarketTabs(st){
   return '<div class="sk-tabs">'+st.market.map(function(m){
     var sel=(SK.sel===m.id)?' sel':'';
@@ -134,6 +247,9 @@ function skLearn(){
 function stocksRender(){
   var st=SK.view, p=$('stocksPanel');
   if(!st||!p) return;
+  /* host.innerHTML 会换掉图表容器，旧实例必须先 dispose，否则泄漏且 canvas 残留 */
+  if(SK.chart){ try{ SK.chart.dispose(); }catch(e){} SK.chart=null; }
+  SK.mountToken++;
   var host=$('stocksGame');
   var m=null;
   for(var i=0;i<st.market.length;i++){ if(st.market[i].id===SK.sel){ m=st.market[i]; break; } }
@@ -149,7 +265,7 @@ function stocksRender(){
     +'<div class="sk-head"><b>'+esc(m.name)+'</b><span class="mono sk-price'+skChgCls(m.chg)+'">'+m.price.toFixed(2)+'</span>'
     +'<span class="mono'+skChgCls(m.chg)+'">'+skChgTxt(m.chg)+'</span>'
     +'<span class="hint">波动 σ '+m.vol.toFixed(2)+'%/跳</span></div>'
-    +skChart(m)
+    +skChartBox(m,st)
     +(canTrade
       ?'<div class="sk-trade">'
         +'<label>股数 <input id="skQty" class="g-code-in" inputmode="numeric" value="'+qty+'"></label>'
@@ -163,6 +279,7 @@ function stocksRender(){
     +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-skact="refresh">手动刷新行情</button></div>';
   host.innerHTML=html;
   stocksBind();
+  skMountChart();
 }
 function stocksBind(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-skstock]'),function(b){
@@ -177,6 +294,15 @@ function stocksBind(){
     var act=b.getAttribute('data-skact');
     b.onclick=function(){
       if(act==='refresh'){ stocksFetch(); return; }
+      if(act==='latest'){
+        /* 保持当前缩放宽度，把视窗推到时间轴最右（最新一根） */
+        if(SK.chart){
+          var dz=(SK.chart.getOption().dataZoom||[])[0]||{start:0,end:100};
+          var span=Math.max(10,(dz.end==null?100:dz.end)-(dz.start==null?0:dz.start));
+          SK.chart.dispatchAction({type:'dataZoom',start:Math.max(0,100-span),end:100});
+        }
+        return;
+      }
       if(SK.busy) return;
       if(!SK.view||!SK.view.me){ roomStatus('stocksStatus','先登录通行证（注册后送模拟点）',true); return; }
       SK.busy=true;
