@@ -1519,10 +1519,14 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .up{color:var(--red,#F0736F)}   /* A股习惯：涨红 */
 .dn{color:#3FBF7F}              /* 跌绿 */
 .sk-chart{width:100%;height:150px;display:block}
-.sk-chart polyline{fill:none;stroke-width:2}
-.sk-chart polyline.up{stroke:var(--red,#F0736F)}
-.sk-chart polyline.dn{stroke:#3FBF7F}
-.sk-chart .sk-open{stroke:rgba(255,255,255,.25);stroke-dasharray:4 4}
+/* K 线蜡烛：影线用非缩放描边，窄屏横向压缩时线宽不变形 */
+.sk-chart .sk-candle line{stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:.9}
+.sk-chart .sk-candle rect{stroke:none;opacity:.92}
+.sk-chart .sk-candle.up line{stroke:var(--red,#F0736F)}
+.sk-chart .sk-candle.up rect{fill:var(--red,#F0736F)}
+.sk-chart .sk-candle.dn line{stroke:#3FBF7F}
+.sk-chart .sk-candle.dn rect{fill:#3FBF7F}
+.sk-chart .sk-open{stroke:rgba(255,255,255,.25);stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
 .sk-range{font-size:10px;color:var(--hint);text-align:right;margin-top:2px}
 .sk-trade{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .sk-trade input{width:90px}
