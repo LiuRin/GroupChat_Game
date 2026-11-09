@@ -3,13 +3,17 @@
 > 2026-11-05 建立。管理员（小凜）日常怎么管这个站：发积分、重置密码、查数据、改口令。
 > 原则一句话：**不建 web 管理后台**——功能冻结的规矩 + 网站上少一个攻击面 + 30 天玩具不值得。
 
+> **⚠️ 双实例提醒（2026-11-09）**：服务器上有两个实例——**8787 = 正式服**（systemd `group-quiz`，群友在用），**8788 = 测试服**。
+> **所有写操作（grant/resetpw/批量发分）动手前必须确认目标是哪台**；用户没说就先问，不许默认 8787。
+> 另：手动跑 ops.py 要用 `/opt/miniconda3/bin/python`（系统 python3 是 3.8，import app 会因麻将库的 `match` 语法直接炸，2026-11-07 实测）。
+
 ## 一、标准操作流程（所有写操作通用）
 
 ```bash
-systemctl stop group-quiz       # 1. 停服（必须！运行时改 state.json 会被 save_state 覆盖）
+systemctl stop group-quiz            # 1. 停服（必须！运行时改 state.json 会被 save_state 覆盖）
 cd /opt/group_quiz
-python3 ops.py <命令>           # 2. 改数据
-systemctl start group-quiz      # 3. 起服
+/opt/miniconda3/bin/python ops.py <命令>   # 2. 改数据（必须用 miniconda 的 python，别用系统 python3）
+systemctl start group-quiz           # 3. 起服
 ```
 
 停服几秒钟而已，群友最多看到一次刷新失败。
