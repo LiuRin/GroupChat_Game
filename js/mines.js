@@ -5,7 +5,7 @@
    ① 单人局没有房间轮询：服务端只在每次 POST 的响应里回权威状态，前端不主动拉。
    ② 雷图 / 已开格 / 计时都在服务端 SESSIONS[token]（TTL 30 分钟）；本地存的只是显示快照，
       两边对不上时一律以服务端回包为准。插旗纯前端，服务端不认。 */
-import { $, esc } from './core.js';
+import { $, esc, toast } from './core.js';
 import { S } from './store.js';
 import { roomStatus, loadLeaderboard, ptsSet } from './room.js';
 import { soloPost } from './solo.js';
@@ -14,6 +14,81 @@ import { soloPost } from './solo.js';
 // tok 是服务端那一局的句柄（唯一的权威凭据）；flags/left 是纯显示用的本地状态（服务端不认旗）；
 // t0 是首击的本地时刻，只喂左上角表针，真成绩由服务端从首击算；done 是终局闩，挡住终局后的补点。
 var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true,opened:[],tr:false,view:'comfort'};
+/* 隐藏口令只解锁本机皮肤，不写局内快照 */
+var MN_EGG_KEY='gq-mines-retro', MN_EGG_CODE='uuddbaba';
+var MN_EGG={input:'',at:0,skin:'',touch:null};
+try{ MN_EGG.skin=localStorage.getItem(MN_EGG_KEY)||''; }catch(e){}
+function mnEggReset(){
+  MN_EGG.input=''; MN_EGG.at=0;
+  $('mnEggPad').hidden=true;
+}
+function mnEggSkin(){
+  var on=MN_EGG.skin==='on';
+  $('minesStage').classList.toggle('mn-retro',on);
+  var b=$('mnSkin');
+  b.hidden=!MN_EGG.skin;
+  b.textContent=on?'红白机 · 已启用':'红白机 · 点击换肤';
+  b.setAttribute('aria-pressed',String(on));
+  mnFit();
+}
+function mnEggFeed(key){
+  var now=Date.now();
+  if(now-MN_EGG.at>4000) MN_EGG.input='';
+  MN_EGG.at=now;
+  MN_EGG.input+=key;
+  while(MN_EGG.input&&MN_EGG_CODE.indexOf(MN_EGG.input)!==0) MN_EGG.input=MN_EGG.input.slice(1);
+  $('mnEggPad').hidden=MN_EGG.input.length<4;
+  if(MN_EGG.input!==MN_EGG_CODE) return;
+  mnEggReset();
+  MN_EGG.skin='on';
+  try{ localStorage.setItem(MN_EGG_KEY,'on'); }catch(e){}
+  mnEggSkin();
+  $('mnEggSignal').hidden=false;
+  var g=$('mnGrid');
+  if(g&&!mnReduce()){
+    g.classList.remove('mn-secret-flash');
+    void g.offsetWidth;
+    g.classList.add('mn-secret-flash');
+  }
+  toast('你知道得太多了 · <b>红白机皮肤已解锁</b>');
+}
+document.addEventListener('keydown',function(e){
+  if(S.view!=='mines'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.isComposing) return;
+  if(e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if(e.target.closest('[data-egg]')&&(e.key==='Enter'||e.key===' ')) return;
+  var key={ArrowUp:'u',ArrowDown:'d',b:'b',a:'a'}[e.key.length===1?e.key.toLowerCase():e.key];
+  if(!key){ if(e.key!=='Shift'&&e.key!=='Tab') mnEggReset(); return; }
+  mnEggFeed(key);
+  if(key==='u'||key==='d') e.preventDefault();
+});
+function mnEggBind(){
+  mnEggReset();
+  mnEggSkin();
+  $('mnSkin').onclick=function(){
+    MN_EGG.skin=MN_EGG.skin==='on'?'off':'on';
+    try{ localStorage.setItem(MN_EGG_KEY,MN_EGG.skin); }catch(e){}
+    mnEggSkin();
+  };
+  function press(e){
+    var b=e.target.closest('[data-egg]');
+    if(b) mnEggFeed(b.getAttribute('data-egg'));
+  }
+  $('mnEggPad').onpointerup=function(e){ if(e.button===0) press(e); };
+  $('mnEggPad').onclick=function(e){ if(e.detail===0) press(e); };
+  var title=$('mnSecret');
+  title.onpointerdown=function(e){
+    if(e.pointerType!=='touch'&&e.pointerType!=='pen') return;
+    MN_EGG.touch={x:e.clientX,y:e.clientY};
+    title.setPointerCapture(e.pointerId);
+  };
+  title.onpointerup=function(e){
+    var start=MN_EGG.touch; MN_EGG.touch=null;
+    if(!start) return;
+    var dx=e.clientX-start.x, dy=e.clientY-start.y;
+    if(Math.abs(dy)>=20&&Math.abs(dy)>Math.abs(dx)) mnEggFeed(dy<0?'u':'d');
+  };
+  title.onpointercancel=function(){ MN_EGG.touch=null; mnEggReset(); };
+}
 /* ---- 视觉波前调度（2026-11-11）----
    服务端一次回包就给全部 d.cells：权威数据（MN.opened / mnSave）必须立刻全量写，
    显示才按与落点的距离分环「释放」。任何重建棋盘前先 mnFxClear()，gen 递增后
@@ -152,13 +227,18 @@ window.addEventListener('resize',function(){
 // 进本视图的唯一入口（boot.js showView 调）：先恢复旧局，没有可恢复的才开新局（A-38：
 // 原来无条件 new，快照必被覆盖）；三个难度的榜单各自拉一次。
 function renderMines(){
-  $('minesPanel').innerHTML='<div class="section-title">扫雷</div>'
+  $('minesPanel').innerHTML='<div class="mn-title"><div class="section-title" id="mnSecret">扫雷</div>'
+    +'<button class="btn small" id="mnSkin" aria-pressed="false" hidden></button></div>'
     +'<p class="section-sub">经典规则：数字 = 周围 8 格的雷数，把所有没雷的格子翻开就赢。雷图和计时都在服务器上，首击必安全。长按（或先点「插旗模式」）标雷，桌面可右键。</p>'
     +'<div class="solo-diff" id="mnDiff">'
     +'<button class="btn" data-d="beg">初级 9×9 · 10 雷</button>'
     +'<button class="btn" data-d="inter">中级 16×16 · 40 雷</button>'
     +'<button class="btn" data-d="exp">高级 30×16 · 99 雷</button>'
     +'</div>'
+    +'<div class="mn-egg-pad" id="mnEggPad" hidden><span>PLAYER 1</span>'
+    +'<button type="button" data-egg="b" aria-label="秘籍 B">B</button>'
+    +'<button type="button" data-egg="a" aria-label="秘籍 A">A</button></div>'
+    +'<div class="mn-egg-signal" id="mnEggSignal" role="status" hidden><span>SECRET FOUND</span>你知道得太多了</div>'
     +'<div id="minesStage"></div>'
     +'<div class="lb"><div class="lb-head"><b>初级榜</b><span>9×9 · 10 雷最快通关</span></div>'
     +'<div id="minesRowsBeg"><div class="empty">加载中…</div></div></div>'
@@ -170,6 +250,7 @@ function renderMines(){
     var b=e.target.closest('[data-d]');
     if(b) minesNew(b.getAttribute('data-d'));
   };
+  mnEggBind();
   minesRestore();          // 先接旧局（有快照就别开新局,A-38:原来必被 auto-new 覆盖）
   if(!MN.tok) minesNew('beg');
   minesLb();
@@ -270,6 +351,9 @@ function mnBuildStage(){
   };
   fb.classList.toggle('on',MN.flag);
   stage.classList.toggle('flag-mode',MN.flag);
+  $('mnGrid').addEventListener('animationend',function(e){
+    if(e.animationName==='mnSecretFlash') this.classList.remove('mn-secret-flash');
+  });
   $('mnGrid').onclick=function(e){
     var el=e.target.closest('.mn-cell');
     if(el&&!MN.done) mnTap(el,false);
