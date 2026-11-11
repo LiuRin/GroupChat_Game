@@ -16,9 +16,10 @@ import scenario_tests as ST
 
 
 @contextlib.contextmanager
-def session(browser, sv, account=None):
+def session(browser, sv, account=None, viewport=None, touch=False):
     base = "http://127.0.0.1:%d" % sv.port
-    context = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    context = browser.new_context(viewport=viewport or {"width": 1280, "height": 900},
+                                  reduced_motion="reduce", has_touch=touch)
     name, _, value = sv.cookie.partition("=")
     context.add_cookies([{"name": name, "value": value, "url": base}])
     if account:
@@ -144,6 +145,104 @@ def test_multiline(browser, sv, account):
         ST.rec("P2 浏览器多行留言不修改保存后换行与转义文本保持一致", True)
 
 
+def mines_open_sets(page):
+    """本地快照 opened 坐标集合 vs DOM .open 格子坐标集合——下标映射错一处就不相等"""
+    return page.evaluate("""() => {
+        const snap = JSON.parse(localStorage.getItem('gq-mines-live') || '{}');
+        const s = (snap.opened || []).map(c => c.x + ',' + c.y).sort().join(';');
+        const d = [...document.querySelectorAll('#mnGrid .mn-cell.open')]
+            .map(el => el.dataset.x + ',' + el.dataset.y).sort().join(';');
+        return [s, d];
+    }""")
+
+
+def test_mines_desktop_expert(browser, sv, account):
+    with session(browser, sv, account) as (page, base):
+        page.goto(base)
+        ready(page)
+        page.locator('[data-go="mines"]:visible').first.click()
+        page.wait_for_function("!!document.getElementById('mnGrid')")
+        assert "repeat(9" in page.evaluate("document.getElementById('mnGrid').style.gridTemplateColumns")
+        page.locator('#mnDiff [data-d="exp"]').click()
+        page.wait_for_function(
+            "document.getElementById('mnGrid') && "
+            "document.getElementById('mnGrid').style.gridTemplateColumns.startsWith('repeat(30')")
+        assert page.evaluate("document.querySelectorAll('#mnGrid .mn-cell').length") == 480
+        px = page.evaluate(
+            "parseFloat(getComputedStyle(document.getElementById('mnGrid')).getPropertyValue('--mncell'))")
+        assert px >= 28, px
+        page.evaluate("document.querySelector('#mnGrid .mn-cell[data-x=\"0\"][data-y=\"0\"]').click()")
+        page.wait_for_function("document.querySelectorAll('#mnGrid .mn-cell.open').length > 0")
+        snap, dom = mines_open_sets(page)
+        assert snap == dom and len(snap) > 0, (snap[:80], dom[:80])
+        ST.rec("P2 浏览器扫雷桌面高级局维持横排 30 列，开格映射与快照一致", True)
+
+
+def test_mines_portrait_vertical(browser, sv, account):
+    with session(browser, sv, account, viewport={"width": 390, "height": 844}, touch=True) as (page, base):
+        page.goto(base)
+        ready(page)
+        page.locator('[data-go="mines"]:visible').first.click()
+        page.wait_for_function("!!document.getElementById('mnGrid')")
+        page.locator('#mnDiff [data-d="exp"]').click()
+        page.wait_for_function(
+            "document.getElementById('mnGrid') && "
+            "document.getElementById('mnGrid').style.gridTemplateColumns.startsWith('repeat(16')")
+        assert page.evaluate("document.querySelectorAll('#mnGrid .mn-cell').length") == 480
+        # 竖排映射：视觉行 = 逻辑 x，children[x*rows+y] 应是 (x,y)——横排公式会取到错位的格子
+        assert page.evaluate(
+            "(() => { const el = document.getElementById('mnGrid').children[2*16+5];"
+            " return el.dataset.x + '-' + el.dataset.y; })()") == "2-5"
+        # 棋盘宽不溢出视口；拍板 A：竖排格径下限 20
+        assert page.evaluate(
+            "document.getElementById('mnGrid').getBoundingClientRect().width") <= 390
+        px = page.evaluate(
+            "parseFloat(getComputedStyle(document.getElementById('mnGrid')).getPropertyValue('--mncell'))")
+        assert px >= 20, px
+        ST.rec("P2 浏览器扫雷手机竖屏高级局转竖排 16×30，格径≥20 不溢出", True)
+        # 真人路径：长按 (1,4) 插旗——走 I-01d 的 500ms 计时器分支（合成 Touch 验代码路径）
+        page.evaluate(
+            "document.querySelector('#mnGrid .mn-cell[data-x=\"1\"][data-y=\"4\"]')"
+            ".dispatchEvent(new TouchEvent('touchstart', {bubbles: true}))")
+        page.wait_for_timeout(700)
+        assert page.evaluate(
+            "document.querySelector('#mnGrid .mn-cell[data-x=\"1\"][data-y=\"4\"]').classList.contains('flag')")
+        assert page.evaluate("document.querySelectorAll('#mnGrid .mn-cell.flag').length") == 1
+        assert page.evaluate("document.getElementById('mnLeft').textContent") == "98"
+        ST.rec("P2 浏览器扫雷竖排长按插旗生效且剩余雷数同步", True)
+        # 首击 (0,0)（服务端保证安全）：开格集合与快照一致
+        page.evaluate("document.querySelector('#mnGrid .mn-cell[data-x=\"0\"][data-y=\"0\"]').click()")
+        page.wait_for_function("document.querySelectorAll('#mnGrid .mn-cell.open').length > 0")
+        snap, dom = mines_open_sets(page)
+        assert snap == dom and len(snap) > 0, (snap[:80], dom[:80])
+        # 刷新接回旧局：恢复路径在竖排下重画，开格+旗一个不丢
+        page.reload()
+        ready(page)
+        page.locator('[data-go="mines"]:visible').first.click()
+        page.wait_for_function(
+            "document.getElementById('mnGrid') && "
+            "document.getElementById('mnGrid').style.gridTemplateColumns.startsWith('repeat(16')")
+        snap, dom = mines_open_sets(page)
+        assert snap == dom and len(snap) > 0
+        assert page.evaluate("document.querySelectorAll('#mnGrid .mn-cell.flag').length") == 1
+        ST.rec("P2 浏览器扫雷竖排刷新恢复：开格与旗完整接回", True)
+        # 转横屏：方向翻转整块重建为横排 30 列，开格/旗不丢；再转回竖排同样
+        page.set_viewport_size({"width": 844, "height": 390})
+        page.wait_for_function(
+            "document.getElementById('mnGrid') && "
+            "document.getElementById('mnGrid').style.gridTemplateColumns.startsWith('repeat(30')")
+        snap, dom = mines_open_sets(page)
+        assert snap == dom and len(snap) > 0
+        assert page.evaluate("document.querySelectorAll('#mnGrid .mn-cell.flag').length") == 1
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_function(
+            "document.getElementById('mnGrid') && "
+            "document.getElementById('mnGrid').style.gridTemplateColumns.startsWith('repeat(16')")
+        snap, dom = mines_open_sets(page)
+        assert snap == dom and len(snap) > 0
+        ST.rec("P2 浏览器扫雷旋转横竖往返重建，快照涂回无丢失", True)
+
+
 def test_boot_failure(browser, sv, path, malformed=False):
     with session(browser, sv) as (page, base):
         page.clock.install()
@@ -185,6 +284,7 @@ def main():
     try:
         host = ST._acc(sv, "p2_web_host", "WebHost")
         guest = ST._acc(sv, "p2_web_guest", "WebGuest")
+        miner = ST._acc(sv, "p2_web_miner", "WebMiner")
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True, channel=os.environ.get("P2_BROWSER_CHANNEL"))
             try:
@@ -192,6 +292,8 @@ def main():
                 test_invites(browser, sv, host, guest)
                 test_num_timer(browser, sv)
                 test_multiline(browser, sv, guest)
+                test_mines_desktop_expert(browser, sv, miner)
+                test_mines_portrait_vertical(browser, sv, miner)
                 for path in ("data/questions.json", "data/personalities.json", "api/state", "api/stickers"):
                     test_boot_failure(browser, sv, path)
                 test_boot_failure(browser, sv, "api/stickers", malformed=True)
