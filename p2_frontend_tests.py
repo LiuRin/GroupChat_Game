@@ -1,0 +1,207 @@
+#!/usr/bin/env python
+"""P2-04～08 浏览器行为回归，依赖测试环境的 Playwright Chromium
+
+服务复用 scenario_tests.Srv，状态和日志均写临时目录
+用法：python p2_frontend_tests.py
+使用已安装 Chrome：P2_BROWSER_CHANNEL=chrome python p2_frontend_tests.py
+"""
+import contextlib
+import json
+import os
+import sys
+from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
+import scenario_tests as ST
+
+
+@contextlib.contextmanager
+def session(browser, sv, account=None):
+    base = "http://127.0.0.1:%d" % sv.port
+    context = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    name, _, value = sv.cookie.partition("=")
+    context.add_cookies([{"name": name, "value": value, "url": base}])
+    if account:
+        saved = {"id": account["pass"], "sig": account["sig"], "name": account["name"],
+                 "uid": account["id"], "authed": True, "reg": True}
+        context.add_init_script("localStorage.setItem('gq-pass', %s)" % json.dumps(json.dumps(saved)))
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        yield page, base
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def ready(page, polling=False):
+    page.wait_for_load_state("domcontentloaded" if polling else "networkidle")
+    page.wait_for_function("document.querySelectorAll('#dexGrid .dex-cell').length > 0")
+    page.wait_for_function("!!JSON.parse(localStorage.getItem('gq-pass') || '{}').id")
+
+
+def test_registration_cancel(browser, sv):
+    with session(browser, sv) as (page, base):
+        page.goto(base)
+        ready(page)
+        assert page.locator(".module").count() == 17
+        assert page.locator("#modCount").inner_text() == "17 MODULES"
+        ST.rec("P2 浏览器首页 17 个入口正常加载", True)
+        for close in ("escape", "backdrop", "button"):
+            page.evaluate("""() => {
+                window.p2Busy=true; window.p2Status=null;
+                import('/js/http.js').then(m => m.apiPost('/api/gacha/draw',{n:1}))
+                  .then(r => { window.p2Status=r.status; })
+                  .finally(() => { window.p2Busy=false; });
+            }""")
+            page.locator("#pmClose").wait_for(state="visible")
+            if close == "escape":
+                page.keyboard.press("Escape")
+            elif close == "backdrop":
+                page.locator("#typeModal").click(position={"x": 3, "y": 3})
+            else:
+                page.locator("#pmClose").click()
+            page.wait_for_function("window.p2Busy === false")
+            assert page.evaluate("window.p2Status") == 403
+            assert page.locator("#typeModal").is_hidden()
+            ST.rec("P2 浏览器注册取消释放原请求：" + close, True)
+
+
+def test_invites(browser, sv, host, guest):
+    for game in ("spy", "draw", "duel", "ddz", "mj", "lianli"):
+        status, room = sv.post("/api/" + game + "/create",
+                               {"name": host["name"], "pass": host["pass"], "sig": host["sig"]})
+        assert status == 200, (game, status)
+        with session(browser, sv, guest) as (page, base):
+            joins = []
+            page.on("request", lambda request: joins.append(request.url)
+                    if urlparse(request.url).path == "/api/" + game + "/join" else None)
+            page.goto(base + "/?" + game + "=" + room["room"] + "&keep=1")
+            ready(page, polling=True)
+            page.wait_for_function("game => !document.getElementById('view-'+game).hidden", arg=game)
+            page.wait_for_function("game => !!JSON.parse(localStorage.getItem('gq-'+game) || '{}').room", arg=game)
+            assert len(joins) == 1, (game, len(joins))
+            assert game + "=" not in page.url and "keep=1" in page.url
+            page.reload()
+            ready(page)
+            assert len(joins) == 1, (game, "invite repeated on refresh")
+            ST.rec("P2 浏览器邀请自动进房并清除房号：" + game, True)
+
+
+def test_num_timer(browser, sv):
+    with session(browser, sv) as (page, base):
+        page.route("**/api/num/start", lambda route: route.fulfill(json={
+            "token": "p2-num", "level": 4, "lives": 3, "view": {"digits": "1234"}}))
+        page.route("**/api/num/end", lambda route: route.fulfill(json={"ok": True}))
+        page.goto(base)
+        ready(page)
+        page.clock.install()
+        page.locator('[data-go="num"]:visible').first.click()
+        page.locator("#numGo0").click()
+        page.locator("#numDigits").wait_for(state="visible")
+        page.clock.fast_forward(1000)
+        page.locator('[data-go="home"]:visible').first.click()
+        page.locator('[data-go="num"]:visible').first.click()
+        page.locator("#numGo0").click()
+        page.locator("#numDigits").wait_for(state="visible")
+        page.clock.fast_forward(2800)
+        assert page.locator("#numDigits").inner_text() == "1234"
+        assert page.locator("#numIn").is_hidden()
+        page.clock.fast_forward(1000)
+        assert page.locator("#numDigits").inner_text() == "藏好了，凭记忆输回来"
+        assert page.locator("#numIn").is_visible()
+        assert page.locator("#numIn").evaluate("el => el === document.activeElement")
+        ST.rec("P2 浏览器验证码旧局定时器不提前隐藏新局数字", True)
+        page.route("**/api/num/clear", lambda route: route.fulfill(json={
+            "over": True, "level": 4, "tier": "P2 test", "gain": 0}))
+        page.locator("#numIn").fill("1234")
+        page.locator("#numGo").click()
+        page.get_by_role("button", name="再来一局", exact=True).click()
+        page.locator("#numDigits").wait_for(state="visible")
+        assert page.locator("#numDigits").inner_text() == "1234"
+        ST.rec("P2 浏览器验证码拆分后结算与重新开始正常", True)
+
+
+def test_multiline(browser, sv, account):
+    text = "第一行 <tag> & 原文\n第二行\n第三行"
+    status, _ = sv.post("/api/message", {"text": text, "pass": account["pass"], "sig": account["sig"]})
+    assert status == 200
+    message = next(m for m in sv.read_state()["messages"] if m.get("text") == text)
+    with session(browser, sv, account) as (page, base):
+        page.goto(base)
+        ready(page)
+        page.locator('[data-go="board"]:visible').first.click()
+        page.locator('[data-edit-msg="' + message["id"] + '"]').click()
+        editor = page.locator('[id="me-' + message["id"] + '"]')
+        assert editor.evaluate("el => el.tagName") == "TEXTAREA"
+        assert editor.input_value() == text
+        with page.expect_response("**/api/message/edit") as response:
+            page.locator('[data-save-msg="' + message["id"] + '"]').click()
+        assert response.value.status == 200
+        saved = next(m for m in sv.read_state()["messages"] if m["id"] == message["id"])
+        assert saved["text"] == text
+        ST.rec("P2 浏览器多行留言不修改保存后换行与转义文本保持一致", True)
+
+
+def test_boot_failure(browser, sv, path, malformed=False):
+    with session(browser, sv) as (page, base):
+        page.clock.install()
+        page.add_init_script("""window.p2Heartbeats=0;
+            const startInterval=window.setInterval;
+            window.setInterval=function(fn, ms, ...args){
+              if(ms===10000) window.p2Heartbeats++;
+              return startInterval(fn, ms, ...args);
+            };""")
+        route_pattern = "**/" + path
+        page.route(route_pattern, lambda route: route.fulfill(
+            status=200 if malformed else 503,
+            content_type="application/json", body="{}" if malformed else '{"error":"P2 test failure"}'))
+        page.goto(base)
+        page.wait_for_load_state("networkidle")
+        page.locator("#bootError").wait_for(state="visible")
+        page.wait_for_function("!!JSON.parse(localStorage.getItem('gq-pass') || '{}').id")
+        assert page.locator("#authChip").is_visible()
+        assert page.evaluate("window.p2Heartbeats") == 1
+        rooms = []
+        page.on("request", lambda request: rooms.append(request.url)
+                if urlparse(request.url).path == "/api/rooms" else None)
+        with page.expect_request("**/api/rooms"):
+            page.clock.fast_forward(10000)
+        page.wait_for_function("window.p2Heartbeats === 1")
+        page.wait_for_load_state("networkidle")
+        assert rooms, path
+        page.unroute(route_pattern)
+        page.locator("#bootRetry").click()
+        ready(page)
+        assert page.locator("#bootError").is_hidden()
+        assert page.evaluate("window.p2Heartbeats") == 1
+        ST.rec("P2 浏览器首页失败不阻断身份与心跳，重试恢复：" + path
+               + ("（错误结构）" if malformed else ""), True)
+
+
+def main():
+    sv = ST.Srv()
+    try:
+        host = ST._acc(sv, "p2_web_host", "WebHost")
+        guest = ST._acc(sv, "p2_web_guest", "WebGuest")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True, channel=os.environ.get("P2_BROWSER_CHANNEL"))
+            try:
+                test_registration_cancel(browser, sv)
+                test_invites(browser, sv, host, guest)
+                test_num_timer(browser, sv)
+                test_multiline(browser, sv, guest)
+                for path in ("data/questions.json", "data/personalities.json", "api/state", "api/stickers"):
+                    test_boot_failure(browser, sv, path)
+                test_boot_failure(browser, sv, "api/stickers", malformed=True)
+            finally:
+                browser.close()
+    finally:
+        sv.close()
+    print("%d/%d PASS" % (len(ST.RESULTS), len(ST.RESULTS)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
