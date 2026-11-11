@@ -32,7 +32,7 @@ def uno_play(h, payload): ...          # 玩法专属路由，fn(h, payload)，�
 
 _routes = shared_room_shell("uno", "UNO", 4, uno_room, uno_start)  # create/join/start 白给
 _routes["play"] = uno_play
-register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True)
+register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True, max_players=4)
 ```
 
 - `register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None)`
@@ -43,6 +43,7 @@ register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True)
 - `tier_fn`：段位函数随游戏声明（`tiers_view` / 榜单查表聚合），points.py 不再堆中央表
 - `room_game=True`：进 `ROOM_GAMES`，房号分配、`/api/room/leave`、大厅自动覆盖
 - `playing_ttl`：对局中房间回收 TTL 覆盖（默认 5 分钟，duel 特例已内建）
+- `max_players`：多人房注册实际座位上限，中央注册门禁据此区分入座和满员观战；与玩法容量共用同一常量
 - 纯单人游戏（mem/mn/hb 先例）：不用注册表也行，路由仍走 app.py 显式分支——注册表是**多人/新游戏**的接入面
 
 ## 铁律（validate.py「架构卫生」强制）

@@ -8,7 +8,7 @@
 |---|---|---|
 | 无域名 | 不备案、不买证书、不上 nginx | 2026-11-05 用户拍板 |
 | HTTP 裸连 | 注册/登录密码明文过公网，已知并接受；出问题兜底 = 积分补偿 | 2026-11-05 用户拍板 |
-| 30 天下架 | 2026-12-04 实例到期释放，备份提前拉回本机 | 2026-11-05 用户拍板 |
+| 30 天下架 | 2026-12-04 实例到期释放，`state.json` + `plays.db` 提前拉回本机 | 2026-11-05 用户拍板 |
 
 明文 HTTP 的已知边界（详见第八节）：传输无加密、无 DDoS 防护，4Mbps 被打满等于临时下线。
 
@@ -101,20 +101,65 @@ journalctl -u group-quiz -f        # 看日志确认起来了，Ctrl+C 退出
 
 ## 七、备份
 
-**2026-11-05 实际部署用的是 systemd timer**（TAT 连接器策略禁止写 cron，且 timer 比 cron 可控）：
+备份对象是两件：`state.json`（账号/积分/图鉴/留言/房间）+ `plays.db`（对局流水/活跃天数/麻将牌谱）。只备 `state.json` 会丢掉游玩历史和牌谱。`plays.db` 是 WAL 模式，运行中另有 `plays.db-wal` / `plays.db-shm`，不能只 `cp plays.db`。
+
+首选沿用停服流程：两个文件放同一时间戳目录。
 
 ```bash
-# /etc/systemd/system/gq-backup.service （oneshot，User=www-data，cp state.json → backup/state-$(date +%F).json）
-# /etc/systemd/system/gq-backup.timer  （OnCalendar=*-*-* 04:30:00，Persistent=true）
-systemctl list-timers gq-backup.timer   # 查看下次执行时间
-ls /opt/group_quiz/backup/              # 查看已有备份（目录已建好）
+systemctl stop group-quiz
+cd /opt/group_quiz
+d=backup/$(date +%F-%H%M)
+mkdir -p "$d"
+cp state.json "$d/state.json"
+# 标准库 backup API：把 WAL 里未合并的记录一起收进单文件快照，不依赖 sqlite3 命令行
+/usr/bin/python3 -c "import sqlite3; s=sqlite3.connect('plays.db'); d=sqlite3.connect('$d/plays.db'); s.backup(d); d.close(); s.close()"
+systemctl start group-quiz
+```
+
+这行只 import 标准库 `sqlite3`，不 import `app`，系统 `python3` 3.8 可以直接跑；下面的 `ops.py` 仍必须用 miniconda。
+
+`state.json` 与 `plays.db` 必须同批、同目录，不要拿今天的 state 配昨天的日志。恢复：
+
+```bash
+systemctl stop group-quiz
+cd /opt/group_quiz
+d=backup/<时间戳>                       # 换成要恢复的备份目录
+rm -f plays.db-wal plays.db-shm          # 本流程的 plays.db 是单文件快照，旧 WAL 必须先清
+cp "$d/state.json" state.json
+cp "$d/plays.db" plays.db
+/opt/miniconda3/bin/python ops.py show <uid>   # 看积分
+/opt/miniconda3/bin/python ops.py plays        # 看日志总数
+/opt/miniconda3/bin/python ops.py hands        # 看麻将牌谱
+chown www-data:www-data state.json plays.db*   # 验证命令可能以 root 生成 -wal/-shm
+systemctl start group-quiz
+```
+
+三项都对再起服。`show` 按管理手册要求停服执行，`plays`/`hands` 只读。若手工备份时连 `plays.db-wal` 一起拷了，恢复就三件一起放回并跳过 `rm -f`，不能只放主库。迁移到新实例或新目录时同样按这两件恢复；只搬 `state.json` 会丢日志。
+
+**运行中只补 `plays.db`**：`sqlite3.Connection.backup()` 读的是包含 WAL 的一致快照，服务不用停：
+
+```bash
+cd /opt/group_quiz
+/usr/bin/python3 -c "import sqlite3; s=sqlite3.connect('plays.db'); d=sqlite3.connect('backup/plays-live.db'); s.backup(d); d.close(); s.close()"
+```
+
+`state.json` 仍按上面的停服流程（或接受 `save_state` 的原子读）。
+
+**定时任务**：2026-11-05 实际部署用 systemd timer（TAT 禁止写 cron，timer 更可控；`OnCalendar=*-*-* 04:30:00`，`Persistent=true`）。现有 `/etc/systemd/system/gq-backup.service` 只 `cp state.json`，不够：把 `ExecStart` 改成同一时间戳目录下先 `cp state.json`、再用上面的 backup API 生成 `plays.db` 快照；不要在服务运行时直接 `cp plays.db`。
+
+```bash
+systemctl list-timers gq-backup.timer   # 下次执行时间
+ls backup/                              # 每个时间戳目录里 state.json 与 plays.db 成对
 ```
 
 30 天玩具，**拉回本机才算备份**（下架前必做）：
 
 ```bash
+# 服务器：按上面的停服备份生成 backup/<时间戳>/，再打包（下架则备份后不再起服）
+tar czf /tmp/gq-data-$(date +%F).tgz -C /opt/group_quiz/backup <时间戳>
+
 # 本机 Git Bash
-scp root@<SERVER_IP>:/opt/group_quiz/state.json "<项目本地路径>/_backup/state-$(date +%F).json"
+scp root@<SERVER_IP>:/tmp/gq-data-$(date +%F).tgz "<项目本地路径>/_backup/"
 ```
 
 别在服务运行时直接编辑 `state.json`——下次 `save_state` 会覆盖掉；要改就停服务改。
@@ -124,4 +169,4 @@ scp root@<SERVER_IP>:/opt/group_quiz/state.json "<项目本地路径>/_backup/st
 1. **传输无加密**：密码、通行证 cookie 明文过公网。用户已知情并接受。
 2. **建议在群里提醒一句**（可直接贴）：注册别用你常用的密码。
 3. 无 DDoS 防护，4Mbps 小水管被打满 = 临时下线，重启服务/等攻击停即可。
-4. 下架流程：`systemctl disable --now group-quiz` → 控制台删 8787 防火墙规则 → **备份拉回本机** → 2026-12-04 到期不续费，自动释放。
+4. 下架流程：`systemctl disable --now group-quiz` → 控制台删 8787 防火墙规则 → **按第七节把 `state.json` + `plays.db` 拉回本机** → 2026-12-04 到期不续费，自动释放。

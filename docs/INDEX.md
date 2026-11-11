@@ -61,9 +61,21 @@
 | `js/core.js` | `$` `esc` `tpl`（插值默认转义）/`raw`/`toast` | 加全站基础工具时 |
 | `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
 | `js/boot.js` | 应用主体：`showView` 路由 + 小测/留言板/图鉴/红包 + 未拆游戏逻辑 | **多 agent 冲突面**——只加 import 行和 showView 分支，别大改 |
+| `js/num.js` | 验证码记忆：局次、展示与过场定时器、渲染和交卷 | 修验证码记忆时 |
+| `js/solo.js` | 单人请求、生命显示、榜单和结算展示 | 改单人共用行为时 |
 | `js/<game>.js` | 已拆分的游戏（bug 驱动逐个外拆，见 ARCHITECTURE「修 bug 先拆分」规则） | 改该游戏的一切 |
 
 行号不写进表——**按函数名搜索**（`gApply` 里颜色以服务端 `you` 为准；`drwPostStroke` 是串行队列别改并发；`esc()` 是 XSS 防线，新渲染代码用 `tpl` 模板）。
+
+### P2 行为回归
+
+| 文件 | 覆盖范围 |
+| --- | --- |
+| `scenario_tests.py` | 原有场景、逐抽保底、周榜过滤及日志隔离 |
+| `p2_access_tests.py` | 连连看/手速入座、五子棋接盘注册与维护开关 |
+| `p2_economy_tests.py` | 连连看跨天和零分结算、炒股初始化与最高资产保存 |
+| `p2_rules_tests.py` | 扫雷免猜、画猜战报、麻将四风连打与立直 |
+| `p2_frontend_tests.py` | 注册取消、邀请、验证码定时器、多行编辑及首页故障重试（测试环境需 Playwright Chromium） |
 
 ### `validate.py`（题库自检）
 

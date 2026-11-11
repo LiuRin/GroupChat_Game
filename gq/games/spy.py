@@ -15,6 +15,9 @@ from gq.store import LOCK, load_state, load_words, save_state
 from urllib.parse import parse_qs, urlparse
 
 
+SPY_PLAYER_MAX = 8
+
+
 def spy_alive(room):
     """还活着的人（只看 alive 位）。胜负判定用这个，不掺 left。"""
     return [p for p in room["players"] if p["alive"]]
@@ -345,7 +348,7 @@ def spy_join(h, payload):
             h._json({"room": code, "token": _same["token"],
                         "state": spy_view(room, code, _same["token"], data=data)})
             return
-        if room["status"] not in ("lobby", "over") or len(room["players"]) >= 8:
+        if room["status"] not in ("lobby", "over") or len(room["players"]) >= SPY_PLAYER_MAX:
             h._json({"spectator": True, "room": code, "state": spy_view(room, code, None, data=data)})
             return
         token = uuid.uuid4().hex
@@ -605,4 +608,4 @@ def spy_tier(wins):
             return name
     return "吃瓜群众"
 
-register("spy", tier_fn=spy_tier, routes=_routes, state_fn=spy_state, room_game=True)
+register("spy", tier_fn=spy_tier, routes=_routes, state_fn=spy_state, room_game=True, max_players=SPY_PLAYER_MAX)

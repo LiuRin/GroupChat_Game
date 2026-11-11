@@ -1167,9 +1167,10 @@
  {
   "m": "POST",
   "p": "/api/gomoku/takeover",
-  "status": 404,
+  "status": 403,
   "body": {
-   "error": "房间不存在，或已经过期"
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
   }
  },
  {

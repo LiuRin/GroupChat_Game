@@ -8,19 +8,22 @@
   画猜作品白名单（拒 svg / 放行 png）；卧底 left 不算在场。
 
 用法：python scenario_tests.py      全绿退出码 0，任何 FAIL 退出码 1。
-load_state/save_state/LOCK 全部 monkeypatch 成内存字典，不读写真实 state.json。
+进程内状态使用内存字典、游玩日志使用内存库；HTTP 子进程的状态与日志均写临时目录。
 """
 import contextlib
 import http.client
+import io
 import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
+from unittest.mock import Mock, patch as mock_patch
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -35,6 +38,7 @@ import gq.games.memory as MEM
 import gq.games.hongbao as HB
 from gq.games import mj as MJ
 import app
+from gq import playlog
 
 RESULTS = []
 
@@ -547,7 +551,7 @@ from gq.auth import ACCESS_CODE
 
 
 class Srv:
-    """临时实例：独立端口 + 临时 state.json，绝不碰仓库里的真实 state。"""
+    """临时实例：独立端口 + 临时 state.json / plays.db。"""
 
     def __init__(self, env_extra=None):
         self.dir = tempfile.mkdtemp(prefix="gq_http_")
@@ -556,7 +560,8 @@ class Srv:
         s.bind(("127.0.0.1", 0))
         self.port = s.getsockname()[1]
         s.close()
-        env = dict(os.environ, HOST="127.0.0.1", PORT=str(self.port), GQ_STATE=self.state)
+        env = dict(os.environ, HOST="127.0.0.1", PORT=str(self.port), GQ_STATE=self.state,
+                   GQ_PLAYLOG=os.path.join(self.dir, "plays.db"))
         env.update(env_extra or {})
         self.proc = subprocess.Popen([sys.executable, "app.py"], cwd=ROOT, env=env,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -907,6 +912,70 @@ def http_gomoku_rematch_then_resign(sv):
         "rematch=%s resign=%s err=%r" % (st_rm, st, r.get("error")))
 
 
+def test_gacha_pity():
+    cases = [
+        ("首张 SSR 后保留九抽", 0, ["SSR"] + ["N"] * 9, ["SSR"] + ["N"] * 9, 9),
+        ("199 抽后首张兑现，末张自然 SSR", 199, ["N"] * 9 + ["SSR"], ["SSR"] + ["N"] * 8 + ["SSR"], 0),
+        ("十连中途保底", 195, ["N"] * 10, ["N"] * 4 + ["SSR"] + ["N"] * 4 + ["SR"], 5),
+        ("十连末张保底", 190, ["N"] * 10, ["N"] * 9 + ["SSR"], 0),
+        ("自然 SSR 重置将到期保底", 198, ["SSR"] + ["N"] * 9, ["SSR"] + ["N"] * 9, 9),
+        ("多张 SSR 后保留末尾抽数", 0, ["SSR"] + ["N"] * 4 + ["SSR"] + ["N"] * 4,
+         ["SSR"] + ["N"] * 4 + ["SSR"] + ["N"] * 4, 4),
+        ("单抽保底", 199, ["N"], ["SSR"], 0),
+        ("十连 SR 保底", 0, ["N"] * 10, ["N"] * 9 + ["SR"], 10),
+    ]
+    for name, initial, rolls, expected, final in cases:
+        data = _store()
+        account = app.pass_record(data, "pity-test")
+        account["pts"] = 1000
+        account["st"]["gacha_pity"] = initial
+        h = H("/api/gacha/draw")
+        raw = json.dumps({"n": len(rolls)}).encode("utf-8")
+        h.headers = {"Content-Length": str(len(raw))}
+        h.rfile = io.BytesIO(raw)
+        save, log = Mock(), Mock()
+        with mock_patch.multiple(app, load_state=lambda: data, save_state=save, log_play=log,
+                                 scan_count_ok=lambda: None, gate_cookie_ok=lambda value: True,
+                                 _reg_gate=lambda *args: True, pass_id=lambda payload: "pity-test",
+                                 GACHA_RECENT={}), mock_patch.object(app.gacha, "pick_rarity", side_effect=rolls):
+            app.Handler._do_post(h)
+        actual = [card["rarity"] for card in body(h)["cards"]]
+        rec("P2 抽卡逐抽保底：" + name,
+            status(h) == 200 and actual == expected
+            and account["st"]["gacha_pity"] == final
+            and account["st"]["gacha_n"] == len(rolls)
+            and [call.args[3] for call in log.call_args_list] == expected
+            and save.call_count == 1,
+            "rarities=%r pity=%s" % (actual, account["st"]["gacha_pity"]))
+
+
+def http_rx_week(sv):
+    sv.post("/api/pass/boot", {})
+    wk = app.week_key()
+    stats = {
+        "RxOld": {"rx_wk": "2020-W01", "rx_week_best": 123, "rx_best": 100},
+        "RxSlow": {"rx_wk": wk, "rx_week_best": 280, "rx_best": 90},
+        "RxFast": {"rx_wk": wk, "rx_week_best": 230, "rx_best": 180},
+        "RxMissingWeek": {"rx_week_best": 150, "rx_best": 130},
+        "RxEmptyWeek": {"rx_wk": wk, "rx_week_best": None, "rx_best": 160},
+        "RxCareerOnly": {"rx_best": 140},
+    }
+    _edit_state(sv, lambda data: data["passes"].update(
+        {pid: {"name": pid, "st": st} for pid, st in stats.items()}))
+    st_week, week = sv.get("/api/leaderboard?board=rx&span=week")
+    week_rows = [(row["name"], row["ms"]) for row in week["rows"]]
+    rec("P2 HTTP 反应周榜只含本周成绩，按耗时升序",
+        st_week == 200 and week_rows == [("RxFast", 230), ("RxSlow", 280)],
+        "rows=%r" % (week_rows,))
+    st_all, all_time = sv.get("/api/leaderboard?board=rx&span=all")
+    all_rows = [(row["name"], row["ms"]) for row in all_time["rows"]]
+    rec("P2 HTTP 反应生涯榜保留跨周及无周标记成绩",
+        st_all == 200 and all_rows == [
+            ("RxSlow", 90), ("RxOld", 100), ("RxMissingWeek", 130),
+            ("RxCareerOnly", 140), ("RxEmptyWeek", 160), ("RxFast", 180)],
+        "rows=%r" % (all_rows,))
+
+
 def http_gacha_double_click(sv):
     """P3：同一请求连发两次只扣一次；1 秒后窗过期可继续抽。"""
     _acc(sv, "gd_seed", "gdSeed")
@@ -932,6 +1001,14 @@ def http_gacha_double_click(sv):
         and 100 - after2 == 20 and n2 == 1 and n3 == 2 and not r3.get("dedupe"),
         "st=%s/%s/%s dedupe=%r pts2=%d gacha_n=%s→%s ids=%r" %
         (st1, st2, st3, r2.get("dedupe"), after2, n2, n3, ids1))
+    with sqlite3.connect(os.path.join(sv.dir, "plays.db")) as con:
+        logged = con.execute("SELECT COUNT(*) FROM plays WHERE pid=?", (pid,)).fetchone()[0]
+    st_profile, profile = sv.post("/api/pass/profile", payload)
+    social = profile.get("social", {})
+    rec("P2 HTTP 游玩日志写入临时库，档案读取同一库",
+        logged == n3 and st_profile == 200 and social.get("plays") == logged
+        and social.get("activeDays") == 1 and social.get("favGame") == "gacha",
+        "logged=%s social=%r" % (logged, social))
 
 
 def _today_str():
@@ -1140,7 +1217,7 @@ def test_http_batch3():
                    http_spy_ghost_seat, http_spy_desc_retry, http_spy_skip_vote,
                    http_spy_tie_end, http_gomoku_offline_resign, http_gomoku_present_resign,
                    http_gomoku_swap_then_resign, http_gomoku_rematch_then_resign,
-                   http_gacha_double_click):
+                   http_gacha_double_click, http_rx_week):
             try:
                 fn(sv)
             except Exception:
@@ -1150,10 +1227,11 @@ def test_http_batch3():
 
 
 def main():
+    playlog.DB = ":memory:"  # 进程内场景的游玩日志不落盘
     for fn in (test_mj, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
                test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
-               test_http_econ, test_http_batch3):
+               test_gacha_pity, test_http_econ, test_http_batch3):
         try:
             fn()
         except Exception:

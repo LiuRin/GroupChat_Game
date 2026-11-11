@@ -18,9 +18,8 @@
 边界说明（改这里之前先看）：
   - app.py 零编辑：本模块底部 register() 自注册（pkgutil 扫描即 import）。
     /api/lianli/{create,join,start,click} 走注册表兜底分发，GET /api/lianli/state 走 state_fn。
-  - app.py 的 /api/rooms 大厅名单与 JOIN_SEATS 是硬编码白名单，本模块**不改 app.py**，
-    所以连连看的房不会出现在首页房间大厅、join 的注册门禁按「不占座」放行——
-    功能无损（邀请链接/房号进房照常），别想着在这里绕过它。
+  - join 的注册门禁读取本模块注册的 max_players；大厅入座与局中补位都需要注册，
+    满员观战保持放行。
   - 段位走 tier_fn（st.ll_w 生涯胜场），首页段位榜不在 /api/leaderboard 白名单里，不下发。
 """
 import random
@@ -266,7 +265,8 @@ def lianli_settle(room, data, reason):
     winners = [p["name"] for p in ranked if p.get("score", 0) == top] if top > 0 else []
     gains, hards = {}, {}
     for i, p in enumerate(ranked):
-        pts = LL_PTS_1 if i == 0 else (LL_PTS_2 if i == 1 else LL_PTS_3)
+        # 无人得分不发名次奖励：全员零分局不能按入座顺序分出冠军档
+        pts = 0 if top <= 0 else (LL_PTS_1 if i == 0 else (LL_PTS_2 if i == 1 else LL_PTS_3))
         flag = {}
         got = grant_daily(data, p.get("pass"), "ll", LL_CAP, pts, out=flag) if pts else 0
         if got:
@@ -630,4 +630,4 @@ def lianli_tier(wins):
 
 # import 即自注册（app.py 的 pkgutil 扫描兜底分发，app.py 零编辑）
 register("lianli", routes=_routes, state_fn=lianli_state, room_game=True,
-         tier_fn=lianli_tier)
+         tier_fn=lianli_tier, max_players=LL_PLAYER_MAX)

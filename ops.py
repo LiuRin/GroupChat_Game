@@ -239,11 +239,11 @@ def cmd_hands(data, args):
     """麻将牌谱查询：读 plays.db game=mj_hand（只读，服务运行中随时可看）。
     用法：python3 ops.py hands [天数] [--ym]  （--ym = 只看役满级炸裂牌谱）"""
     import sqlite3
-    from gq.store import ROOT
+    from gq.playlog import DB
     nums = [a for a in args if a.lstrip("-").isdigit()]
     days = int(nums[0]) if nums else None
     ym_only = "--ym" in args
-    db = os.path.join(ROOT, "plays.db")
+    db = DB
     if not os.path.exists(db):
         print("plays.db 还不存在（还没人打过麻将）。")
         return 0

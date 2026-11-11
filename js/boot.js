@@ -23,7 +23,8 @@ import { G, gStopPoll, gFetchState, gSetupCanvas, gBeaconLeave, gAutoJoin,
 import { SPY, spyStopPoll, spyFetch, renderSpy, spySave, spySetBootRefresh } from './spy.js';
 gSetBootRefresh(passBoot);  // 五子棋结算后刷新顶栏（hook 注入，见 js/gomoku.js 头注）
 spySetBootRefresh(passBoot);  // 卧底结算同款（见 js/spy.js 头注）
-import { soloPost } from './solo.js';
+import { soloPost, livesStr, soloLb, soloOver } from './solo.js';
+import { NM, renderNum, numStop } from './num.js';
 // R = 反应测试的整局状态（单人、无房间）：state 直接决定面板文案（idle/wait/go/foul/round/result）；
 // token=服务端开局凭证（提交榜单时回传，服务端靠它反查是不是真等到绿灯）；
 // t0=绿灯时刻的 performance.now()，times=各轮毫秒、last=最近一轮、ms=平均、round=当前第几轮；
@@ -85,6 +86,7 @@ function showView(v){
   if(v!=='stocks') stocksStopPoll();
   if(v!=='mj') mjStopPoll();
   if(v!=='seq') seqStop();
+  if(v!=='num') numStop();
   // 这里只切 hidden 与重放入场动画，不清任何业务状态（状态由各 render*/Stop 自己管）；
   // 所以凡是有定时器的视图，必须靠上面那排 Stop 把定时器收干净。
   S.VIEWS.forEach(function(k){
@@ -219,7 +221,7 @@ function showTypeDetail(id){
   $('typeModal').hidden=false;
   $('tmClose').onclick=closeTypeDetail;
 }
-function closeTypeDetail(){ $('typeModal').hidden=true; }
+function closeTypeDetail(){ $('typeModal').hidden=true; flushRegWaiters(); }
 
 /* ---------- composer / feed ---------- */
 function renderClaimChip(){
@@ -555,7 +557,7 @@ function msgCardHtml(m){
     +'<div class="reply-err" id="re-'+esc(m.id)+'"></div></div>':'';
   var mstk=(m.sticker&&S.STK[m.sticker])?'<img class="msg-stk" src="'+S.STK[m.sticker].file+'" alt="表情">':'';
   var mbody=(S.editingMsg===m.id)
-    ?'<div class="msg-text"><input class="reply-input" id="me-'+esc(m.id)+'" maxlength="1000" value="'+esc(m.text)+'">'
+    ?'<div class="msg-text"><textarea class="reply-input" id="me-'+esc(m.id)+'" maxlength="1000" rows="3">'+esc(m.text)+'</textarea>'
      +'<button class="btn small" data-save-msg="'+esc(m.id)+'">保存</button>'
      +'<button class="linkbtn" data-cancel-edit="1">取消</button></div>'
     :'<div class="msg-text">'+esc(m.text)+(m.edited?'<span class="hint">（已编辑）</span>':'')+mstk+'</div>';
@@ -912,8 +914,6 @@ $('draw10').onclick=function(){ doDraw(10); };
 loadPools();
 
 /* ---------- P2 单人游戏：记忆三件 + 扫雷（soloPost 已迁 js/solo.js） ---------- */
-// 三条命画成 ●●○；3 是服务端 mem.py 的初始命（两边写死一致，改上限要一起改）。
-function livesStr(n){ var s=''; for(var i=0;i<3;i++) s+=(i<n?'●':'<i>○</i>'); return s; }
 function soloAbandon(prev){
   // 中途离开：主动让服务端收工结算（没扣完的命也按已过关数给分），一次性
   if(prev==='chimp'&&CH.tok){ soloPost('/api/chimp/end',{token:CH.tok},function(){}); CH.tok=null; }
@@ -921,23 +921,6 @@ function soloAbandon(prev){
   if(prev==='seq'){ seqStop(); if(SQ.tok){ soloPost('/api/seq/end',{token:SQ.tok},function(){}); SQ.tok=null; } }
   if(prev==='mines') MN.tok=null;   // 扫雷没通关没踩雷没有结算点，让服务端 TTL 自清
 }
-function soloLb(board,elId,unit){
-  loadLeaderboard(board,elId,function(x){
-    return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.level+' '+unit+' · '+esc(x.tier)+'</div>';
-  });
-}
-function soloOver(stageId,game,label,unit,over,gain){
-  var s=$(stageId);
-  s.innerHTML='<div class="solo-result"><div class="tag">GAME OVER</div>'
-    +'<div style="margin:12px 0">最高 <b>'+over.level+'</b> '+unit+' · '+esc(over.tier||'')+'</div>'
-    +'<div class="hint">'+(gain?('+'+gain+' 分已入账（今天头 150 分全额，往后越玩越少）'):'这局没拿到分，再来一把')+'</div>'
-    +'<div style="margin-top:16px"><button class="btn primary" id="'+game+'Go">再来一局</button></div></div>';
-  // F-04：ESM 顶层函数不会挂到 window 上，window[game+'Start'] 永远是 undefined
-  // ——「再来一局」点不动。直接按游戏名绑到本地函数。
-  var restart = game === 'chimp' ? chimpStart : game === 'num' ? numStart : game === 'seq' ? seqStart : null;
-  $(game+'Go').onclick = restart || function(){};
-}
-
 /* ---- chimp ---- */
 // 单人三件（chimp/num/seq）共用的约定：
 // ① 出题判卷全在服务端，本地只持有 token、当前关数和已点击数；
@@ -1029,93 +1012,9 @@ function chimpClear(){
       chimpMsg(err,true); return;
     }
     if(d.ok){ CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('过！下一关 '+d.level+' 个'); }
-    else if(d.over){ soloOver('chimpStage','chimp','数字翻牌记忆','个',d,d.gain); }
+    else if(d.over){ soloOver('chimpStage','chimp','数字翻牌记忆','个',d,d.gain,chimpStart); }
     else { CH.level=d.level; CH.lives=d.lives; chimpBoard(d.view); chimpMsg('同关再来一题 · 剩 '+d.lives+' 命',true); }
   });
-}
-
-/* ---- num ---- */
-// NM = 验证码记忆的当前局：tok/level/lives 同上；gen 是「这一局」的代号（每开新局 +1），
-// 交卷后要等 900–1400ms 才换下一串，那个延时回调必须拿 gen 比对，否则上一局的定时器会顶掉新一局；
-// timer=该延时句柄（开新局前先 clear）。
-var NM={tok:null,level:0,lives:3};
-function renderNum(){
-  $('numPanel').innerHTML='<div class="section-title">验证码记忆</div>'
-    +'<p class="section-sub">一串数字亮几秒，藏起来之后原样输回来。答对加一位，答错扣一条命，3 命用完结算。跟收不到的那串短信验证码一个待遇——普通人到 7 位，你肯定不止。</p>'
-    +'<div id="numStage"></div>'
-    +'<div class="lb"><div class="lb-head"><b>验证码榜</b><span>生涯最高位数</span></div>'
-    +'<div id="numRows"><div class="empty">加载中…</div></div></div>';
-  numIdle();
-  soloLb('num','numRows','位');
-}
-function numIdle(){
-  $('numStage').innerHTML='<div class="solo-result"><button class="btn primary big" id="numGo0">开始 · 从 4 位起 →</button>'
-    +'<div class="composer-status" id="numStatus"></div></div>';   // 开局失败（断网/服务端拒绝）也要有地方显示
-  $('numGo0').onclick=numStart;
-}
-function numStart(){
-  if(NM.timer){ clearTimeout(NM.timer); NM.timer=null; }   // A-36：上一局的藏字 timer 不许串新局
-  NM.gen=(NM.gen||0)+1; var gen=NM.gen;
-  soloPost('/api/num/start',{},function(err,d){
-    if(err){
-      if(/过期|重新开始/.test(err)){ numIdle(); numMsg('这一局过期了，点「开始」来一局新的',true); return; }
-      numMsg(err,true); return;
-    }
-    NM.tok=d.token; NM.level=d.level; NM.lives=d.lives;
-    numShow(d.view.digits);
-  });
-}
-function numMsg(msg,isErr){ roomStatus('numStatus',msg,isErr); }
-function numShow(digits){
-  var ms=1000+700*digits.length;
-  $('numStage').innerHTML='<div class="solo-head"><span class="tag">LEVEL '+NM.level+'</span>'
-    +'<span class="solo-lives">命 '+livesStr(NM.lives)+'</span></div>'
-    +'<div class="solo-big" id="numDigits">'+digits+'</div>'
-    +'<div class="solo-bar"><i id="numBar"></i></div>'
-    +'<div class="solo-in"><input id="numIn" class="mono" inputmode="numeric" autocomplete="off" hidden>'
-    +'<button class="btn primary" id="numGo" hidden>交卷 →</button></div>'
-    +'<div class="composer-status" id="numStatus"></div>';
-  var bar=$('numBar');
-  requestAnimationFrame(function(){ requestAnimationFrame(function(){
-    bar.style.transition='width '+ms+'ms linear'; bar.style.width='0%';
-  }); });
-  setTimeout(function(){
-    if(!$('numDigits')) return;   // 人已经切页了，别往空面板里塞
-    $('numDigits').textContent='藏好了，凭记忆输回来';
-    var inp=$('numIn'); inp.hidden=false; $('numGo').hidden=false; inp.focus();
-  },ms);
-  $('numGo').onclick=numSubmit;
-  $('numIn').onkeydown=function(e){ if(e.key==='Enter') numSubmit(); };
-}
-function numSubmit(){
-  var btn=$('numGo'); if(btn&&btn.disabled) return;   // 按钮和回车共用同一道关口，防同 token 连发两次
-  var gen=NM.gen;   // 交卷时快照：setTimeout 回调里要跟它比，别引用 numStart 的局部变量
-  var v=$('numIn').value.trim();
-  if(!/^\d+$/.test(v)){ numMsg('只填数字',true); return; }
-  $('numGo').disabled=true;
-  soloPost('/api/num/clear',{token:NM.tok,answer:v},function(err,d){
-    $('numGo').disabled=false;
-    if(err){ numMsg(err,true); return; }
-    var wait=900;
-    if(d.ok){
-      NM.level=d.level; NM.lives=d.lives;
-      numMsg('对！加到 '+d.level+' 位');
-      numFlash('✓ 对！升到 '+d.level+' 位','var(--mint)',wait);
-    }
-    else if(d.over){ soloOver('numStage','num','验证码记忆','位',d,d.gain); return; }
-    else {
-      NM.level=d.level; NM.lives=d.lives;
-      numMsg('错了，同位数换一串再来 · 剩 '+d.lives+' 命',true);
-      numFlash('✗ 错了 · 正确答案 '+esc(d.truth||'?'),'var(--red)',1400);
-      wait=1400;
-    }
-    NM.timer=setTimeout(function(){ if(S.view==='num'&&gen===NM.gen) numShow(d.view.digits); },wait);
-  });
-}
-function numFlash(msg,color,ms){
-  $('numStage').innerHTML='<div class="solo-result"><div class="solo-big" style="color:'+color+'">'+msg+'</div>'
-    +'<div class="hint">马上来下一串…</div>'
-    +'<div class="composer-status" id="numStatus"></div></div>';   // 整块替换后要留回状态位，否则这段窗口里的报错无处可写
 }
 
 /* ---- seq ---- */
@@ -1181,7 +1080,7 @@ function seqClear(){
   soloPost('/api/seq/clear',{token:SQ.tok,answer:SQ.pads.slice(0,SQ.pos)},function(err,d){
     if(err){ SQ.busy=false; seqMsg(err,true); return; }
     if(d.ok){ SQ.level=d.level; SQ.lives=d.lives; seqShow(d.view.pads); }
-    else if(d.over){ soloOver('seqStage','seq','顺序记忆','步',d,d.gain); }
+    else if(d.over){ soloOver('seqStage','seq','顺序记忆','步',d,d.gain,seqStart); }
     else { SQ.level=d.level; SQ.lives=d.lives; seqShow(d.view.pads); seqMsg('按错了，同关重来 · 剩 '+d.lives+' 命',true); }
   });
 }
@@ -1411,18 +1310,21 @@ function renderRooms(){
   };
 }
 
-var RINV={};  // spy/draw/duel 的邀请链接一次性房间号：gInit 读走即清地址栏，boot 后自动进房  // 声明留在 boot.js：gInit/autoRoomJoin 仍用（原随 gomoku 段，拆分时归还）
+var RINV_GAMES=['spy','draw','duel','ddz','mj','lianli'];
+var RINV={};  // 邀请房号读走即清地址栏，通行证就绪后自动进房
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
   RINV={};
-  ['spy','draw','duel','ddz','mj','lianli'].forEach(function(g){
+  RINV_GAMES.forEach(function(g){
     var mm=location.search.match(new RegExp('[?&]'+g+'=(\\d{4})'));
     if(mm) RINV[g]=mm[1];
   });
   if(G.urlCode||Object.keys(RINV).length){
-    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房（gomoku+spy+draw+duel+ddz+mj 统一）
-    try{ var q=location.search.slice(1).split('&').filter(function(x){ return x && !/^(gomoku|spy|draw|duel|ddz|mj)=/.test(x); });
+    // 邀请链接一次性：房间号读走就清出地址栏，刷新不再自动进房
+    try{ var q=location.search.slice(1).split('&').filter(function(x){
+      var key=x.split('=')[0]; return x && key!=='gomoku' && RINV_GAMES.indexOf(key)<0;
+    });
       history.replaceState(null,'',location.pathname+(q.length?'?'+q.join('&'):'')); }catch(e){}
   }
   window.addEventListener('pagehide',function(){ gBeaconLeave('passive'); });
@@ -2252,29 +2154,39 @@ function renderFoot(){
   var pill=$('daysPill'); if(pill) pill.title='服务器还剩 '+left+' 天 · '+pct+'% 已过，到期关站';
 }
 /* gjson（gate-aware json）第 2 步迁至 js/http.js */
-// 启动链：五份数据并发拉，全部到齐才写 S —— 各 render* 都假定 S.TYPES/S.STK 已就绪。
-// 只有 trivia 给了兜底（可选内容，缺了就空数组）；其余任一步失败会掉到最下面的统一报错。
-Promise.all([
-  fetch('data/questions.json').then(gjson),
-  fetch('data/personalities.json').then(gjson),
-  fetch('/api/state').then(gjson),
-  fetch('/api/stickers').then(gjson),
-  fetch('data/trivia.json').then(gjson).catch(function(){ return []; })
-]).then(function(res){
-  S.QS=res[0]; S.TYPES=res[1]; S.FEED=res[2].feed||[]; S.HIDDEN=res[2].hidden||[]; S.STICKERS=res[3]; S.TRIVIA=res[4]||[];
-  if(res[2].hb){ HB.info=res[2].hb; }
-  renderNotices(res[2].notices, res[2].amIAdmin);   // 首屏先画一次，之后靠 10s 心跳更新
-  S.STICKERS.forEach(function(s){ S.STK[s.id]=s; });  // 必须先填图鉴再渲染首页，否则首屏留言的表情全部查不到
-  if(S.POOLS) setPool(S.GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
-  S.TYPES.forEach(function(t){ S.scores[t.id]=0; });
-  loadOwned(); if(!quizResumeLocal()) quizHome(); renderR(); renderFoot(); renderDex(); gInit(); renderRooms();
-  showView(G.urlCode?'gomoku':(RINV.spy?'spy':(RINV.draw?'draw':(RINV.duel?'duel':(RINV.ddz?'ddz':(RINV.mj?'mj':(RINV.lianli?'lianli':'home')))))));
-  window.addEventListener('resize',drwResize); // bound once here, not per renderDraw
-  passBoot();
-  setInterval(hbLoop,10000);  // 全局心跳：在线计数 + 红包情报 + 房间大厅，10 秒一拍
-}).catch(function(e){
-  $('quizMain').innerHTML='<div class="err">数据加载失败，请确认是通过 app.py 启动的服务访问：'+esc(e.message)+'</div>';
-});
+// 展示数据可以重试；通行证与心跳独立启动
+function loadHomeData(){
+  $('bootError').hidden=true;
+  return Promise.all(['data/questions.json','data/personalities.json','/api/state','/api/stickers'].map(function(url){
+    return fetch(url).then(function(r){
+      return gjson(r).then(function(d){
+        if(!r.ok) throw new Error(d.error||'加载失败：'+url);
+        return d;
+      });
+    });
+  }).concat([fetch('data/trivia.json').then(gjson).catch(function(){ return []; })])).then(function(res){
+    var stk={}, scores={};
+    res[3].forEach(function(s){ stk[s.id]=s; });
+    res[1].forEach(function(t){ scores[t.id]=0; });
+    S.QS=res[0]; S.TYPES=res[1]; S.FEED=res[2].feed||[]; S.HIDDEN=res[2].hidden||[]; S.STICKERS=res[3]; S.TRIVIA=res[4]||[];
+    S.STK=stk; S.scores=scores;
+    if(res[2].hb){ HB.info=res[2].hb; }
+    renderNotices(res[2].notices, res[2].amIAdmin);   // 首屏先画一次，之后靠 10s 心跳更新
+    if(S.POOLS) setPool(S.GPOOL);   // 图鉴表就绪后重画池预览（loadPools 先到时 STK 还是空的，预览会渲染成空串）
+    loadOwned(); if(!quizResumeLocal()) quizHome(); renderR(); renderFoot(); renderDex(); renderRooms();
+    if(S.view==='home') showView('home');
+  }).catch(function(){
+    $('bootError').innerHTML='首页内容没加载出来，稍后再试 <button class="btn small" id="bootRetry">重试</button>';
+    $('bootError').hidden=false;
+    $('bootRetry').onclick=loadHomeData;
+  });
+}
+gInit();
+showView(G.urlCode?'gomoku':(RINV_GAMES.filter(function(g){ return RINV[g]; })[0]||'home'));
+window.addEventListener('resize',drwResize);
+loadHomeData();
+passBoot();
+setInterval(hbLoop,10000);  // 全局心跳只注册一次，不随展示数据重试重复创建
 /* 战报与铭牌全站播报独立于主数据链：其它接口抖动时不该连播报一起消失 */
 fetchReports();
 // 通行证初始化：每次页面加载一次，登录/注册成功后也会再调一次。
@@ -2315,9 +2227,9 @@ function passBoot(){
       // S.bootFailed 置位后 hbLoop（10s 一拍）自动重试 boot，服务端恢复的那一刻
       // 自动续上积分/图鉴同步（reg 用户的 name/uid 也会由服务端回包补齐）。
       // 只有本地本来就没有通行证才是真游客。
+      S.bootFailed=true;
       if(p&&p.id){
         S.PASS=p;
-        S.bootFailed=true;
         authChip();
       } else if(!S.PASS){
         S.PASS={id:null,sig:null,name:null,uid:null,authed:false};
@@ -2326,8 +2238,8 @@ function passBoot(){
     });  // boot 挂了也要把顶栏按钮亮出来
 }
 function autoRoomJoin(){
-  // spy/draw/duel 邀请链接：boot 完成后自动进房（一次性的 RINV 已被 gInit 清出地址栏）
-  ['spy','draw','duel','lianli'].some(function(g){
+  // 邀请链接：boot 完成后自动进房（一次性的 RINV 已被 gInit 清出地址栏）
+  RINV_GAMES.some(function(g){
     if(RINV[g] && S.view===g){ roomAutoJoin(g, RINV[g]); delete RINV[g]; return true; }
     return false;
   });
@@ -2421,8 +2333,8 @@ function openPassModal(opt){
     $('pmToggle').textContent=reg?'已有账号？去登录 →':'没有账号？注册 →';
   }
   syncReg();
-  $('pmClose').onclick=function(){ closeTypeDetail(); flushRegWaiters(); };
-  $('pmProfile').onclick=function(){ closeTypeDetail(); flushRegWaiters(); showView('profile'); };
+  $('pmClose').onclick=closeTypeDetail;
+  $('pmProfile').onclick=function(){ closeTypeDetail(); showView('profile'); };
   $('pmToggle').onclick=function(){ reg=!reg; syncReg(); };
   $('pmGo').onclick=function(){
     var id=$('pmId').value.trim(), pw=$('pmPw').value, name=$('pmName').value.trim();
@@ -2440,7 +2352,6 @@ function openPassModal(opt){
         if(!res.ok){ setStatus('pmStatus',res.d.error||'没成','err'); return; }
         S.PASS={id:res.d.pass,sig:res.d.sig,name:res.d.name,uid:res.d.id,authed:true,reg:true};
         passSave(); authChip(); closeTypeDetail();
-        flushRegWaiters();   // R1：先让挂起的原请求用新通行证重发，再刷新状态
         passBoot();
         setStatus('pmStatus','','ok');
       })
