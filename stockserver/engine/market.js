@@ -64,20 +64,20 @@ const SECTORS = {
 };
 const STOCK_DEFS = [
   { sid: 'ALHS', name: '阿璃黑丝',   sector: 'fashion', base: 15.0, vol: 2.0, blue: false, floatCap: 3.0  }, // 服饰潮流·妖股（群梗）
-  { sid: 'LLZN', name: '琉小凜智造', sector: 'heavy',   base: 42.0, vol: 0.8, blue: true,  floatCap: 12.0 }, // 重工蓝筹龙头
+  { sid: 'LLZN', name: '琉璃智造', sector: 'heavy',   base: 42.0, vol: 0.8, blue: true,  floatCap: 12.0 }, // 重工蓝筹龙头
   { sid: 'FYSH', name: '肥鱼海鲜',   sector: 'consume', base: 8.8,  vol: 1.2, blue: false, floatCap: 4.0  },
   { sid: 'HGCM', name: '红果传媒',   sector: 'media',   base: 21.0, vol: 1.3, blue: false, floatCap: 5.0  },
   { sid: 'BDMC', name: '绊倒猫宠物', sector: 'consume', base: 15.2, vol: 1.1, blue: false, floatCap: 3.5  },
   { sid: 'MYKJ', name: '摸鱼科技',   sector: 'tech',    base: 33.3, vol: 1.8, blue: false, floatCap: 6.0  }, // 科技高波动
   { sid: 'OQCK', name: '鸥气抽卡',   sector: 'tech',    base: 6.6,  vol: 2.4, blue: false, floatCap: 2.0  }, // 全场最妖（欧非两重天）
   { sid: 'MJGL', name: '麻将馆连锁', sector: 'media',   base: 25.6, vol: 0.7, blue: true,  floatCap: 8.0  }, // 蓝筹收租股
-  { sid: 'ZYSQ', name: '智勇双全',   sector: 'heavy',   base: 19.9, vol: 1.0, blue: false, floatCap: 5.0  },
-  { sid: 'YPSX', name: '音符声学',   sector: 'tech',    base: 27.5, vol: 1.2, blue: false, floatCap: 4.5  },
+  { sid: 'ZYSQ', name: '小凛重工',   sector: 'heavy',   base: 19.9, vol: 1.0, blue: false, floatCap: 5.0  },
+  { sid: 'YPSX', name: '音符传媒',   sector: 'media',    base: 27.5, vol: 1.2, blue: false, floatCap: 4.5  },
   { sid: 'QYZQ', name: '群友证券',   sector: 'finance', base: 11.1, vol: 1.5, blue: false, floatCap: 9.0  }, // 牛市旗手（大盘β极高）
-  { sid: 'MYYH', name: '摸鱼银行',   sector: 'finance', base: 9.9,  vol: 0.6, blue: true,  floatCap: 15.0 }, // 金融蓝筹
-  { sid: 'LLYH', name: '小凛宇航',   sector: 'heavy',   base: 55.0, vol: 2.1, blue: false, floatCap: 2.5  }, // 航天题材概念
-  { sid: 'HSIG', name: '黑丝国际',   sector: 'fashion', base: 7.7,  vol: 1.4, blue: false, floatCap: 3.0  },
-  { sid: 'FYHG', name: '肥鱼火锅',   sector: 'consume', base: 13.5, vol: 1.0, blue: false, floatCap: 5.5  },
+  { sid: 'MYYH', name: '冒泡银行',   sector: 'finance', base: 9.9,  vol: 0.6, blue: true,  floatCap: 15.0 }, // 金融蓝筹
+  { sid: 'LLYH', name: '龙角宇航',   sector: 'heavy',   base: 55.0, vol: 2.1, blue: false, floatCap: 2.5  }, // 航天题材概念
+  { sid: 'HSIG', name: '灰调洋装',   sector: 'fashion', base: 7.7,  vol: 1.4, blue: false, floatCap: 3.0  },
+  { sid: 'FYHG', name: '下班火锅',   sector: 'consume', base: 13.5, vol: 1.0, blue: false, floatCap: 5.5  },
   { sid: 'NFNY', name: '凪风能源',   sector: 'finance', base: 16.8, vol: 1.1, blue: false, floatCap: 7.0  }, // 周期股
 ];
 
