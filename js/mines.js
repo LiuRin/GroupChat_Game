@@ -13,7 +13,7 @@ import { soloPost } from './solo.js';
 /* ---- mines ---- */
 // tok 是服务端那一局的句柄（唯一的权威凭据）；flags/left 是纯显示用的本地状态（服务端不认旗）；
 // t0 是首击的本地时刻，只喂左上角表针，真成绩由服务端从首击算；done 是终局闩，挡住终局后的补点。
-var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true,opened:[]};
+var MN={tok:null,cols:9,rows:9,n:10,diff:'beg',flag:false,flags:{},left:0,t0:0,timer:null,done:true,opened:[],tr:false};
 /* 掉线恢复：tok/已开格/旗全部落 localStorage——手机切后台页面被回收后，
    回到扫雷页能接回原局（服务端 SESSIONS TTL 30 分钟内都认这个 token） */
 // 这份快照只为「重画」，不参与判卷：翻格结果永远以服务端 click 回包为准。
@@ -25,29 +25,56 @@ function mnSave(){
 }
 function mnClear(){ try{ localStorage.removeItem('gq-mines-live'); }catch(e){} }
 /* 格宽 = 可用宽 / 列数，夹在 [下限, 上限] 之间：
-   下限保住小屏可点性（不比原来小），上限避免大屏把 9×9 撑成巨块 */
-function mnCellPx(cols,diff){
+   下限保住小屏可点性（不比原来小），上限避免大屏把 9×9 撑成巨块。
+   竖排（视觉转置，只有宽>高的高级 30×16 会走到）：视觉列数换成逻辑行数，
+   下限放宽到 20（拍板 A：竖排按横排的 28 下限，16 列在窄屏也放不下；20px 长按仍可用，插旗模式兜底） */
+function mnRawPx(cols){
   var st=$('minesStage');
   var avail=st?st.clientWidth:0;
   if(!avail) avail=Math.max(240,Math.min(innerWidth-40,1150));
-  var lo=diff==='beg'?32:(diff==='inter'?30:28);
+  return Math.floor((avail-(cols-1)*2)/cols);
+}
+function mnLo(diff,vertical){
+  if(vertical) return 20;
+  return diff==='beg'?32:(diff==='inter'?30:28);
+}
+function mnHi(diff){
   var base=diff==='beg'?46:(diff==='inter'?38:32);
   // 大屏（高也够）再放大一档，短屏保持不变以免棋盘高过首屏
-  var hi=(innerWidth>=1600&&innerHeight>=900)?Math.round(base*1.18):base;
-  var calc=Math.floor((avail-(cols-1)*2)/cols);
-  return Math.max(lo,Math.min(hi,calc));
+  return (innerWidth>=1600&&innerHeight>=900)?Math.round(base*1.18):base;
+}
+/* 方向自适应：只在「宽>高」的棋盘上考虑竖排（正方形棋盘转了白转）；
+   横屏/桌面永远横排（PC 体验零变化）；竖屏且横排连下限格径都放不下（必然横向溢出滚动）才转 */
+function mnUseVertical(){
+  if(MN.cols<=MN.rows) return false;
+  if(innerWidth>=innerHeight) return false;
+  return mnRawPx(MN.cols)<mnLo(MN.diff,false);
+}
+function mnCellPx(vertical){
+  var cols=vertical?MN.rows:MN.cols;
+  return Math.max(mnLo(MN.diff,vertical),Math.min(mnHi(MN.diff),mnRawPx(cols)));
 }
 function mnFit(){
   var g=$('mnGrid'); if(!g) return;
-  var px=mnCellPx(MN.cols,MN.diff);
-  g.style.setProperty('--mncell',px+'px');
-  g.style.gridTemplateColumns='repeat('+MN.cols+','+px+'px)';
+  var px=mnCellPx(MN.tr)+'px';
+  var cols=MN.tr?MN.rows:MN.cols;
+  g.style.setProperty('--mncell',px);
+  g.style.gridTemplateColumns='repeat('+cols+','+px+')';
   g.style.setProperty('--mnfs',Math.max(14,Math.min(20,Math.round(px*0.42)))+'px');
 }
-/* I-01b：手机端地址栏收展只变高度，别跟着重算引起回流跳动——resize 只认宽度变化 */
+/* I-01b：手机端地址栏收展只变高度，别跟着重算引起回流跳动——resize 只认宽度变化。
+   宽度变化可能跨过横/竖排分界：只调格径会让格子跟 grid 列数错位，方向翻转要整块重建
+   再把快照涂回；终局棋盘不重建（重建会丢 ✱ 标记和「再来一局」按钮），翻着就翻着吧 */
 var _mnLastW=0;
 window.addEventListener('resize',function(){
-  if(innerWidth!==_mnLastW){ _mnLastW=innerWidth; mnFit(); }
+  if(innerWidth!==_mnLastW){
+    _mnLastW=innerWidth;
+    if($('mnGrid')&&MN.tok&&!MN.done){
+      var tr=mnUseVertical();
+      if(tr!==MN.tr){ MN.tr=tr; mnBuildStage(); mnPaintLive(); return; }
+    }
+    mnFit();
+  }
 });
 // 进本视图的唯一入口（boot.js showView 调）：先恢复旧局，没有可恢复的才开新局（A-38：
 // 原来无条件 new，快照必被覆盖）；三个难度的榜单各自拉一次。
@@ -84,16 +111,21 @@ function minesRestore(){
   MN.left=live.left; MN.flags=live.flags||{}; MN.t0=live.t0||0;
   MN.opened=live.opened; MN.done=false; MN.flag=false;
   mnBuildStage();
+  mnPaintLive();
+  minesMsg('已接回上一局（服务端 30 分钟内的局都认）');
+}
+/* 把本地快照（已开格+旗）涂回棋盘：断线恢复和转置重建共用。
+   涂之前 mnBuildStage 必须已经跑过（网格得先存在），方向也要此时才定得下来 */
+function mnPaintLive(){
   MN.opened.forEach(function(c){
     var el2=mnCell(c.x,c.y,'open',c.n>0?c.n:'');
-    if(c.n>0) el2.classList.add('n'+c.n);
+    if(el2&&c.n>0) el2.classList.add('n'+c.n);
   });
   Object.keys(MN.flags).forEach(function(k){
     var p=k.split(',');
-    var el2=$('mnGrid').children[(+p[1])*MN.cols+(+p[0])];
+    var el2=mnCellEl(+p[0],+p[1]);
     if(el2&&!el2.classList.contains('open')) el2.classList.add('flag');
   });
-  minesMsg('已接回上一局（服务端 30 分钟内的局都认）');
 }
 function minesLb(){
   [["beg","minesRowsBeg"],["inter","minesRowsInter"],["exp","minesRowsExp"]].forEach(function(p){
@@ -119,12 +151,22 @@ function minesNew(diff){
 /* 棋盘 DOM 构建与事件绑定：开新局和断线恢复共用，全部以 MN 当前状态为准 */
 // 每次整块重建棋盘：监听挂在新节点上，随旧节点一起丢弃，不需要手动解绑。
 function mnBuildStage(){
-  var cellPx=mnCellPx(MN.cols,MN.diff)+'px';
+  // 进场先定方向（读的是 minesStage 此刻的宽度）：竖排 = 视觉转置，视觉列数取逻辑行数
+  MN.tr=mnUseVertical();
+  var cellPx=mnCellPx(MN.tr)+'px';
+  var dispCols=MN.tr?MN.rows:MN.cols;
   var g='<div class="solo-head"><span class="tag">'+DIFF_CN[MN.diff]+' · 剩 <span id="mnLeft">'+MN.left+'</span> 雷 · <span id="mnClock">0.0s</span></span>'
     +'<button class="btn small" id="mnFlag">'+(MN.flag?'插旗中（点击还原）':'插旗模式')+'</button></div>'
-    +'<div class="mn-grid" id="mnGrid" style="--mncell:'+cellPx+';grid-template-columns:repeat('+MN.cols+','+cellPx+')">';
-  for(var y=0;y<MN.rows;y++) for(var x=0;x<MN.cols;x++)
-    g+='<button class="mn-cell" data-x="'+x+'" data-y="'+y+'"></button>';
+    +'<div class="mn-grid" id="mnGrid" style="--mncell:'+cellPx+';grid-template-columns:repeat('+dispCols+','+cellPx+')">';
+  // 生成顺序必须跟 mnCellEl 的下标公式配对：横排先 y 后 x（下标 y*cols+x），
+  // 竖排（视觉行=逻辑 x）先 x 后 y（下标 x*rows+y）
+  if(MN.tr){
+    for(var x=0;x<MN.cols;x++) for(var y=0;y<MN.rows;y++)
+      g+='<button class="mn-cell" data-x="'+x+'" data-y="'+y+'"></button>';
+  }else{
+    for(var y=0;y<MN.rows;y++) for(var x=0;x<MN.cols;x++)
+      g+='<button class="mn-cell" data-x="'+x+'" data-y="'+y+'"></button>';
+  }
   g+='</div><div class="composer-status" id="minesStatus"></div>';
   $('minesStage').innerHTML=g;
   mnFit();
@@ -257,16 +299,21 @@ function mnWave(ox,oy){
   var g=$('mnGrid'); if(!g) return;
   var step=(MN.cols*MN.rows>200)?14:26;
   for(var y=0;y<MN.rows;y++) for(var x=0;x<MN.cols;x++){
-    var el=g.children[y*MN.cols+x];
+    var el=mnCellEl(x,y);
     if(!el) continue;
     el.style.setProperty('--wd',((Math.abs(x-ox)+Math.abs(y-oy))*step)+'ms');
     el.classList.add('waved');
   }
 }
-// 子节点下标 = y * cols + x，依赖 mnBuildStage「先 y 后 x」的生成顺序；
+// 取格子统一走这里，别再手写下标公式：横排下标 = y*cols+x（「先 y 后 x」生成），
+// 竖排视觉转置下标 = x*rows+y（「先 x 后 y」生成，视觉行=逻辑 x、视觉列=逻辑 y）。
 // 棋盘被换掉时可能取到 null，调用方要容忍。
+function mnCellEl(x,y){
+  var g=$('mnGrid'); if(!g) return null;
+  return g.children[MN.tr ? x*MN.rows+y : y*MN.cols+x];
+}
 function mnCell(x,y,cls,text){
-  var el=$('mnGrid').children[y*MN.cols+x];
+  var el=mnCellEl(x,y);
   if(!el) return el;
   el.classList.add(cls);
   if(!el.classList.contains('open')) el.classList.add('open');
