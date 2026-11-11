@@ -320,7 +320,7 @@ function mnRevealWave(cells,ox,oy){
   var gen=MN_FX.gen;
   cells.forEach(function(c){
     var el=mnCellEl(c.x,c.y); if(!el) return;
-    el.classList.remove('flag');   // 连片翻到插过旗的格：旗撤掉，否则 ::before 被 flag 规则盖回来
+    el.classList.remove('flag','fx-flag');   // 连片翻到插过旗的格：旗撤掉，否则 ::before 被 flag 规则盖回来
     el.classList.add('open','mn-wave');
     var nEl=el.querySelector('.mn-n'); if(nEl) nEl.textContent=c.n>0?c.n:'';
     if(c.n>0) el.classList.add('n'+c.n);
@@ -350,7 +350,7 @@ function mnBoomWave(mines,ox,oy){
     var hit=mines.some(function(m){ return m.x===fx&&m.y===fy; });
     if(hit) return;
     var el=mnCellEl(fx,fy); if(!el) return;
-    el.classList.remove('flag'); el.classList.add('wrong');
+    el.classList.remove('flag','fx-flag'); el.classList.add('wrong');
     var nEl=el.querySelector('.mn-n'); if(nEl) nEl.textContent='✕';
   });
   function show(m){
@@ -389,7 +389,14 @@ function mnTap(el,flagToggle){
     // 插旗分支：纯本地操作，一次请求都不发（服务端只认翻格）；旗只影响显示与剩余雷数。
     if(el.classList.contains('open')) return;
     el.classList.toggle('flag');
-    if(el.classList.contains('flag')) MN.flags[x+','+y]=1; else delete MN.flags[x+','+y];
+    if(el.classList.contains('flag')){
+      MN.flags[x+','+y]=1;
+      // 弹入只在玩家主动插旗时播；mnPaintLive 恢复的旗不带这个类，不会重播一片
+      if(!mnReduce()) el.classList.add('fx-flag');
+    }else{
+      delete MN.flags[x+','+y];
+      el.classList.remove('fx-flag');
+    }
     $('mnLeft').textContent=MN.n-Object.keys(MN.flags).length;
     mnSave();
     return;
