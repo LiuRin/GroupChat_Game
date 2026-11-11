@@ -53,17 +53,17 @@ def nameplate_of(data, pid):
 def pass_record(data, pid):
     """取（必要时建）通行证档案；缺字段就地补齐，跨天重置每日计数字段。
 
-    返回活引用——调用方持 LOCK、改完自行 save_state。每日计数键：gk/rx/du/sp/dw/dz/mj。
+    返回活引用——调用方持 LOCK、改完自行 save_state；每日计数键：gk/rx/du/sp/dw/dz/mj/ll
     """
     passes = data.setdefault("passes", {})
     rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
-                                  "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0,
+                                  "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0, "ll": 0,
                                   "name": "", "ach": [], "st": {}, "cosmetics": {}})
     rec.setdefault("cosmetics", {})     # 老记录自愈：没有装扮位的补空槽表
     rec.setdefault("owned", [])         # 老记录自愈：缺图鉴表的补空表（boot 直接 rec["owned"]，缺了就 500）
     # 跨天只清「每天几次」的计数：pts / 生涯 st / 成就 / 图鉴一律不动
     if rec.get("day") != today():
-        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0})
+        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0, "ll": 0})
     return rec
 
 

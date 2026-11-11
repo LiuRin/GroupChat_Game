@@ -19,8 +19,8 @@ import time
 
 from gq.store import ROOT
 
-# 与 state.json 同目录（ROOT）；WAL 模式会额外产生 plays.db-wal / -shm 两个文件
-_DB = os.path.join(ROOT, "plays.db")
+# GQ_PLAYLOG 可指定隔离实例的日志路径；WAL 模式会额外产生 -wal / -shm 两个文件
+DB = os.environ.get("GQ_PLAYLOG") or os.path.join(ROOT, "plays.db")
 # 全局单连接 + 单锁：_conn 是惰性建的，check_same_thread=False 只是「允许」跨线程用，
 # 真正的串行化靠 _lock
 _lock = threading.Lock()
@@ -47,7 +47,7 @@ def _get():
     """惰性建连（第一次写才建库）并跑一遍建表脚本。调用方必须持 _lock。"""
     global _conn
     if _conn is None:
-        _conn = sqlite3.connect(_DB, check_same_thread=False)
+        _conn = sqlite3.connect(DB, check_same_thread=False)
         _conn.execute("PRAGMA journal_mode=WAL")
         _conn.executescript(_SCHEMA)
         _conn.commit()

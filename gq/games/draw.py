@@ -20,6 +20,7 @@ from gq.playlog import log_play
 from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import load_words
 
+DRAW_PLAYER_MAX = 8
 DRAW_ROUND_SECS = 90
 DRAW_PICK_SECS = 60
 DRAW_REVEAL_SECS = 8      # 揭底停留：看完词就自动轮到下一位，不用干等房主点按钮
@@ -151,8 +152,9 @@ def draw_on_guess(room, data, me):
             gains[painter["token"]] = gains.get(painter["token"], 0) + g2
             if f2.get("hardship"):
                 hards[painter["token"]] = True
-        add_report(data, "{} 猜中了 {} 的画（词：{}）".format(
-            me["name"], painter["name"], room.get("word")), me.get("pass"))
+        # P2-17：首中后本轮还没收，战报不能带答案
+        add_report(data, "{} 猜中了 {} 的画".format(
+            me["name"], painter["name"]), me.get("pass"))
     if me.get("pass"):
         st_inc(pass_record(data, me["pass"]), "dw_g")
     if painter.get("pass"):
@@ -524,9 +526,9 @@ def draw_join(h, payload):
                 h._json({"room": code, "token": _same["token"],
                             "state": draw_view(room, code, _same["token"], 0, data=data)})
                 return
-        if room["status"] != "lobby" or len(room["players"]) >= 8:
+        if room["status"] != "lobby" or len(room["players"]) >= DRAW_PLAYER_MAX:
             # 8 = 座位上限；满了（且对局中）只能纯观战：返回 spectator、无 token，也就看不到 word
-            if len(room["players"]) < 8:
+            if len(room["players"]) < DRAW_PLAYER_MAX:
                 # L-01：对局中进房也发 token 入座（队尾追加，painterIdx 绝对索引取模，
                 # 不打乱当前轮；新座位从下一轮起参与轮转）——之前纯观战无 token，
                 # 半路进房的人永远上不了桌
@@ -849,4 +851,4 @@ def draw_tier(guesses):
 
 # room_game=True 让房号分配 / 大厅 / room/leave 认得 draw；state_fn 是自定义的
 # （带惰性 tick 与 settle），所以不走 view+tick 的通用形态
-register("draw", tier_fn=draw_tier, routes=_routes, state_fn=draw_state, room_game=True)
+register("draw", tier_fn=draw_tier, routes=_routes, state_fn=draw_state, room_game=True, max_players=DRAW_PLAYER_MAX)

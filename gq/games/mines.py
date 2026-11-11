@@ -118,10 +118,11 @@ def _solve_round(cols, rows, mines, opened, known):
     # 建约束：每个已开的数字格 → (未知邻格集合, 剩余雷数)
     cons = []
     for (cx, cy) in opened:
-        unk, cnt = [], 0
+        # P2-13：剩余雷数 = 该格提示数 - 已知邻雷，不能把已知邻雷直接当提示数
+        unk, cnt = [], _adjacent_mines(mines, cols, rows, cx, cy)
         for nx, ny in _neighbors(cx, cy, cols, rows):
             if (nx, ny) in known:
-                cnt += 1
+                cnt -= 1
             elif (nx, ny) not in opened:
                 unk.append((nx, ny))
         if unk:

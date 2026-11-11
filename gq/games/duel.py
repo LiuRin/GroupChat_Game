@@ -14,6 +14,8 @@ from gq.rooms import MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms, ens
 from gq.store import LOCK, load_state, save_state
 from urllib.parse import parse_qs, urlparse
 
+DUEL_PLAYER_MAX = 8
+
 
 def duel_finalize(room, data):
     """结算一轮：全员点完 / 绿灯后 3s 超时即定名次、发分、写战报。
@@ -242,7 +244,7 @@ def duel_join(h, payload):
             h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
             return
         # 座位上限 8；players 里可能还留着宽限期内的离场行，满员时掉线的人要等下一轮 arm 清理
-        if len(room["players"]) >= 8:
+        if len(room["players"]) >= DUEL_PLAYER_MAX:
             h._json({"spectator": True, "room": code, "state": duel_view(room, code, None, data=data)})
             return
         token = uuid.uuid4().hex
@@ -381,4 +383,5 @@ def duel_board_row(st, span="all"):
         return None
     return {"ms": ms, "cal": st.get(key + "_cal") or "arrival"}
 
-register("duel", tier_fn=duel_tier, routes=_routes, state_fn=duel_state, room_game=True)
+register("duel", tier_fn=duel_tier, routes=_routes, state_fn=duel_state, room_game=True,
+         max_players=DUEL_PLAYER_MAX)

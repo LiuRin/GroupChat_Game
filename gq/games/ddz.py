@@ -22,6 +22,7 @@ from gq.playlog import log_play
 from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.store import LOCK, load_state, save_state
 
+DDZ_PLAYER_MAX = 3
 BID_SECS = 15
 TURN_SECS = 30
 DDZ_BID_CAP = 10          # dz 每日限 10 局（按次）；曲线批**没**跟着 ×3——它同时是
@@ -531,7 +532,7 @@ def ddz_play(h, payload):
     return
 
 
-_routes = shared_room_shell("ddz", "斗地主", 3, ddz_room, ddz_start)
+_routes = shared_room_shell("ddz", "斗地主", DDZ_PLAYER_MAX, ddz_room, ddz_start)
 _routes["bid"] = ddz_bid
 _routes["play"] = ddz_play
 
@@ -546,4 +547,4 @@ def ddz_tier(wins):
             return name
     return "刚摸牌"
 
-register("ddz", tier_fn=ddz_tier, routes=_routes, view=ddz_view, tick=ddz_tick, room_game=True)
+register("ddz", tier_fn=ddz_tier, routes=_routes, view=ddz_view, tick=ddz_tick, room_game=True, max_players=DDZ_PLAYER_MAX)

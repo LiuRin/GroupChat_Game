@@ -39,7 +39,7 @@ ROOM_GAMES = ["spy", "draw", "duel", "ddz", "mj"]
 
 
 def register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None,
-             state_fn=None, tier_fn=None):
+             state_fn=None, tier_fn=None, max_players=None):
     """注册一个游戏（在游戏模块底部调一次，import 即生效）。
 
     routes 是位置参数、没有默认值——只有 view/state_fn 的模块也得显式传 None。
@@ -51,7 +51,7 @@ def register(name, routes, view=None, tick=None, room_game=False, playing_ttl=No
     # view 与 state_fn 同时传时，GET state 优先走 state_fn（app.py 先查它），view 形同虚设。
     GAMES[name] = {"routes": routes or {}, "view": view, "tick": tick,
                    "state_fn": state_fn, "playing_ttl": playing_ttl,
-                   "tier_fn": tier_fn}
+                   "tier_fn": tier_fn, "max_players": max_players}
     # 去重靠 list 的 in：同一游戏重复 register(room_game=True) 也只占一条
     if room_game and name not in ROOM_GAMES:
         ROOM_GAMES.append(name)
