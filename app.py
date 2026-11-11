@@ -976,6 +976,87 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             self._json({"error": "bad request"}, 400)
             return
+        # ── auth 动作（页内登录/注册，无需已有 pass/sig）──────────────────
+        # 由 Node 子系统代理调用（X-Client-IP 传真实玩家 IP），复用主站同一套
+        # 规则：REG_CAP 名额、密码哈希、迎新礼包 IP 限次、登录失败锁定——
+        # 保证「在炒股页注册的账号」与「在主站注册的账号」完全同源同权。
+        action = str(payload.get("action", ""))
+        if action in ("login", "register"):
+            uid = str(payload.get("id", "")).strip()
+            pw = str(payload.get("password", ""))
+            name = str(payload.get("name", "")).strip()[:MAX_NAME]
+            ip = (self.headers.get("X-Client-IP") or self.client_address[0]).split(",")[0].strip()
+            if action == "login":
+                key = uid.lower()
+                now = time.time()
+                rec = AUTH_FAILS.get(key) or [0, 0]
+                if rec[1] > now and rec[0] >= AUTH_MAX_FAILS:
+                    self._json({"error": "试太多次了，五分钟后再来"}, 429)
+                    return
+                if rec[1] and rec[1] <= now:
+                    AUTH_FAILS.pop(key, None)
+                with LOCK:
+                    data = load_state()
+                    user = data.get("users", {}).get(key)
+                    ok = bool(user) and hmac.compare_digest(user["hash"], hash_pw(pw, user["salt"]))
+                    if not ok:
+                        fail = AUTH_FAILS.setdefault(key, [0, 0])
+                        fail[0] += 1
+                        if fail[0] >= AUTH_MAX_FAILS:
+                            fail[1] = now + AUTH_LOCK
+                            self._json({"error": "试太多次了，五分钟后再来"}, 429)
+                            return
+                        self._json({"error": "ID 或密码不对"}, 403)
+                        return
+                    pid = user.get("pass")
+                    if not pid:
+                        pid = uuid.uuid4().hex
+                        user["pass"] = pid
+                        save_state(data)
+                self._json({"ok": True, "pass": pid, "sig": sign(pid),
+                            "name": user["name"], "id": user["display"]})
+                return
+            # register
+            if not valid_uid(uid):
+                self._json({"error": "ID 要 3-16 位英文、数字或下划线"}, 400)
+                return
+            if len(pw) < 6:
+                self._json({"error": "密码至少 6 位"}, 400)
+                return
+            if not name:
+                self._json({"error": "起个用户名"}, 400)
+                return
+            key = uid.lower()
+            with LOCK:
+                data = load_state()
+                users = data.setdefault("users", {})
+                if key in users:
+                    self._json({"error": "这个 ID 已经被占用了"}, 400)
+                    return
+                if len(users) >= REG_CAP:
+                    self._json({"error": "注册名额已满（50/50），暂时无法注册新账号"}, 403)
+                    return
+                new_pass = uuid.uuid4().hex
+                salt = os.urandom(16).hex()
+                users[key] = {"display": uid, "name": name, "salt": salt,
+                              "hash": hash_pw(pw, salt), "pass": new_pass,
+                              "created": time.time()}
+                rec = pass_record(data, new_pass)
+                # 迎新礼包与主站同款：每 IP 每天一次（真实玩家 IP 由子系统透传）
+                tday = time.strftime("%Y-%m-%d")
+                welcomed = data.setdefault("welcomeIP", {})
+                for k in [k for k, v in welcomed.items() if v != tday]:
+                    del welcomed[k]
+                if welcomed.get(ip) == tday:
+                    add_report(data, "新面孔 {} 从模拟炒股页报道进站".format(name), new_pass)
+                else:
+                    welcomed[ip] = tday
+                    rec["pts"] += 180
+                    add_report(data, "新面孔 {} 从模拟炒股页报道进站，领了 180 迎新积分".format(name), new_pass)
+                save_state(data)
+            self._json({"ok": True, "pass": new_pass, "sig": sign(new_pass),
+                        "name": name, "id": uid})
+            return
         action = str(payload.get("action", ""))
         pid = pass_id(payload)                       # pass/sig 验签（签名即身份本体）
         if not pid:
