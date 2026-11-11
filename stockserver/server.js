@@ -59,9 +59,16 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 /* ── 认证中间件：cookie 优先，其次 URL 票据（首跳）。uid = 主站通行证 pass id ── */
 app.use((req, res, next) => {
-  // cookie: stock2_uid=<uid>.<hmac>（防伪造；不存 sig，sig 只用于首跳验签）
-  const m = (req.headers.cookie || '').match(/stock2_uid=([^.]+)\.([a-f0-9]+)/);
-  if (m && signUid(m[1]) === m[2]) { req.uid = m[1]; return next(); }
+  // 认证顺序（2026-11-12 再修正）：本地令牌(请求头) > URL 票据 > cookie。
+  // 背景：页内登录后 Set-Cookie 在部分浏览器链路（代理/内嵌内核）下不持久，
+  // 造成「登录后刷新又变游客」。现在主令牌由 /api/session 签发、前端存
+  // localStorage 并随每个请求带 X-S2-UID/X-S2-TOK 头（签名防伪造，不依赖
+  // cookie）；URL 票据（主站按钮带 pass+sig）其次；cookie 仅兜底。
+  const hUid = req.headers['x-s2-uid'], hTok = req.headers['x-s2-tok'];
+  if (hUid && hTok && signUid(String(hUid)) === String(hTok)) {
+    req.uid = String(hUid);
+    return next();
+  }
   const { pass, sig, name } = req.query;
   if (pass && sig && verifySig(pass, sig)) {
     req.uid = String(pass);
@@ -69,7 +76,49 @@ app.use((req, res, next) => {
     if (name) accounts.ensure(req.uid, String(name).slice(0, 16));
     return next();
   }
+  const m = (req.headers.cookie || '').match(/stock2_uid=([^.]+)\.([a-f0-9]+)/);
+  if (m && signUid(m[1]) === m[2]) { req.uid = m[1]; return next(); }
   next(); // 游客
+});
+
+/* 会话签发：拿票据（pass+sig）换本地长期令牌 {uid, tok}（tok = HMAC(uid)）。
+ * 主站按钮跳转、页内登录成功后都调它；前端存 localStorage 后随请求带认证头。 */
+app.get('/api/session', (req, res) => {
+  const { pass, sig, name } = req.query;
+  if (!pass || !sig || !verifySig(pass, sig))
+    return res.status(403).json({ ok: false, error: '票据验签失败' });
+  const uid = String(pass);
+  accounts.ensure(uid, String(name || '').slice(0, 16));
+  res.json({ ok: true, uid, tok: signUid(uid), name: accounts.nameOf(uid) });
+});
+
+/* 页内登录/注册代理：游客在 /stock 页面直接输 ID+密码，由本服务持内部密钥
+ * 调主站 /api/stock2/wallet 的 auth 动作（app.py 内复用主站注册/登录全套规则：
+ * REG_CAP、迎新 IP 限次、密码哈希、登录锁定），成功后签发本站 cookie——
+ * 不用跳回主站重新登录。 */
+app.post('/api/auth', async (req, res) => {
+  try {
+    const { mode, id, password, name } = req.body || {};
+    const clientIp = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    const r = await fetch(cfg.MAIN_BASE + '/api/stock2/wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Stock2-Key': cfg.STOCK2_KEY,
+                 'X-Client-IP': clientIp },
+      body: JSON.stringify({ action: mode === 'register' ? 'register' : 'login',
+                             id: String(id || ''), password: String(password || ''),
+                             name: String(name || '') }),
+      signal: AbortSignal.timeout(6000),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.pass) return res.status(r.status || 400).json({ ok: false, error: d.error || '登录失败' });
+    // 验签兜底（主站返回的 pass+sig 必须能过本地验签才签 cookie）
+    if (!verifySig(d.pass, d.sig)) return res.status(502).json({ ok: false, error: '主站签名校验失败' });
+    accounts.ensure(d.pass, d.name || d.id);
+    res.setHeader('Set-Cookie', `stock2_uid=${d.pass}.${signUid(d.pass)}; Path=/; Max-Age=604800; SameSite=Lax`);
+    res.json({ ok: true, uid: d.pass, tok: signUid(d.pass), pass: d.pass, sig: d.sig, name: d.name || d.id });
+  } catch (e) {
+    res.status(502).json({ ok: false, error: '主站不可达：' + e.message });
+  }
 });
 
 /* ── 行情定时器 ────────────────────────────────────────────────────────── */
