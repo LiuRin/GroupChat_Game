@@ -951,6 +951,88 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._crash_safe(self._do_post)
 
+    # ── stock2 内部接口（模拟炒股2 子系统的积分绑定通道，2026-11-11）────
+    # 语义（银证转账模型）：
+    #   query     查询站内积分
+    #   grant     一次性赠送 10 万积分（幂等：每通行证只发一次，data["stock2"]["granted"]）
+    #   deposit   站内积分 → 炒股账户（pts 扣减）
+    #   withdraw  炒股账户 → 站内积分（pts 增加）
+    # 全部在主站进程内持 LOCK 改 state.json——不与 Node 子系统跨进程写盘，
+    # 单写者锁原则不破；子系统只通过本 HTTP 接口（localhost）交互。
+    STOCK2_GRANT = 100000   # 每位玩家一次性赠送的初始积分（「十万积分」）
+
+    def _stock2_api(self):
+        key = self.headers.get("X-Stock2-Key", "")
+        expect = os.environ.get("STOCK2_KEY", "gq-stock2-internal-key")
+        if not key or not hmac.compare_digest(key, expect):
+            self._json({"error": "bad stock2 key"}, 403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            self._json({"error": "bad request"}, 400)
+            return
+        if not isinstance(payload, dict):
+            self._json({"error": "bad request"}, 400)
+            return
+        action = str(payload.get("action", ""))
+        pid = pass_id(payload)                       # pass/sig 验签（签名即身份本体）
+        if not pid:
+            self._json({"error": "通行证验签失败（pass/sig 无效）"}, 403)
+            return
+        # R1 口径一致：积分账户操作（含十万赠送）只认注册玩家，匿名不发放
+        with LOCK:
+            reg_ok = registered_pass(load_state(), pid)
+        if not reg_ok:
+            self._json({"error": "注册后才能绑定积分账户", "needRegister": True}, 403)
+            return
+        if action == "query":
+            with LOCK:
+                data = load_state()
+                rec = pass_record(data, pid)
+                self._json({"ok": True, "pts": rec["pts"], "name": pass_display(data, pid)})
+            return
+        if action == "grant":
+            with LOCK:
+                data = load_state()
+                st2 = data.setdefault("stock2", {"granted": {}})
+                rec = pass_record(data, pid)
+                if st2["granted"].get(pid):
+                    self._json({"ok": True, "already": True, "pts": rec["pts"],
+                                "name": pass_display(data, pid)})
+                    return
+                rec["pts"] += self.STOCK2_GRANT
+                st2["granted"][pid] = time.strftime("%Y-%m-%d")
+                add_report(data, "{} 领取了模拟炒股2开户奖励 {} 积分".format(
+                    pass_display(data, pid), self.STOCK2_GRANT), pid)
+                save_state(data)
+            self._json({"ok": True, "pts": rec["pts"], "name": pass_display(data, pid)})
+            return
+        if action in ("deposit", "withdraw"):
+            try:
+                amount = int(payload.get("amount"))
+            except (TypeError, ValueError):
+                self._json({"error": "amount 得是整数"}, 400)
+                return
+            if amount <= 0:
+                self._json({"error": "amount 必须为正"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                rec = pass_record(data, pid)
+                if action == "deposit":
+                    if rec["pts"] < amount:
+                        self._json({"error": "站内积分不足（当前 {}）".format(rec["pts"])}, 400)
+                        return
+                    rec["pts"] -= amount
+                else:
+                    rec["pts"] += amount
+                save_state(data)
+            self._json({"ok": True, "pts": rec["pts"], "name": pass_display(data, pid)})
+            return
+        self._json({"error": "unknown action"}, 400)
+
     def _do_post(self):
         """写路由统一入口：门禁 → 读 JSON → 注册名额护栏 → 按路径分发。
 
@@ -959,6 +1041,13 @@ class Handler(BaseHTTPRequestHandler):
         解析本身无副作用；真正的状态读改写全在各分支的 `with LOCK` 里。
         """
         path = self.path.split("?")[0]
+        # ── stock2 内部接口（Node 模拟炒股子系统的积分绑定）──────────────
+        # 走在进站口令之前：子系统是服务端进程，没有浏览器 gate cookie。
+        # 双重保护：X-Stock2-Key 共享密钥（与子系统 STOCK2_KEY 一致）+ pass/sig
+        # 验签（pass_id）；密钥错误一律 403，不泄露主站任何信息。
+        if path.startswith("/api/stock2/"):
+            self._stock2_api()
+            return
         if not gate_cookie_ok(self.headers.get("Cookie", "")):
             # same stock 401 as _gate: unauthenticated POSTs must be
             # indistinguishable from any other locked path
