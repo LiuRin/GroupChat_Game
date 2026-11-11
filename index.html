@@ -588,26 +588,65 @@ body.has-ach-ticker #hbAlert{top:102px}   /* 与红包临时提醒错开，别�
 #mnFlag{min-width:148px;text-align:center;flex:none}
 /* I-01c：结算块 scrollIntoView 时给 sticky 顶栏让位 */
 .solo-result{scroll-margin-top:74px}
-.mn-cell{width:var(--mncell);height:var(--mncell);border:1px solid var(--line);background:var(--surface2);
-  border-radius:3px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:var(--mono);
+#minesStage{--mn-tile:#364E63;--mn-tile-dim:#232E3C}
+#mnFlag.on{border-color:var(--amber);color:var(--amber);background:rgba(242,181,68,.1)}
+#minesStage.flag-mode .mn-grid{outline:1px solid rgba(242,181,68,.38);outline-offset:7px;border-radius:6px}
+#mnDiff .btn.on{border-color:var(--mint);color:var(--mint);background:rgba(70,214,176,.1)}
+#mnLeft{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--amber);font-size:14px}
+#mnClock{font-family:var(--mono);font-variant-numeric:tabular-nums}
+/* ---- 手机竖屏舒适/总览切换栏（2026-11-11 方案②）---- */
+.mn-viewbar{display:none;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 4px}
+.mn-viewbar.on{display:flex}
+.mn-viewhint{font-family:var(--mono);font-size:11.5px;color:var(--hint)}
+.mn-view{display:flex;gap:6px;flex:none}
+.mn-view .btn.small{min-width:58px;min-height:32px;padding:5px 10px;font-size:11.5px}
+.mn-view .btn.on{border-color:var(--mint);color:var(--mint);background:rgba(70,214,176,.1)}
+/* 高级竖排 30 行：滚到棋盘中段也要摸得到切换栏。只粘在 #minesStage 这一段，不压榜单 */
+@media(max-width:760px) and (orientation:portrait){
+  #minesStage .mn-top{position:sticky;top:56px;z-index:6;background:var(--surface);padding:2px 0 4px}
+}
+/* ---- 扫雷视觉 v2（2026-11-11）：方块层移到 ::before，数字进 .mn-n ----
+   逻辑状态（open / 数字 / 存档）随服务端回包立刻全量写；视觉由 .mn-wave → .fx-open 逐环释放。 */
+.mn-cell{position:relative;width:var(--mncell);height:var(--mncell);border:0;background:transparent;
+  border-radius:22%;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:var(--mono);
   font-size:13px;font-weight:500;color:var(--ink);user-select:none;padding:0;
   -webkit-touch-callout:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.mn-cell:active{transform:scale(.86);background:var(--surface)}
-.mn-cell.open{background:var(--bg2);cursor:default}
-.mn-cell.boom{background:rgba(240,115,111,.3);border-color:var(--red);color:var(--red)}
-.mn-cell.flag::after{content:"";display:block;width:0;height:0;border-left:9px solid var(--amber);
-  border-right:4px solid transparent;border-bottom:5px solid transparent;border-top:5px solid transparent}
+.mn-cell::before{content:"";position:absolute;inset:0;z-index:1;background:var(--mn-tile);
+  border-radius:22%;transform:scale(1);opacity:1}
+.mn-n{position:relative;z-index:2;line-height:1}
+.mn-cell:active{transform:scale(.9)}
+.mn-cell.open{cursor:default;box-shadow:inset 0 0 0 1px rgba(53,69,90,.10)}
+.mn-cell.open::before{opacity:0}
+/* 待波前扫到：逻辑已翻开（挡重复点），方块与数字先保持原状，fx-open 才消散 */
+.mn-cell.open.mn-wave::before{opacity:1;transform:scale(1)}
+.mn-cell.open.mn-wave .mn-n{opacity:0}
 .mn-cell.n1{color:var(--sky)}.mn-cell.n2{color:var(--mint)}.mn-cell.n3{color:var(--red)}
-.mn-cell.n4{color:var(--violet)}.mn-cell.n5{color:var(--rose)}.mn-cell.n6,.mn-cell.n7,.mn-cell.n8{color:var(--hint)}
-/* I-17 通关光波：每格延迟由 mines.js 按与最后一击的曼哈顿距离写进 --wd，一波向外扫。
-   只动 box-shadow/亮度、不动 background，动画结束自然回位；reduced-motion 下整段不定义 = 不播 */
+.mn-cell.n4{color:var(--violet)}.mn-cell.n5{color:var(--rose)}
+.mn-cell.n6{color:#E5A3D6}.mn-cell.n7{color:#D8C46B}.mn-cell.n8{color:var(--hint)}
+.mn-cell.boom::before{background:rgba(240,115,111,.34);opacity:1}
+.mn-cell.boom .mn-n,.mn-cell.wrong .mn-n{color:var(--red)}
+.mn-cell.flag::before{background:var(--mn-tile-dim);opacity:1}
+.mn-cell.flag::after{content:"";position:absolute;z-index:3;left:26%;top:28%;display:block;width:0;height:0}
+/* 通关光波：只点亮已开格那条 1px 淡格线，不整面提亮、不用 filter、不产生外晕。
+   所有动画只在 no-preference 下定义；reduce 时 JS 侧也不排波，状态一步到位。 */
 @media(prefers-reduced-motion:no-preference){
-.mn-cell.waved{animation:mnwave .5s var(--wd,0ms)}
-@keyframes mnwave{
-  0%{box-shadow:0 0 0 0 rgba(242,181,68,0);filter:brightness(1)}
-  40%{box-shadow:0 0 10px 2px rgba(242,181,68,.55);filter:brightness(1.9)}
-  100%{box-shadow:0 0 0 0 rgba(242,181,68,0);filter:brightness(1)}}
+  .mn-cell.fx-open::before{animation:mnDissolve .44s cubic-bezier(.3,.7,.3,1) forwards}
+  .mn-cell.fx-open .mn-n{animation:mnNumIn .26s ease .1s both}
+  .mn-cell.waved{animation:mnLine .58s ease}
+  .mn-cell.fx-boom::before{animation:mnBoomIn .34s ease}
+  .mn-cell.blast{animation:mnBlast .6s ease-out}
+  #mnGrid.shake{animation:mnShake .42s ease}
+  .solo-result.mn-result{animation:mnResultIn .5s cubic-bezier(.2,1.1,.3,1) both}
 }
+@keyframes mnDissolve{0%{transform:scale(1);border-radius:22%;opacity:1}55%{transform:scale(.58);border-radius:50%;opacity:1}100%{transform:scale(.1);border-radius:50%;opacity:0}}
+@keyframes mnNumIn{from{opacity:0;transform:scale(.55)}to{opacity:1;transform:none}}
+@keyframes mnLine{0%{box-shadow:inset 0 0 0 1px rgba(242,181,68,0)}38%{box-shadow:inset 0 0 0 1px rgba(242,181,68,.9)}100%{box-shadow:inset 0 0 0 1px rgba(242,181,68,0)}}
+@keyframes mnBoomIn{from{opacity:0}to{opacity:1}}
+@keyframes mnBlast{0%{box-shadow:0 0 0 0 rgba(240,115,111,.8)}100%{box-shadow:0 0 0 14px rgba(240,115,111,0)}}
+@keyframes mnShake{0%,100%{transform:none}20%{transform:translateX(-3px)}45%{transform:translateX(3px)}70%{transform:translateX(-2px)}}
+@keyframes mnResultIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.mn-result .mn-best{font-family:var(--mono);font-size:12px;color:var(--hint);margin-top:6px}
+.mn-result .mn-best b{color:var(--amber);font-weight:500}
 /* ---- hongbao ---- */
 #hbFloat{position:fixed;right:18px;bottom:86px;z-index:60;width:64px;height:64px;border-radius:50%;
   border:2px solid var(--amber);background:var(--amber);color:#141009;font-size:12px;font-weight:500;
@@ -649,7 +688,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .tm-close{width:44px;height:44px;display:flex;align-items:center;justify-content:center;top:0;right:2px}
 .dcolor{width:32px;height:32px}
 .opt{min-height:48px}
-.mn-grid{max-width:100%;overflow-x:auto}
+.mn-grid{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 .home-grid,.home-side{display:block}
 .pc-tabs{display:none}
 .modules{display:block;margin:8px 0 30px}
@@ -821,7 +860,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 }
 /* ---- 扫雷：格宽随可用宽度自适应，数字与旗标跟着放大（2026-11-05） ---- */
 .mn-cell{font-size:var(--mnfs,14px);line-height:1}
-.mn-cell.flag::after{border-left:.64em solid var(--amber);border-right:.29em solid transparent;
+.mn-cell.flag::after{border-left:.64em solid var(--ink);border-right:.29em solid transparent;
   border-bottom:.36em solid transparent;border-top:.36em solid transparent}
 /* ---- 首页：积分榜条形化 / 我的小档案 / 30 天进度（2026-11-05） ---- */
 .pts-row{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
