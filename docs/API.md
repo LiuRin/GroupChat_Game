@@ -85,7 +85,7 @@
 | POST | `.../move` | 落子。服务端判五连 |
 | POST | `.../rematch` | 再来一局，自动换先（**对局未结束禁止**） |
 | POST | `.../chat` | 弹幕，50 字、每人 2 秒一条、服务端落款防冒名，可带自己抽到的 `sticker` |
-| POST | `.../takeover` | 观战接盘被顶座位（对方跑了或 60 秒没动静） |
+| POST | `.../takeover` | 注册观众接盘可接座位（对方跑了或 60 秒没动静）；匿名返回 `403 needRegister=true`。只带观战 token 时，从内存观众记录反查注册身份 |
 | POST | `.../stepdown` | 退位留观战，棋盘保留 |
 | POST | `.../leave` | 离开。`mode=active`（缺省，退出按钮）= 座位立即可顶；`mode=passive`（`pagehide` beacon）= 保留座位 60 秒，期间原 token 轮询即复原 |
 | POST | `.../resign` | 投降：立即判负并走 rated 结算。**只有对手在场才允许**，否则 400「对面已经不在了」 |

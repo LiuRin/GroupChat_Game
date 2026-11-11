@@ -32,6 +32,7 @@ from mahjong.hand_calculating.hand_config import HandConfig, OptionalRules
 from mahjong.meld import Meld
 from mahjong.shanten import Shanten
 
+MJ_PLAYER_MAX = 4
 CLAIM_SECS = 8          # 鸣牌窗口
 DISCARD_SECS = 20       # 摸牌后的思考时间
 MJ_BID_CAP = 6          # mj 每日限 6 局（按次）；曲线批**没**跟着 ×3，同 ddz——它也是下注流量闸
@@ -402,9 +403,9 @@ def _open_call_window(room, data, me, tile, now):
     # M-09：自己打牌即解除临时振听（永久振听另按牌河实时判）。
     room.setdefault("furiten", {})[me["token"]] = False
     room["firstDiscards"].append(t34(tile))
-    # 四风连打：第一巡四家首打同一种风牌 -> 途中流局（鸣牌后 firstAround 置 99，不再命中）。
+    # 四风连打：第一巡四家首打同一种风牌 -> 途中流局（鸣牌后 firstAround 置 99，不再命中）
     if (room["firstAround"] < 4 and len(room["firstDiscards"]) == 4
-            and len(set(room["firstDiscards"])) == 1):
+            and len(set(room["firstDiscards"])) == 1 and t34(tile) in WIND34):
         return mj_abortive(room, data, "四风连打", now)
     offers = mj_claims_for(room, tile, seat, now)
     if offers:
@@ -440,8 +441,7 @@ def mj_discard(room, data, me, tile, riichi=False, now=None):
             return "副露过就不能立直了"
         if room["points"][seat] < 1000:
             return "点数不足 1000，立不了直"
-        if not mj_is_tenpai(room, me["token"]):
-            return "没听牌不能立直"
+        # P2-20：资格以「含本次摸牌、完成拟打出后」的手牌判定，见下方 R-8 校验
         # R-1：打出变换——摸牌折回手牌再移除
         # 先留快照：下面若判出「打出后不听牌」要整手回滚，drawn 也得一起还原。
         hand_snapshot = hand[:]
@@ -1211,7 +1211,7 @@ def mj_act_route(h, payload):
     return
 
 
-_routes = shared_room_shell("mj", "麻将", 4, mj_room, mj_start_game)
+_routes = shared_room_shell("mj", "麻将", MJ_PLAYER_MAX, mj_room, mj_start_game)
 _routes["act"] = mj_act_route
 
 
@@ -1226,4 +1226,4 @@ def mj_tier(firsts):
     return "刚碰第一坎"
 
 # room_game=True：mj 进 ROOM_GAMES，房号分配/大厅/room/leave 都按共享牌桌走。
-register("mj", tier_fn=mj_tier, routes=_routes, view=mj_view, tick=mj_tick, room_game=True)
+register("mj", tier_fn=mj_tier, routes=_routes, view=mj_view, tick=mj_tick, room_game=True, max_players=MJ_PLAYER_MAX)

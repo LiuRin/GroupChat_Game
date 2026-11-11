@@ -37,13 +37,13 @@ from gq.games import memory as mem
 from gq.games import mines as mn
 from gq.games import hongbao as hb
 from gq.games import duel as duel_mod
-from gq import gacha
+from gq import gacha, playlog
 from gq.registry import GAMES, ROOM_GAMES
 
 
 def _maint_check(game):
     """Maintenance gate: returns 503 body dict or None. Toggle via ops.py maint."""
-    if game not in ROOM_GAMES:
+    if game not in GAMES:
         return None
     data = load_state()
     mt = data.get("maintenance", {}).get(game)
@@ -131,13 +131,12 @@ GACHA_RECENT = {}         # pid -> {"ts", "n", "pool", "cards"}；纯内存，�
 # ---------- R1（2026-11-08 拍板）：匿名通行证只读 ----------
 # 未注册 pass 不能进对局 / 抽卡 / 抢红包；首页、排行榜、观战（不发分）保持只读。
 # 门禁只有 `_reg_gate` 一处判定，do_POST 统一调用；拒绝体固定 403 + needRegister。
-PLAY_ACTIONS = frozenset(("create", "join", "start", "next", "again", "rematch", "arm"))
+PLAY_ACTIONS = frozenset(("create", "join", "start", "next", "again", "rematch", "arm", "takeover"))
 REG_ONLY_POSTS = frozenset((
     "/api/gacha/draw", "/api/hb/grab", "/api/quiz/done",
     "/api/reaction", "/api/mines/new",
     "/api/chimp/start", "/api/num/start", "/api/seq/start",
 ))
-JOIN_SEATS = {"duel": 2, "ddz": 3, "mj": 4, "spy": 8, "draw": 8}
 NEED_REGISTER_BODY = {"error": "注册后才能开始，注册后会自动回到这里",
                       "needRegister": True}
 
@@ -156,11 +155,14 @@ def _join_seats(data, game, payload):
     players = room.get("players") or []
     if tok and any(p.get("token") == tok for p in players):
         return True
+    seats = GAMES[game]["max_players"]
+    if game == "lianli":
+        return sum(1 for p in players if not is_gone(p)) < seats
     if game == "draw":
-        return len(players) < JOIN_SEATS["draw"]      # 画猜局中也能补座（L-01）
+        return len(players) < seats      # 画猜局中也能补座（L-01）
     if game == "spy":
-        return room.get("status") in ("lobby", "over") and len(players) < JOIN_SEATS["spy"]
-    return room.get("status") == "lobby" and len(players) < JOIN_SEATS.get(game, 0)
+        return room.get("status") in ("lobby", "over") and len(players) < seats
+    return room.get("status") == "lobby" and len(players) < seats
 
 
 def _needs_registration(path, payload, data):
@@ -196,7 +198,7 @@ def _token_pid(data, game, payload):
             return sp.get("black")
         if tok == room.get("white"):
             return sp.get("white")
-        return (room.get("specs") or {}).get(tok, {}).get("pass")
+        return (PRESENCE.get(code, {}).get("specs") or {}).get(tok, {}).get("pass")
     for p in room.get("players") or []:
         if p.get("token") == tok:
             return p.get("pid") or p.get("pass")   # 各房间有的存 pid、有的存 pass
@@ -386,7 +388,7 @@ def notice_list(data):
 def plays_stats(pid):
     """只读 plays.db：活跃天数 / 对局数 / 最爱玩法。库不在或查询失败一律给 0，不阻塞档案。"""
     out = {"activeDays": 0, "plays": 0, "favGame": ""}
-    db = os.path.join(ROOT, "plays.db")
+    db = playlog.DB
     if not os.path.exists(db):
         return out
     try:
@@ -837,6 +839,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 data = load_state()
                 rows = []
+                wk = week_key()
                 for pid, rec in data.get("passes", {}).items():
                     st = rec.get("st", {})
                     nm = pass_display(data, pid)
@@ -873,8 +876,9 @@ class Handler(BaseHTTPRequestHandler):
                     elif board == "mj" and st.get("mj_1", 0) > 0:
                         firsts = st["mj_1"]
                         rows.append({"name": nm, "firsts": firsts, "tier": _game_tier("mj", firsts)})
-                    elif board == "rx" and lspan == "week" and st.get("rx_week_best") is not None:
-                        rows.append({"name": nm, "ms": st["rx_week_best"]})
+                    elif board == "rx" and lspan == "week":
+                        if st.get("rx_wk") == wk and st.get("rx_week_best") is not None:
+                            rows.append({"name": nm, "ms": st["rx_week_best"]})
                     elif board == "rx" and st.get("rx_best") is not None:
                         rows.append({"name": nm, "ms": st["rx_best"], "tier": rx_tier(st["rx_best"])})
                     elif board in ("chimp", "num", "seq") and st.get(mem.BEST[board]) is not None:
@@ -1285,7 +1289,7 @@ class Handler(BaseHTTPRequestHandler):
                     rec["name"] = name
                     st_min(rec, "rx_best", ms)  # 个人最快，成就和战绩页用
                     # 拍板口 11：本周最快副榜（跨周清零）
-                    wk = time.strftime("%G-W%V")
+                    wk = week_key()
                     st_rx = rec.setdefault("st", {})
                     if st_rx.get("rx_wk") != wk:
                         st_rx["rx_wk"] = wk
@@ -1563,11 +1567,13 @@ class Handler(BaseHTTPRequestHandler):
                 # SSR 攒了几抽」，攒满 200 的那一抽必出 SSR（十连内落点精确到第 N 张）。
                 # 没有它 4 张老 SSR 单张期望 ≈280 抽，图鉴收藏家形同虚设
                 pity = int((rec.get("st") or {}).get("gacha_pity", 0))
-                if pity < GACHA_SSR_CEILING and not any(r == "SSR" for r in rarities):
-                    due = GACHA_SSR_CEILING - pity
-                    if due <= n:
-                        rarities[due - 1] = "SSR"           # 第 due 张必出 SSR
-                rec.setdefault("st", {})["gacha_pity"] = 0 if any(r == "SSR" for r in rarities) else pity + n
+                for i, rar in enumerate(rarities):
+                    pity += 1
+                    if pity >= GACHA_SSR_CEILING:
+                        rarities[i] = rar = "SSR"
+                    if rar == "SSR":
+                        pity = 0
+                rec.setdefault("st", {})["gacha_pity"] = pity
                 owned = set(rec.get("owned", []))
                 cards = []
                 for i, rar in enumerate(rarities):

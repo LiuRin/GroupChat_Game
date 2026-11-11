@@ -16,6 +16,8 @@ HOST=0.0.0.0 PORT=8787 python app.py   # 局域网 / 手机同网段访问（Git
 # PowerShell 写法：$env:HOST="0.0.0.0"; $env:PORT="8787"; python app.py
 ```
 
+隔离实例同时设置 `GQ_STATE`（状态文件）和 `GQ_PLAYLOG`（游玩日志库），服务与 `ops.py` 查询使用相同的环境变量。未设置时分别使用项目根目录的 `state.json` 和 `plays.db`。`python scenario_tests.py` 会为 HTTP 实例分配临时状态与日志路径，进程内场景的日志使用内存库。
+
 进站要口令：`gq/auth.py` 里的 `ACCESS_CODE`（当前值 `gq-59782950608fc70f`，与 `start.cmd` 保持同步——**改口令两处一起改**）。
 第一次进来用 `http://<ip>:8787/?k=<ACCESS_CODE>`，服务端种 30 天 cookie 后正常访问；分享链接会自动带上 `?k=`。
 

@@ -81,7 +81,7 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 ## 5. 数据一致性与测试隔离
 
 - **测试别动真 `state.json`。** 两种隔离方式：
-  1. **`GQ_STATE` 环境变量**（2026-11-06 起）：`GQ_STATE=/tmp/test.json PORT=8821 python app.py` —— 不复制文件，state 指到别处，与真数据零接触。调 API 首选这个。
+  1. **`GQ_STATE` / `GQ_PLAYLOG` 环境变量**：`GQ_STATE=/tmp/test.json GQ_PLAYLOG=/tmp/test-plays.db PORT=8821 python app.py` —— 不复制文件，状态和游玩日志均指到别处。调 API 首选这个；查询该实例的日志时，`ops.py` 使用相同的 `GQ_PLAYLOG`。
   2. **复制目录**（改 `data/*.json` / 静态文件时仍用这个）：把 `app.py` + `gq/` + `data/` + `index.html` + `js/` + `stickers/` + `vendor/` + `mahjong/` 复制到临时目录，起独立 `PORT` 实例。测完整个目录删掉。
 - **同一份 state 只允许一个写实例**：app.py 启动时用 OS 文件锁（`state.json.lock`）非阻塞独占，第二个实例会被拒并提示；进程退出/被杀内核自动释放，无 stale 残留。`ops.py` / `regress.py` 等工具进程不抢锁。
 - 并发写：`save_state` 已用**线程唯一 tmp 名** + `os.replace`，`load_state` 带读取重试。别改成固定 tmp 名、别去掉重试（Windows 上并发读会和 replace 撞共享冲突，静默返回空状态 → 全站白屏）。

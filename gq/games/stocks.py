@@ -89,16 +89,19 @@ def _safe(fn):
 
 # ---------- 市场推进（调用方必须持 LOCK） ----------
 def stocks_market(data):
-    """取（必要时初始化）data["stocks"]["market"] 的活引用。"""
+    """取（必要时初始化）data["stocks"]["market"] 的活引用，返回 (mkt, created)
+    created=True 表示本次才建市场，调用方必须落盘，否则新行情每次请求都重新初始化
+    """
     root = data.setdefault("stocks", {})
     if not isinstance(root, dict):
         root = data["stocks"] = {}
     mkt = root.setdefault("market", {})
-    if not mkt:
+    created = not mkt
+    if created:
         for s in STOCKS:
             mkt[s["id"]] = {"price": s["base"], "bucket": int(time.time() // BUCKET_SECS),
                             "day": _today(), "open": s["base"], "hist": [s["base"]]}
-    return mkt
+    return mkt, created
 
 
 def stocks_tick(data):
@@ -107,10 +110,10 @@ def stocks_tick(data):
     懒推进：只在有人轮询/交易时发生；落后 MAX_IDLE_BUCKETS 以上（长期没人来）
     直接重同步到当前 bucket（价格按当前价续），避免开机卡顿。
     """
-    mkt = stocks_market(data)
+    mkt, created = stocks_market(data)
     now_b = int(time.time() // BUCKET_SECS)
     day = _today()
-    changed = False
+    changed = created
     for s in STOCKS:
         m = mkt[s["id"]]
         b = m.get("bucket", now_b)
@@ -181,7 +184,7 @@ def stocks_trade(h, payload):
         data = load_state()
         if stocks_tick(data):
             pass                       # 顺路推进行情；是否落盘在下面统一判断
-        mkt = stocks_market(data)
+        mkt, _ = stocks_market(data)
         price = mkt[sid]["price"]
         port = stocks_port(data, pid)
         fee = round(max(FEE_MIN, n * price * FEE_RATE), 2)
@@ -232,12 +235,14 @@ def stocks_state(h):
     with LOCK:
         data = load_state()
         changed = stocks_tick(data)
-        mkt = stocks_market(data)
+        mkt, _ = stocks_market(data)
         if pid:
             port = stocks_port(data, pid)     # 查看即开户（只读初始化，落盘随变化）
             total = _total(data, port, mkt)
             rec = pass_record(data, pid)
-            if st_max(rec, "sk_peak", int(total)):
+            peak = rec.get("st", {}).get("sk_peak")
+            st_max(rec, "sk_peak", int(total))
+            if rec["st"]["sk_peak"] != peak:
                 changed = True
         if changed:
             save_state(data)
@@ -247,7 +252,7 @@ def stocks_state(h):
 
 def stocks_view(data, pid):
     """行情/组合/排行榜出站视图。调用方必须持 LOCK。"""
-    mkt = stocks_market(data)
+    mkt, _ = stocks_market(data)
     market = []
     for s in STOCKS:
         m = mkt[s["id"]]

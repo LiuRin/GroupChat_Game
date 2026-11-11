@@ -62,11 +62,47 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
 |---|---|
 | 换进站口令 | 改 `app.py` 的 `ACCESS_CODE` → `systemctl restart group-quiz`。**口令给 16 位以上随机串**。gate 的伪装策略：无 cookie 时全站统一 nginx 风格 401（没有输口令的页面，进站只能靠带 `?k=` 的链接）；再加防爆破限流——同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，错误响应与"没带口令"逐字节一致（2026-11-05 增，隔离实例实测） |
 | 看服务日志 | `journalctl -u group-quiz -n 100`（服务本身不记请求日志，只看崩溃/启动） |
-| 手动备份 | `cp state.json backup/state-$(date +%F-%H%M).json`（先停服或接受原子读） |
-| 恢复备份 | 停服 → `cp backup/xxx.json state.json` → 起服 |
+| 手动备份 | 停服后同时备份 `state.json` + `plays.db`，见下方「备份与恢复」 |
+| 恢复备份 | 停服 → 按下方「备份与恢复」放回两件 → 验证 → 起服 |
 | 改题库/词库 | 见 `docs/RULES.md` 第 2 节（重启生效；卧底/画猜词库可热替换） |
 | 下架 | 见 `docs/DEPLOY.md` 第八节 |
 | 某个多人游戏出 bug，先别让玩家玩 | `python3 ops.py maint mj on "修 bug 中"` ——**不用停服**，修完 `maint mj off` 恢复。详见上方 maint 说明 |
+
+### 备份与恢复（state.json + plays.db）
+
+`state.json` 管账号/积分/图鉴/留言/房间，`plays.db` 管对局流水/活跃天数/麻将牌谱，两件必须同批备份。`plays.db` 是 WAL 模式，运行时另有 `plays.db-wal` / `plays.db-shm`，不能只 `cp plays.db`。
+
+备份（停服）：
+
+```bash
+systemctl stop group-quiz
+cd /opt/group_quiz
+d=backup/$(date +%F-%H%M)
+mkdir -p "$d"
+cp state.json "$d/state.json"
+/usr/bin/python3 -c "import sqlite3; s=sqlite3.connect('plays.db'); d=sqlite3.connect('$d/plays.db'); s.backup(d); d.close(); s.close()"
+systemctl start group-quiz
+```
+
+这一行只用到标准库 `sqlite3`，系统 `python3` 3.8 能跑；`ops.py` 仍按上面用 miniconda。
+
+恢复（停服）：
+
+```bash
+systemctl stop group-quiz
+cd /opt/group_quiz
+d=backup/<时间戳>
+rm -f plays.db-wal plays.db-shm
+cp "$d/state.json" state.json
+cp "$d/plays.db" plays.db
+/opt/miniconda3/bin/python ops.py show <uid>   # 积分
+/opt/miniconda3/bin/python ops.py plays        # 日志总数
+/opt/miniconda3/bin/python ops.py hands        # 麻将牌谱
+chown www-data:www-data state.json plays.db*   # 验证命令可能以 root 生成 -wal/-shm
+systemctl start group-quiz
+```
+
+三项都对再起服。恢复的 `plays.db` 是 backup API 生成的单文件快照，恢复前必须清掉旧 `-wal` / `-shm`；若手工备份时连 `plays.db-wal` 一起拷了，恢复就三件一起放回并跳过 `rm -f`。`show` 停服执行，`plays`/`hands` 只读。
 
 ## 五、为什么不用更"正规"的方案（决策记录）
 
