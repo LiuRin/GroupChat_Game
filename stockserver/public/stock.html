@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模拟炒股2 · 群友纸上交易所</title>
+<!-- Tailwind（本地 vendor，离线可用）+ Chart.js（本地 vendor） -->
+<script src="/vendor/tailwind.js"></script>
+<script src="/vendor/chart.umd.js"></script>
+<style>
+  /* A 股配色：涨红跌绿；Tailwind 之外的少量自定义 */
+  .up{color:#ef4444}.dn{color:#22c55e}.flat{color:#94a3b8}
+  .bg-up{background:rgba(239,68,68,.12)}.bg-dn{background:rgba(34,197,94,.12)}
+  .num{font-variant-numeric:tabular-nums}
+  .seal{color:#fbbf24;font-weight:700}
+  ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#334155;border-radius:4px}
+</style>
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen">
+
+<!-- ══ 顶栏：返回主站 · 大盘指数 · 涨跌家数 · 资金 · 钱包绑定 ══ -->
+<header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800">
+  <div class="max-w-[1600px] mx-auto px-3 py-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+    <a href="javascript:history.length>1?history.back():location.href='/'" class="text-slate-400 hover:text-amber-400">← 主站</a>
+    <div class="flex items-baseline gap-2">
+      <span class="text-slate-400">模拟大盘</span>
+      <b id="idxPoint" class="num text-lg">—</b>
+      <span id="idxChg" class="num">—</span>
+    </div>
+    <div class="text-slate-400">涨跌家数 <span id="advDec" class="num">—</span></div>
+    <div id="bindBox" class="hidden md:flex items-baseline gap-2">
+      <span class="text-slate-400">现金</span><b id="myCash" class="num text-amber-400">—</b>
+      <span class="text-slate-400">总资产</span><b id="myTotal" class="num">—</b>
+      <span class="text-slate-400">站内积分</span><b id="myPts" class="num text-emerald-400">—</b>
+    </div>
+    <div class="ml-auto flex items-center gap-2">
+      <span id="whoami" class="text-slate-400">游客（只读行情）</span>
+      <button id="btnGrant" class="hidden px-2 py-1 rounded bg-amber-500/90 hover:bg-amber-500 text-slate-900 text-xs font-bold">领 10 万积分开户</button>
+      <button id="btnDeposit" class="hidden px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs">积分转入</button>
+      <button id="btnWithdraw" class="hidden px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs">转回积分</button>
+      <span id="tradeDay" class="text-xs text-slate-500 num"></span>
+    </div>
+  </div>
+  <!-- 公告滚动条（随机事件推送） -->
+  <div class="bg-slate-950/80 border-t border-slate-800/60 overflow-hidden whitespace-nowrap">
+    <div id="annScroll" class="inline-block py-1 px-3 text-xs text-slate-400">暂无公告</div>
+  </div>
+</header>
+
+<main class="max-w-[1600px] mx-auto p-3 grid grid-cols-1 lg:grid-cols-12 gap-3">
+
+  <!-- ══ 左栏：搜索 / 自选 / 板块热度 / 龙虎榜 ══ -->
+  <aside class="lg:col-span-3 space-y-3 order-2 lg:order-1">
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800">
+      <input id="searchBox" placeholder="搜索：名称/代码，如 阿璃 / ALHS" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-sm outline-none focus:border-amber-500">
+      <div class="flex gap-2 mt-2 text-xs">
+        <button data-tab="fav" class="tabbtn px-2 py-1 rounded bg-amber-500/20 text-amber-400 font-bold">自选股</button>
+        <button data-tab="all" class="tabbtn px-2 py-1 rounded bg-slate-800 text-slate-300">全部</button>
+        <button data-tab="sector" class="tabbtn px-2 py-1 rounded bg-slate-800 text-slate-300">板块热度</button>
+        <button data-tab="dragon" class="tabbtn px-2 py-1 rounded bg-slate-800 text-slate-300">龙虎榜</button>
+      </div>
+      <div id="leftList" class="mt-2 max-h-[280px] overflow-y-auto text-sm"></div>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm">
+      <div class="text-slate-400 text-xs mb-2">板块热度榜（板块内个股平均涨幅）</div>
+      <div id="sectorHeat" class="space-y-1"></div>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm">
+      <div class="text-slate-400 text-xs mb-2">简易龙虎榜（当日成交额 Top5）</div>
+      <div id="dragonBox" class="space-y-1 text-slate-400">收市后更新</div>
+    </div>
+  </aside>
+
+  <!-- ══ 中栏：个股头部 + 分时/K线 + 五档盘口 ══ -->
+  <section class="lg:col-span-6 space-y-3 order-1 lg:order-2">
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800">
+      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1 id="stName" class="text-lg font-bold">—</h1>
+        <span id="stSid" class="text-xs text-slate-500 mono"></span>
+        <span id="stHalt" class="hidden text-xs px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400">停牌</span>
+        <b id="stPrice" class="num text-3xl">—</b>
+        <span id="stChg" class="num">—</span>
+        <span class="text-xs text-slate-500">涨停 <span id="stUpL" class="num"></span> · 跌停 <span id="stDnL" class="num"></span></span>
+        <span class="text-xs text-slate-500">今开 <span id="stOpen" class="num"></span></span>
+        <span class="text-xs text-slate-500">最高 <span id="stHigh" class="num"></span></span>
+        <span class="text-xs text-slate-500">最低 <span id="stLow" class="num"></span></span>
+        <span class="text-xs text-slate-500">换手 <span id="stTurn" class="num"></span></span>
+        <span class="text-xs text-slate-500">量比 <span id="stVR" class="num"></span></span>
+        <button id="btnFav" class="text-xs px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700">★ 加自选</button>
+      </div>
+      <div class="flex gap-2 mt-3 text-xs">
+        <button id="tabMinute" class="px-3 py-1 rounded bg-amber-500/20 text-amber-400 font-bold">分时</button>
+        <button id="tabDaily" class="px-3 py-1 rounded bg-slate-800 text-slate-300">日K · MA</button>
+        <span class="ml-auto text-slate-500">行情由服务器统一演算 · 全员同步</span>
+      </div>
+      <div class="relative mt-2" style="height:260px">
+        <canvas id="chart"></canvas>
+      </div>
+    </div>
+    <!-- 五档盘口 -->
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800">
+      <div class="text-slate-400 text-xs mb-2 flex justify-between">
+        <span>五档盘口（做市商报价 + 群友挂单排队）</span>
+        <span id="bookSide" class="text-amber-400"></span>
+      </div>
+      <div id="book" class="grid grid-cols-2 gap-4 text-sm num"></div>
+    </div>
+  </section>
+
+  <!-- ══ 右栏：下单 / 委托队列 / 持仓 / 成交记录 ══ -->
+  <aside class="lg:col-span-3 space-y-3 order-3">
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800">
+      <div class="text-slate-400 text-xs mb-2">限价委托（A 股 T+1 · 整手 100 股 · ±10% 涨跌停）</div>
+      <div class="grid grid-cols-2 gap-2 text-sm">
+        <label class="text-slate-400">限价<input id="ordPrice" type="number" step="0.01" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 num mt-1" placeholder="0.00"></label>
+        <label class="text-slate-400">数量<input id="ordQty" type="number" step="100" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 num mt-1" placeholder="100"></label>
+      </div>
+      <div id="ordHint" class="text-xs text-slate-500 mt-1">—</div>
+      <div class="grid grid-cols-2 gap-2 mt-2">
+        <button id="btnBuy" class="py-2 rounded bg-rose-600 hover:bg-rose-500 font-bold text-white">买入</button>
+        <button id="btnSell" class="py-2 rounded bg-emerald-600 hover:bg-emerald-500 font-bold text-white">卖出</button>
+      </div>
+      <div id="tradeMsg" class="text-xs mt-1 min-h-[16px]"></div>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-slate-400 text-xs">今日委托队列</span>
+        <button id="btnCancelAll" class="text-xs px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700">全撤</button>
+      </div>
+      <div id="myOrders" class="max-h-[140px] overflow-y-auto"></div>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm">
+      <div class="text-slate-400 text-xs mb-2">持仓面板（浮盈亏随行情跳动）</div>
+      <div id="myHoldings" class="max-h-[160px] overflow-y-auto"></div>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm">
+      <div class="text-slate-400 text-xs mb-2">今日成交记录</div>
+      <div id="myTrades" class="max-h-[140px] overflow-y-auto"></div>
+    </div>
+  </aside>
+
+  <!-- ══ 底部：交割单 + 盈亏统计 ══ -->
+  <section class="lg:col-span-12 grid grid-cols-1 xl:grid-cols-2 gap-3 order-4">
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm">
+      <div class="text-slate-400 text-xs mb-2">完整交割单（最近 40 笔：佣金万 2.5 最低 5 · 印花税卖出 0.05%）</div>
+      <div id="dealSheet" class="max-h-[220px] overflow-y-auto"></div>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-slate-400 text-xs">盈亏统计（每日收盘总资产曲线）</span>
+        <span id="pnlStat" class="num"></span>
+      </div>
+      <div style="height:180px"><canvas id="pnlChart"></canvas></div>
+    </div>
+  </section>
+
+  <section class="lg:col-span-12 bg-slate-900 rounded-xl p-3 border border-slate-800 text-sm order-5">
+    <div class="text-slate-400 text-xs mb-2">公告推送（业绩预告 / 政策 / 停复牌 · 全体玩家同步）</div>
+    <div id="annList" class="grid grid-cols-1 md:grid-cols-2 gap-1 max-h-[160px] overflow-y-auto"></div>
+  </section>
+</main>
+
+<div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2 rounded-lg bg-slate-800 border border-slate-600 shadow-lg text-sm"></div>
+
+<script>
+/* stock2 前端：所有行情来自服务器 /api/state + SSE 推送（前端零随机），仅做渲染与交易上行。
+ * 状态：AUTH(pass/sig 从 URL 或 sessionStorage) / sel 选中股 / 图表实例 / 上次快照。 */
+'use strict';
+const qs = new URLSearchParams(location.search);
+if (qs.get('pass') && qs.get('sig')) sessionStorage.setItem('stock2_auth', JSON.stringify({ pass: qs.get('pass'), sig: qs.get('sig'), name: qs.get('name') || '' }));
+const AUTH = JSON.parse(sessionStorage.getItem('stock2_auth') || 'null') || {};
+const authQS = AUTH.pass ? `pass=${encodeURIComponent(AUTH.pass)}&sig=${encodeURIComponent(AUTH.sig)}` : '';
+const $ = id => document.getElementById(id);
+const upCls = v => v > 0 ? 'up' : (v < 0 ? 'dn' : 'flat');
+const pctTxt = v => (v > 0 ? '+' : '') + v.toFixed(2) + '%';
+let STATE = null, ME = null, MYORDERS = [];
+let sel = qs.get('sid') || 'ALHS';
+let chart = null, chartMode = 'minute', pnlChart = null, lastPnlLen = -1;
+let lastRender = 0;
+
+function toast(msg, isErr) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'fixed bottom-4 right-4 z-50 px-4 py-2 rounded-lg shadow-lg text-sm border ' +
+    (isErr ? 'bg-rose-950 border-rose-700 text-rose-300' : 'bg-slate-800 border-slate-600 text-slate-200');
+  t.classList.remove('hidden');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+const fmt = n => (n == null ? '—' : Number(n).toFixed(2));
+
+/* ── 图表：分时（当日 tick + 均价） / 日K（影线+实体+MA5/20）──────────── */
+function chartOf() {
+  if (chart) return chart;
+  chart = new Chart($('chart'), {
+    type: 'line',
+    data: { labels: [], datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { labels: { color: '#94a3b8', boxWidth: 10, font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { color: '#64748b', maxTicksLimit: 8, font: { size: 10 } }, grid: { color: 'rgba(51,65,85,.4)' } },
+        y: { position: 'right', ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,.4)' } },
+      },
+    },
+  });
+  return chart;
+}
+async function renderMinute() {
+  const d = await fetch(`/api/ticks/${sel}`).then(r => r.json());
+  if (!d.ok) return;
+  const ticks = d.ticks.filter(t => !t.halted);
+  const labels = ticks.map(t => `${String(Math.floor(t.t / 60)).padStart(2, '0')}:${String(t.t % 60).padStart(2, '0')}`);
+  // 分时均价线：累计成交额 / 累计量（真实分时均价口径）
+  let sumP = 0, sumV = 0; const avg = [];
+  for (const t of ticks) { sumP += t.p * t.v; sumV += t.v; avg.push(sumV ? +(sumP / sumV).toFixed(3) : t.p); }
+  const up = d.open && d.open >= d.prevClose;
+  chartOf().data = { labels, datasets: [
+    { label: '价格', data: ticks.map(t => t.p), borderColor: up ? '#ef4444' : '#22c55e', borderWidth: 1.6, pointRadius: 0, fill: false, order: 2 },
+    { label: '均价', data: avg, borderColor: '#fbbf24', borderWidth: 1, pointRadius: 0, borderDash: [4, 3], order: 1 },
+  ] };
+  chartOf().options.scales.y.min = Math.min(d.prevClose, ...ticks.map(t => t.p)) * 0.995;
+  chartOf().options.scales.y.max = Math.max(d.prevClose, ...ticks.map(t => t.p)) * 1.005;
+  chartOf().update('none');
+}
+async function renderDaily() {
+  const d = await fetch(`/api/kline/${sel}`).then(r => r.json());
+  if (!d.ok) return;
+  const bars = d.bars.slice(-90);
+  const labels = bars.map(b => 'D' + b.d);
+  const up = bars.map(b => b.c >= b.o);
+  // A 股 K 线：影线（high→low 细条）+ 实体（min(o,c)→max(o,c) 粗条），涨红跌绿
+  const shadow = bars.map(b => [b.l, b.h]);
+  const body = bars.map(b => [Math.min(b.o, b.c), Math.max(b.o, b.c)]);
+  const bodyColor = bars.map((b, i) => up[i] ? '#ef4444' : '#22c55e');
+  chartOf().data = { labels, datasets: [
+    { type: 'bar', label: '影线', data: shadow, backgroundColor: bodyColor, barPercentage: 0.25, categoryPercentage: 1, order: 3, borderWidth: 0 },
+    { type: 'bar', label: 'K线', data: body, backgroundColor: bodyColor, barPercentage: 0.75, categoryPercentage: 1, order: 2, borderWidth: 0 },
+    { type: 'line', label: 'MA5', data: d.ma5.slice(-90), borderColor: '#fbbf24', borderWidth: 1.2, pointRadius: 0, order: 1 },
+    { type: 'line', label: 'MA20', data: d.ma20.slice(-90), borderColor: '#60a5fa', borderWidth: 1.2, pointRadius: 0, order: 0 },
+  ] };
+  chartOf().update('none');
+}
+function renderPnl() {
+  if (!ME) return;
+  const rows = ME.dayAssets || [];
+  if (!rows.length) return;
+  if (!pnlChart) {
+    pnlChart = new Chart($('pnlChart'), { type: 'line',
+      data: { labels: [], datasets: [{ label: '总资产', data: [], borderColor: '#fbbf24', borderWidth: 1.5, pointRadius: 0, fill: false }] },
+      options: { responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false } },
+        scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 10, font: { size: 10 } }, grid: { display: false } },
+                  y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,.4)' } } } } });
+  }
+  const labels = rows.map(r => 'D' + r.day), data = rows.map(r => r.total);
+  if (data.length === lastPnlLen) return;
+  lastPnlLen = data.length;
+  pnlChart.data.labels = labels; pnlChart.data.datasets[0].data = data;
+  pnlChart.update('none');
+}
+
+/* ── 渲染：顶栏/列表/盘口/面板（每秒节流） ─────────────────────────── */
+function renderAll() {
+  if (!STATE) return;
+  const s = STATE;
+  const now = Date.now();
+  if (now - lastRender < 900 && renderAll._once) return;   // 1s 节流（SSE 300ms 一推）
+  lastRender = now; renderAll._once = true;
+
+  $('idxPoint').textContent = fmt(s.index);
+  $('idxPoint').className = 'num text-lg ' + upCls(s.indexChg);
+  $('idxChg').textContent = pctTxt(s.indexChg);
+  $('idxChg').className = 'num ' + upCls(s.indexChg);
+  $('advDec').innerHTML = `<span class="up">${s.up}</span> / <span class="flat">${s.flat}</span> / <span class="dn">${s.down}</span>`;
+  $('tradeDay').textContent = `第 ${s.day} 交易日 · tick ${s.tickInDay}/240` + (s.phase === 'opencall' ? ' · 集合竞价中' : '');
+  const ann = s.announcements && s.announcements[0];
+  $('annScroll').textContent = ann ? ann.text : '暂无公告';
+  $('annList').innerHTML = (s.announcements || []).map(a =>
+    `<div class="text-xs text-slate-400"><span class="text-slate-600">D${a.day}</span> ${esc(a.text)}</div>`).join('') || '<div class="text-xs text-slate-600">暂无公告</div>';
+
+  renderLeftList(); renderSectorHeat(); renderDragon();
+  renderStockHead(); renderPanels();
+
+  if (ME) {
+    $('myCash').textContent = fmt(ME.cash);
+    $('myTotal').textContent = fmt(meTotal());
+    $('myPts').textContent = ME.mainPts == null ? '—' : ME.mainPts;
+    renderPnl();
+  }
+}
+function meTotal() { return ME ? ME.cash + ME.frozenCash + ME.marketValue : 0; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+const stockBy = sid => STATE.stocks.find(x => x.sid === sid);
+
+function renderLeftList() {
+  const q = $('searchBox').value.trim().toLowerCase();
+  const favSet = new Set((ME && ME.favorites) || []);
+  let rows;
+  if (leftTab === 'sector') {
+    $('leftList').innerHTML = STATE.sectorHeat.map(x =>
+      `<div class="flex justify-between py-0.5"><span>${esc(x.name)}</span><span class="num ${upCls(x.avg)}">${pctTxt(x.avg)}</span></div>`).join('');
+    return;
+  }
+  if (leftTab === 'dragon') {
+    const dg = STATE.dragon && STATE.dragon.rows || [];
+    $('leftList').innerHTML = dg.length ? dg.map((r, i) =>
+      `<div class="flex justify-between py-0.5"><span>${i + 1}. ${esc(r.name)}</span><span class="num">${r.amount.toLocaleString()}</span></div>`).join('')
+      : '<div class="text-xs text-slate-600">当日还没有成交（龙虎榜收市更新）</div>';
+    return;
+  }
+  rows = STATE.stocks.filter(x =>
+    (leftTab === 'all' || favSet.has(x.sid)) &&
+    (!q || x.name.toLowerCase().includes(q) || x.sid.toLowerCase().includes(q)));
+  if (!rows.length) rows = STATE.stocks.filter(x => !q || x.name.toLowerCase().includes(q) || x.sid.toLowerCase().includes(q));
+  $('leftList').innerHTML = rows.map(x => {
+    const star = favSet.has(x.sid) ? ' ★' : '';
+    return `<div class="flex justify-between items-center py-1 cursor-pointer hover:bg-slate-800/60 rounded px-1 ${x.sid === sel ? 'bg-slate-800' : ''}" data-pick="${x.sid}">
+      <span>${esc(x.name)}${star} <span class="text-xs text-slate-600">${x.sid}</span>${x.halted ? '<span class="text-xs text-rose-400 ml-1">停</span>' : ''}</span>
+      <span class="text-right"><span class="num">${fmt(x.price)}</span> <span class="num text-xs ${upCls(x.chg)}">${pctTxt(x.chg)}</span></span></div>`;
+  }).join('');
+  $('leftList').querySelectorAll('[data-pick]').forEach(el => el.onclick = () => pickStock(el.getAttribute('data-pick')));
+}
+let leftTab = 'all';
+document.querySelectorAll('.tabbtn').forEach(b => b.onclick = () => {
+  leftTab = b.dataset.tab;
+  document.querySelectorAll('.tabbtn').forEach(x => { x.className = 'tabbtn px-2 py-1 rounded bg-slate-800 text-slate-300'; });
+  b.className = 'tabbtn px-2 py-1 rounded bg-amber-500/20 text-amber-400 font-bold';
+  renderLeftList();
+});
+$('searchBox').oninput = renderLeftList;
+
+function pickStock(sid) {
+  sel = sid;
+  renderLeftList(); renderStockHead(); renderBook();
+  chartMode === 'minute' ? renderMinute() : renderDaily();
+  const st = stockBy(sid);
+  if (st) { $('ordPrice').value = fmt(st.price); updateHint(); }
+}
+function renderSectorHeat() {
+  $('sectorHeat').innerHTML = STATE.sectorHeat.map(x =>
+    `<div class="flex justify-between"><span>${esc(x.name)} <span class="text-xs text-slate-600">${x.point.toFixed(0)}</span></span><span class="num ${upCls(x.avg)}">${pctTxt(x.avg)}</span></div>`).join('');
+}
+function renderDragon() {
+  const dg = STATE.dragon && STATE.dragon.rows || [];
+  $('dragonBox').innerHTML = dg.length ? dg.map((r, i) =>
+    `<div class="flex justify-between"><span>${i + 1}. ${esc(r.name)}</span><span class="num">${r.amount.toLocaleString()}</span></div>`).join('')
+    : '<div class="text-xs text-slate-600">当日还没有成交</div>';
+}
+function renderStockHead() {
+  const st = stockBy(sel); if (!st) return;
+  $('stName').textContent = st.name; $('stSid').textContent = st.sid;
+  $('stPrice').textContent = fmt(st.price);
+  $('stPrice').className = 'num text-3xl ' + upCls(st.chg);
+  $('stChg').textContent = pctTxt(st.chg); $('stChg').className = 'num ' + upCls(st.chg);
+  $('stUpL').textContent = fmt(st.upLimit); $('stDnL').textContent = fmt(st.dnLimit);
+  $('stOpen').textContent = st.open == null ? '—' : fmt(st.open);
+  $('stHigh').textContent = fmt(st.high); $('stLow').textContent = fmt(st.low);
+  $('stTurn').textContent = fmt(st.turnover) + '%';
+  $('stVR').textContent = fmt(st.volRatio);
+  $('stHalt').classList.toggle('hidden', !st.halted);
+  const favs = (ME && ME.favorites) || [];
+  $('btnFav').textContent = favs.includes(sel) ? '★ 已自选' : '★ 加自选';
+}
+/* 盘口快照由 /api/book/:sid 提供（含玩家排队），单独拉取 */
+async function renderBookLive() {
+  const d = await fetch(`/api/book/${sel}`).then(r => r.json());
+  if (!d.ok) return;
+  const q = d.book;
+  $('bookSide').textContent = q.atUp ? '涨停封板：买单排队难成交' : (q.atDn ? '跌停封板：卖单排队难成交' : `做市商库存偏移 ${(q.inventory * 100).toFixed(2)}%`);
+  const row = (label, p, v, cls, isPlayer) =>
+    `<div class="flex justify-between ${cls}"><span class="text-slate-500">${label}</span><span>${p.toFixed(2)}</span><span class="${isPlayer ? 'text-amber-400' : 'text-slate-400'}">${v}</span></div>`;
+  let asks = '', bids = '';
+  for (let i = 4; i >= 0; i--) {
+    const a = q.asks[i];
+    if (!a) { asks += `<div class="flex justify-between text-slate-600"><span>卖${i + 1}</span><span class="seal">涨停封单</span><span></span></div>`; continue; }
+    const pq = q.playerAsks[a.price] || 0;
+    asks += row('卖' + (i + 1), a.price, a.qty + (pq ? `+${pq}` : ''), '', pq > 0);
+  }
+  for (let i = 0; i < 5; i++) {
+    const b = q.bids[i];
+    if (!b) { bids += `<div class="flex justify-between text-slate-600"><span>买${i + 1}</span><span class="seal">跌停封单</span><span></span></div>`; continue; }
+    const pq = q.playerBids[b.price] || 0;
+    bids += row('买' + (i + 1), b.price, b.qty + (pq ? `+${pq}` : ''), '', pq > 0);
+  }
+  $('book').innerHTML = `<div>${asks}</div><div>${bids}</div>`;
+}
+function renderPanels() {
+  // 委托队列
+  const orders = MYORDERS || [];
+  const live = orders.filter(o => ['已报', '部成'].includes(o.status));
+  $('myOrders').innerHTML = live.length ? live.map(o =>
+    `<div class="flex justify-between items-center py-1 border-b border-slate-800/60">
+      <span>${o.side === 'buy' ? '<span class="up">买</span>' : '<span class="dn">卖</span>'} ${esc(o.name)} <span class="text-xs text-slate-500">${o.price.toFixed(2)}×${o.qty - o.filled}/${o.qty}</span>
+      ${o.status === '部成' ? '<span class="text-xs text-amber-400">部成</span>' : ''}</span>
+      <button class="text-xs px-1.5 py-0.5 rounded bg-slate-800 hover:bg-rose-900" data-cancel="${o.oid}">撤</button></div>`).join('')
+    : '<div class="text-xs text-slate-600">无在途委托</div>';
+  $('myOrders').querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => doCancel(b.dataset.cancel));
+  // 持仓
+  const hs = ME ? ME.holdings : [];
+  $('myHoldings').innerHTML = hs.length ? hs.map(h =>
+    `<div class="flex justify-between py-1 border-b border-slate-800/60 cursor-pointer" data-hold="${h.sid}">
+      <span>${esc(h.name)}<span class="text-xs text-slate-600"> ${h.qty}股</span>
+      ${h.avail < h.qty ? `<span class="text-xs text-amber-400"> 可卖${h.avail}</span>` : ''}</span>
+      <span><span class="num">${fmt(h.price)}</span> <span class="num text-xs ${upCls(h.pl)}">${(h.pl > 0 ? '+' : '') + fmt(h.pl)}</span></span></div>`).join('')
+    : '<div class="text-xs text-slate-600">空仓</div>';
+  $('myHoldings').querySelectorAll('[data-hold]').forEach(el => el.onclick = () => pickStock(el.dataset.hold));
+  // 成交记录（当日）
+  const tds = ME ? (ME.trades || []).filter(t => t.day === STATE.day) : [];
+  $('myTrades').innerHTML = tds.length ? tds.map(t =>
+    `<div class="flex justify-between py-0.5"><span>${t.side === 'buy' ? '<span class="up">买</span>' : '<span class="dn">卖</span>'} ${esc(t.name)}</span>
+     <span class="num text-xs">${fmt(t.price)}×${t.qty} 费${fmt(t.commission + t.tax)}</span></div>`).join('')
+    : '<div class="text-xs text-slate-600">今日暂无成交</div>';
+  // 交割单
+  const all = ME ? (ME.trades || []) : [];
+  $('dealSheet').innerHTML = all.length ? `<table class="w-full num text-xs"><tr class="text-slate-500"><th class="text-left py-1">日</th><th>标的</th><th>方向</th><th>价格</th><th>数量</th><th>金额</th><th>佣金</th><th>印花税</th></tr>` +
+    all.map(t => `<tr class="border-t border-slate-800/60"><td class="text-left">D${t.day}</td><td class="text-center">${esc(t.name)}</td>
+      <td class="text-center ${t.side === 'buy' ? 'up' : 'dn'}">${t.side === 'buy' ? '买入' : '卖出'}</td><td class="text-right">${fmt(t.price)}</td>
+      <td class="text-right">${t.qty}</td><td class="text-right">${fmt(t.amount)}</td><td class="text-right">${fmt(t.commission)}</td><td class="text-right">${fmt(t.tax)}</td></tr>`).join('') + '</table>'
+    : '<div class="text-xs text-slate-600">还没有交割记录</div>';
+  // 盈亏统计头部
+  updateHint();
+  if (ME) {
+    const total = meTotal();
+    const ret = STATE.startCash ? Math.round((total / STATE.startCash - 1) * 10000) / 100 : 0;
+    $('pnlStat').innerHTML = `总资产 <b class="num">${fmt(total)}</b> · 总收益率 <b class="num ${upCls(ret)}">${pctTxt(ret)}</b> · 已实现 <b class="num ${upCls(ME.realized)}">${(ME.realized > 0 ? '+' : '') + fmt(ME.realized)}</b> · 累计费用 <b class="num text-slate-400">${fmt(ME.fees)}</b>`;
+  }
+}
+
+/* ── 交易动作 ─────────────────────────────────────────────────────────── */
+function updateHint() {
+  const st = stockBy(sel); if (!st || !ME) { $('ordHint').textContent = ME ? '—' : '游客只读：从主站带通行证进入后可交易'; return; }
+  const pos = ME.holdings.find(h => h.sid === sel);
+  $('ordHint').innerHTML = `涨停 ${fmt(st.upLimit)} / 跌停 ${fmt(st.dnLimit)} · 可用 ${fmt(ME.availCash)}` +
+    (pos ? ` · 可卖 ${pos.avail} 股（T+1）` : ' · 未持仓');
+}
+async function placeOrder(side) {
+  if (!ME) { toast('游客只读：请从主站登录后带通行证进入', true); return; }
+  const price = parseFloat($('ordPrice').value), qty = parseInt($('ordQty').value, 10);
+  const r = await fetch('/api/order' + (authQS ? '?' + authQS : ''), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sid: sel, side, price, qty }),
+  }).then(x => x.json()).catch(() => null);
+  if (!r) { toast('网络异常', true); return; }
+  $('tradeMsg').innerHTML = r.ok
+    ? `<span class="text-emerald-400">${side === 'buy' ? '买入' : '卖出'}委托已提交（${r.oid}）${r.queued === 'opencall' ? ' · 已进入集合竞价' : ''}</span>`
+    : `<span class="text-rose-400">${esc(r.err || '委托被拒')}</span>`;
+  if (r.ok) refresh();
+}
+async function doCancel(oid) {
+  const r = await fetch('/api/cancel' + (authQS ? '?' + authQS : ''), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oid }),
+  }).then(x => x.json()).catch(() => null);
+  toast(r && r.ok ? '已撤单' : (r && r.err) || '撤单失败', !(r && r.ok));
+  refresh();
+}
+$('btnBuy').onclick = () => placeOrder('buy');
+$('btnSell').onclick = () => placeOrder('sell');
+$('btnCancelAll').onclick = async () => {
+  for (const o of (MYORDERS || []).filter(o => ['已报', '部成'].includes(o.status)))
+    await fetch('/api/cancel' + (authQS ? '?' + authQS : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oid: o.oid }) });
+  toast('已全部撤单'); refresh();
+};
+$('btnFav').onclick = async () => {
+  if (!ME) { toast('登录后可用自选股', true); return; }
+  const r = await fetch('/api/favorite' + (authQS ? '?' + authQS : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: sel }) }).then(x => x.json());
+  if (r.ok) { ME.favorites = r.favorites; renderLeftList(); renderStockHead(); }
+};
+$('tabMinute').onclick = () => { chartMode = 'minute'; setTab('tabMinute'); renderMinute(); };
+$('tabDaily').onclick = () => { chartMode = 'daily'; setTab('tabDaily'); renderDaily(); };
+function setTab(id) {
+  ['tabMinute', 'tabDaily'].forEach(x => $(x).className = 'px-3 py-1 rounded ' + (x === id ? 'bg-amber-500/20 text-amber-400 font-bold' : 'bg-slate-800 text-slate-300'));
+}
+
+/* ── 钱包绑定（领赠送/银证转账）────────────────────────────────────── */
+async function grant() {
+  const r = await fetch('/api/wallet/grant' + (authQS ? '?' + authQS : ''), { method: 'POST' }).then(x => x.json()).catch(() => null);
+  if (r && r.ok) { toast(r.grantedNow ? `开户成功：主站已发放 ${r.mainPts} 积分` : '已开户'); refresh(); }
+  else toast((r && r.error) || '绑定失败（检查主站 wallet 接口与 STOCK2_KEY）', true);
+}
+$('btnGrant').onclick = grant;
+$('btnDeposit').onclick = async () => {
+  const v = prompt('把站内积分转入炒股账户（金额 ≥100）：');
+  if (!v) return;
+  const r = await fetch('/api/wallet/deposit' + (authQS ? '?' + authQS : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: parseInt(v, 10) }) }).then(x => x.json()).catch(() => null);
+  toast(r && r.ok ? `转入成功，站内积分剩 ${r.pts}` : (r && r.error) || '转入失败', !(r && r.ok));
+  refresh();
+};
+$('btnWithdraw').onclick = async () => {
+  const v = prompt('把炒股现金转回站内积分（金额 ≥100）：');
+  if (!v) return;
+  const r = await fetch('/api/wallet/withdraw' + (authQS ? '?' + authQS : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: parseInt(v, 10) }) }).then(x => x.json()).catch(() => null);
+  toast(r && r.ok ? `转出成功，站内积分 ${r.pts}` : (r && r.error) || '转出失败', !(r && r.ok));
+  refresh();
+};
+
+/* ── 数据轮询 + SSE ─────────────────────────────────────────────────── */
+async function refresh() {
+  const d = await fetch('/api/state' + (authQS ? '?' + authQS : '')).then(r => r.json()).catch(() => null);
+  if (!d || !d.ok) return;
+  STATE = d.state; ME = d.state.me || null;
+  MYORDERS = d.state.myOrdersAll || [];
+  const authed = !!d.uid;
+  $('whoami').textContent = authed ? (`操盘手：${ME ? ME.name || d.uid.slice(-6) : d.uid.slice(-6)}`) : '游客（只读行情）';
+  ['btnGrant', 'btnDeposit', 'btnWithdraw'].forEach(id => { $(id).classList.toggle('hidden', !authed); });
+  $('bindBox').classList.toggle('hidden', !authed);
+  if (authed && ME && ME.granted) {
+    fetch('/api/wallet/pts' + (authQS ? '?' + authQS : ''), { method: 'POST' }).then(r => r.json()).then(x => { ME.mainPts = x.pts; $('myPts').textContent = x.pts == null ? '未绑定' : x.pts; }).catch(() => {});
+  }
+  renderAll(); renderBookLive();
+  if (chartMode === 'minute') renderMinute(); else renderDaily();
+}
+setInterval(refresh, 1000);
+/* SSE：引擎 tick 摘要（300ms 一推）→ 只更新价格数字（轻量），完整渲染走 1s 轮询 */
+const es = new EventSource('/api/events');
+es.onmessage = e => {
+  try {
+    const d = JSON.parse(e.data);
+    if (d.type === 'tick') {
+      $('idxPoint').textContent = fmt(d.index);
+      $('idxChg').textContent = pctTxt(d.indexChg);
+      $('idxChg').className = 'num ' + upCls(d.indexChg);
+      const it = d.prices.find(x => x.sid === sel);
+      if (it && ME) { $('stPrice').textContent = fmt(it.p); const st = stockBy(sel); if (st && st.prevClose) { $('stPrice').className = 'num text-3xl ' + upCls(it.p / st.prevClose - 1); } }
+    }
+  } catch (_) {}
+};
+refresh();
+</script>
+</body>
+</html>
