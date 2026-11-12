@@ -142,6 +142,8 @@
 
 ## 相关记忆
 
+- **模拟炒股2 拆出 main（2026-11-12，用户拍板「不想上服务器」）**：stockserver Node 子系统整体迁至 `stock2-dev` 分支继续开发；main 删除 `stockserver/` 目录、首页入口按钮、boot.js 跳转与 app.py `/api/stock2/*` 积分绑定接口。拆后全套回归实测绿（scenario 89/89 + p2 三套 40/40 + 前端 Playwright 23/23 + validate）。背景与恢复方式见 `docs/ISSUES.md` 第六节。
+
 - **小测内容第二波（2026-11-06，用户拍板「4 选项全是真语录」配方量产）**：questions.json 14→**18 题**（q15-q18：抢房/刷积分/人类不能没有五子棋/画猜提需求，上线期素材）；trivia.json 8→**20 题**（t9-t14「语录识人」6 题=4 句真人语录猜主人[替天行道/YFMaple/轻软/DeepSleep/琉璃喵/不系鞋带]，t15-t20「上线特辑」6 题）。boot.js 题数文案全改动态、trTitle 称号改按正确率分档（<40% 潜水员/<70% 老群友/<90% 课代表/≥90% 考古学家）；index.html hero 18 QUESTIONS + 模块卡十八题。validate 全绿含架构卫生；隔离实例（GQ_STATE）浏览器实测 18 题答题→特征卡→20 题认证→比例称号全过。**改动未部署**——生产 8787 仍跑 14 题/8 题版，部署时机用户定。FTS 热拷经验：QQ 运行中拷 group_msg_fts.db 未撕裂（335MB→fts2_clear.db），免退 QQ 可挖新消息。
 
 - 项目细节（历史迭代、解密路线、人物考证）：ZCode 记忆 `group-quiz-project`

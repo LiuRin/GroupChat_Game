@@ -74,18 +74,6 @@ function mountComposer(where){
 //   draw/duel 的 poll 在本文件；另有几个常驻 setInterval（红包心跳 10s、红包倒计时 500ms、
 //   spy 描述倒计时 500ms）刻意不随视图停，它们只改单个节点、不发请求。
 // 新增游戏若不在③补一行 Stop，切走后它仍会继续轮询（document.hidden 只是后备守卫）。
-function openStock2(){
-  // 模拟炒股2 = 独立 Node.js Express 子系统（默认同机 8790 端口，可单独启停）。
-  // 跨页面传 userId：主站通行证 pass+sig 直接作为 URL 票据带过去——子系统用同一
-  // SECRET 验签（HMAC-SHA256 前 32 位）后签发自己的 cookie；游客（无通行证）也
-  // 可跳过去看行情（子系统内只读）。sig 是身份本体：仅在同机部署时如此传参，
-  // 若子系统与主站不同域，请改走反向代理同域挂载（见 stockserver/README-stock2.md）。
-  var base=location.protocol+'//'+location.hostname+':8790';
-  var p=(S.PASS&&S.PASS.id)?S.PASS.id:''; var sg=(S.PASS&&S.PASS.sig)?S.PASS.sig:'';
-  var nm=(S.PASS&&S.PASS.name)?S.PASS.name:'';
-  var q=(p&&sg)?('?pass='+encodeURIComponent(p)+'&sig='+encodeURIComponent(sg)+'&name='+encodeURIComponent(nm)):'';
-  location.href=base+'/stock'+q;
-}
 function showView(v){
   var prev=S.view; S.view=v;
   if(prev!==v) soloAbandon(prev);
@@ -188,8 +176,6 @@ document.addEventListener('click',function(e){
   if(sc){ var bj=$('ce-'+sc.getAttribute('data-save-cmt')); cmtEdit(sc.getAttribute('data-save-cmt'), bj?bj.value:''); return; }
   var ce3=e.target.closest('[data-cancel-edit]');
   if(ce3){ S.editingMsg=null; S.editingCmt=null; renderBoard(); return; }
-  var s2=e.target.closest('[data-stock2]');
-  if(s2){ openStock2(); return; }   // 模拟炒股2：跳独立 Node 子系统（/stock，带票）
   var g=e.target.closest('[data-go]');
   if(g){ showView(g.getAttribute('data-go')); return; }
   var gv=e.target.closest('[data-g]');
