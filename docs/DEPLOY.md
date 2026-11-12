@@ -88,6 +88,34 @@ systemctl daemon-reload && systemctl enable --now group-quiz
 journalctl -u group-quiz -f        # 看日志确认起来了，Ctrl+C 退出
 ```
 
+## 五·补、rapfi 兼容运行时（部署机 glibc < 2.34 必做）
+
+仓库自带的 `vendor/rapfi/pbrain-rapfi-linux-clang-avx2` 是在新发行版上编译的，要 `GLIBC_2.32~2.34` / `GLIBCXX_3.4.29-30` / `CXXABI_1.3.13`。**Ubuntu 20.04 是 glibc 2.31，直接跑会 `version not found`。** 这时 `gq/games/gomoku_ai.py` 不会抛错，而是**静默退回随机落子** —— D3-D5 号称「高手/必胜级」，实际乱下，押注 ×5/×25 可被群友稳赚。所以这步是经济安全，不是优化。
+
+做法（不动系统 glibc，独立运行时）：
+
+```bash
+sh tools/build_rapfi_compat.sh /opt/group_quiz/vendor/rapfi
+```
+
+脚本从镜像取 jammy 的 `libc6 2.35` + `libstdc++6 12` + `libgcc-s1 12`，解出 8 个文件放 `vendor/rapfi/compat/`，生成 `run-rapfi.sh`，最后自动 `START 15` 自检（回 `OK` 才算成）。
+
+**这两个产物不进 git**（`.gitignore` 已挡，约 5.5MB 第三方二进制）：换机/重建时重跑脚本即可。手工搬也可以，但必须以脚本产物为准 —— 尤其 `libgcc_s.so.1` 必须是 gcc-12 那份，沿用系统 gcc-10 版会 C++ 运行时混版，引擎抛 `std::system_error: Invalid argument` 直接崩。
+
+然后让服务用它，单元里加一行（`group-quiz` 与 `group-quiz-test` 都要）：
+
+```ini
+Environment=GQ_RAPFI_BIN=/opt/group_quiz/vendor/rapfi/run-rapfi.sh
+```
+
+```bash
+systemctl daemon-reload && systemctl restart group-quiz
+```
+
+验证（两处都对才算完）：进程环境里有这个变量，`tr '\0' '\n' < /proc/$(pgrep -f group_quiz/app.py | head -1)/environ | grep GQ_RAPFI`；以及 `python tests/gomokuai_tests.py` 的 rapfi 冒烟真走出合法落子 —— 只 `systemctl status` 看着 active 不算数，引擎起不来服务照样 active。
+
+**服务器升级到 glibc ≥ 2.34（如换 22.04）后**：删 `compat/` 与 `run-rapfi.sh`、去掉这行 env，直接跑仓库二进制。
+
 ## 六、冒烟（上线后按顺序点）
 
 - [ ] 无 `?k=` 访问 → 任意路径（页面/接口/POST）统一 nginx 风格 401，无 cookie 无提示
