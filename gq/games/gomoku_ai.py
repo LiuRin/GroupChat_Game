@@ -37,10 +37,14 @@ GOMOKU_N = 15
 DIFFS = {
     1: {"name": "入门", "kind": "py", "ms": 0,     "pts": 2,   "mult": 0},
     2: {"name": "进阶", "kind": "py", "ms": 0,     "pts": 5,   "mult": 0},
-    3: {"name": "对手", "kind": "rapfi", "ms": 300, "pts": 10,  "mult": 2},
-    4: {"name": "高手", "kind": "rapfi", "ms": 3000, "pts": 30, "mult": 5},
-    5: {"name": "必胜级", "kind": "rapfi", "ms": 12000, "pts": 100, "mult": 25},
+    3: {"name": "对手", "kind": "rapfi", "ms": 300, "pts": 10,  "mult": 2, "th": 1},
+    4: {"name": "高手", "kind": "rapfi", "ms": 3000, "pts": 30, "mult": 5, "th": 1},
+    5: {"name": "必胜级", "kind": "rapfi", "ms": 12000, "pts": 100, "mult": 25, "th": 2},
 }
+# th = 引擎线程数（INFO thread_num，运行时逐请求下发，实测有效）。
+# 2026-11-13 拍板：D5 用 2 线程吃满服务器 2 核——实测证据：同局面 1 线程 8s
+# 看不到的必胜线（eval 746 无杀），2 线程直接看到 +M65。D3/D4 维持 1 线程，
+# 2 核机要给 HTTP 服务线程留余量；30s 时限是体验口子，未拍板不动。
 DRAW_RATE = 0.5    # 未押注平局按名义分减半
 LOSE_PTS = 1       # 辛苦分（超限走 grant_repeat ×0.3 → 0，跟站内口径一致）
 GKA_DAILY = 15     # gkai 渠道次数墙（对齐 gomoku 的 GK_DAILY=15）
@@ -60,7 +64,7 @@ def ai_move(board, me, diff, last=None):
     cfg = DIFFS.get(diff) or DIFFS[1]
     if cfg["kind"] == "py":
         return _bot_move(board, me, diff)
-    return _rapfi_move(board, me, cfg["ms"])
+    return _rapfi_move(board, me, cfg)
 
 
 # ---------- D1/D2 内置启发式 ----------
@@ -219,12 +223,13 @@ def _eng_read_move(deadline):
         # OK / 其他确认行：继续等落子行
 
 
-def _rapfi_move(board, me, ms):
-    """一次引擎请求：RESTART 清盘 → 全量 BOARD → DONE → 读落子。
+def _rapfi_move(board, me, cfg):
+    """一次引擎请求：RESTART 清盘 → 全量 BOARD → DONE → 读落子。cfg 取 ms/th。
 
     请求锁内完成全程（同一时刻只有一个会话在问引擎）；进程死亡自动重拉一次。
     失败返回 None（调用方兜底随机点，游戏不中断）。"""
     global _ENGINE
+    ms = cfg["ms"]
     with _ENG_LOCK:
         if _ENGINE is None or _ENGINE.poll() is not None:
             try:
@@ -236,6 +241,8 @@ def _rapfi_move(board, me, ms):
         try:
             _eng_send("RESTART")
             _eng_send("INFO timeout_turn {}".format(max(1, int(ms))))
+            if cfg.get("th", 1) > 1:      # D5 双线程吃满 2 核（见 DIFFS.th 注释）
+                _eng_send("INFO thread_num {}".format(int(cfg["th"])))
             _eng_send("BOARD")
             for r in range(GOMOKU_N):
                 for c in range(GOMOKU_N):
