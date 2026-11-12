@@ -3,7 +3,9 @@
 import random
 import time
 
-from gq.points import avatar_of, nameplate_of
+from gq.playlog import log_play
+from gq.points import (add_report, avatar_of, check_ach, grant_daily, nameplate_of,
+                       pass_record, st_inc, st_max)
 from gq.registry import register
 from gq.rooms import (PRESENCE, beat, ensure_host, find_player, live_shared_room,
                       prune_members, shared_room_shell)
@@ -12,6 +14,8 @@ from gq.store import LOCK, load_state, save_state
 PLAYER_MAX = 4
 TURN_SECS = 30
 REVEAL_SECS = 5
+WIN_PTS = 8
+DAILY_WINS = 10
 RANKS = ("A", "K", "Q")
 
 
@@ -61,10 +65,12 @@ def liar_round(room, now, first):
 
 def liar_start(room, now):
     for p in room["players"]:
-        p.update(alive=True, shots=0, bullet=random.randrange(1, 7))
+        p.update(alive=True, shots=0, bullet=random.randrange(1, 7), gain=0, hardship=False)
     room["status"] = "playing"
     room["round"] = 0
     room["winner"] = None
+    room["lastCaller"] = None
+    room["challengeStreak"] = 0
     room["log"] = []
     liar_round(room, now, random.randrange(len(room["players"])))
 
@@ -72,6 +78,12 @@ def liar_start(room, now):
 def liar_must_challenge(room):
     return bool(room["last"] and sum(bool(room["hands"][room["players"][i]["token"]])
                                      for i in liar_alive(room)) == 1)
+
+
+def liar_can_challenge(room, me):
+    return bool(room["phase"] == "playing" and room["last"] and me
+                and me["alive"]
+                and room["players"][room["last"]["seat"]] is not me)
 
 
 def liar_on_play(room, me, cards, now):
@@ -97,19 +109,51 @@ def liar_on_play(room, me, cards, now):
     room["log"] = room["log"][-30:]
 
 
-def liar_on_challenge(room, me, now):
+def liar_finish(room, data):
+    for seat, p in enumerate(room["players"]):
+        won = seat == room["winner"]
+        flag = {}
+        p["gain"] = grant_daily(data, p.get("pass"), "liar", DAILY_WINS, WIN_PTS, out=flag) if won else 0
+        p["hardship"] = bool(flag.get("hardship"))
+        if p.get("pass"):
+            rec = pass_record(data, p["pass"])
+            st_inc(rec, "liar_n")
+            if won:
+                st_inc(rec, "liar_w")
+            check_ach(data, p["pass"], rec)
+            log_play("liar", p["pass"], p["name"], "win" if won else "lose", p["gain"],
+                     extra={"Rounds": room["round"], "Shots": p["shots"]})
+    winner = room["players"][room["winner"]]
+    add_report(data, "{} 骗子酒馆活到了最后（{} 人局 · {} 轮）".format(
+        winner["name"], len(room["players"]), room["round"]), winner.get("pass"))
+
+
+def liar_on_challenge(room, data, me, now):
     if room["phase"] != "playing" or room["last"] is None:
         return "还没有可以质疑的牌"
-    if room["players"][room["turn"]]["token"] != me["token"]:
-        return "只有下一位能质疑"
+    if not liar_can_challenge(room, me):
+        return "只有出牌者以外的存活玩家能质疑"
+    caller = next(i for i, p in enumerate(room["players"]) if p is me)
     last = room["last"]
     honest = all(card_rank(c) in (room["tableRank"], "Joker") for c in last["cards"])
-    loser = room["turn"] if honest else last["seat"]
+    room["challengeStreak"] = room.get("challengeStreak", 0) + 1 if room.get("lastCaller") == caller else 1
+    room["lastCaller"] = caller
+    if me.get("pass"):
+        rec = pass_record(data, me["pass"])
+        st_max(rec, "liar_challenge_streak", room["challengeStreak"])
+        if not honest:
+            st_inc(rec, "liar_caught")
+        check_ach(data, me["pass"], rec)
+    loser = caller if honest else last["seat"]
     p = room["players"][loser]
     p["shots"] += 1
     dead = p["shots"] == p["bullet"]
     p["alive"] = not dead
-    room["reveal"] = {"CallerSeat": room["turn"], "OwnerSeat": last["seat"],
+    if not dead and p["shots"] == 5 and p.get("pass"):
+        rec = pass_record(data, p["pass"])
+        st_inc(rec, "liar_survive5")
+        check_ach(data, p["pass"], rec)
+    room["reveal"] = {"CallerSeat": caller, "OwnerSeat": last["seat"],
                       "Cards": last["cards"][:], "Honest": honest,
                       "LoserSeat": loser, "Shot": p["shots"], "Dead": dead}
     room["log"].append("{} 质疑 {}：{}，{} 第 {} 次击发，{}".format(
@@ -123,6 +167,7 @@ def liar_on_challenge(room, me, now):
         room["winner"] = alive[0]
         room["revealEndsAt"] = None
         room["log"].append("{} 活到了最后".format(room["players"][alive[0]]["name"]))
+        liar_finish(room, data)
     else:
         room["phase"] = "reveal"
         room["revealEndsAt"] = now + REVEAL_SECS
@@ -139,7 +184,7 @@ def liar_tick(room, data, now):
     elif now >= room["turnEndsAt"]:
         me = room["players"][room["turn"]]
         if liar_must_challenge(room):
-            liar_on_challenge(room, me, now)
+            liar_on_challenge(room, data, me, now)
         else:
             liar_on_play(room, me, room["hands"][me["token"]][:1], now)
     else:
@@ -176,7 +221,9 @@ def liar_view(room, code, token, now=None, data=None):
             "Revision": room["revision"], "Log": room["log"][-8:], "ServerNow": int(now * 1000),
             "You": {"Seat": next(i for i, p in enumerate(room["players"]) if p is me),
                     "Hand": room["hands"].get(token, []),
-                    "IsTurn": room["phase"] == "playing" and room["players"][room["turn"]] is me}
+                    "IsTurn": room["phase"] == "playing" and room["players"][room["turn"]] is me,
+                    "CanChallenge": liar_can_challenge(room, me),
+                    "Gain": me.get("gain", 0), "Hardship": bool(me.get("hardship"))}
                    if me else None}
 
 
@@ -224,7 +271,7 @@ def liar_action(h, payload, challenge=False):
         if type(payload.get("Revision")) is not int or payload["Revision"] != room["revision"]:
             h._json({"error": "牌桌已经更新，看看现在轮到谁", "state": liar_view(room, code, token, now, data=data)}, 400)
             return
-        err = (liar_on_challenge(room, me, now) if challenge
+        err = (liar_on_challenge(room, data, me, now) if challenge
                else liar_on_play(room, me, payload.get("Cards"), now))
         if err:
             h._json({"error": err}, 400)

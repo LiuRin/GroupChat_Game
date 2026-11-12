@@ -3,6 +3,7 @@
 import copy
 import random
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from gq.games import liar as L
@@ -45,7 +46,7 @@ class Rules(unittest.TestCase):
         self.assertIsNone(L.liar_on_play(room, room["players"][0], [0, 18, 19], 101))
         hidden = L.liar_view(room, "9998", "t1", 101, {"passes": {}})
         self.assertEqual(hidden["Last"], {"Seat": 0, "Count": 3})
-        self.assertIsNone(L.liar_on_challenge(room, room["players"][1], 102))
+        self.assertIsNone(L.liar_on_challenge(room, {}, room["players"][1], 102))
         self.assertTrue(room["reveal"]["Honest"])
         self.assertEqual(room["reveal"]["LoserSeat"], 1)
         self.assertEqual(room["reveal"]["Cards"], [0, 18, 19])
@@ -54,7 +55,7 @@ class Rules(unittest.TestCase):
         room = room_for()
         room["hands"]["t0"] = [0, 6]
         L.liar_on_play(room, room["players"][0], [0, 6], 101)
-        L.liar_on_challenge(room, room["players"][1], 102)
+        L.liar_on_challenge(room, {}, room["players"][1], 102)
         self.assertFalse(room["reveal"]["Honest"])
         self.assertEqual(room["reveal"]["LoserSeat"], 0)
         self.assertFalse(L.liar_tick(room, {}, 106))
@@ -72,8 +73,63 @@ class Rules(unittest.TestCase):
         self.assertEqual(room["turn"], 2)
         self.assertTrue(L.liar_must_challenge(room))
         self.assertIsNotNone(L.liar_on_play(room, room["players"][2], [1], 102))
-        self.assertIsNone(L.liar_on_challenge(room, room["players"][2], 102))
+        self.assertIsNone(L.liar_on_challenge(room, {}, room["players"][2], 102))
         self.assertEqual(room["reveal"]["LoserSeat"], 0)
+
+    def test_nonturn_challenger_takes_own_penalty(self):
+        for n in (3, 4):
+            for card, honest in ((0, True), (18, True), (6, False)):
+                with self.subTest(players=n, card=card):
+                    room = room_for(n)
+                    room["hands"]["t0"] = [card]
+                    L.liar_on_play(room, room["players"][0], [card], 101)
+                    self.assertEqual(room["turn"], 1)
+                    room["players"][2]["bullet"] = 1
+                    self.assertIsNone(L.liar_on_challenge(room, {}, room["players"][2], 102))
+                    self.assertEqual(room["reveal"]["CallerSeat"], 2)
+                    self.assertEqual(room["reveal"]["OwnerSeat"], 0)
+                    self.assertEqual(room["reveal"]["LoserSeat"], 2 if honest else 0)
+                    self.assertEqual(room["players"][1]["shots"], 0)
+                    self.assertEqual(room["players"][2]["alive"], not honest)
+                    self.assertTrue(L.liar_tick(room, {}, 107))
+                    self.assertIn(room["turn"], L.liar_alive(room))
+
+    def test_empty_handed_player_can_challenge(self):
+        room = room_for(3)
+        room["hands"] = {"t0": [0], "t1": [1], "t2": []}
+        L.liar_on_play(room, room["players"][0], [0], 101)
+        view = L.liar_view(room, "9998", "t2", 102, {"passes": {}})
+        self.assertFalse(view["You"]["IsTurn"])
+        self.assertTrue(view["You"]["CanChallenge"])
+        self.assertIsNone(L.liar_on_challenge(room, {}, room["players"][2], 102))
+        self.assertEqual(room["reveal"]["LoserSeat"], 2)
+
+    def test_challenge_eligibility_and_repeated_challenge(self):
+        room = room_for(4)
+        room["hands"]["t0"] = [0]
+        L.liar_on_play(room, room["players"][0], [0], 101)
+        room["players"][3]["alive"] = False
+        for seat, allowed in ((0, False), (1, True), (2, True), (3, False)):
+            view = L.liar_view(room, "9998", "t%d" % seat, 102, {"passes": {}})
+            self.assertEqual(view["You"]["CanChallenge"], allowed)
+            if not allowed:
+                before = copy.deepcopy(room)
+                self.assertIsNotNone(L.liar_on_challenge(room, {}, room["players"][seat], 102))
+                self.assertEqual(room, before)
+        self.assertIsNone(L.liar_on_challenge(room, {}, room["players"][2], 102))
+        before = copy.deepcopy(room)
+        self.assertIsNotNone(L.liar_on_challenge(room, {}, room["players"][1], 102))
+        self.assertEqual(room, before)
+        self.assertFalse(L.liar_view(room, "9998", "t1", 102, {"passes": {}})["You"]["CanChallenge"])
+
+    def test_away_player_mandatory_challenge_still_times_out(self):
+        room = room_for(3)
+        room["hands"] = {"t0": [0], "t1": [1], "t2": []}
+        L.liar_on_play(room, room["players"][0], [0], 101)
+        room["players"][1]["left"] = True
+        self.assertTrue(L.liar_tick(room, {}, 131))
+        self.assertEqual(room["phase"], "reveal")
+        self.assertEqual(room["reveal"]["CallerSeat"], 1)
 
     def test_invalid_actions_do_not_mutate(self):
         room = room_for()
@@ -83,7 +139,7 @@ class Rules(unittest.TestCase):
             self.assertIsNotNone(L.liar_on_play(room, room["players"][0], cards, 101))
             self.assertEqual(room, before)
         self.assertIsNotNone(L.liar_on_play(room, room["players"][1], [0], 101))
-        self.assertIsNotNone(L.liar_on_challenge(room, room["players"][0], 101))
+        self.assertIsNotNone(L.liar_on_challenge(room, {}, room["players"][0], 101))
 
     def test_timeout_and_elimination(self):
         room = room_for()
@@ -102,7 +158,7 @@ class Rules(unittest.TestCase):
         room["hands"]["t0"] = [6]
         room["players"][0]["shots"] = 5
         L.liar_on_play(room, room["players"][0], [6], 101)
-        L.liar_on_challenge(room, room["players"][1], 102)
+        L.liar_on_challenge(room, {}, room["players"][1], 102)
         self.assertTrue(room["reveal"]["Dead"])
         self.assertEqual(room["players"][0]["shots"], 6)
 
@@ -119,7 +175,8 @@ class Rules(unittest.TestCase):
                     else:
                         me = room["players"][room["turn"]]
                         if room["last"] and (L.liar_must_challenge(room) or random.random() < .35):
-                            self.assertIsNone(L.liar_on_challenge(room, me, 100 + count))
+                            caller = random.choice([p for p in room["players"] if L.liar_can_challenge(room, p)])
+                            self.assertIsNone(L.liar_on_challenge(room, {},caller, 100 + count))
                         else:
                             self.assertIsNone(L.liar_on_play(room, me, room["hands"][me["token"]][:1], 100 + count))
                 self.assertEqual(room["phase"], "over", (n, seed))
@@ -153,6 +210,150 @@ class Rules(unittest.TestCase):
             self.assertEqual(h.status, 404)
 
 
+class Economy(unittest.TestCase):
+    def setUp(self):
+        self.room = room_for(3)
+        self.data = {"passes": {}, "users": {}}
+        for i, p in enumerate(self.room["players"]):
+            p["pass"] = "pid%d" % i
+            self.data["users"]["user%d" % i] = {"pass": p["pass"]}
+            L.pass_record(self.data, p["pass"])["name"] = p["name"]
+        logger = patch.object(L, "log_play")
+        self.logger = logger.start()
+        self.addCleanup(logger.stop)
+        self.now = 101
+
+    def challenge(self, caller=1, card=0):
+        room = self.room
+        if room["phase"] == "reveal":
+            self.now = room["revealEndsAt"]
+            L.liar_tick(room, self.data, self.now)
+        room["tableRank"] = "A"
+        room["turn"] = 0
+        room["hands"]["t0"] = [card]
+        self.assertIsNone(L.liar_on_play(room, room["players"][0], [card], self.now))
+        self.now += 1
+        self.assertIsNone(L.liar_on_challenge(room, self.data, room["players"][caller], self.now))
+
+    def test_winner_rewards_reports_and_no_repeated_settlement(self):
+        self.room["players"][2]["alive"] = False
+        self.room["players"][0]["bullet"] = 1
+        self.challenge(card=6)
+        self.assertEqual(self.room["phase"], "over")
+        for i, p in enumerate(self.room["players"]):
+            rec = self.data["passes"][p["pass"]]
+            self.assertEqual(rec["pts"], 8 if i == 1 else 0)
+            self.assertEqual(rec["st"]["liar_n"], 1)
+            self.assertEqual(rec["st"].get("liar_w", 0), int(i == 1))
+            self.assertEqual(p["gain"], rec["pts"])
+        self.assertIn("liar_first", self.data["passes"]["pid1"]["ach"])
+        self.assertEqual(self.logger.call_count, 3)
+        self.assertEqual(sum("活到了最后" in r["txt"] for r in self.data["reports"]), 1)
+        before = copy.deepcopy(self.data)
+        self.assertIsNotNone(L.liar_on_challenge(self.room, self.data, self.room["players"][1], self.now))
+        self.assertFalse(L.liar_tick(self.room, self.data, self.now + 60))
+        self.assertEqual(self.data, before)
+        self.assertEqual(self.logger.call_count, 3)
+        view = L.liar_view(self.room, "9998", "t1", self.now, self.data)
+        self.assertEqual(view["You"]["Gain"], 8)
+        L.liar_start(self.room, self.now + 1)
+        self.assertEqual(self.room["players"][1]["gain"], 0)
+        self.assertEqual(self.room["challengeStreak"], 0)
+
+    def test_reward_threshold_and_daily_reset(self):
+        for _ in range(11):
+            L.liar_start(self.room, self.now)
+            self.room["players"][2]["alive"] = False
+            self.room["players"][0]["bullet"] = 1
+            self.challenge(card=6)
+        rec = self.data["passes"]["pid1"]
+        self.assertEqual(rec["liar"], 11)
+        self.assertEqual(rec["pts"], 82)
+        self.assertEqual(self.room["players"][1]["gain"], 2)
+        self.assertTrue(self.room["players"][1]["hardship"])
+        rec["day"] = "2000-01-01"
+        old_stats, old_ach = copy.deepcopy(rec["st"]), rec["ach"][:]
+        self.assertEqual(L.grant_daily(self.data, "pid1", "liar", 10, 8), 8)
+        self.assertEqual(rec["liar"], 1)
+        self.assertEqual(rec["st"], old_stats)
+        self.assertEqual(rec["ach"], old_ach)
+        self.data["users"] = {}
+        before = rec["pts"]
+        self.assertEqual(L.grant_daily(self.data, "pid1", "liar", 10, 8), 0)
+        self.assertEqual(rec["pts"], before)
+
+    def test_reward_uses_existing_global_curve(self):
+        for nominal, wins, expected in ((150, 0, 6), (750, 0, 1), (750, 10, 0)):
+            with self.subTest(nominal=nominal, wins=wins):
+                L.liar_start(self.room, self.now)
+                rec = self.data["passes"]["pid1"]
+                rec.update(earn_day=rec["day"], earn_nominal=nominal, liar=wins, pts=0)
+                self.room["players"][2]["alive"] = False
+                self.room["players"][0]["bullet"] = 1
+                self.challenge(card=6)
+                self.assertEqual(rec["pts"], expected)
+                self.assertEqual(self.room["players"][1]["gain"], expected)
+                self.assertEqual(self.room["players"][1]["hardship"], wins >= 10)
+
+    def test_three_consecutive_challenges_without_success(self):
+        for _ in range(3):
+            self.challenge()
+        rec = self.data["passes"]["pid1"]
+        self.assertEqual(rec["st"]["liar_challenge_streak"], 3)
+        self.assertIn("liar_triple", rec["ach"])
+        self.assertNotIn("liar_detective", rec["ach"])
+        self.assertEqual(rec["pts"], 0)
+        count = len(self.data["reports"])
+        self.challenge()
+        self.assertEqual(len(self.data["reports"]), count)
+
+    def test_other_caller_and_new_match_break_streak(self):
+        for caller in (1, 1, 2, 1):
+            self.challenge(caller)
+        rec = self.data["passes"]["pid1"]
+        self.assertEqual(rec["st"]["liar_challenge_streak"], 2)
+        self.assertNotIn("liar_triple", rec["ach"])
+        L.liar_start(self.room, self.now)
+        for p in self.room["players"]:
+            p["bullet"] = 6
+        for _ in range(2):
+            self.challenge()
+        self.assertNotIn("liar_triple", rec["ach"])
+        self.challenge()
+        self.assertIn("liar_triple", rec["ach"])
+
+    def test_detective_counts_only_successful_challenges(self):
+        self.challenge()
+        for _ in range(3):
+            self.challenge(card=6)
+        rec = self.data["passes"]["pid1"]
+        self.assertEqual(rec["st"]["liar_caught"], 3)
+        self.assertIn("liar_detective", rec["ach"])
+        self.assertNotIn("liar_detective", self.data["passes"]["pid0"]["ach"])
+
+    def test_survive_five_requires_alive_and_is_awarded_immediately(self):
+        for shots, bullet, unlocked in ((3, 6, False), (4, 5, False), (4, 6, True), (5, 6, False)):
+            with self.subTest(shots=shots, bullet=bullet):
+                room, data = copy.deepcopy(self.room), copy.deepcopy(self.data)
+                room["hands"]["t0"] = [6]
+                room["players"][0].update(shots=shots, bullet=bullet)
+                L.liar_on_play(room, room["players"][0], [6], 101)
+                L.liar_on_challenge(room, data, room["players"][1], 102)
+                self.assertEqual("liar_survive5" in data["passes"]["pid0"]["ach"], unlocked)
+                self.assertEqual(room["phase"], "reveal")
+                if unlocked:
+                    self.assertTrue(any("耐活王" in r["txt"] for r in data["reports"]))
+                    self.assertEqual(data["passes"]["pid0"]["pts"], 0)
+                    L.liar_tick(room, data, 107)
+                    room["turn"] = 0
+                    room["tableRank"] = "A"
+                    room["hands"]["t0"] = [6]
+                    L.liar_on_play(room, room["players"][0], [6], 108)
+                    L.liar_on_challenge(room, data, room["players"][1], 109)
+                    self.assertFalse(room["players"][0]["alive"])
+                    self.assertIn("liar_survive5", data["passes"]["pid0"]["ach"])
+
+
 class Http(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -176,6 +377,62 @@ class Http(unittest.TestCase):
             self.assertEqual(status, 200, started)
             self.assertEqual(len(started['state']['Players']), n)
             self.assertEqual(len(started['state']['You']['Hand']), 5)
+
+    def test_concurrent_nonturn_challenges_resolve_once(self):
+        sv = self.sv
+        tokens = []
+        for i, a in enumerate(self.accounts):
+            payload = {"name": a["name"], "pass": a["pass"], "sig": a["sig"]}
+            if i:
+                payload["room"] = code
+            status, joined = sv.post("/api/liar/" + ("join" if i else "create"), payload)
+            self.assertEqual(status, 200, joined)
+            code = joined["room"]
+            tokens.append(joined["token"])
+        _, started = sv.post("/api/liar/start", {"room": code, "token": tokens[0]})
+        seat = started["state"]["TurnSeat"]
+        _, own = sv.get("/api/liar/state?room=%s&token=%s" % (code, tokens[seat]))
+        card = own["state"]["You"]["Hand"][:1]
+        _, played = sv.post("/api/liar/play", {"room": code, "token": tokens[seat],
+                                               "Revision": own["state"]["Revision"], "Cards": card})
+        st = played["state"]
+        before = copy.deepcopy(st)
+        for token in (tokens[seat], "outsider"):
+            status, _ = sv.post("/api/liar/challenge", {"room": code, "token": token, "Revision": st["Revision"]})
+            self.assertIn(status, (400, 404))
+        callers = [i for i in range(4) if i not in (seat, st["TurnSeat"])]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(sv.post, "/api/liar/challenge",
+                                   {"room": code, "token": tokens[i], "Revision": st["Revision"]}) for i in callers]
+            results = [f.result() for f in futures]
+        self.assertEqual(sorted(status for status, _ in results), [200, 400])
+        accepted = next(d["state"] for status, d in results if status == 200)
+        rejected = next(d["state"] for status, d in results if status == 400)
+        reveal = accepted["Reveal"]
+        self.assertIn(reveal["CallerSeat"], callers)
+        honest = L.card_rank(card[0]) in (st["TableRank"], "Joker")
+        self.assertEqual(reveal["LoserSeat"], reveal["CallerSeat"] if honest else seat)
+        self.assertEqual(accepted["Revision"], before["Revision"] + 1)
+        self.assertEqual(rejected["Reveal"], reveal)
+        self.assertEqual(sum(p["Shots"] for p in rejected["Players"]), 1)
+
+    def test_old_challenge_cannot_reveal_new_play(self):
+        room = room_for(3)
+        room["hands"] = {"t0": [0, 1], "t1": [6, 7], "t2": [12]}
+        L.liar_on_play(room, room["players"][0], [0], 101)
+        revision = room["revision"]
+        L.liar_on_play(room, room["players"][1], [6], 102)
+        before = copy.deepcopy(room)
+        data = {"liar": {"rooms": {"9998": room}}, "passes": {}}
+        class H:
+            def _json(self, obj, status=200):
+                self.body, self.status = obj, status
+        with patch.object(L, "load_state", return_value=data), patch.object(L, "save_state"), patch.object(L, "live_shared_room", return_value=room), patch.object(L.time, "time", return_value=103):
+            h = H()
+            L.liar_challenge(h, {"room": "9998", "token": "t2", "Revision": revision})
+            self.assertEqual(h.status, 400)
+            self.assertEqual(room, before)
+            self.assertEqual(h.body["state"]["Last"]["Seat"], 1)
 
     def test_room_lifecycle(self):
         sv = self.sv

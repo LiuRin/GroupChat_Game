@@ -53,17 +53,17 @@ def nameplate_of(data, pid):
 def pass_record(data, pid):
     """取（必要时建）通行证档案；缺字段就地补齐，跨天重置每日计数字段。
 
-    返回活引用——调用方持 LOCK、改完自行 save_state；每日计数键：gk/rx/du/sp/dw/dz/mj/ll
+    返回活引用——调用方持 LOCK、改完自行 save_state；每日计数键：gk/rx/du/sp/dw/dz/mj/ll/liar
     """
     passes = data.setdefault("passes", {})
     rec = passes.setdefault(pid, {"pts": 0, "owned": [], "day": today(), "gk": 0, "rx": 0, "wk": "",
-                                  "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0, "ll": 0,
+                                  "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0, "ll": 0, "liar": 0,
                                   "name": "", "ach": [], "st": {}, "cosmetics": {}})
     rec.setdefault("cosmetics", {})     # 老记录自愈：没有装扮位的补空槽表
     rec.setdefault("owned", [])         # 老记录自愈：缺图鉴表的补空表（boot 直接 rec["owned"]，缺了就 500）
     # 跨天只清「每天几次」的计数：pts / 生涯 st / 成就 / 图鉴一律不动
     if rec.get("day") != today():
-        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0, "ll": 0})
+        rec.update({"day": today(), "gk": 0, "rx": 0, "du": 0, "sp": 0, "dw": 0, "dz": 0, "mj": 0, "ll": 0, "liar": 0})
     return rec
 
 
@@ -251,6 +251,10 @@ ACH_DEFS = [
     ("seq_10", "十步灯神", "顺序记忆连对 10 步"),
     ("mines_i", "雷区老手", "扫雷中级通关一次"),
     ("mines_e", "扫雷机器人", "扫雷高级通关一次"),
+    ("liar_first", "最后一杯", "第一次成为骗子酒馆最后的幸存者"),
+    ("liar_triple", "你先别急", "同一局连续三次翻牌都由你发起，不要求质疑成功"),
+    ("liar_detective", "这把我验了", "骗子酒馆累计成功识破三次谎言"),
+    ("liar_survive5", "耐活王", "骗子酒馆同一局累计击发五次仍存活，只剩最后一膛"),
     ("dz_first", "叫分起步", "赢下第一局斗地主"),
     ("dz_ten", "牌桌钉子户", "斗地主生涯 10 胜"),
     ("dz_spring", "春天制造机", "斗地主打出一次春天"),
@@ -449,6 +453,10 @@ def check_ach(data, pid, rec):
         "seq_10": (st.get("seq_best") or 0) >= 10,
         "mines_i": st.get("mines_best_inter") is not None,
         "mines_e": st.get("mines_best_exp") is not None,
+        "liar_first": st.get("liar_w", 0) >= 1,
+        "liar_triple": st.get("liar_challenge_streak", 0) >= 3,
+        "liar_detective": st.get("liar_caught", 0) >= 3,
+        "liar_survive5": st.get("liar_survive5", 0) >= 1,
         "dz_first": st.get("dz_w", 0) + st.get("dz_f", 0) >= 1,
         "dz_ten": st.get("dz_w", 0) + st.get("dz_f", 0) >= 10,
         "dz_spring": st.get("dz_spring", 0) >= 1,
