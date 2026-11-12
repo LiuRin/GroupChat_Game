@@ -14,7 +14,7 @@ import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTop
 // skew = serverNow − Date.now()，专供 1s 心跳把服务端毫秒戳换到本地时间轴。
 // east = 大厅「东风战」勾选；ai = 「AI 补位」数量（0-3）：都随 700ms 轮询重建存活在模块变量里
 var MJ={bet:0,east:false,ai:0,room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0,
-  waitsCache:null};  // 点选预判缓存（/api/mj/waits 结果，按牌号键）
+  waitsCache:null,waitsPend:false};  // 点选预判缓存 + 在途标记（防轮询重绘连发请求）
 var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
 /* I-15 专属样式（js 注入，不动 index.html 的 923 行 CSS）：同型高亮 + 倒计时警示脉动 */
@@ -434,9 +434,14 @@ function mjRender(){
       bar+='<span class="hint">'+esc(st.claimFrom||'')+' 打出 '+mjTileName(st.claimTile)+' · '+(csecs!=null?csecs+'s':'')+' 内决定</span>';
       } else if(you.isTurn){
         var selName=MJ.sel!=null?mjTileName(MJ.sel):null;
-        /* 点选预判行（2026-11-12 用户拍板）：未听牌时选中一张 → 打这张听什么/还差几向 */
-        if(!you.tenpai&&MJ.sel!=null&&MJ.waitsCache
-            &&MJ.waitsCache.tile===MJ.sel&&MJ.waitsCache.tenpai!=null){
+        /* 点选预判行（2026-11-12 用户拍板）：未听牌时选中一张 → 打这张听什么/还差几向。
+           2026-11-12 加固：预判只在自己回合受理（后端也卡了），缓存必须过
+           mjPredFresh 手牌核对——提前选的牌轮到自己后自动补取，不吃残留缓存 */
+        var cFresh=MJ.waitsCache&&MJ.waitsCache.tile===MJ.sel
+          &&MJ.waitsCache.tenpai!=null&&mjPredFresh(MJ.waitsCache);
+        if(!you.tenpai&&MJ.sel!=null&&you.isTurn){
+          if(!cFresh&&!MJ.waitsPend) mjFetchWaits(MJ.sel);   // 缓存缺/过期 → 自动补取
+          if(cFresh){
           var pvTxt='打 '+mjTileName(MJ.sel)+' → ';
           if(MJ.waitsCache.tenpai){
             pvTxt+='听 '+MJ.waitsCache.waits.map(function(t){ return mjTile(t,'sm'); }).join('');
@@ -455,6 +460,7 @@ function mjRender(){
             }
           }
           bar+='<div class="hint" style="display:block;margin:6px 0">'+pvTxt+'</div>';
+          }
         }
       if(you.tenpai){
         /* 待牌直接画小牌图（2026-11-12 用户拍板：纯文字不好认，waits 已改发牌 id） */
@@ -573,11 +579,26 @@ document.addEventListener('click',function(e){
    听什么 / 还差几向」。结果存 MJ.waitsCache（tile 键），重建时仍选中同一张就
    直接复用；听牌态已有 you.waits 不发请求。 */
 function mjFetchWaits(t){
+  if(MJ.waitsPend) return;
+  MJ.waitsPend=true;
   roomPost('/api/mj/waits',{room:MJ.room,token:MJ.token,tile:t},function(err,d){
+    MJ.waitsPend=false;
     if(err||!d) return;
     MJ.waitsCache=d;
     if(MJ.sel===d.tile) mjRender();  // 仍选中这张 → 带着预判重建一次
   });
+}
+/* 缓存保鲜核对（2026-11-12 用户报「提前选牌后轮到自己算错听牌」根因：
+   别人回合 room.drawn 是对方的摸牌，老路由拿它算出了垃圾预判还进了缓存。
+   后端现在只在自己回合受理并回传 rest=打出该牌后的手牌；前端拿当前
+   手牌+摸牌重算比对，不匹配（上一轮的残留缓存等）就当缓存失效重取。 */
+function mjPredFresh(c){
+  var st=MJ.view||{},you=st.you||{},t=c.tile;
+  var rest=(you.hand||[]).filter(function(x){ return x!==t; });
+  if(you.drawn!=null&&t!==you.drawn) rest=rest.concat([you.drawn]);
+  rest.sort(function(a,b){ return a-b; });
+  var cr=(c.rest||[]).slice().sort(function(a,b){ return a-b; });
+  return cr.length===rest.length&&cr.every(function(v,i){ return v===rest[i]; });
 }
 // 每次整块重建后都要重跑：onclick= 直接赋值可重复执行；document 级委托在模块顶层只注册一次。
 function mjBind(){

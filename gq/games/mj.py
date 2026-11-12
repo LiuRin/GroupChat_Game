@@ -1536,6 +1536,12 @@ def mj_waits_route(h, payload):
             h._json({"error": "现在没法预判"}, 400)
             return
         seat = room["players"].index(me)
+        # 2026-11-12 用户报的 bug 根因：没校验是否轮到你——别人的出牌阶段
+        # room["drawn"] 是**对方**的摸牌，提前选牌会算出「你的手牌+别人摸的牌」
+        # 的垃圾预判还进了缓存。必须卡到自己回合才允许预判。
+        if room["turn"] != seat:
+            h._json({"error": "还没轮到你，预判要等自己回合"}, 400)
+            return
         hand = list(room["hands"].get(me["token"]) or [])
         drawn = room.get("drawn")
         if drawn is not None and tile == drawn:
@@ -1544,11 +1550,13 @@ def mj_waits_route(h, payload):
             rest = [t for t in hand if t != tile]
             if drawn is not None:
                 rest = rest + [drawn]
-            rest = sorted(rest, key=t34)     # 打手里一张 → 摸牌顶上，仍 13 张
+            rest = sorted(rest, key=t34)     # 打手里一张 → 摸牌顶上
         else:
             h._json({"error": "手里没有这张牌"}, 400)
             return
-        if len(rest) != 13:
+        # 允许副露手：13-3m 张（吃碰后的打牌轮 drawn=None、手牌 10/7/4 张）
+        need = 13 - 3 * len(room["melds"].get(me["token"]) or [])
+        if len(rest) != need:
             h._json({"error": "现在没法预判"}, 400)
             return
         orig = room["hands"].get(me["token"])
@@ -1590,8 +1598,10 @@ def mj_waits_route(h, payload):
             else:
                 room["hands"][me["token"]] = orig
         room["activity"] = time.time()
+        # rest 随响应回传：前端用它核对缓存是否还对应「当前手牌+摸牌」，
+        # 轮到你了手牌变了就自动重取（提前选牌场景的保鲜机制）
         h._json({"tile": tile, "tenpai": tenpai, "waits": waits, "shanten": sh,
-                 "accepts": accepts})
+                 "accepts": accepts, "rest": rest})
     return
 
 
