@@ -661,7 +661,7 @@ function likePost(id){
 }
 function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
 function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
-/* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_）→ 其它。铭牌 id 必须与服务端
+/* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_/liar_）→ 其它。铭牌 id 必须与服务端
    gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（国士/九莲/四暗刻的双倍版：国士十三面
    2026-11-07 拍板单独成条，九莲/四暗刻双倍版仍共用一条）。 */
 var NP_ACH=['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
@@ -692,7 +692,7 @@ function achSectionHtml(achs,showAll,worn){
   var all=achs||[];
   var isWorn=function(a){ return !!worn&&(worn.nameplate===a.id||worn.badge===a.id); };
   var np=all.filter(function(a){ return NP_ACH.indexOf(a.id)>=0; });
-  var isTable=function(a){ return /^(dz_|mj_)/.test(a.id)&&NP_ACH.indexOf(a.id)<0; };
+  var isTable=function(a){ return /^(dz_|mj_|liar_)/.test(a.id)&&NP_ACH.indexOf(a.id)<0; };
   var t=all.filter(isTable), o=all.filter(function(a){ return !isTable(a)&&NP_ACH.indexOf(a.id)<0; });
   if(!showAll){
     var only=function(l){ return l.filter(function(a){ return a.unlocked; }); };
@@ -704,7 +704,7 @@ function achSectionHtml(achs,showAll,worn){
     return '<div class="rc-label" style="margin:'+(first?'0':'16')+'px 0 8px">'+head+'</div>'
       +'<div class="ach-grid">'+l.map(function(a){ return achTileHtml(a,cls,!!worn,isWorn(a)); }).join('')+'</div>';
   };
-  return block('铭牌 · 稀有役',np,true,'np')+block('牌桌 · 斗地主 / 麻将',t,!np.length)+block('其它成就',o,false);
+  return block('铭牌 · 稀有役',np,true,'np')+block('牌桌 · 斗地主 / 麻将 / 骗子酒馆',t,!np.length)+block('其它成就',o,false);
 }
 /* 手速纪录口径标记（2026-11-07）：rt=本地反应时（不含网络），arrival=到包值（含网络）。
    服务端对缺 *_cal 的老纪录按 arrival 下发，所以这里只认 rt 与否即可。 */
@@ -734,7 +734,8 @@ function statRowsHtml(st){
     c('斗地主',(dzW+dzF)
       ?('地主胜 '+dzW+' · 农民胜 '+dzF+' · 春天 '+dzS):'还没上过牌桌',1),
     c('璃魂麻将',mjN
-      ?('头名 '+m[0]+' · 2 位 '+m[1]+' · 3 位 '+m[2]+' · 4 位 '+m[3]+'（共 '+mjN+' 场半庄）'):'还没打过半庄',1)
+      ?('头名 '+m[0]+' · 2 位 '+m[1]+' · 3 位 '+m[2]+' · 4 位 '+m[3]+'（共 '+mjN+' 场半庄）'):'还没打过半庄',1),
+    c('骗子酒馆','存活到最后 '+(st.liar_w||0)+' / '+(st.liar_n||0)+' 局 · 识破谎言 '+(st.liar_caught||0)+' 次',1)
   ].join('');
 }
 // 他人档案走 /api/pass/pub：只回展示字段，不含 pass/sig；404 = 查无此人，静默不弹窗。
