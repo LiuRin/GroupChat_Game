@@ -22,6 +22,23 @@
 | `spy.rooms` | dict | 谁是卧底房间 | 同上 |
 | `duel.rooms` | dict | 手速对决房间 | 同上 |
 
+### 骗子酒馆 `liar.rooms[code]`（2026-11-12）
+
+首次建房由共享 `game_rooms` 创建，不修改旧账号结构。房间公共字段与牌桌壳一致：`code/created/activity/host/status/phase/players`；`players` 保留 `token/name/pass/score/left` 等共享字段
+
+| 字段 | 含义 |
+|---|---|
+| `players[].alive/shots/bullet` | 本局是否存活、已击发次数、隐藏的子弹膛位 1～6；`bullet` 永不下发，整局保持不变 |
+| `hands` | 座位 token → 私有手牌，20 张唯一牌号，每轮给存活玩家各 5 张 |
+| `round/tableRank/turn/turnEndsAt` | 轮数、桌面 A/K/Q、当前座次、截止时间（存储为秒） |
+| `last` | 上一手 `seat/cards`，只公开座次和数量，质疑后公开牌面 |
+| `reveal/revealEndsAt` | 已公开的验真与判罚结果、展示截止时间；下一轮清空结果 |
+| `winner` | 最后存活者座次，未结束为 null |
+| `revision` | 动作版本号，开局与玩法推进递增，不随轮询增加 |
+| `log` | 最近 30 条局内记录，只记录公开行动与质疑结果 |
+
+复用 `LOCK → load_state → save_state` 与房间 TTL。局中固定座位，不删除淘汰者或离线者的行，保证座次稳定；再开局才清理已离场玩家。纯娱乐，不增加积分账目
+
 ### 通行证 `passes[pass_id]`
 
 `pass_id` = uuid hex（32 位），签名 = `HMAC-SHA256(SECRET, pass_id)`，两者配对存在前端 `localStorage.gq-pass`。
