@@ -110,3 +110,40 @@ systemctl start group-quiz
 - **web 管理页**：要加管理员鉴权、新接口、新前端 = 违背功能冻结，且多一个可被扫到的攻击面。不做。
 - **直接 SQL/手工改 JSON**：state.json 格式有 `normalize` 兜底但手改容易漏字段；ops.py 走主程序同一套读写函数，零漂移。
 - **在线热改**：服务每请求读-改-写 state.json，外部同时改必被覆盖。所以"停服 → 改 → 起服"是唯一正确姿势。
+
+## 六、月底下架前的活动数据统计
+
+> 服务器 **2026-12-04 17:19 到期释放**。先按 DEPLOY 第七节把 `state.json` + `plays.db` 拉回本机，再统计——**报表只对从服务器拉回来的那份有意义**。
+
+| 想知道 | 看哪 |
+|---|---|
+| 谁玩了多少局、玩什么、哪天最活跃、胜场 | `plays.db` 的 `plays` 表（`ts / game / pid / name / result / score / extra`） |
+| 谁有多少积分、多少图鉴、留言多少 | `state.json`（`passes` / `users` / `messages`） |
+
+### 一条命令出报表（`tools/monthly_report.py`，只读）
+
+```bash
+# 本机，项目根执行（读根目录的 state.json + plays.db）
+python tools/monthly_report.py --top 30 --csv _backup/report-202612
+
+# 服务器上直接跑（默认路径就是 /opt/group_quiz 下那两个，root 可读）
+/opt/miniconda3/bin/python /opt/group_quiz/tools/monthly_report.py --csv /tmp/report
+```
+
+出六块：**总览**（总局数/参与人数/覆盖天数/人均）、**按游戏**（局数/人数/胜场/最近一局）、**玩家榜**、**每日活跃**、**积分榜**（含图鉴数与留言数）、**CSV 导出**（utf-8-sig，Excel 直接打开不乱码）。`--since/--until` 可限定日期区间。
+
+### 口径（三个约定，不认就会算错）
+
+1. **一个人 = 一个 `pid`**（通行证 id），不是 `name`——展示名能改，不能当主键。
+2. **注册 vs 游客**：`users` 里某条的 `pass` 指向该 pid = 注册用户；其余是游客通行证。游客同样会进对局流水，统计时自己决定算不算。
+3. **胜场**只认 `result` 取值为 `win` / `hit` / `rank1`（各游戏 `log_play` 的约定），其余结果不进胜场列。
+
+### 两个坑
+
+- **AI 代打/补位会把人数算虚高**：麻将断线代打（`mj_ai`）写的是 `AI·xxx`，早期埋点还可能没写 pid（玩家榜显示「无pid」）。要真人数据加 `--exclude-bots`，它剔掉「没 pid」和「名字以 `AI·` 开头」的记录。
+- **本机根目录那份 `plays.db` 是开发测试垃圾**：里面混着测试账号、P1、机器人（2026-11-13 实测 1774 条里剔掉 647 条），只适合验证脚本能不能跑，**别拿去汇报**。
+
+要自定义维度，直接改脚本里的 SQL——连接是 `PRAGMA query_only=1` 的只读连接，怎么查都不会写坏线上库。
+
+`access.log` 里还有一份「谁试过口令/扫过端口」的记录，属于安全日志，统计活动数据用不到，别混进给群友看的报表里（它含试出来的口令明文）。
+

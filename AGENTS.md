@@ -37,6 +37,7 @@
 |---|---|---|
 | 服务与工具入口 | 根目录，仅限固定清单：`app.py` `ops.py` `validate.py` `regress.py`（+ 其基线数据 `regress_baseline.json`）`start.cmd` `index.html` | 入口层封清单，不新增根目录 `.py`；`regress.py` 是接口回归工具，性质同 `validate.py` |
 | 测试 | `tests/<名字>_tests.py`（如 `tests/liar_tests.py`） | 每批游戏 1–2 个测试，堆根目录必乱。公共底座（`Srv` 隔离服务器、`_acc` 等帮手）只放 `tests/scenario_tests.py`，别的测试 import 它，不许复制一份 |
+| 运维 / 部署脚本 | `tools/<名字>.(sh\|py)`（如 `build_rapfi_compat.sh`、`monthly_report.py`） | 不在启动路径上的脚本都放这里，**不进根目录**；任何人在服务器上要用的一次性运维脚本同理，写完登记 `docs/INDEX.md` 的 `tools/` 表 |
 | 测试的自定位 | 测试开头 `sys.path.insert(0, 项目根)` | 保证 `python tests/xxx_tests.py` 从任意 cwd 都能跑、都能 import `gq/` |
 | 文档 | 结论 → `PROJECT-BRIEF.md`（带日期）；细节 → `docs/`；改完连账见 `docs/RULES.md` 第 9 节 | |
 | 第三方 vendored | 前端/引擎 → `vendor/`；Python 库 → `mahjong/`（历史位形，新库一律进 `vendor/`） | 必须附 LICENSE + 来源说明（`VENDORED.md` / `README.md`）；`vendor/` 内容不改 |
