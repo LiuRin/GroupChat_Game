@@ -74,10 +74,15 @@ class Wallet {
     if (!u || !u.linked) throw new Error('账户未绑定主站积分');
     if (!(amount >= 100)) throw new Error('单次转出至少 100 点');
     if (u.cash < amount) throw new Error('炒股账户现金不足');
-    const d = await this._callMain('withdraw', { pass, sig, amount });
-    u.cash -= amount;                              // 子系统出账，主站加积分
-    accounts._saveSoon();
-    return { pts: d.pts, cash: u.cash };
+    u.cash -= amount;                              // 先占用现金，避免转出与交易重复使用余额
+    try {
+      const d = await this._callMain('withdraw', { pass, sig, amount });
+      accounts._saveSoon();
+      return { pts: d.pts, cash: u.cash };
+    } catch (e) {
+      u.cash += amount;
+      throw e;
+    }
   }
 
   /* 查询主站积分（页面顶部展示绑定状态） */

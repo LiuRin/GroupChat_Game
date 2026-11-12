@@ -53,7 +53,7 @@ class Accounts {
   ensure(uid, name) {
     let u = this.users.get(uid);
     if (!u) {
-      u = { uid, name: name || '', cash: 0, frozenCash: 0, linked: false, granted: false,
+      u = { uid, name: name || '', cash: 0, frozenCash: 0, _frozenBuy: 0, linked: false, granted: false,
         positions: new Map(), orders: [], trades: [], favorites: new Set(),
         stats: { realized: 0, fees: 0, dayAssets: [] }, created: Date.now() };
       this.users.set(uid, u);
@@ -69,7 +69,7 @@ class Accounts {
     const u = this.users.get(order.uid);
     if (order.side === 'buy') {
       u.cash -= order.frozen;                       // 可用资金即时扣减（含预估佣金）
-      u._frozenBuy = (u._frozenBuy || 0) + order.frozen;
+      u._frozenBuy += order.frozen;
     } else {
       const pos = u.positions.get(order.sid);
       pos.avail -= (order.qty - order.filled);      // 可卖量冻结
@@ -79,10 +79,9 @@ class Accounts {
   unfreezeOrder(order, qty) {
     const u = this.users.get(order.uid);
     if (order.side === 'buy') {
-      const est = Math.max(cfg.COMMISSION_MIN, order.price * qty * cfg.COMMISSION_RATE);
-      const back = order.price * qty + est;
-      u.cash += back;
-      u._frozenBuy = Math.max(0, (u._frozenBuy || 0) - back);
+      u.cash += order.frozen;
+      u._frozenBuy -= order.frozen;
+      order.frozen = 0;
     } else {
       const pos = u.positions.get(order.sid);
       if (pos) pos.avail += qty;
@@ -94,14 +93,20 @@ class Accounts {
   execFill(order, price, chunk) {
     const u = this.users.get(order.uid);
     const amount = price * chunk;
-    const commission = Math.max(cfg.COMMISSION_MIN, amount * cfg.COMMISSION_RATE);
+    order.amount += amount;
+    const totalCommission = Math.max(cfg.COMMISSION_MIN, order.amount * cfg.COMMISSION_RATE);
+    const commission = totalCommission - order.commission;
+    order.commission = totalCommission;
     let tax = 0;
     if (order.side === 'buy') {
-      // 实际成交价结算：多退少补（委托价冻结、成交价结算——限价单的天然让利）
-      const est = Math.max(cfg.COMMISSION_MIN, order.price * chunk * cfg.COMMISSION_RATE);
-      const back = order.price * chunk + est - (amount + commission);
-      u.cash += back;
-      u._frozenBuy = Math.max(0, (u._frozenBuy || 0) - (order.price * chunk + est));
+      // 最低佣金按整笔委托累计，剩余冻结额只覆盖未成交数量和待收佣金
+      const rem = order.qty - order.filled - chunk;
+      const frozen = rem > 0 ? order.price * rem
+        + Math.max(0, Math.max(cfg.COMMISSION_MIN, (order.amount + order.price * rem) * cfg.COMMISSION_RATE) - totalCommission) : 0;
+      const used = order.frozen - frozen;
+      order.frozen = frozen;
+      u.cash += used - amount - commission;
+      u._frozenBuy -= used;
       // 摊薄成本（含佣金）
       const pos = u.positions.get(order.sid) || { qty: 0, avail: 0, cost: 0 };
       pos.cost = (pos.cost * pos.qty + price * chunk + commission) / (pos.qty + chunk);
@@ -112,13 +117,13 @@ class Accounts {
     } else {
       tax = Math.round(amount * cfg.STAMP_TAX * 100) / 100;   // 印花税仅卖出
       const pos = u.positions.get(order.sid);
-      if (pos) {
-        pos.qty -= chunk;                             // avail 已在委托时冻结
-        if (pos.qty <= 0) u.positions.delete(order.sid);
-      }
-      // 卖出所得 T+1 可用：进 frozenCash（日切并入 cash）
-      u.frozenCash += amount - commission - tax;
-      u.stats.realized += (price - (u.positions.get(order.sid)?.cost ?? order.price ?? price)) * chunk;
+      const cost = pos.cost;
+      pos.qty -= chunk;                              // avail 已在委托时冻结
+      if (pos.qty === 0) u.positions.delete(order.sid);
+      // 卖出所得和已实现盈亏均扣除本次佣金、印花税，清仓前保留持仓成本
+      const proceeds = amount - commission - tax;
+      u.frozenCash += proceeds;
+      u.stats.realized += proceeds - cost * chunk;
     }
     u.stats.fees += commission + tax;
     const trade = { no: u.trades.length + 1, ts: Date.now(), day: order.day, oid: order.oid,
@@ -136,8 +141,10 @@ class Accounts {
     for (const u of this.users.values()) {
       u.cash += u.frozenCash;                        // 卖出资金 T+1 解冻
       u.frozenCash = 0;
-      for (const pos of u.positions.values()) {
-        pos.avail = pos.qty;                         // 昨买今可卖
+      for (const [sid, pos] of u.positions) {
+        const frozen = u.orders.filter(o => o.sid === sid && o.side === 'sell' && ['已报', '部成'].includes(o.status))
+          .reduce((sum, o) => sum + o.qty - o.filled, 0);
+        pos.avail = pos.qty - frozen;                // 昨买今可卖，在途卖单继续占用股数
       }
       const total = this.totalOf(u, priceOf);
       u.stats.dayAssets.push({ day, total: Math.round(total * 100) / 100 });
@@ -149,7 +156,7 @@ class Accounts {
   totalOf(u, priceOf) {
     let mv = 0;
     for (const [sid, pos] of u.positions) mv += (priceOf(sid) || 0) * pos.qty;
-    return u.cash + u.frozenCash + mv;
+    return u.cash + u.frozenCash + u._frozenBuy + mv;
   }
 
   /* ── 视图（GET /api/state 的 me 部分）──────────────────────────── */
@@ -166,6 +173,7 @@ class Accounts {
       cash: Math.round(u.cash * 100) / 100,
       frozenCash: Math.round(u.frozenCash * 100) / 100,
       availCash: Math.round(u.cash * 100) / 100,    // cash 即可用（买入冻结即时扣减）
+      Total: Math.round(this.totalOf(u, priceOf) * 100) / 100,
       holdings,
       marketValue: Math.round(holdings.reduce((s, h) => s + h.mv, 0) * 100) / 100,
       realized: Math.round(u.stats.realized * 100) / 100,
@@ -184,6 +192,7 @@ class Accounts {
     for (const [uid, u] of this.users) {
       out.users[uid] = { name: u.name, cash: u.cash, frozenCash: u.frozenCash, linked: u.linked,
         granted: u.granted, positions: [...u.positions], favorites: [...u.favorites],
+        _frozenBuy: u._frozenBuy, orders: u.orders.filter(o => ['已报', '部成'].includes(o.status)),
         stats: u.stats, trades: u.trades, created: u.created };
     }
     return out;
@@ -194,11 +203,13 @@ class Accounts {
       const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8'));
       for (const [uid, r] of Object.entries(raw.users || {})) {
         const u = { uid, name: r.name || '', cash: r.cash || 0, frozenCash: r.frozenCash || 0,
-          linked: !!r.linked, granted: !!r.granted,
+          linked: !!r.linked, granted: !!r.granted, _frozenBuy: r._frozenBuy || 0,
           positions: new Map(r.positions || []), orders: [], trades: r.trades || [],
           favorites: new Set(r.favorites || []), stats: r.stats || { realized: 0, fees: 0, dayAssets: [] },
           created: r.created || Date.now() };
         this.users.set(uid, u);
+        // 重启后行情重新生成，未完成委托撤单解冻，不带入新行情
+        for (const o of r.orders || []) this.unfreezeOrder(o, o.qty - o.filled);
       }
       console.log('[stock2] 已从', this.persistPath, '恢复', this.users.size, '个账户');
     } catch (e) {

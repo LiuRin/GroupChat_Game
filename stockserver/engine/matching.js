@@ -107,7 +107,7 @@ class Matching {
       return { ok: false, err: `可用资金不足：需 ${(frozen).toFixed(2)}（含佣金），可用 ${user.cash.toFixed(2)}` };
     const oid = 'O' + (this.oidSeq++);
     const order = { oid, uid, sid, name: st.name, side, price: round2(price), qty, filled: 0,
-      status: '已报', ts: Date.now(), day: this.market.day, frozen };
+      status: '已报', ts: Date.now(), day: this.market.day, frozen, amount: 0, commission: 0 };
     this.accounts.freezeOrder(order);            // 买：扣可用资金；卖：扣 avail
     this.orders.set(oid, order);
     user.orders.push(order);
@@ -135,6 +135,7 @@ class Matching {
   onTick(playerVolumes) {
     this.todayVol = {};
     for (const st of this.market.stocks.values()) {
+      if (st.halted) continue;
       const book = this.books.get(st.sid);
       // 库存衰减（大单冲击随时间回归）
       book.inventory *= cfg.INVENTORY_PERSIST;
