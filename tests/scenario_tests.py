@@ -1412,6 +1412,41 @@ def test_http_econ():
         "http.js/boot.js 未见重发或 flush 钩子")
 
 
+def test_static_whitelist():
+    """静态白名单收口（2026-11-13）：vendor/ 子目录只放行 .svg/.js。
+
+    背景：原规则 `vendor/<子目录>/<任意文件>` 全放行，导致 vendor/rapfi/ 的引擎二进制、
+    10MB 权重、config.toml 以及部署侧 compat/ 的 libc 都能被公网直接下载（白耗流量包）。
+    """
+    ok_paths = [
+        "vendor/mahjong/Man1.svg",          # 牌面：必须继续可下载
+        "vendor/mahjong/Back.svg",
+        "vendor/rapfi/panel.js",            # 子目录里的前端脚本仍放行
+        "vendor/echarts.min.js",            # 顶层 vendor 文件走原规则
+        "js/gomokuai.js",
+    ]
+    bad_paths = [
+        "vendor/rapfi/config.toml",
+        "vendor/rapfi/pbrain-rapfi-linux-clang-avx2",
+        "vendor/rapfi/pbrain-rapfi-windows-avx2.exe",
+        "vendor/rapfi/mix9svqfreestyle_bsmix.bin.lz4",
+        "vendor/rapfi/model210901.bin",
+        "vendor/rapfi/AUTHORS",
+        "vendor/rapfi/README.md",
+        "vendor/mahjong/LICENSE.md",
+        "vendor/mahjong/README.md",
+        "vendor/rapfi/run-rapfi.sh",        # 部署侧包装脚本，不该对外
+        "vendor/rapfi/compat/libc.so.6",    # 4 段路径，本就拒
+        "vendor/../state.json",
+        "state.json",
+        "app.py",
+    ]
+    leaked = [p for p in bad_paths if app.static_allowed(p)]
+    missing = [p for p in ok_paths if not app.static_allowed(p)]
+    rec("静态白名单：vendor 子目录只放行 svg/js", not leaked and not missing,
+        "误放行=%r 误拦截=%r" % (leaked, missing))
+
+
 def test_http_batch3():
     sv = Srv()
     try:
@@ -1433,7 +1468,7 @@ def main():
     for fn in (test_mj, test_mj_ai, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
                test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
-               test_gacha_pity, test_http_econ, test_http_batch3):
+               test_gacha_pity, test_http_econ, test_static_whitelist, test_http_batch3):
         try:
             fn()
         except Exception:
