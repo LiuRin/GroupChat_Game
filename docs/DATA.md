@@ -21,6 +21,15 @@
 | `draw.rooms` | dict | 你画我猜房间 | 同上 |
 | `spy.rooms` | dict | 谁是卧底房间 | 同上 |
 | `duel.rooms` | dict | 手速对决房间 | 同上 |
+| `ddz.rooms` | dict `房号 -> 房间` | 斗地主房间（`shared_room_shell` 壳） | 建房时建 |
+| `mj.rooms` | dict | 璃魂麻将房间（同壳；AI 补位局的 bot 座位也在这） | 同上 |
+| `lianli.rooms` | dict | 连连看房间（同骨架，自带 `gameNo` 轮换字段） | 同上 |
+| `stocks` | dict `market` / `ports` | 模拟炒股：`market` 行情状态、`ports` 各通行证持仓（键 = pass_id） | 首次进炒股页初始化 |
+| `gomokuai.sessions` | dict `会话id -> 会话` | 五子棋人机会话（TTL 3h 对齐 gomoku 房；押注局押金创建时已扣） | new 时建 |
+| `hb` | dict `day` / `left` | 当日官方红包池：日期 + 剩余额度（每日按 `POOL_DAILY` 重置） | 启动/换日时建 |
+| `maintenance` | dict `游戏名 -> {on, reason}` | 每游戏维护开关（`ops.py maint <game> on\|off`；on 时该游戏接口返回维护文案） | `ops.py` 设置时建 |
+| `scores_avg` | list | 反应测试平均榜（5 轮取平均，防单轮手气） | 提交平均成绩时建 |
+| `welcomeIP` | dict `IP -> 日期` | 迎新礼包每 IP 每日一次的防刷记账（I-23） | 首次发放迎新时建 |
 
 ### 骗子酒馆 `liar.rooms[code]`（2026-11-12）
 
@@ -49,10 +58,13 @@
 | 字段 | 含义 |
 |---|---|
 | `pts` | 积分余额 |
-| `owned` | 已拥有的表情包 id 列表（`"01"`~`"38"`） |
+| `owned` | 已拥有的表情包 id 列表（`"01"`~`"76"`，40 已下架） |
 | `day` | 当天日期 `YYYY-MM-DD`，用来判断日额度是否需要重置 |
-| `earn_day` `earn_nominal` | **收益递减曲线**（2026-11-06 曲线批）：记账日 + 当日**名义**收入累计（按游戏本该给的分算，不是实际到账）。换日清零，老记录缺字段自愈。发放规则见 `docs/ISSUES.md` 第七节归档（I-10，commit `2d95ee7`）与第一节第 8 条（数值回调） |
+| `earn_day` `earn_nominal` | **收益递减曲线**（2026-11-06 曲线批）：记账日 + 当日**名义**收入累计（按游戏本该给的分算，不是实际到账）。换日清零，老记录缺字段自愈。发放规则见 `docs/ISSUES.md` 第七节归档 I-10 行与第一节第 8 条（数值回调） |
 | `gk` `rx` `du` `sp` `dw` | **当天已用次数（阈值，R2 2026-11-08）**：五子棋 15 / 反应力 30 / 手速 30 / 卧底 15 / 画猜 45（2026-11-06 曲线批统一 ×3）。越过阈值**不再到点归零**，而是该渠道应得值 ×0.3 向下取整（1 分渠道自然归 0） |
+| `dz` `mj` | 斗地主 / 麻将当天已用次数：阈值 10 / 6 局（曲线批**刻意未 ×3**——兼作下注流量闸），越阈同样 ×0.3 衰减 |
+| `gkai` | 五子棋人机当天奖励次数（墙 15/天，走曲线）；另有 `gkaiBetDay` / `gkaiBetN` = 押注局每日 3 局计数（换日清零） |
+| `solo_day` `solo_pts` | **已废弃死字段**（原「单人共享日预算 100 分」记账；I-10 取消 `SOLO_DAILY_PTS` 后代码不再读写，老记录可能残留） |
 | `liar` | 骗子酒馆当天获胜奖励次数，随 `day` 跨天清零；前 10 次胜者基础 +8，之后按全站规则收益降速 |
 | `ll` | 连连看当天有奖励的结算次数，随 `day` 跨天清零；前 10 次按正常名次奖励，越过阈值按 0.3 衰减；全员零分局不发名次奖励、不计次 |
 | `wk` | 周键 `YYYY-Www`，小测加分每周一次 |
@@ -101,7 +113,9 @@
 
 > `uid` 规则：`^[A-Za-z0-9_]{3,16}$`，存储时小写化，所以大小写不敏感、不能重名。
 
-### 房间（四个游戏共用骨架）
+### 房间（八个游戏共用骨架）
+
+八个游戏有房间：`gomoku` / `draw` / `spy` / `duel`（老四家）+ `ddz` / `mj` / `lianli` / `liar`（注册表批）。
 
 共用字段：`code`（4 位房号，**跨游戏全局去重**，走 `alloc_code`）、`created`、`activity`（过期判定用）、`host`（房主 token）、`status`、`players[]`。
 
@@ -113,6 +127,7 @@
 - `draw`：`round`、`phase`、`painterIdx`、`word`、`strokes`（`{seq, color, width, pts[]}`，坐标 0–1000 归一化）、`clearSeq`、`roundEndsAt`、`feed`、`log`、`correctToken`、`_touchTick`/`_touchSeen`（每个座位已看到的补笔 tick）/`_touchLog`（被原地覆盖的 `{seq, tick}`，**同 seq 只留最新一条**，按最小已读游标裁剪）。
 - `spy`：`round`、`words`（词对）、`players[].role/word/alive/left`、`desc`、`roundDesc`、`votes`、`result`、`winner`、`endReason`（`null` / `"short"` 人数不足 / `"tie"` 连续平票，已结束且无胜方时区分文案）。
 - `duel`：`round`、`goAt`（服务器时间戳，客户端倒计时用）、`clicks`（token → 到达毫秒）、`results`。
+- `ddz` / `mj` / `liar` 走 `gq/rooms.py::shared_room_shell` 壳（`hands`/`bets`/`phase` 等玩法字段见各自模块与 `docs/ISSUES.md` 第六节的批次规格表；骗子酒馆字段表见上节）。
 
 ### 内存态（不落盘）
 
@@ -123,7 +138,7 @@
 
 ## 二、`data/*.json`
 
-### `questions.json`（14 题）
+### `questions.json`（18 题）
 
 ```json
 {"id":"q1","lane":"main","q":"题干","options":[{"text":"选项","dims":["worker"]}, ...]}
@@ -147,7 +162,7 @@
 
 > **`id` 只描述特征，不写真实人名。** 结果页只出卡片，认领角色在留言板的「角色认领」里。这是用户拍板的边界。
 
-### `trivia.json`（群史认证彩蛋 8 题）
+### `trivia.json`（群史认证彩蛋 26 题）
 
 ```json
 {"id":"t1","q":"题干","options":["A","B","C","D"],"answer":1,"note":"实录出处说明"}
@@ -155,7 +170,7 @@
 
 `answer` 是**下标从 0 开始**。前端静态 `fetch` 这个文件并本地判分，所以答案对前端可见 —— 这是彩蛋不是考试，可以接受。
 
-### `stickers.json`（38 张表情包元数据）
+### `stickers.json`（75 张表情包元数据）
 
 ```json
 {"id":"01","file":"stickers/01.webp","src":"说了一堆小璃话.png","label":"发完自己也愣了一下",
@@ -165,19 +180,50 @@
 
 | 字段 | 作用 |
 |---|---|
-| `id` | `"01"`~`"38"`，**图鉴和抽卡的唯一键** |
+| `id` | `"01"`~`"76"`，**图鉴和抽卡的唯一键**。38 张原声组（type 各异：echo/clip/night/maker…）+ 头像组 `type=muse` SSR 37 张：39-49（第一弹）、50-76（第二弹，7 张动图）；**40 已下架**（2026-11-06 与 47 重复，文件与配置三处同删） |
 | `file` | 网页实际加载的 webp 路径 |
 | `src` | **原始表情包文件名（人肉手写的私货）** —— 服务端 `/api/stickers` 下发前剥除，静态直读也已封死。加新卡时可以继续填 |
-| `rarity` | `N` / `R` / `SR` / `SSR`，抽卡概率封在服务端 `RATES`（5% / 18% / 32% / 45%） |
+| `rarity` | `N` / `R` / `SR` / `SSR`；抽卡概率不在本文件，在 `data/gacha.json` 各池 `rates`（import 期读一次，改配置要重启） |
 | `label` `alias` `scene` | 图鉴里展示的文案 |
 
-> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"38"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
+> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"76"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
+
+### `gacha.json`（抽卡配置，2026-11-06 起配置驱动）
+
+```json
+{"default_pool":"base",
+ "pools":{"base":{"label":"群友原声","rates":{"SSR":0.05,"SR":0.18,"R":0.32,"N":0.45},
+                  "cost":{"1":20,"10":180},"dupe_refund":{"N":2,"R":5,"SR":10,"SSR":20},
+                  "source":"stickers","cards":{"SSR":["01","09","26","30"]}}}}
+```
+
+| 字段 | 作用 |
+|---|---|
+| `default_pool` | 默认池名（`"base"`） |
+| `pools.<名>.label` | 池显示名；抽卡页池按钮与预览条按 `pools` 顺序配置驱动，加池前端零改动 |
+| `rates` | 各稀有度概率（base：SSR 5%/SR 18%/R 32%/N 45%；up1/up2：SSR 10%）；**顺序即累加序，最后一段兜底**，原样下发前端不做归一化 |
+| `cost` | 单抽/十连价（`{"1":20,"10":180}`，三池一致） |
+| `dupe_refund` | 重复卡返分（N 2 / R 5 / SR 10 / SSR 20） |
+| `source` | 可选卡源标记（base = `stickers` 全图鉴按稀有度抽） |
+| `cards` | 按稀有度**显式锁卡**：base SSR 锁 4 张老 SSR（拍板口 12，UP 头像组不回流常驻）、up1 锁 39/41-49、up2 锁 50-76；缺省回落全图鉴 |
+
+现 3 池：`base`（群友原声）/ `up1`（头像第一弹）/ `up2`（头像第二弹）。SSR 200 抽天井跨池共享（`st.gacha_pity`，`app.py::GACHA_SSR_CEILING`）。**加池 = 配置加一节，代码零改动；本文件 import 期读一次，改完必须重启**（注意本文件是 CRLF 行尾，`stickers.json` 是 LF，写回按各自行尾否则整文件假 diff）。
 
 ### `spy_words.json` / `draw_words.json`
 
-- `spy_words.json`：30 组词对 `["可乐","雪碧"]`，`[0]` 平民词、`[1]` 卧底词。
-- `draw_words.json`：60 个词，纯字符串数组。
+- `spy_words.json`：129 组词对 `["可乐","雪碧"]`（I-19 扩的 30→129），`[0]` 平民词、`[1]` 卧底词。
+- `draw_words.json`：200 个词，纯字符串数组。
 - 两者**每次开局重读文件**，改完立刻生效，不用重启。
+
+### `admins.json`（管理员白名单，I-34 公告批）
+
+```json
+{"note":"谁拍板、边界说明（人读的）","pids":["<pass_id>", "..."]}
+```
+
+- `pids`：通行证 pass_id 白名单——**只有名单内的人能发官方公告**（`kind=notice`，`/api/message` 服务端校验）；bug 汇报（`kind=bug`）所有群友都能发。当前 = 琉小凜一个账号（线上号 + 本地开发副本号各一条，见 `note`）。
+- `note`：人读的说明（拍板出处、两个 pid 的来历）。
+- **不在 `STATIC_DATA` 白名单**，静态服务不下发；也**别把 pid 抄进文档**（pass_id 是半敏感凭证的一半）。
 
 ---
 
