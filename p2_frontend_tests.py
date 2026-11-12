@@ -46,9 +46,9 @@ def test_registration_cancel(browser, sv):
     with session(browser, sv) as (page, base):
         page.goto(base)
         ready(page)
-        assert page.locator(".module").count() == 17
-        assert page.locator("#modCount").inner_text() == "17 MODULES"
-        ST.rec("P2 浏览器首页 17 个入口正常加载", True)
+        assert page.locator(".module").count() == 18
+        assert page.locator("#modCount").inner_text() == "18 MODULES"
+        ST.rec("P2 浏览器首页 18 个入口正常加载", True)
         for close in ("escape", "backdrop", "button"):
             page.evaluate("""() => {
                 window.p2Busy=true; window.p2Status=null;
