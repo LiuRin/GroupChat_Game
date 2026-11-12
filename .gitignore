@@ -44,9 +44,3 @@ tmp/
 # ── 服务器备份本机副本（含 state 快照=密码哈希，同 state.json 不入库）──
 _backup/
 .tmp/
-
-# stock2 Node 子系统
-node_modules/
-stocks-data.json
-stockserver/stocks-data.json
-stockserver/*.log
