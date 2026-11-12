@@ -1,10 +1,10 @@
 /* 骗子酒馆：服务端管规则与私密牌，前端只管选牌、轮询和展示 */
-import { $, esc } from './core.js';
+import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
 import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTopHtml,
          avImg, seatNameHtml, awaySave, awayLoad, awayClear, awayBack, awayAbandon, presetName } from './room.js';
 
-var LIAR={room:null,token:null,view:null,poll:null,sel:[],key:'',pending:false};
+var LIAR={room:null,token:null,view:null,poll:null,sel:[],key:'',pending:false,gainToasted:false};
 
 function liarSave(){
   try{ localStorage.setItem('gq-liar',JSON.stringify({room:LIAR.room,token:LIAR.token})); }catch(e){}
@@ -32,6 +32,9 @@ function liarApply(st){
   if(LIAR.view&&st.Revision<LIAR.view.Revision) return;
   if(!LIAR.view||LIAR.view.Round!==st.Round||LIAR.view.Phase!==st.Phase) LIAR.sel=[];
   LIAR.view=st;
+  if(st.Phase==='over'){
+    if(st.You&&st.You.Gain&&!LIAR.gainToasted){ LIAR.gainToasted=true; toastGrant(st.You.Gain,'骗子酒馆',st.You.Hardship); }
+  } else LIAR.gainToasted=false;
   var hand=st.You?st.You.Hand:[];
   LIAR.sel=LIAR.sel.filter(function(c){ return hand.indexOf(c)>=0; });
   // 没有玩法变化时只改秒数，保留键盘焦点和正在点的牌
@@ -76,10 +79,10 @@ function liarRender(){
   var st=LIAR.view, host=$('liarGame');
   if(!host) return;
   var active=st.Phase==='playing', me=st.You, myTurn=active&&me&&me.IsTurn;
-  var canPlay=myTurn&&!st.MustChallenge, pending=LIAR.pending?' disabled':'';
+  var canPlay=myTurn&&!st.MustChallenge, canChallenge=me&&me.CanChallenge, pending=LIAR.pending?' disabled':'';
   var html=roomTopHtml('liar',{code:st.Code})+'<div class="tbl liar-table">'
     +'<div class="tbl-top"><span class="tbl-round">'+(st.Status==='lobby'?'等群友入座':'第 '+st.Round+' 轮')+'</span>'
-    +'<span class="tbl-meta">2～4 人 · 纯娱乐局</span></div>'+liarSeats(st);
+    +'<span class="tbl-meta">2～4 人 · 胜者基础 +8 分</span></div>'+liarSeats(st);
   if(st.Status==='lobby'){
     html+='<div class="liar-wait"><span class="tag">LIAR’S TABLE</span><h3>人到齐了，就开这桌</h3>'
       +'<p>现在 '+st.Players.length+' / 4 人，至少 2 人就能开。局中加入的群友坐观战位。</p></div>'
@@ -95,21 +98,20 @@ function liarRender(){
       if(me&&st.Players[me.Seat].Alive){
         html+='<div class="liar-hand" role="group" aria-label="你的手牌">'+me.Hand.map(function(c){
           return liarCard(c,LIAR.sel.indexOf(c)>=0,!canPlay||LIAR.pending);
-        }).join('')+'</div><div class="tbl-swipe">'+(me.Hand.length?'选 1～3 张扣下，只验被质疑的上一手':'你已出完手牌，这轮等其他人决胜')+'</div>';
+        }).join('')+'</div><div class="tbl-swipe">'+(me.Hand.length?'选 1～3 张扣下，只验被质疑的上一手':'你已出完手牌，仍可质疑其他人的上一手')+'</div>';
       }
-      var note=myTurn?(st.MustChallenge?'只剩你有牌，必须质疑上一手':'轮到你，出牌或质疑上一手')
-        :'等 '+st.Players[st.TurnSeat].Name+' 行动';
+      var note=myTurn?(st.MustChallenge?'只剩你有牌，必须质疑上一手':(canChallenge?'轮到你，出牌或质疑上一手':'轮到你出牌'))
+        :'等 '+st.Players[st.TurnSeat].Name+' 行动'+(canChallenge?'，你也可以质疑上一手':'');
       html+='<div class="tbl-actions"><div class="act-btns">';
-      if(myTurn){
-        if(!st.MustChallenge) html+='<button class="btn primary" data-liact="play"'+(!LIAR.sel.length?' disabled':pending)+'>扣下 '+LIAR.sel.length+' 张 '+st.TableRank+'</button>';
-        if(st.Last) html+='<button class="btn'+(st.MustChallenge?' primary':'')+'" data-liact="challenge"'+pending+'>你骗人！翻牌</button>';
-        if(LIAR.sel.length) html+='<button class="btn ghost small" data-liact="clear"'+pending+'>重选</button>';
-      }
+      if(canPlay) html+='<button class="btn primary" data-liact="play"'+(!LIAR.sel.length?' disabled':pending)+'>扣下 '+LIAR.sel.length+' 张 '+st.TableRank+'</button>';
+      if(canChallenge) html+='<button class="btn'+(!myTurn||st.MustChallenge?' primary':'')+'" data-liact="challenge"'+pending+'>你骗人！翻牌</button>';
+      if(myTurn&&LIAR.sel.length) html+='<button class="btn ghost small" data-liact="clear"'+pending+'>重选</button>';
       html+='</div><div class="act-side"><span class="act-timer" id="liarTimer"></span><span class="act-note">'+esc(note)+'</span></div></div>';
     } else if(st.Phase==='reveal'){
       html+='<div class="tbl-actions"><span class="act-note">判罚结束后，幸存者重新发牌</span><span class="act-timer" id="liarTimer"></span></div>';
     } else if(st.Phase==='over'){
       html+='<div class="liar-wait" role="status"><span class="tag">最后的赢家</span><h3>'+esc(st.Players[st.WinnerSeat].Name)+'</h3><p>这桌的谎话，先讲到这里</p></div>'
+        +(me?'<p class="tbl-hint">本局到账 <b>+'+me.Gain+' 分</b>'+(me.Hardship?' · 今日收益已降速':'')+'</p>':'')
         +(st.Host?'<div class="tbl-actions"><button class="btn primary" data-liact="start"'+pending+'>再来一局 →</button></div>':'<p class="tbl-hint">等房主再开一局</p>');
     }
     if(!me) html+='<p class="tbl-hint">你在观战位，可以看出牌与判罚，手牌只有本人能看</p>';
@@ -178,8 +180,8 @@ function renderLiar(){
     var q=roomUrlCode('liar'), away=awayLoad('liar');
     var banner=away?'<div class="g-away"><span class="txt">上一桌 <b>'+esc(away.room)+'</b> 还留着座位</span><button class="btn small" id="liarBack">回到牌桌 →</button><button class="btn ghost small" id="liarGiveUp">放弃座位</button></div>':'';
     p.innerHTML=roomLobbyHtml({title:'骗子酒馆',pfx:'liar',urlCode:q,backHtml:banner,
-      sub:'2～4 人，轮流扣牌说谎，下家决定信你还是翻牌。六膛一发，最后活着的人赢。'})
-      +'<details class="liar-rules"><summary>第一次来？看看桌规</summary><ol><li>每轮桌面指定 A、K 或 Q，每人 5 张；Joker 是万能牌</li><li>轮到你，扣出 1～3 张，声称都是桌面牌，可以掺假</li><li>也可以质疑上一手：有假牌就罚对方，全是真牌就罚你</li><li>判罚自动击发虚拟左轮，六膛一发，不重新转轮，跨轮保留击发次数</li><li>命中出局，幸存者重新发牌；最后存活者赢整局</li><li>出完牌本轮跳过，只剩一人有牌时必须质疑；30 秒超时自动出 1 张或执行强制质疑</li></ol><p class="hint">本局不涉及积分与下注，想诈唬就去群里喊话</p></details>';
+      sub:'2～4 人，轮流扣牌说谎，其他存活玩家都能质疑翻牌。六膛一发，最后活着的人赢。'})
+      +'<details class="liar-rules"><summary>第一次来？看看桌规</summary><ol><li>每轮桌面指定 A、K 或 Q，每人 5 张；Joker 是万能牌</li><li>轮到你，扣出 1～3 张，声称都是桌面牌，可以掺假</li><li>除出牌者本人外，所有存活玩家都能质疑上一手，空手也可以；多人同时质疑时先到生效，有假牌罚对方，全是真牌只罚发起者</li><li>判罚自动击发虚拟左轮，六膛一发，不重新转轮，跨轮保留击发次数</li><li>命中出局，幸存者重新发牌；最后存活者赢整局</li><li>出完牌本轮跳过，只剩一人有牌时必须质疑；30 秒超时自动出 1 张或执行强制质疑</li></ol><p class="hint">胜者基础 +8 分，败方不扣分；每日前 10 次获胜按正常奖励，之后收益降速，实际到账遵循全站收益曲线。成就可在个人资料查看，想诈唬就去群里喊话</p></details>';
     $('liarCreate').onclick=function(){ liarEnter(true); };
     $('liarJoin').onclick=function(){ liarEnter(false); };
     $('liarName').value=presetName();
