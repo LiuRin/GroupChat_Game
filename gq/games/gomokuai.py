@@ -36,7 +36,7 @@ from gq.registry import register
 from gq.store import LOCK, load_state, registered_pass, save_state, today
 from gq.games.gomoku import GOMOKU_N, win_line
 from gq.games.gomoku_ai import (BET_DAILY, BET_MAX, BET_MIN, DIFFS, GKA_DAILY,
-                                LOSE_PTS, DRAW_RATE, ai_move)
+                                LOSE_PTS, DRAW_RATE, WHITE_BOOST, ai_move)
 
 GKA_TTL = 3 * 3600     # 会话回收（对齐 gomoku 房间 3h：turn-based 值得续）
 MAX_SESSIONS = 64      # 单人局没有房号竞争，纯防内存堆积
@@ -110,17 +110,20 @@ def _settle(data, s, outcome):
     bet = s.get("bet", 0)
     pid = s.get("pid")
     gain, hardship = 0, False
+    # 执白加成（2026-11-12 拍板）：仅 D3-5 且玩家执白时赢局奖励/倍数 ×2。
+    # 白棋胜率约减半，×2 → 期望与执黑大致打平；D1/D2 弱 AI 执白不算必输，不翻。
+    boost = WHITE_BOOST if (diff >= 3 and s.get("color") == "white") else 1
 
     if pid and registered_pass(data, pid):
         rec = pass_record(data, pid)
         if bet:
             if outcome == "win":
-                rec["pts"] = rec.get("pts", 0) + bet + bet * cfg["mult"]
+                rec["pts"] = rec.get("pts", 0) + bet + bet * cfg["mult"] * boost
             elif outcome == "draw":
                 rec["pts"] = rec.get("pts", 0) + bet   # 平局退押金
             # lose：押金沉没（创建时已扣，这里无需动作）
         # 难度奖励：win 全额 / draw 减半 / lose 辛苦分——全走次数墙+曲线
-        nominal = (cfg["pts"] if outcome == "win"
+        nominal = (cfg["pts"] * boost if outcome == "win"
                    else max(1, int(cfg["pts"] * DRAW_RATE)) if outcome == "draw"
                    else LOSE_PTS)
         flag = {}
@@ -132,12 +135,14 @@ def _settle(data, s, outcome):
         if outcome == "win" and diff == 5:
             add_report("{} 击败了五子棋必胜级 AI（难度 5）".format(
                 pass_display(data, pid) or s.get("name") or "无名氏"), pid)
-    bet_chg = (bet * cfg["mult"] if (bet and outcome == "win")
+    bet_chg = (bet * cfg["mult"] * boost if (bet and outcome == "win")
                else -bet if (bet and outcome == "lose") else 0)
     s["result"] = {"outcome": outcome, "gain": gain, "betChg": bet_chg,
                    "hardship": hardship}
     log_play("gomokuai", pid, s.get("name"), "{}-d{}".format(outcome, diff),
-             gain + bet_chg, extra={"diff": diff, "bet": bet, "moves": s["moves"]})
+             gain + bet_chg, extra={"diff": diff, "bet": bet, "moves": s["moves"],
+                                    "color": s.get("color")})
+    # extra.color：执白胜率校准用——上线后按分难度×分颜色的真实胜率回校 boost/倍数
 
 
 def _finish(data, s, winner_color, winline=None):
