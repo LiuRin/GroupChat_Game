@@ -56,7 +56,7 @@
 
 | 文件 | 职责 | 什么时候动它 |
 |---|---|---|
-| `index.html` | head + CSS + 视图容器 + 两个 module 引用，**无业务 JS** | 加视图容器 / 改样式（CSS 全在这里，~920 行） |
+| `index.html` | head + CSS + 视图容器 + 两个 module 引用，**无业务 JS** | 加视图容器 / 改样式（CSS 全在这里，~920 行）；**加首页入口卡前必读 CSS「首页配色 v3」注释块**——卡色是推导光谱不是手挑色：步长 = 360°÷全页卡数、`--h0` 组间链式重推、`nth-child --i` 梯子要补到最大组卡数，规程与 18 色清单见 BRIEF 2026-11-12 v3.1 条 |
 | `js/store.js` | 共享状态 `S` 对象（view/PASS/PTS/数据列表/留言板交互态/常量） | 加跨模块共享字段时 |
 | `js/core.js` | `$` `esc` `tpl`（插值默认转义）/`raw`/`toast` | 加全站基础工具时 |
 | `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
