@@ -26,14 +26,16 @@
 | POST | `/api/liar/start` | `room/token`；仅房主，2～4 人开局，终局可再开 |
 | GET | `/api/liar/state?room=1234&token=…` | 返回 `state`，轮询推进超时和 5 秒判罚展示窗口 |
 | POST | `/api/liar/play` | `room/token/Revision/Cards`；当前玩家扣出 1～3 张自己的牌，重复、过时请求拒绝 |
-| POST | `/api/liar/challenge` | `room/token/Revision`；仅当前玩家质疑上一手，翻牌并自动执行虚拟左轮判罚 |
+| POST | `/api/liar/challenge` | `room/token/Revision`；出牌者以外的存活玩家均可质疑上一手（含空手者），首个有效请求翻牌并执行虚拟左轮判罚 |
 | POST | `/api/room/leave` | `game:liar, room, token, mode:passive/active`；复用暂离、宽限与房主移交 |
 
 `state`：`Code/Status/Phase/Host/Round/TableRank/Players/TurnSeat/TurnEndsAt/RevealEndsAt/Last/Reveal/WinnerSeat/MustChallenge/Revision/Log/ServerNow/You`。`Phase` 为 `playing/reveal/over`（大厅为 null），时间统一毫秒。`Status` 终局仍为 `playing`，`Phase:over` 与现有牌桌一致
 
-`Players[]`：`Seat/Name/Avatar/Pid/Nameplate/Here/Left/Alive/Shots/CardCount`，不含 token、手牌或子弹位置。`You` 仅本人下发 `Seat/Hand/IsTurn`，观众为 null。牌号 `0～5=A`、`6～11=K`、`12～17=Q`、`18～19=Joker`
+`Players[]`：`Seat/Name/Avatar/Pid/Nameplate/Here/Left/Alive/Shots/CardCount`，不含 token、手牌或子弹位置。`You` 仅本人下发 `Seat/Hand/IsTurn/CanChallenge/Gain/Hardship`，观众为 null。牌号 `0～5=A`、`6～11=K`、`12～17=Q`、`18～19=Joker`
 
-`Last` 只含 `Seat/Count`；质疑后 `Reveal` 公开 `CallerSeat/OwnerSeat/Cards/Honest/LoserSeat/Shot/Dead`。`Revision` 随开局、出牌、质疑与重发递增，动作须携带最近一次版本，避免旧回合请求作用于新牌局
+`Last` 只含 `Seat/Count`；质疑后 `Reveal` 公开 `CallerSeat/OwnerSeat/Cards/Honest/LoserSeat/Shot/Dead`。`Revision` 随开局、出牌、质疑与重发递增，动作须携带最近一次版本，避免旧回合请求作用于新牌局。出牌和质疑在共享锁内按到达顺序处理：多人质疑只接受首个有效请求，后续旧版本请求拒绝；若下一家已出牌，针对旧牌的质疑同样拒绝。`CallerSeat` 始终记录实际质疑者，全是真牌时只罚该质疑者
+
+酒馆终局仅结算一次：胜者基础 +8 分，败方 0，复用全站收益曲线，前 10 次获胜后收益降速；`You.Gain/Hardship` 是本人本局实际到账及降速标记，新开局清零。终局写全局战报与每位玩家的游玩日志。成就沿用个人资料和佩戴接口：`liar_first` 最后一杯（首次获胜）、`liar_triple` 你先别急（同局连续三次翻牌均由本人发起，换人或新局重置，不要求成功）、`liar_detective` 这把我验了（累计识破三次谎言）、`liar_survive5` 耐活王（第五次击发后仍存活，立即解锁）
 
 ## 页面与静态
 

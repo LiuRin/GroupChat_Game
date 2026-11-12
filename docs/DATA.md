@@ -24,7 +24,7 @@
 
 ### 骗子酒馆 `liar.rooms[code]`（2026-11-12）
 
-首次建房由共享 `game_rooms` 创建，不修改旧账号结构。房间公共字段与牌桌壳一致：`code/created/activity/host/status/phase/players`；`players` 保留 `token/name/pass/score/left` 等共享字段
+首次建房由共享 `game_rooms` 创建，积分与成就沿用现有通行证档案。房间公共字段与牌桌壳一致：`code/created/activity/host/status/phase/players`；`players` 保留 `token/name/pass/score/left` 等共享字段
 
 | 字段 | 含义 |
 |---|---|
@@ -35,9 +35,11 @@
 | `reveal/revealEndsAt` | 已公开的验真与判罚结果、展示截止时间；下一轮清空结果 |
 | `winner` | 最后存活者座次，未结束为 null |
 | `revision` | 动作版本号，开局与玩法推进递增，不随轮询增加 |
+| `lastCaller/challengeStreak` | 最近一次实际质疑者座次及连续质疑次数，跨轮保留，换人重新计数，新开局清零 |
+| `players[].gain/hardship` | 本局实际奖励与收益降速标记，新开局清零，玩家本人通过 `You.Gain/Hardship` 获取 |
 | `log` | 最近 30 条局内记录，只记录公开行动与质疑结果 |
 
-复用 `LOCK → load_state → save_state` 与房间 TTL。局中固定座位，不删除淘汰者或离线者的行，保证座次稳定；再开局才清理已离场玩家。纯娱乐，不增加积分账目
+复用 `LOCK → load_state → save_state` 与房间 TTL。局中固定座位，不删除淘汰者或离线者的行，保证座次稳定；再开局才清理已离场玩家。终局复用 `grant_daily/add_report/log_play/check_ach` 结算；胜者基础 +8，败方 0，前 10 次获胜后按全站规则收益降速，实际奖励保存在玩家 `gain/hardship`，仅本人视图返回
 
 ### 通行证 `passes[pass_id]`
 
@@ -51,6 +53,7 @@
 | `day` | 当天日期 `YYYY-MM-DD`，用来判断日额度是否需要重置 |
 | `earn_day` `earn_nominal` | **收益递减曲线**（2026-11-06 曲线批）：记账日 + 当日**名义**收入累计（按游戏本该给的分算，不是实际到账）。换日清零，老记录缺字段自愈。发放规则见 `docs/ISSUES.md` 第七节归档（I-10，commit `2d95ee7`）与第一节第 8 条（数值回调） |
 | `gk` `rx` `du` `sp` `dw` | **当天已用次数（阈值，R2 2026-11-08）**：五子棋 15 / 反应力 30 / 手速 30 / 卧底 15 / 画猜 45（2026-11-06 曲线批统一 ×3）。越过阈值**不再到点归零**，而是该渠道应得值 ×0.3 向下取整（1 分渠道自然归 0） |
+| `liar` | 骗子酒馆当天获胜奖励次数，随 `day` 跨天清零；前 10 次胜者基础 +8，之后按全站规则收益降速 |
 | `ll` | 连连看当天有奖励的结算次数，随 `day` 跨天清零；前 10 次按正常名次奖励，越过阈值按 0.3 衰减；全员零分局不发名次奖励、不计次 |
 | `wk` | 周键 `YYYY-Www`，小测加分每周一次 |
 | `lastVisit` | 上次访问日；每日首访 +5 **只发给注册账号**（2026-11-07 拍板）。匿名通行证只读：不发首访分、不更新此字段、`bonus` 恒 0。R2（2026-11-08）：同一天重复 boot 视为越过阈值 → 应得 ×0.3 向下取整（+5 变 +1），不再「重复 boot 一分不发」 |
@@ -71,6 +74,9 @@
 | `duel_best_rt` | 仅 rt 口径的最佳值（补偿上线后才写；老纪录不换算、不写这个字段） |
 | `duel_week_best` / `duel_week_best_cal` / `duel_week_best_rt` | 本周最快的值 / 口径标记 / rt 口径最佳，跨周（ISO 周）清零 |
 | `sp_w` / `sp_n` | 卧底胜场 / 总场 |
+| `liar_w` / `liar_n` | 骗子酒馆获胜 / 完整终局参与次数 |
+| `liar_caught` / `liar_challenge_streak` | 累计识破谎言次数 / 同局连续发起质疑的生涯最高次数 |
+| `liar_survive5` | 同局第五次击发后仍存活的次数；用于「耐活王」，当场解锁且后续出局不撤销 |
 | `dw_g` / `dw_p` | 画猜猜中次数 / 当画师被猜中次数 |
 | `gacha_n` / `gacha_ssr` | 累计抽卡次数 / 抽到 SSR 次数 |
 
