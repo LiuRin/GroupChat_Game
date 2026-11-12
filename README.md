@@ -90,5 +90,6 @@ GroupChat_Game/
 | 接口干什么、怎么鉴权（系统级端点全列 + 注册表游戏索引，不维护端点总数） | [docs/API.md](docs/API.md) |
 | 管理员的日常操作 | [docs/OPS.md](docs/OPS.md) |
 | 怎么上腾讯云 | [docs/DEPLOY.md](docs/DEPLOY.md) |
+| 服务器现在是什么配置（规格/目录/端口/两套实例差在哪/换机清单） | [docs/SERVER.md](docs/SERVER.md) |
 | 做到哪了、下一步做什么 | [docs/ISSUES.md](docs/ISSUES.md)（原 ROADMAP 已并入，第一部分=批次进度、第二部分=问题跟踪） |
 | 跨工具共享的项目结论（其他 AI 开工先读） | [PROJECT-BRIEF.md](PROJECT-BRIEF.md) |

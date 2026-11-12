@@ -24,6 +24,7 @@
 | 加新游戏 / 改 `gq/*` 系统模块 | `docs/SYSTEM.md`（注册表协议、架构铁律） |
 | 开工前防撞车 / 改架构 | `docs/ARCHITECTURE.md`（多 agent 守则、「修 bug 先拆分」） |
 | 部署 / 运维管理 | `docs/DEPLOY.md` / `docs/OPS.md` |
+| 服务器是什么配置、两台实例差在哪、换机要做什么 | `docs/SERVER.md`（机器档案：规格/目录/端口/依赖/容量/隐患） |
 | 找活干、报进度、报障 | `docs/ISSUES.md` |
 | 历史结论、拍板的来龙去脉 | `PROJECT-BRIEF.md`（带日期条目） |
 | 旧评估存档 | `docs/archive/`（只读，不改） |
