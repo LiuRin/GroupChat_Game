@@ -182,15 +182,12 @@ const qs = new URLSearchParams(location.search);
 if (qs.get('pass') && qs.get('sig')) sessionStorage.setItem('stock2_auth', JSON.stringify({ pass: qs.get('pass'), sig: qs.get('sig'), name: qs.get('name') || '' }));
 const AUTH = JSON.parse(sessionStorage.getItem('stock2_auth') || 'null') || {};
 const authQS = AUTH.pass ? `pass=${encodeURIComponent(AUTH.pass)}&sig=${encodeURIComponent(AUTH.sig)}` : '';
-// 本地令牌（X-S2-UID/X-S2-TOK 请求头）：/api/session 签发或页内登录后写入，
-// 不依赖 cookie（部分浏览器链路 Set-Cookie 不持久）。server.js 中间件按
-// 令牌 > URL 票据 > cookie 的顺序认证。
+// 本地令牌由 /api/session 签发，主站账号切换后用新票据更新，认证顺序与服务端一致
 let S2AUTH = JSON.parse(localStorage.getItem('stock2-token') || 'null');
 function authHeaders() { return S2AUTH ? { 'X-S2-UID': S2AUTH.uid, 'X-S2-TOK': S2AUTH.tok } : {}; }
 (async function ensureSession() {
-  if (S2AUTH) return;                          // 已有令牌
-  if (!(qs.get('pass') && qs.get('sig'))) return;  // 游客
-  const r = await fetch('/api/session?pass=' + encodeURIComponent(qs.get('pass')) + '&sig=' + encodeURIComponent(qs.get('sig')) + '&name=' + encodeURIComponent(qs.get('name') || '')).then(x => x.json()).catch(() => null);
+  if (!AUTH.pass || !AUTH.sig || (S2AUTH && S2AUTH.uid === AUTH.pass)) return;
+  const r = await fetch('/api/session?' + authQS + '&name=' + encodeURIComponent(qs.get('name') || '')).then(x => x.json()).catch(() => null);
   if (r && r.ok) { S2AUTH = { uid: r.uid, tok: r.tok }; localStorage.setItem('stock2-token', JSON.stringify(S2AUTH)); }
 })();
 const $ = id => document.getElementById(id);
@@ -231,7 +228,7 @@ function chartOf() {
 }
 async function renderMinute() {
   const d = await fetch(`/api/ticks/${sel}`, { headers: authHeaders() }).then(r => r.json());
-  if (!d.ok) return;
+  if (!d.ok || chartMode !== 'minute') return;
   const ticks = d.ticks.filter(t => !t.halted);
   const labels = ticks.map(t => `${String(Math.floor(t.t / 60)).padStart(2, '0')}:${String(t.t % 60).padStart(2, '0')}`);
   // 分时均价线：累计成交额 / 累计量（真实分时均价口径）
@@ -254,7 +251,7 @@ async function renderMinute() {
 }
 async function renderDaily() {
   const d = await fetch(`/api/kline/${sel}`).then(r => r.json());
-  if (!d.ok) return;
+  if (!d.ok || chartMode !== 'daily') return;
   const bars = d.bars.slice(-90);
   const labels = bars.map(b => 'D' + b.d);
   const up = bars.map(b => b.c >= b.o);
@@ -268,6 +265,8 @@ async function renderDaily() {
     { type: 'line', label: 'MA5', data: d.ma5.slice(-90), borderColor: '#fbbf24', borderWidth: 1.2, pointRadius: 0, order: 1 },
     { type: 'line', label: 'MA20', data: d.ma20.slice(-90), borderColor: '#60a5fa', borderWidth: 1.2, pointRadius: 0, order: 0 },
   ] };
+  delete chartOf().options.scales.y.min;
+  delete chartOf().options.scales.y.max;
   chartOf().update('none');
 }
 function renderPnl() {
@@ -318,7 +317,7 @@ function renderAll() {
     renderPnl();
   }
 }
-function meTotal() { return ME ? ME.cash + ME.frozenCash + ME.marketValue : 0; }
+function meTotal() { return ME ? ME.Total : 0; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 const stockBy = sid => STATE.stocks.find(x => x.sid === sid);
 
