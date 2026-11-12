@@ -25,7 +25,7 @@ REM set "HOST=0.0.0.0"
 if not defined HOST set "HOST=127.0.0.1"
 if not defined PORT set "PORT=8787"
 
-REM Keep this in sync with ACCESS_CODE in app.py.
+REM Keep this in sync with ACCESS_CODE in gq/auth.py (server reads gq/auth.py; this var is display-only).
 set "ACCESS_CODE=<ACCESS_CODE>"
 
 if "%HOST%"=="0.0.0.0" (set "OPEN_HOST=127.0.0.1") else (set "OPEN_HOST=%HOST%")
