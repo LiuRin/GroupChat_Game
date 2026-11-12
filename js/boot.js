@@ -20,9 +20,13 @@ import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lia
 import { SK, stocksStopPoll, stocksFetch, renderStocks } from './stocks.js';
 import { MN, renderMines } from './mines.js';
 import { G, gStopPoll, gFetchState, gSetupCanvas, gBeaconLeave, gAutoJoin,
-         renderGomoku, gSetBootRefresh, gAction } from './gomoku.js';
+         renderGomoku, gSetBootRefresh, gSetAIEntry, gAction } from './gomoku.js';
+import { renderGomokuAI, gaiStopPoll, gaiSetBack, gaiSetBootRefresh } from './gomokuai.js';
 import { SPY, spyStopPoll, spyFetch, renderSpy, spySave, spySetBootRefresh } from './spy.js';
 gSetBootRefresh(passBoot);  // 五子棋结算后刷新顶栏（hook 注入，见 js/gomoku.js 头注）
+gaiSetBootRefresh(passBoot);        // 人机局结算同样刷顶栏
+gSetAIEntry(renderGomokuAI);        // 五子棋大厅「单挑 AI」入口
+gaiSetBack(renderGomoku);           // AI 面板「回到对战大厅」
 spySetBootRefresh(passBoot);  // 卧底结算同款（见 js/spy.js 头注）
 import { soloPost, livesStr, soloLb, soloOver } from './solo.js';
 import { NM, renderNum, numStop } from './num.js';
@@ -78,7 +82,7 @@ function mountComposer(where){
 function showView(v){
   var prev=S.view; S.view=v;
   if(prev!==v) soloAbandon(prev);
-  if(v!=='gomoku') gStopPoll();
+  if(v!=='gomoku'){ gStopPoll(); gaiStopPoll(); }   // gomoku 视图挂两块面板（PvP+人机），一起停
   if(v!=='spy') spyStopPoll();
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();

@@ -1036,6 +1036,7 @@ def http_r1_gate(sv):
         ("/api/gacha/draw", {"n": 1, "pass": ap, "sig": asig}, "匿名抽卡"),
         ("/api/hb/grab", {"pass": ap, "sig": asig}, "匿名抢红包"),
         ("/api/mines/new", {"diff": "beg", "pass": ap, "sig": asig}, "匿名单人开局"),
+        ("/api/gomokuai/new", {"diff": 1, "pass": ap, "sig": asig}, "匿名人机开局"),
     )
     for path, body, label in cases:
         st, r = sv.post(path, body)
