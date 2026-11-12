@@ -15,6 +15,7 @@ import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayC
          avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet } from './room.js';
 import { MJ, mjStopPoll, mjFetch, renderMj, mjSave } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
+import { LIAR, liarStopPoll, liarFetch, renderLiar, liarSave } from './liar.js';
 import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lianli.js';
 import { SK, stocksStopPoll, stocksFetch, renderStocks } from './stocks.js';
 import { MN, renderMines } from './mines.js';
@@ -94,6 +95,7 @@ function showView(v){
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();
   if(v!=='ddz') ddzStopPoll();
+  if(v!=='liar') liarStopPoll();
   if(v!=='lianli') lianliStopPoll();
   if(v!=='stocks') stocksStopPoll();
   if(v!=='mj') mjStopPoll();
@@ -140,6 +142,7 @@ function showView(v){
   else if(v==='mines') renderMines();
   else if(v==='hb') renderHb();
   else if(v==='ddz') renderDdz();
+  else if(v==='liar') renderLiar();
   else if(v==='lianli') renderLianli();
   else if(v==='stocks') renderStocks();
   else if(v==='mj') renderMj();
@@ -158,6 +161,7 @@ document.addEventListener('visibilitychange', function(){
   else if(S.view==='draw'&&DRW.room) drwFetch();
   else if(S.view==='duel'&&DUL.room) dulFetch(true);
   else if(S.view==='ddz'&&DDZ.room) ddzFetch();
+  else if(S.view==='liar'&&LIAR.room) liarFetch();
   else if(S.view==='lianli'&&LL.room) lianliFetch();
   else if(S.view==='stocks') stocksFetch();
   else if(S.view==='mj'&&MJ.room) mjFetch();
@@ -1108,7 +1112,7 @@ var HB={info:null,grabbed:{},lastId:'',alerted:'',alertTimer:null};
 try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }catch(e){}
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
 /* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
-var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'璃魂麻将',hb:'官方红包'};
+var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'璃魂麻将',liar:'骗子酒馆',hb:'官方红包'};
 // 全局心跳（10 秒一拍，见文件末尾的 setInterval）：一次拿两样东西——
 // /api/state 顺手替服务端记「我在线」（红包按在线人数触发，所以必须带 pass/sig），
 //   还带 notices（公告/bug，交给 js/notice.js 按数据签名决定要不要重建）与 amIAdmin；
@@ -1324,7 +1328,7 @@ function renderRooms(){
   };
 }
 
-var RINV_GAMES=['spy','draw','duel','ddz','mj','lianli'];
+var RINV_GAMES=['spy','draw','duel','ddz','mj','lianli','liar'];
 var RINV={};  // 邀请房号读走即清地址栏，通行证就绪后自动进房
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
@@ -1963,7 +1967,7 @@ function renderMyCard(){
     // 关系型统计：三个大数字不动，新增的走一行小字（右侧栏窄，堆数字会挤坏排版）
     var GAME_CN={quiz:'群内小测',reaction:'反应速度',gacha:'抽卡',board:'留言板',gomoku:'五子棋',
       spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',chimp:'数字翻牌',num:'验证码记忆',
-      seq:'顺序记忆',mines:'扫雷',ddz:'斗地主',mj:'璃魂麻将',hb:'官方红包'};
+      seq:'顺序记忆',mines:'扫雷',ddz:'斗地主',mj:'璃魂麻将',liar:'骗子酒馆',hb:'官方红包'};
     var so=d.social||{}, lk=d.luck||{};
     var l1='活跃 '+(so.activeDays||0)+' 天 · 留言 '+(so.msgCount||0)+' · 获赞 '+(so.likeGot||0);
     var l2=[];
@@ -2263,14 +2267,15 @@ function roomAutoJoin(game, code){
   // SESS 取当前游戏的会话对象：showView 已经把面板渲染过一遍，*Load() 读出的
   // 暂离 token 就在里面。带着它请求，服务端才认得出「这是刚才离座的人回来了」
   // 并 force-resume 续坐（I-07）；不带 token 的旧写法会让人点了自己那桌却落成观战位。
-  var SESS={spy:SPY,draw:DRW,duel:DUL,ddz:DDZ,mj:MJ,lianli:LL}[game];
+  var SESS={spy:SPY,draw:DRW,duel:DUL,ddz:DDZ,mj:MJ,lianli:LL,liar:LIAR}[game];
   var map={
     spy:{ok:function(d){ SPY.room=d.room; SPY.token=d.token||null; spySave(); renderSpy(); }},
     draw:{ok:function(d){ DRW.room=d.room; DRW.token=d.token||null; drwSave(); renderDraw(); }},
     duel:{ok:function(d){ DUL.room=d.room; DUL.token=d.token||null; dulSave(); renderDuel(); }},
     ddz:{ok:function(d){ DDZ.room=d.room; DDZ.token=d.token||null; ddzSave(); renderDdz(); }},
     mj:{ok:function(d){ MJ.room=d.room; MJ.token=d.token||null; mjSave(); renderMj(); }},
-    lianli:{ok:function(d){ LL.room=d.room; LL.token=d.token||null; lianliSave(); renderLianli(); }}
+    lianli:{ok:function(d){ LL.room=d.room; LL.token=d.token||null; lianliSave(); renderLianli(); }},
+    liar:{ok:function(d){ LIAR.room=d.room; LIAR.token=d.token||null; liarSave(); renderLiar(); }}
   };
   roomPost('/api/'+game+'/join',
     {room:code,name:name,token:(SESS&&SESS.token)||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},
@@ -2389,6 +2394,7 @@ window.addEventListener('pagehide',function(){
   roomBeaconLeave('duel',DUL.room,DUL.token);
   roomBeaconLeave('draw',DRW.room,DRW.token);
   roomBeaconLeave('ddz',DDZ.room,DDZ.token);
+  roomBeaconLeave('liar',LIAR.room,LIAR.token);
   roomBeaconLeave('mj',MJ.room,MJ.token);
   roomBeaconLeave('lianli',LL.room,LL.token);
   // A-02:单人三件离页也补一记 end 收工结算——原来只有切视图才触发,
