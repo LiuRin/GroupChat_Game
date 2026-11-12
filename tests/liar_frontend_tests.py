@@ -1,8 +1,13 @@
 #!/usr/bin/env python
 """骗子酒馆浏览器实流：python liar_frontend_tests.py（本机 Chrome）"""
 import json
+import os
 import sqlite3
+import sys
 from pathlib import Path
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 from playwright.sync_api import sync_playwright, expect
 from scenario_tests import Srv, _acc
