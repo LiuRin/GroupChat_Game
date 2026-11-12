@@ -14,6 +14,9 @@ import { apiPost, getKinv } from './http.js';
 
 var BOOT_REFRESH=null;  // 结算后刷新顶栏积分/图鉴用，boot.js 注入 passBoot
 function gSetBootRefresh(fn){ BOOT_REFRESH=fn||null; }
+// 人机模式入口：boot.js 注入 renderGomokuAI（js/gomokuai.js）——hook 反注入避免两个文件循环 import
+var GAI_ENTRY=null;
+function gSetAIEntry(fn){ GAI_ENTRY=fn||null; }
 
 /* ---------- gomoku ---------- */
 // color 是「我执哪色」的本地缓存（权威在服务端 state.you）；key / chromeKey / chatKey 是
@@ -94,12 +97,14 @@ function renderGomoku(){
       +'<div class="g-form-row"><button class="btn primary" id="gCreate">开新房 →</button></div>'
       +'<div class="g-form-row"><input id="gCode" class="g-code-in" maxlength="4" inputmode="numeric" placeholder="房间号">'
       +'<button class="btn" id="gJoin">进房 →</button></div>'
+      +'<div class="g-form-row"><button class="btn" id="gAI">单挑 AI（5 档难度，3 起可押注）→</button></div>'
       +'<div class="composer-status" id="gStatus"></div>'
       +(G.urlCode?'<div class="hint">链接里带了房间号 <b class="mono">'+esc(G.urlCode)+'</b>，填个名就能进。</div>':'')
       +'</div>'
       +'<div class="lb" style="margin-top:20px"><div class="lb-head"><b>五子棋段位榜</b><span>生涯胜场 · 胜率（满 10 胜负局起算）</span></div><div id="gkRows"><div class="empty">加载中…</div></div></div>';
     $('gCreate').onclick=gCreate;
     $('gJoin').onclick=gJoin;
+    if($('gAI')) $('gAI').onclick=function(){ if(GAI_ENTRY) GAI_ENTRY(); };
     if(G.urlCode) $('gCode').value=G.urlCode;
     if(S.PASS&&S.PASS.authed&&S.PASS.name&&!$('gName').value) $('gName').value=S.PASS.name;
     loadLeaderboard('gomoku','gkRows',function(x){
@@ -476,7 +481,7 @@ function gFetchState(quiet){
 
 
 export { G, gStopPoll, gFetchState, gSetupCanvas, gBeaconLeave, gAutoJoin,
-         renderGomoku, gSetBootRefresh, gAction };
+         renderGomoku, gSetBootRefresh, gSetAIEntry, gAction };
 
 function gAutoJoin(code){
   gLoadSession();
