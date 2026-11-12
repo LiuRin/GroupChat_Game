@@ -1,0 +1,277 @@
+# -*- coding: utf-8 -*-
+"""gomokuai_tests.py -- 五子棋人机模式场景回归（秒级、不碰 state.json）
+
+覆盖（2026-11-12 拍板口径）：
+  D1/D2 启发式 bot 的关键行为（必拿五连 / 必堵四连）；
+  押注流：托管扣款 → 赢退押金+倍数 / 输沉没 / 次数闸 / 门槛校验；
+  奖励结算：走 gkai 次数墙+曲线、匿名不发、超限降速；
+  AI 补踢线程：玩家执白时 AI 执黑自动开局；
+  引擎冒烟：rapfi 在位时一手合法落子（二进制缺失自动跳过）。
+
+用法：python gomokuai_tests.py   全绿退出码 0。
+"""
+import contextlib
+import os
+import sys
+import time
+import traceback
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+
+import gq.auth as A
+import gq.games.gomokuai as GA
+from gq.games.gomoku_ai import ai_move, DIFFS
+
+_REAL_KICK = GA._ai_kick     # 后面有测试把 _ai_kick 换成 no-op，这里留真身以便还原
+
+RESULTS = []
+
+
+def rec(name, ok, detail=""):
+    RESULTS.append((name, bool(ok), detail))
+    print(("PASS " if ok else "FAIL ") + name + ("  :: " + detail if detail else ""))
+
+
+class H:
+    def __init__(self, path="/api/x/start"):
+        self.path = path
+        self.resp = None
+
+    def _json(self, obj, status=200):
+        self.resp = (status, obj)
+
+
+def status(h, default=0):
+    return (h.resp or (default, {}))[0]
+
+
+def body(h):
+    return (h.resp or (0, {}))[1]
+
+
+def patch(mod, store):
+    mod.load_state = lambda: store
+    mod.save_state = lambda data: None
+    mod.LOCK = contextlib.nullcontext()
+
+
+def fresh_store(pts=0):
+    """带一个已注册通行证 ph（积分 pts）的内存 store。"""
+    s = {}
+    s["users"] = {"u1": {"pass": "ph", "name": "A"}}
+    s["passes"] = {"ph": {"name": "A", "pts": pts}}
+    return s
+
+
+def five_in_row(store, token, color="black", row=0):
+    """把玩家五连走满（AI 补踢已 no-op，每手后手动把回合拨回玩家）。"""
+    for c in range(5):
+        store["gomokuai"]["sessions"][token]["turn"] = color
+        h = H()
+        GA.gomokuai_move(h, {"token": token, "r": row, "c": c})
+        assert status(h) == 200, body(h)
+
+
+def test_bot():
+    b = [[0] * 15 for _ in range(15)]
+    rec("D1 空盘落天元", ai_move(b, 1, 1) == (7, 7))
+    b2 = [[0] * 15 for _ in range(15)]
+    for c in range(3, 7):
+        b2[7][c] = 1
+    mv = ai_move(b2, 1, 1)
+    rec("D1 自己四连必拿五连", mv[0] == 7 and mv[1] in (2, 7), repr(mv))
+    b3 = [[0] * 15 for _ in range(15)]
+    for c in range(3, 7):
+        b3[7][c] = 2
+    mv = ai_move(b3, 1, 2)
+    rec("D2 对方四连必堵", mv[0] == 7 and mv[1] in (2, 7), repr(mv))
+    # 引擎难度表口径：3/4/5 走 rapfi，1/2 走内置
+    rec("难度表引擎分配", [DIFFS[i]["kind"] for i in (1, 2, 3, 4, 5)]
+        == ["py", "py", "rapfi", "rapfi", "rapfi"])
+    rec("倍数拍板值", [DIFFS[i]["mult"] for i in (3, 4, 5)] == [2, 5, 25])
+
+
+def test_win_reward():
+    store = fresh_store()
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None        # no-op：玩家连走不被 AI 打断
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": A.sign("ph")})
+    rec("开局 200", status(h) == 200 and body(h).get("token"))
+    tok = body(h)["token"]
+    five_in_row(store, tok)
+    s = store["gomokuai"]["sessions"][tok]
+    r = s["result"]
+    rec("D1 赢：难度奖励到账 2 分（曲线未衰减全额）", r["gain"] == 2 and s["winner"] == "black",
+        repr(r))
+    rec("赢局档案 gkai_w+1 且 pts=2", store["passes"]["ph"].get("st", {}).get("gkai_w") == 1
+        and store["passes"]["ph"]["pts"] == 2)
+
+
+def test_bet_win():
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 50, "pass": "ph", "sig": A.sign("ph")})
+    tok = body(h)["token"]
+    rec("押注托管：开局即扣 50", store["passes"]["ph"]["pts"] == 450)
+    rec("押注局计数 +1", store["passes"]["ph"].get("gkaiBetN") == 1)
+    five_in_row(store, tok)
+    r = store["gomokuai"]["sessions"][tok]["result"]
+    p = store["passes"]["ph"]
+    # 赢 = 退押金 50 + 净赚 50×2 + 难度奖励 10（新账号曲线全额）→ 450+150+10=610
+    rec("D3 押注赢：押金+倍数+奖励分", p["pts"] == 610 and r["betChg"] == 100 and r["gain"] == 10,
+        "pts=%s r=%r" % (p["pts"], r))
+
+
+def test_bet_lose():
+    store = fresh_store(pts=100)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 20, "pass": "ph", "sig": A.sign("ph")})
+    tok = body(h)["token"]
+    h2 = H()
+    GA.gomokuai_resign(h2, {"token": tok})
+    r = store["gomokuai"]["sessions"][tok]["result"]
+    p = store["passes"]["ph"]
+    # 投降=押金沉没（只剩难度辛苦分 1）→ 100-20+1=81
+    rec("D4 押注投降：押金沉没+辛苦分 1", p["pts"] == 81 and r["betChg"] == -20 and r["gain"] == 1,
+        "pts=%s r=%r" % (p["pts"], r))
+    rec("负局档案 gkai_l+1", p.get("st", {}).get("gkai_l") == 1)
+
+
+def test_bet_guards():
+    store = fresh_store(pts=200)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+    cases = [
+        ({"name": "A", "diff": 2, "bet": 50, "pass": "ph", "sig": sig}, "难度 2 不可押"),
+        ({"name": "A", "diff": 3, "bet": 33, "pass": "ph", "sig": sig}, "非 5 倍数拒"),
+        ({"name": "A", "diff": 3, "bet": 150, "pass": "ph", "sig": sig}, "超上限拒"),
+        ({"name": "A", "diff": 3, "bet": 50}, "匿名押注拒"),
+    ]
+    for payload, label in cases:
+        h = H()
+        GA.gomokuai_new(h, payload)
+        rec("押注门槛：%s" % label, status(h) == 400, repr(body(h)))
+    # 次数闸：连开 3 局押注后第 4 局拒
+    ok_n = 0
+    for i in range(3):
+        h = H()
+        GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
+        ok_n += status(h) == 200
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
+    rec("押注次数闸：3 局后第 4 局 400", ok_n == 3 and status(h) == 400,
+        "ok=%s st=%s" % (ok_n, status(h)))
+    # 余额不足
+    store["passes"]["ph"]["pts"] = 5
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 10, "pass": "ph", "sig": sig})
+    rec("押注门槛：余额不足拒", status(h) == 400, repr(body(h)))
+
+
+def test_daily_wall_and_anon():
+    store = fresh_store()
+    store["passes"]["ph"]["gkai"] = 15       # 次数墙已满：应得值 ×0.3
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 0, "pass": "ph", "sig": A.sign("ph")})
+    five_in_row(store, body(h)["token"])
+    r = store["gomokuai"]["sessions"][body(h)["token"]]["result"]
+    # 名义 10 超限 → int(10*0.3)=3，hardship 标记
+    rec("次数墙满后 D3 赢降速到 3 分", r["gain"] == 3 and r["hardship"] is True, repr(r))
+    # 匿名：结算不发分但局面照常终结
+    h = H()
+    GA.gomokuai_new(h, {"name": "anon", "diff": 1, "bet": 0})
+    tok = body(h)["token"]
+    h2 = H()
+    GA.gomokuai_resign(h2, {"token": tok})
+    rec("匿名局可玩可认输但不发分", status(h2) == 200
+        and store["gomokuai"]["sessions"][tok]["result"]["gain"] == 0)
+
+
+def test_ai_kick_and_recovery():
+    GA._ai_kick = _REAL_KICK      # 还原真身：前面测试把它换成了 no-op
+    store = fresh_store()
+    patch(GA, store)
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 1, "color": "white", "bet": 0,
+                        "pass": "ph", "sig": A.sign("ph")})
+    tok = body(h)["token"]
+    # 玩家执白 → AI 执黑先走：worker 线程 0.6~1.5s 内落天元
+    deadline = time.time() + 6
+    opened = False
+    while time.time() < deadline:
+        s = store["gomokuai"]["sessions"][tok]
+        if s["board"][7][7] == 1 and s["turn"] == "white":
+            opened = True
+            break
+        time.sleep(0.2)
+    rec("玩家执白：AI 执黑自动开局", opened)
+    # 惰性补踢：把会话伪造成「轮到 AI 但没人算」（模拟重启丢线程），state GET 应补算
+    s = store["gomokuai"]["sessions"][tok]
+    s["turn"] = "black"
+    s["status"] = "playing"
+    GA._JOBS.clear()
+    h2 = H("/api/gomokuai/state?token=" + tok)
+    GA.gomokuai_state(h2)
+    deadline = time.time() + 6
+    moved = False
+    while time.time() < deadline:
+        s = store["gomokuai"]["sessions"][tok]
+        if s["seq"] >= 2:
+            moved = True
+            break
+        time.sleep(0.2)
+    rec("重启丢线程后 state 轮询补踢 AI 接着下", moved)
+
+
+def test_expiry():
+    store = fresh_store(pts=50)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": A.sign("ph")})
+    tok = body(h)["token"]
+    store["gomokuai"]["sessions"][tok]["activity"] -= GA.GKA_TTL + 1
+    h2 = H("/api/gomokuai/state")
+    GA.gomokuai_state(h2)
+    rec("过期会话回收（押注已托管，过期=认输）", status(h2) == 404
+        and tok not in store["gomokuai"]["sessions"])
+
+
+def test_engine_smoke():
+    from gq.games.gomoku_ai import _engine_bin
+    exe = os.path.join(os.path.join(ROOT, "vendor", "rapfi"), _engine_bin())
+    if not os.path.exists(exe):
+        rec("引擎冒烟（rapfi 不在位，跳过）", True)
+        return
+    b = [[0] * 15 for _ in range(15)]
+    b[7][7] = 1
+    t = time.time()
+    mv = ai_move(b, 2, 3)
+    ok = mv is not None and b[mv[0]][mv[1]] == 0
+    rec("rapfi D3 一手合法落子（%.1fs 含权重加载）" % (time.time() - t), ok, repr(mv))
+
+
+def main():
+    for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
+               test_bet_guards, test_daily_wall_and_anon, test_ai_kick_and_recovery,
+               test_expiry, test_engine_smoke):
+        try:
+            fn()
+        except Exception:
+            rec(fn.__name__ + " 异常", False, traceback.format_exc()[-400:])
+    fails = [r for r in RESULTS if not r[1]]
+    print("\n{} checks, {} FAIL".format(len(RESULTS), len(fails)))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

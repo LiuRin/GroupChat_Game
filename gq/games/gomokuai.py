@@ -1,0 +1,379 @@
+# -*- coding: utf-8 -*-
+"""gq.games.gomokuai -- 五子棋·人机模式（单人 vs AI，服务端权威）
+
+与 gq.games.gomoku（线上 PvP 房）并列的独立玩法：注册名 gomokuai，路由
+/api/gomokuai/*，会话落 state.json（turn-based 可续局，同 gomoku 的 3 小时 TTL）。
+AI 决策全在 gq.games.gomoku_ai（本文件只管流程/结算）。
+
+流程：
+  POST /api/gomokuai/new     {diff:1-5, color:black|white, bet:0|10..100} → {token, state}
+  POST /api/gomokuai/move    {token, r, c} → {state, result?}
+  POST /api/gomokuai/resign  {token} → {state, result?}
+  GET  /api/gomokuai/state?token= → {state}
+
+线程模型（关键）：AI 落子是后台 daemon 线程，**绝不持全局 LOCK 等引擎**——
+D5 一手 12s，持锁等于全站所有游戏停摆。玩家落子请求立刻返回（aiThinking=true
+前端转圈），worker 算完持锁落子+结算。进程重启丢线程没关系：state GET 里惰性
+补踢（_ai_kick 的 token 不在 _JOBS 就补一发）。
+
+押注（2026-11-12 拍板，仅 D3-5）：创建时**先扣押金托管**（exit/弃局/超时=认输，
+押金沉没——中途跑路保押金会被"快输就关页面"白嫖）；赢退押金+押金×倍数、平退押金、
+输沉没。赢利**直接进 pts、不走收益曲线**——"翻倍"是明确承诺，被曲线/降速偷偷打折
+等于诈骗；注水风险由 BET_DAILY 次数闸 + BET_MAX 封顶压住（对齐麻将 I-11 下注闸思路）。
+押注局照发难度奖励分（走 grant_daily 曲线）——对齐麻将"顺位分+底注结算并存"口径。
+"""
+import random
+import threading
+import time
+import uuid
+from urllib.parse import parse_qs, urlparse
+
+from gq.auth import pass_id
+from gq.playlog import log_play
+from gq.points import (add_report, check_ach, grant_daily, pass_display,
+                       pass_record, st_inc)
+from gq.registry import register
+from gq.store import LOCK, load_state, registered_pass, save_state, today
+from gq.games.gomoku import GOMOKU_N, win_line
+from gq.games.gomoku_ai import (BET_DAILY, BET_MAX, BET_MIN, DIFFS, GKA_DAILY,
+                                LOSE_PTS, DRAW_RATE, ai_move)
+
+GKA_TTL = 3 * 3600     # 会话回收（对齐 gomoku 房间 3h：turn-based 值得续）
+MAX_SESSIONS = 64      # 单人局没有房号竞争，纯防内存堆积
+
+_JOBS = set()          # 正在算 AI 的会话 token（内存态；重启后靠 state GET 惰性补踢）
+_JOB_LOCK = threading.Lock()
+
+
+def _sessions(data):
+    """取（必要时建）data["gomokuai"]["sessions"]，返回活引用。调用方必须持 LOCK。"""
+    store = data.setdefault("gomokuai", {})
+    if not isinstance(store, dict):
+        store = data["gomokuai"] = {}
+    sessions = store.setdefault("sessions", {})
+    if not isinstance(sessions, dict):
+        sessions = store["sessions"] = {}
+    return sessions
+
+
+def _sweep(sessions):
+    """惰性回收过期会话（只在 new/state 里扫）。押注局押金在创建时已扣，过期=认输，
+    押金自然沉没，这里只删会话。"""
+    now = time.time()
+    for k in [k for k, s in sessions.items() if now - s.get("activity", 0) > GKA_TTL]:
+        del sessions[k]
+
+
+def new_session(name, diff, color, bet, pid):
+    """新建一局（创建时锁内调用）：玩家 color 执子，AI 执另一色。"""
+    now = time.time()
+    ai_color = "black" if color == "white" else "white"
+    return {
+        "token": uuid.uuid4().hex, "pid": pid, "name": name,
+        "diff": diff, "color": color, "bet": bet,
+        "board": [[0] * GOMOKU_N for _ in range(GOMOKU_N)],
+        "turn": "black", "status": "playing",
+        "winner": None, "winline": None, "last": None, "moves": 0,
+        "seq": 0,                     # 每次 apply 手数 +1：worker 回来对不上就丢弃
+        "aiThinking": False,
+        "created": now, "activity": now,
+        "result": None,               # 终局结算摘要（前端轮询读）
+    }
+
+
+def public_session(s):
+    """对外视图。aiColor 给前端画"对面是谁"。"""
+    return {
+        "token": s["token"], "diff": s["diff"], "diffName": DIFFS[s["diff"]]["name"],
+        "color": s["color"], "aiColor": "black" if s["color"] == "white" else "white",
+        "bet": s.get("bet", 0), "status": s["status"], "turn": s["turn"],
+        "board": s["board"], "last": s["last"], "winner": s["winner"],
+        "winline": s["winline"], "moves": s["moves"],
+        "aiThinking": bool(s.get("aiThinking")),
+        "result": s.get("result"),
+    }
+
+
+# ---------- 结算（必须在 LOCK 内、status 已置 over 后调用一次） ----------
+def _settle(data, s, outcome):
+    """outcome 是玩家视角 win/lose/draw。幂等（settled 后 result 已在，不再发分）。
+
+    押注结算（托管在创建时已扣）：
+      win  → 退押金 + 押金×倍数（直接进 pts，不走曲线）
+      draw → 退押金
+      lose → 押金沉没（什么都不做）
+    难度奖励分两种局都发（走 grant_daily 曲线+次数墙），对齐麻将口径。"""
+    if s.get("result"):
+        return
+    diff = s["diff"]
+    cfg = DIFFS[diff]
+    bet = s.get("bet", 0)
+    pid = s.get("pid")
+    gain, hardship = 0, False
+
+    if pid and registered_pass(data, pid):
+        rec = pass_record(data, pid)
+        if bet:
+            if outcome == "win":
+                rec["pts"] = rec.get("pts", 0) + bet + bet * cfg["mult"]
+            elif outcome == "draw":
+                rec["pts"] = rec.get("pts", 0) + bet   # 平局退押金
+            # lose：押金沉没（创建时已扣，这里无需动作）
+        # 难度奖励：win 全额 / draw 减半 / lose 辛苦分——全走次数墙+曲线
+        nominal = (cfg["pts"] if outcome == "win"
+                   else max(1, int(cfg["pts"] * DRAW_RATE)) if outcome == "draw"
+                   else LOSE_PTS)
+        flag = {}
+        gain = grant_daily(data, pid, "gkai", GKA_DAILY, nominal, out=flag)
+        hardship = bool(flag.get("hardship"))
+        st_inc(rec, "gkai_" + ("w" if outcome == "win" else "l" if outcome == "lose" else "d"))
+        check_ach(data, pid, rec)
+        # 必胜级是稀有事件，赢一把值得上战报；D4 胜率 ~20% 会刷屏，不上
+        if outcome == "win" and diff == 5:
+            add_report("{} 击败了五子棋必胜级 AI（难度 5）".format(
+                pass_display(data, pid) or s.get("name") or "无名氏"), pid)
+    bet_chg = (bet * cfg["mult"] if (bet and outcome == "win")
+               else -bet if (bet and outcome == "lose") else 0)
+    s["result"] = {"outcome": outcome, "gain": gain, "betChg": bet_chg,
+                   "hardship": hardship}
+    log_play("gomokuai", pid, s.get("name"), "{}-d{}".format(outcome, diff),
+             gain + bet_chg, extra={"diff": diff, "bet": bet, "moves": s["moves"]})
+
+
+def _finish(data, s, winner_color, winline=None):
+    """终局落账：置 over/winner/winline → 结算。winner_color 是落子颜色（None=满盘平）。"""
+    s["status"] = "over"
+    s["winner"] = winner_color
+    s["winline"] = winline
+    s["aiThinking"] = False
+    if winner_color is None:
+        outcome = "draw"
+    else:
+        outcome = "win" if winner_color == s["color"] else "lose"
+    _settle(data, s, outcome)
+
+
+# ---------- AI 调度 ----------
+def _ai_color(s):
+    return "black" if s["color"] == "white" else "white"
+
+
+def _ai_kick(data, token):
+    """轮到 AI 就踢 worker（调用方持 LOCK）。_JOBS 去重防双开；
+    state GET 的惰性补踢也走这里（重启后 _JOBS 空，补踢自然生效）。"""
+    sessions = _sessions(data)
+    s = sessions.get(token)
+    if (s is None or s["status"] != "playing"
+            or s["turn"] != _ai_color(s)):
+        return
+    with _JOB_LOCK:
+        if token in _JOBS:
+            return
+        _JOBS.add(token)
+    s["aiThinking"] = True
+    threading.Thread(target=_ai_worker, args=(token,), daemon=True).start()
+
+
+def _fallback(board):
+    """引擎失联兜底：last 附近 2 格随机一手（没有就全盘随机），游戏不中断。"""
+    from gq.games.gomoku_ai import _candidates
+    cands = _candidates(board)
+    return random.choice(cands) if cands else None
+
+
+def _ai_worker(token):
+    """后台算 AI 一手：快照（持锁）→ 思考（不持锁！）→ 落子结算（持锁）。
+
+    seq 对不上（这期间玩家投降/会话被删/重来）就整手丢弃。"""
+    try:
+        with LOCK:
+            data = load_state()
+            s = _sessions(data).get(token)
+            if s is None or s["status"] != "playing":
+                return
+            board = [row[:] for row in s["board"]]
+            me = 1 if _ai_color(s) == "black" else 2
+            diff, seq, last = s["diff"], s["seq"], s.get("last")
+        # D1/D2 启发式毫秒级出解，睡一小会显得"像在想"，也避免棋盘刚画完就闪子
+        if DIFFS[diff]["kind"] == "py":
+            time.sleep(0.6 + random.random() * 0.9)
+        mv = ai_move(board, me, diff, last)
+        if mv is None:
+            mv = _fallback(board)
+        if mv is None:
+            return
+        r, c = mv
+        with LOCK:
+            data = load_state()
+            s = _sessions(data).get(token)
+            if (s is None or s["status"] != "playing"
+                    or s["seq"] != seq or s["turn"] != _ai_color(s)
+                    or s["board"][r][c] != 0):
+                return
+            color = _ai_color(s)
+            s["board"][r][c] = 1 if color == "black" else 2
+            s["last"] = [r, c]
+            s["moves"] += 1
+            s["seq"] += 1
+            line = win_line(s["board"], r, c)
+            if line:
+                _finish(data, s, color, line)
+            elif s["moves"] >= GOMOKU_N * GOMOKU_N:
+                _finish(data, s, None)
+            else:
+                s["turn"] = s["color"]   # 轮回玩家
+                s["aiThinking"] = False
+            s["activity"] = time.time()
+            save_state(data)
+    finally:
+        with _JOB_LOCK:
+            _JOBS.discard(token)
+
+
+# ---------- 路由 ----------
+def _check_bet(data, pid, diff, bet):
+    """押注合法性：返回 None=OK，否则错误文案。押注局创建时计数+扣款都在调用处做。"""
+    if bet == 0:
+        return None
+    if diff < 3:
+        return "押注要从难度 3 开始（3 对手 / 4 高手 / 5 必胜级）"
+    if not pid or not registered_pass(data, pid):
+        return "押注局得先注册通行证（右上角注册，免费）"
+    if not (BET_MIN <= bet <= BET_MAX and bet % 5 == 0):
+        return "押注是 {}~{} 分、5 的倍数".format(BET_MIN, BET_MAX)
+    rec = pass_record(data, pid)
+    if rec.get("pts", 0) < bet:
+        return "积分不够押这一注"
+    if rec.get("gkaiBetDay") != today():
+        rec["gkaiBetDay"] = today()
+        rec["gkaiBetN"] = 0
+    if rec.get("gkaiBetN", 0) >= BET_DAILY:
+        return "今天押注局打满了（每天 {} 局），明天再来".format(BET_DAILY)
+    return None
+
+
+def gomokuai_new(h, payload):
+    """开一局人机。押注局创建时即扣押金托管（弃局=认输，见模块头注释）。"""
+    diff = payload.get("diff")
+    if not isinstance(diff, int) or diff not in DIFFS:
+        diff = 1
+    color = str(payload.get("color", "black"))
+    if color not in ("black", "white"):
+        color = "black"
+    bet = payload.get("bet") or 0
+    if isinstance(bet, bool) or not isinstance(bet, int):
+        bet = 0
+    pid = pass_id(payload)
+    name = str(payload.get("name", "")).strip()[:16] or "无名氏"
+    with LOCK:
+        data = load_state()
+        sessions = _sessions(data)
+        _sweep(sessions)
+        while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的
+            oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
+            del sessions[oldest]
+        err = _check_bet(data, pid, diff, bet)
+        if err:
+            h._json({"error": err}, 400)
+            return
+        if pid:
+            pass_record(data, pid)["name"] = name
+        s = new_session(name, diff, color, bet, pid)
+        if bet:
+            rec = pass_record(data, pid)
+            rec["pts"] = rec.get("pts", 0) - bet   # 托管
+            rec["gkaiBetN"] = rec.get("gkaiBetN", 0) + 1
+        sessions[s["token"]] = s
+        if s["turn"] == _ai_color(s):   # 玩家执白：AI 执黑先走
+            _ai_kick(data, s["token"])
+        save_state(data)
+    h._json({"token": s["token"], "state": public_session(s)})
+    return
+
+
+def gomokuai_move(h, payload):
+    """玩家落子：合法则应用；五连/满盘当场结算，否则踢 AI worker。"""
+    token = str(payload.get("token", ""))
+    r, c = payload.get("r"), payload.get("c")
+    if (not isinstance(r, int) or isinstance(r, bool)
+            or not isinstance(c, int) or isinstance(c, bool)
+            or not (0 <= r < GOMOKU_N and 0 <= c < GOMOKU_N)):
+        h._json({"error": "这一手不在这张棋盘上"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        if s["status"] == "over":
+            h._json({"error": "这局已经结束了"}, 400)
+            return
+        if s["turn"] != s["color"]:
+            h._json({"error": "AI 正在想，稍等它落完"}, 400)
+            return
+        if s["board"][r][c] != 0:
+            h._json({"error": "这个位置已经有子了"}, 400)
+            return
+        color = s["color"]
+        s["board"][r][c] = 1 if color == "black" else 2
+        s["last"] = [r, c]
+        s["moves"] += 1
+        s["seq"] += 1
+        line = win_line(s["board"], r, c)
+        if line:
+            _finish(data, s, color, line)
+        elif s["moves"] >= GOMOKU_N * GOMOKU_N:
+            _finish(data, s, None)
+        else:
+            s["turn"] = _ai_color(s)
+            _ai_kick(data, token)
+        save_state(data)
+        h._json({"state": public_session(s)})
+    return
+
+
+def gomokuai_resign(h, payload):
+    """投降=认输结算。押注局押金沉没——开局的托管承诺就是防跑路保押金。"""
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        if s["status"] == "over":
+            h._json({"error": "这局已经结束了"}, 400)
+            return
+        _finish(data, s, _ai_color(s))
+        s["activity"] = time.time()
+        save_state(data)
+        h._json({"state": public_session(s)})
+    return
+
+
+def gomokuai_state(h):
+    """轮询入口 + AI 惰性补踢（重启后线程全没了，轮询把 AI 叫回来接着算）。"""
+    qs = parse_qs(urlparse(h.path).query)
+    token = qs.get("token", [""])[0]
+    with LOCK:
+        data = load_state()
+        sessions = _sessions(data)
+        _sweep(sessions)
+        s = sessions.get(token)
+        if s is None:
+            h._json({"error": "这一局不存在，或已经过期"}, 404)
+            return
+        # 惰性补踢：进行中且轮到 AI 却没人算（重启/线程意外死亡）→ 补一发
+        if s["status"] == "playing" and s["turn"] == _ai_color(s):
+            _ai_kick(data, token)
+            save_state(data)
+        h._json({"state": public_session(s)})
+    return
+
+
+register("gomokuai", routes={"new": gomokuai_new, "move": gomokuai_move,
+                             "resign": gomokuai_resign},
+         state_fn=gomokuai_state, room_game=False)
+# 不是 room_game：不占房号、不进大厅房间列表（单人局本来就没有"房间"概念）

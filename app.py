@@ -134,7 +134,7 @@ GACHA_RECENT = {}         # pid -> {"ts", "n", "pool", "cards"}；纯内存，�
 PLAY_ACTIONS = frozenset(("create", "join", "start", "next", "again", "rematch", "arm", "takeover"))
 REG_ONLY_POSTS = frozenset((
     "/api/gacha/draw", "/api/hb/grab", "/api/quiz/done",
-    "/api/reaction", "/api/mines/new",
+    "/api/reaction", "/api/mines/new", "/api/gomokuai/new",
     "/api/chimp/start", "/api/num/start", "/api/seq/start",
 ))
 NEED_REGISTER_BODY = {"error": "注册后才能开始，注册后会自动回到这里",
