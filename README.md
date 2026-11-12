@@ -1,8 +1,8 @@
 # GroupChat_Game · 群友互动站
 
-给 QQ 群**「上班之后记得来聊天」(907793802)** 做的网页：群味小测 + 五子棋 + 三个小游戏（手速对决 / 谁是卧底 / 你画我猜）+ 表情包图鉴 + 积分与可选账号（登录后跨设备同步）。
+给 QQ 群**「上班之后记得来聊天」(907793802)** 做的网页：群味小测 + 抽卡图鉴 + 桌游（五子棋 / 斗地主 / 麻将 / 骗子酒馆）+ 对战小游戏（手速对决 / 谁是卧底 / 你画我猜 / 连连看）+ 单人小游戏（人机五子棋 / 扫雷 / 记忆三件套 / 反应测试 / 模拟炒股）+ 官方红包 + 积分与可选账号（登录后跨设备同步）。
 
-- **技术栈**：纯 Python 标准库（`ThreadingHTTPServer` + `state.json` + 全局 `LOCK`），游戏逻辑模块化在 `gq/` 包（一个游戏一个 py）；前端 `index.html` 只剩壳，逻辑在 `js/` 原生 ES 模块（store / core / http / boot，**零构建**）。主题用 vendor 里的 alpine-dawn。**零第三方依赖**。
+- **技术栈**：纯 Python 标准库（`ThreadingHTTPServer` + `state.json` + 全局 `LOCK`），游戏逻辑模块化在 `gq/` 包（游戏路由 `gq/games/*.py` 自注册，见 `gq/registry.py`）；前端 `index.html` 只剩壳，逻辑在 `js/` 原生 ES 模块（**零构建**）。Python 侧**零第三方依赖**；`vendor/` 里是第三方前端/引擎资产（alpine-dawn 主题、echarts、麻将 SVG 牌面、rapfi 五子棋 AI 引擎）。
 - **本机路径**：`D:\project\4python\group_quiz`（2026-11-05 从 WorkBuddy 工作区迁入）
 - **状态**：已上线（腾讯云 Lighthouse，`106.52.115.47:8787`，systemd `group-quiz` 守护；架构与部署见 [docs/DEPLOY.md](docs/DEPLOY.md) 与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
 
@@ -33,34 +33,48 @@ python validate.py
 
 ```
 GroupChat_Game/
-├─ app.py                服务端入口：HTTP 路由 / 状态读写 / 口令 gate / 静态白名单（游戏逻辑已迁 gq/）
+├─ app.py                服务端入口：系统级路由 / 口令 gate / 静态白名单；游戏路由已迁 gq/，只剩注册表兜底分发
+├─ AGENTS.md             跨工具开工规则（什么文件写到哪、写完连哪些账）
+├─ PROJECT-BRIEF.md      结论层：跨工具共享的项目结论（内含口令历史，不上服务器）
+├─ index.html            前端壳：head + CSS + 视图容器 + module 引用
+├─ start.cmd             Windows 一键启动（打印带口令的本机地址）
+├─ validate.py           题库自检：结构 / 分轴 / 自洽性 / 两两区分度 / 可达性
+├─ regress.py            接口回归（176 条基线，--check 全对才算落地）
+├─ regress_baseline.json 回归基线（regress.py --save 生成，进 git）
+├─ ops.py                管理小工具（show / grant / resetpw / top / maint / scan）
 ├─ gq/                   服务端模块包
 │   ├─ auth.py               口令 / SECRET / HMAC 鉴权
-│   ├─ points.py             积分 / 成就 / 段位
-│   ├─ rooms.py              多人房共享壳（房号 / 心跳 / 断线宽限）
+│   ├─ store.py              state.json 读写 / 文件锁 / 数据缓存
+│   ├─ points.py             积分 / 收益递减曲线 / 成就 / 段位
+│   ├─ gacha.py              抽卡引擎（池配置驱动）
+│   ├─ playlog.py            游玩日志（plays.db，WAL）
+│   ├─ rooms.py              多人房共享壳（房号 / 心跳 / 断线宽限 / 牌桌壳）
 │   ├─ registry.py           游戏注册表（新游戏落一个 py 即接入）
-│   └─ games/                一个游戏一个 py（gomoku/duel/spy/draw/ddz/mj）
-├─ index.html            前端壳：head + CSS + 视图容器 + module 引用（~1200 行）
-├─ js/                   前端 ES 模块（零构建）
-│   ├─ store.js              共享状态（S 对象）
-│   ├─ core.js               $ / esc / tpl / toast
-│   ├─ http.js               KINV / gjson / apiPost
-│   └─ boot.js               应用主体：路由 + 各功能/游戏逻辑（游戏逐个外拆中）
-├─ validate.py           题库自检：结构 / 分轴 / 自洽性 / 两两区分度 / 可达性
-├─ regress.py            接口回归（164 条基线，--check 全对才算落地）
-├─ ops.py                管理小工具（show / grant / resetpw / top / scan）
-├─ data/                 题库与词库（进 git；改了要重启）
-│   ├─ questions.json        小测 14 题
+│   └─ games/                15 个 py：注册表游戏 10（gomoku spy draw duel ddz mj lianli liar gomokuai stocks）
+│                            + 显式分支游戏 3（memory 记忆三件 / mines 扫雷 / hongbao 红包）
+│                            + AI 帮手 2（gomoku_ai rapfi 引擎封装 / mj_ai 断线代打）
+├─ js/                   前端 ES 模块 19 个（零构建）：store/core/http/boot 公共底座
+│                        + 逐游戏/逐功能外拆（gomoku ddz mj spy liar lianli stocks mines gomokuai num room solo cover notice achfx …）
+├─ mahjong/              vendored 日麻算役 Python 库（mj 的役种/符翻/点数；历史位形，新库一律进 vendor/）
+├─ data/                 题库与词库（进 git；改了要重启，卧底/画猜词库可热替换）
+│   ├─ questions.json        小测 18 题
 │   ├─ personalities.json    8 张「群友特征卡」
-│   ├─ trivia.json           群史认证彩蛋 8 题
-│   ├─ stickers.json         表情包元数据（现 48 张，含 src 原始文件名，服务端下发前剥除）
+│   ├─ trivia.json           群史认证彩蛋 26 题
+│   ├─ stickers.json         表情包元数据 75 张（含 src 原始文件名，服务端下发前剥除）
 │   ├─ gacha.json            卡池配置（多池 / UP 池，加池 = 改配置零代码）
-│   ├─ spy_words.json        谁是卧底词对 30 组（每次开局重读 = 可热替换）
-│   └─ draw_words.json       你画我猜词库 60 个（同上）
-├─ stickers/             网页实际用的 webp（48 张）
-├─ vendor/               alpine-dawn 主题（第三方，别改）
-├─ state.json            运行时数据：积分/图鉴/账号/房间（**不进 git**）
+│   ├─ spy_words.json        谁是卧底词对 129 组（每次开局重读 = 可热替换）
+│   ├─ draw_words.json       你画我猜词库 200 个（同上）
+│   └─ admins.json           官方公告发送者 pid 白名单（不在静态白名单，不下发）
+├─ stickers/             网页实际用的 webp（75 张，40 号已下架）
+├─ vendor/               第三方前端/引擎资产（不改）：alpine-dawn 主题（alpine-dawn.js / dawn-bg.js）、
+│                        echarts.min.js、mahjong/ SVG 牌面、rapfi/ 五子棋 AI 引擎
+│                        （linux 二进制要 glibc 2.34，见 docs/DEPLOY.md 五·补）
+├─ tests/                回归与单测（scenario_tests.py 是公共底座：隔离服务器 + 帮手，别的测试 import 它）
+├─ tools/                部署侧脚本（build_rapfi_compat.sh：rapfi 兼容运行时）
 ├─ docs/                 文档（看 docs/INDEX.md 找路）
+├─ _backup/              本地备份快照（命名带日期与原因；不进 git）
+├─ state.json            运行时数据：积分/图鉴/账号/房间（**不进 git**）
+├─ plays.db              游玩日志库（**不进 git**；运行中另有 -wal/-shm）
 ├─ 资料/                 原始素材与聊天记录导出 125MB（**不进 git**）
 └─ .gitignore
 ```
@@ -73,7 +87,8 @@ GroupChat_Game/
 | 全仓索引（代码 ↔ 数据 ↔ 资料 对照） | [docs/INDEX.md](docs/INDEX.md) |
 | **改东西的规矩**（改完要做什么、哪些不能碰） | [docs/RULES.md](docs/RULES.md) |
 | 数据文件每个字段是什么意思 | [docs/DATA.md](docs/DATA.md) |
-| 47 个接口干什么、怎么鉴权 | [docs/API.md](docs/API.md) |
+| 接口干什么、怎么鉴权（系统级端点全列 + 注册表游戏索引，不维护端点总数） | [docs/API.md](docs/API.md) |
+| 管理员的日常操作 | [docs/OPS.md](docs/OPS.md) |
 | 怎么上腾讯云 | [docs/DEPLOY.md](docs/DEPLOY.md) |
 | 做到哪了、下一步做什么 | [docs/ISSUES.md](docs/ISSUES.md)（原 ROADMAP 已并入，第一部分=批次进度、第二部分=问题跟踪） |
 | 跨工具共享的项目结论（其他 AI 开工先读） | [PROJECT-BRIEF.md](PROJECT-BRIEF.md) |
