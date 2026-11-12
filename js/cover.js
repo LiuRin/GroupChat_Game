@@ -62,6 +62,9 @@
     { v:'lianli', no:'16', en:'LIANLI', name:'连连看', hue:203, art:'link',
       lede:'限时连线，点两块相同图案，最多两个拐点就能消掉。死局自动洗牌，没满员也能中途加入。',
       tags:['1~4 人','180 秒','每对 +10 分'], tier:null, note:'死局自动洗牌', lb:false },
+    { v:'liar', no:'19', en:'LIAR’S BAR', name:'骗子酒馆', hue:38, art:'poker',
+      lede:'扣下几张牌，讲一句真话或者谎话。信不信你，由下一位决定。',
+      tags:['2～4 人','扣牌质疑','六膛一发'], tier:null, note:'最后活着的人赢', lb:false },
     { v:'stocks', no:'17', en:'STOCKS', name:'模拟炒股', hue:248, art:'chart',
       lede:'十万模拟点开局，行情每 30 秒跳一次。涨跌按 A 股配色，边玩边看金融学习卡。',
       tags:['10 万模拟点','30 秒行情','涨红跌绿'], tier:null, note:'模拟点不抵站内分', lb:false }
@@ -88,6 +91,7 @@
     mines:    { sel: '#mnDiff, #mnAgain', text: '去选难度 ↓' },
     hb:       { sel: '#hbGo, #hbPanel', text: '看今天的红包 ↓' },
     ddz:      { sel: '#ddzCreate, #ddzName, #ddzPanel', text: '去开桌 ↓' },
+    liar:     { sel: '#liarCreate, #liarName, #liarPanel', text: '去开桌 ↓' },
     mj:       { sel: '#mjCreate, #mjName, #mjPanel', text: '去开桌 ↓' },
     lianli:   { sel: '#lianliCreate, #lianliName, #lianliPanel', text: '去开局 ↓' },
     stocks:   { sel: '#skQty, [data-skact="buy"], #stocksPanel', text: '去看行情 ↓' }
