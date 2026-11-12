@@ -20,14 +20,14 @@ var MN_EGG={input:'',at:0,skin:'',touch:null};
 try{ MN_EGG.skin=localStorage.getItem(MN_EGG_KEY)||''; }catch(e){}
 function mnEggReset(){
   MN_EGG.input=''; MN_EGG.at=0;
-  $('mnEggPad').hidden=true;
 }
 function mnEggSkin(){
   var on=MN_EGG.skin==='on';
   $('minesStage').classList.toggle('mn-retro',on);
   var b=$('mnSkin');
   b.hidden=!MN_EGG.skin;
-  b.textContent=on?'红白机 · 已启用':'红白机 · 点击换肤';
+  b.textContent=on?'红白机':'经典';
+  b.setAttribute('aria-label',on?'切换为经典皮肤':'切换为红白机皮肤');
   b.setAttribute('aria-pressed',String(on));
   mnFit();
 }
@@ -37,13 +37,11 @@ function mnEggFeed(key){
   MN_EGG.at=now;
   MN_EGG.input+=key;
   while(MN_EGG.input&&MN_EGG_CODE.indexOf(MN_EGG.input)!==0) MN_EGG.input=MN_EGG.input.slice(1);
-  $('mnEggPad').hidden=MN_EGG.input.length<4;
   if(MN_EGG.input!==MN_EGG_CODE) return;
   mnEggReset();
   MN_EGG.skin='on';
   try{ localStorage.setItem(MN_EGG_KEY,'on'); }catch(e){}
   mnEggSkin();
-  $('mnEggSignal').hidden=false;
   var g=$('mnGrid');
   if(g&&!mnReduce()){
     g.classList.remove('mn-secret-flash');
@@ -55,7 +53,6 @@ function mnEggFeed(key){
 document.addEventListener('keydown',function(e){
   if(S.view!=='mines'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.isComposing) return;
   if(e.target.closest('input,textarea,select,[contenteditable]')) return;
-  if(e.target.closest('[data-egg]')&&(e.key==='Enter'||e.key===' ')) return;
   var key={ArrowUp:'u',ArrowDown:'d',b:'b',a:'a'}[e.key.length===1?e.key.toLowerCase():e.key];
   if(!key){ if(e.key!=='Shift'&&e.key!=='Tab') mnEggReset(); return; }
   mnEggFeed(key);
@@ -69,12 +66,6 @@ function mnEggBind(){
     try{ localStorage.setItem(MN_EGG_KEY,MN_EGG.skin); }catch(e){}
     mnEggSkin();
   };
-  function press(e){
-    var b=e.target.closest('[data-egg]');
-    if(b) mnEggFeed(b.getAttribute('data-egg'));
-  }
-  $('mnEggPad').onpointerup=function(e){ if(e.button===0) press(e); };
-  $('mnEggPad').onclick=function(e){ if(e.detail===0) press(e); };
   var title=$('mnSecret');
   title.onpointerdown=function(e){
     if(e.pointerType!=='touch'&&e.pointerType!=='pen') return;
@@ -86,6 +77,11 @@ function mnEggBind(){
     if(!start) return;
     var dx=e.clientX-start.x, dy=e.clientY-start.y;
     if(Math.abs(dy)>=20&&Math.abs(dy)>Math.abs(dx)) mnEggFeed(dy<0?'u':'d');
+    // 上上下下后，轻点标题左半区为 B、右半区为 A，不显示手柄按钮
+    else if(Math.abs(dx)<10&&Math.abs(dy)<10&&MN_EGG.input.length>=4){
+      var r=title.getBoundingClientRect();
+      mnEggFeed(e.clientX<r.left+r.width/2?'b':'a');
+    }
   };
   title.onpointercancel=function(){ MN_EGG.touch=null; mnEggReset(); };
 }
@@ -235,10 +231,6 @@ function renderMines(){
     +'<button class="btn" data-d="inter">中级 16×16 · 40 雷</button>'
     +'<button class="btn" data-d="exp">高级 30×16 · 99 雷</button>'
     +'</div>'
-    +'<div class="mn-egg-pad" id="mnEggPad" hidden><span>PLAYER 1</span>'
-    +'<button type="button" data-egg="b" aria-label="秘籍 B">B</button>'
-    +'<button type="button" data-egg="a" aria-label="秘籍 A">A</button></div>'
-    +'<div class="mn-egg-signal" id="mnEggSignal" role="status" hidden><span>SECRET FOUND</span>你知道得太多了</div>'
     +'<div id="minesStage"></div>'
     +'<div class="lb"><div class="lb-head"><b>初级榜</b><span>9×9 · 10 雷最快通关</span></div>'
     +'<div id="minesRowsBeg"><div class="empty">加载中…</div></div></div>'

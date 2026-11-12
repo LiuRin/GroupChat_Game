@@ -57,23 +57,18 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-/* ── 认证中间件：cookie 优先，其次 URL 票据（首跳）。uid = 主站通行证 pass id ── */
+/* ── 认证中间件：URL 票据 > 本地令牌 > cookie，切换主站账号时以新票据为准 ── */
 app.use((req, res, next) => {
-  // 认证顺序（2026-11-12 再修正）：本地令牌(请求头) > URL 票据 > cookie。
-  // 背景：页内登录后 Set-Cookie 在部分浏览器链路（代理/内嵌内核）下不持久，
-  // 造成「登录后刷新又变游客」。现在主令牌由 /api/session 签发、前端存
-  // localStorage 并随每个请求带 X-S2-UID/X-S2-TOK 头（签名防伪造，不依赖
-  // cookie）；URL 票据（主站按钮带 pass+sig）其次；cookie 仅兜底。
-  const hUid = req.headers['x-s2-uid'], hTok = req.headers['x-s2-tok'];
-  if (hUid && hTok && signUid(String(hUid)) === String(hTok)) {
-    req.uid = String(hUid);
-    return next();
-  }
   const { pass, sig, name } = req.query;
   if (pass && sig && verifySig(pass, sig)) {
     req.uid = String(pass);
     res.setHeader('Set-Cookie', `stock2_uid=${pass}.${signUid(pass)}; Path=/; Max-Age=604800; SameSite=Lax`);
     if (name) accounts.ensure(req.uid, String(name).slice(0, 16));
+    return next();
+  }
+  const hUid = req.headers['x-s2-uid'], hTok = req.headers['x-s2-tok'];
+  if (hUid && hTok && signUid(String(hUid)) === String(hTok)) {
+    req.uid = String(hUid);
     return next();
   }
   const m = (req.headers.cookie || '').match(/stock2_uid=([^.]+)\.([a-f0-9]+)/);
