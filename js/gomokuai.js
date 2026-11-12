@@ -62,7 +62,7 @@ var GAI_PREF = { diff: 1, color: 'black' };
 function renderGaiLobby() {
   var p = $('gPanel');
   p.innerHTML = '<div class="section-title">五子棋 · 单挑 AI</div>'
-    + '<p class="section-sub">五档难度同一张 15 路棋盘。难度 3 起可以押积分：押多少赢几倍（×2/×5/×25），输了押金归 AI；不押就白打工拿难度奖励分。押注局中途退出或弃局视为认输，押金不退。</p>'
+    + '<p class="section-sub">五档难度同一张 15 路棋盘。难度 3 起可以押积分：押多少赢几倍（×2/×5/×25），输了押金归 AI；不押注打赢，就拿下面的固定奖励分。押注局中途退出或弃局视为认输，押金不退。</p>'
     + '<div class="g-lobby">'
     + '<div class="hint" style="display:block">选难度</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap" id="gaiDiffRow">'
@@ -80,7 +80,7 @@ function renderGaiLobby() {
     + '<div id="gaiBetWrap"><div class="hint" style="display:block">押注（可选）</div>'
     + '<div class="g-form-row"><input id="gaiBet" inputmode="numeric" placeholder="0 = 不押注；押 10~100，5 的倍数">'
     + '</div>'
-    + '<div class="hint" style="display:block">每天最多 3 局押注局。押注赢 = 退押金 + 押金×' + '<span id="gaiMult"></span>' + '；平局退押金。</div></div>'
+    + '<div class="hint" style="display:block">每天最多 3 局押注局。押注赢 = 拿回押金 + 押金×' + '<span id="gaiMult"></span>' + '（净赚）；平局退押金；输了押金不退。</div></div>'
     + '<div class="g-form-row"><button class="btn primary" id="gaiStart">开始对局 →</button></div>'
     + '<div class="g-form-row"><button class="btn ghost" id="gaiBack">← 回到对战大厅</button></div>'
     + '<div class="composer-status" id="gaiStatus"></div>'
@@ -100,8 +100,8 @@ function gaiBindLobby() {
   var cfg = DIFFS[GAI_PREF.diff - 1];
   var desc = $('gaiDiffDesc');
   if (desc) desc.innerHTML = '<b>' + esc(cfg.name) + '</b>：' + esc(cfg.desc)
-    + ' · 白打工赢 <b>+' + cfg.pts + '</b> 分'
-    + (cfg.bet ? (' · 可押注，赢翻 <b>×' + cfg.bet + '</b>') : ' · 不可押注');
+    + ' · 不押注打赢 <b>+' + cfg.pts + '</b> 分'
+    + (cfg.bet ? (' · 押注赢翻 <b>×' + cfg.bet + '</b>（押 50 赢一把净赚 ' + (50 * cfg.bet) + '）') : ' · 不可押注');
   var mult = $('gaiMult'); if (mult) mult.textContent = String(cfg.bet);
   var bw = $('gaiBetWrap'); if (bw) bw.hidden = !cfg.bet;
   var st = $('gaiStart'); if (st) st.onclick = gaiStart;
