@@ -1,10 +1,15 @@
 #!/usr/bin/env python
 """骗子酒馆规则与隔离 HTTP 回归：python liar_tests.py"""
 import copy
+import os
 import random
+import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 from gq.games import liar as L
 from scenario_tests import Srv, _acc

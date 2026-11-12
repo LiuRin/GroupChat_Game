@@ -146,6 +146,7 @@ STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
 
 | 改了什么 | 还要改 |
 |---|---|
+| **要新增任何文件**（先对号入座） | [AGENTS.md](../AGENTS.md)（根目录写入规则：测试进 `tests/`、备份进 `_backup/`、入口层封清单） |
 | 加了接口 / 改了接口参数 | `docs/API.md` |
 | 改了 `state.json` 或 `data/*.json` 字段 | `docs/DATA.md` |
 | 功能进度有变化 | `docs/ISSUES.md` 第二/三节（在做与等验证）+ 第七节（做完进归档索引） |

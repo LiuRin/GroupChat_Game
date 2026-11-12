@@ -4,7 +4,11 @@
 复用 scenario_tests.Srv 的临时状态、日志和端口，不读写真实账本
 用法：python p2_access_tests.py
 """
+import os
 import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 import scenario_tests as ST
 

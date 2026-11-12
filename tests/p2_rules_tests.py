@@ -17,7 +17,7 @@ TMP = tempfile.mkdtemp(prefix="gq-p2-rules-")
 os.environ["GQ_STATE"] = os.path.join(TMP, "state.json")
 os.environ["GQ_PLAYLOG"] = os.path.join(TMP, "plays.db")
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根（本文件在 tests/）
 sys.path.insert(0, ROOT)
 
 from gq import playlog

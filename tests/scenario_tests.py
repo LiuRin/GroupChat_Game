@@ -25,9 +25,9 @@ import time
 import traceback
 from unittest.mock import Mock, patch as mock_patch
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根（本文件在 tests/）
 
-sys.path.insert(0, __file__.rsplit("\\", 1)[0])
+sys.path.insert(0, ROOT)
 
 import gq.rooms as R
 import gq.games.draw as D
