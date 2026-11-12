@@ -2,7 +2,7 @@
 
 > 给人和 AI 看的「现在长什么样、要改去哪改、怎么改不撞车」。
 > 定版：2026-11-06（前端拆分步 0–4 落地后）。改架构必须同步改这份 + `INDEX.md`。
-> 施工过程与坑清单在 [PLAN-frontend-split.md](PLAN-frontend-split.md)；系统层契约在 [SYSTEM.md](SYSTEM.md)。
+> 施工过程与坑清单在 [PLAN-frontend-split.md](archive/PLAN-frontend-split.md)（已归档）；系统层契约在 [SYSTEM.md](SYSTEM.md)。
 
 ## 一、总览
 
@@ -68,7 +68,7 @@
 
 理由：boot.js 是多 agent 的公共冲突面；带着 3000 行大文件修游戏 bug，diff 混、回滚难、并行必撞。拆分是纯搬运 + 补 import，风险低于在纠缠状态里修 bug。
 
-**拆分流水线**（每个游戏 0.5–2h，详见 PLAN-frontend-split.md）：
+**拆分流水线**（每个游戏 0.5–2h，详见 docs/archive/PLAN-frontend-split.md）：
 
 1. 把该游戏代码块原样切到 `js/<game>.js`（游戏私有状态对象跟走，不动 store）
 2. 补 import：`S`（store）、`$`/`esc`/`tpl`/`toastPts`（core）、`apiPost`（http）、以及共享房壳 `roomPost/roomStatus`（spy/draw/duel 用，住 `js/room.js`——第一个依赖它的游戏拆分时创建）
