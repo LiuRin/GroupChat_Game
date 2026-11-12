@@ -443,8 +443,13 @@ function mjRender(){
           } else {
             var shN=MJ.waitsCache.shanten;
             pvTxt+=(shN===1?'一向听':(shN===2?'两向听':(shN===3?'三向听':shN+' 向听')));
-            /* 一向听再报进张（2026-11-12 用户拍板）：差哪几张进牌就听牌，直接画图 */
-            if(shN===1&&MJ.waitsCache.accepts&&MJ.waitsCache.accepts.length){
+            /* 一向听只在小进张时显示（2026-11-12 用户拍板：进张一多就是一坨，
+               只有坎张/边张/双碰这类「就差一张」的形状才值得画）：
+               accepts ≤3 种才展示，否则只报「一向听」；打出去直接听牌的
+               「听 [小图]」不受影响。 */
+            if(shN===1&&MJ.waitsCache.accepts
+                &&MJ.waitsCache.accepts.length
+                &&MJ.waitsCache.accepts.length<=3){
               pvTxt+=' · 进 '+MJ.waitsCache.accepts.map(function(t){
                 return mjTile(t,'sm'); }).join('')+' 后听牌';
             }
