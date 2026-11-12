@@ -260,10 +260,37 @@ def test_engine_smoke():
     rec("rapfi D3 一手合法落子（%.1fs 含权重加载）" % (time.time() - t), ok, repr(mv))
 
 
+def test_white_boost():
+    """执白加成（2026-11-12 拍板）：仅 D3-5 赢局奖励/押注倍数 ×2，D1/D2 不翻。"""
+    from gq.games.gomoku_ai import WHITE_BOOST
+    rec("执白加成常量=2 且仅作用于押注档", WHITE_BOOST == 2)
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "color": "white", "bet": 50,
+                        "pass": "ph", "sig": A.sign("ph")})
+    tok = body(h)["token"]
+    rec("执白押注托管照扣 50", store["passes"]["ph"]["pts"] == 450)
+    five_in_row(store, tok, color="white")
+    r = store["gomokuai"]["sessions"][tok]["result"]
+    p = store["passes"]["ph"]
+    # 赢 = 退押金 50 + 50×2(倍数)×2(执白) + 奖励 10×2=20 → 450+250+20=720
+    rec("D3 执白押注赢：倍数与奖励都 ×2", p["pts"] == 720 and r["betChg"] == 200 and r["gain"] == 20,
+        "pts=%s r=%r" % (p["pts"], r))
+    # D1 执白赢：不翻（弱 AI 执白不算必输）
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 1, "color": "white", "bet": 0,
+                        "pass": "ph", "sig": A.sign("ph")})
+    five_in_row(store, body(h)["token"], color="white")
+    r1 = store["gomokuai"]["sessions"][body(h)["token"]]["result"]
+    rec("D1 执白赢不加成（+2）", r1["gain"] == 2, repr(r1))
+
+
 def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
-               test_bet_guards, test_daily_wall_and_anon, test_ai_kick_and_recovery,
-               test_expiry, test_engine_smoke):
+               test_bet_guards, test_daily_wall_and_anon, test_white_boost,
+               test_ai_kick_and_recovery, test_expiry, test_engine_smoke):
         try:
             fn()
         except Exception:

@@ -14,7 +14,9 @@ function gaiSetBootRefresh(fn) { BOOT_REFRESH = fn || null; }
 var BACK_ENTRY = null;    // 「回到对战大厅」，boot.js 注入 renderGomoku
 function gaiSetBack(fn) { BACK_ENTRY = fn || null; }
 
-/* 难度表与服务端 gq/games/gomoku_ai.py 的 DIFFS 对齐（pts=白打工赢分，bet=押注倍数）。 */
+/* 难度表与服务端 gq/games/gomoku_ai.py 的 DIFFS 对齐（pts=不押注赢分，bet=押注倍数）。
+ * 执白加成（2026-11-12 拍板）：仅 3-5 档执白时 pts/bet ×2（WHITE_BOOST），1/2 档不翻。 */
+var WHITE_BOOST = 2;
 var DIFFS = [
   { d: 1, name: '入门',   pts: 2,   bet: 0,  desc: '内置弱 AI，偶尔漏防，练手用' },
   { d: 2, name: '进阶',   pts: 5,   bet: 0,  desc: '会堵会赢，但还是好欺负' },
@@ -22,6 +24,7 @@ var DIFFS = [
   { d: 4, name: '高手',   pts: 30,  bet: 5,  desc: '每手想 3 秒，赢一把算战绩' },
   { d: 5, name: '必胜级', pts: 100, bet: 25, desc: '每手想 12 秒。它持黑无禁手理论必胜——赢一把吹一年' }
 ];
+function gaiEffBoost(cfg) { return (cfg.bet && GAI_PREF.color === 'white') ? WHITE_BOOST : 1; }
 var GAI = { token: null, view: null, pollTimer: null, key: '', prevStatus: '', lastOpts: null };
 var GSIZE = 15;
 
@@ -98,11 +101,18 @@ function gaiBindLobby() {
     btn.onclick = function () { GAI_PREF.color = btn.getAttribute('data-gai-c'); renderGaiLobby(); };
   });
   var cfg = DIFFS[GAI_PREF.diff - 1];
+  var boost = gaiEffBoost(cfg);
   var desc = $('gaiDiffDesc');
-  if (desc) desc.innerHTML = '<b>' + esc(cfg.name) + '</b>：' + esc(cfg.desc)
-    + ' · 不押注打赢 <b>+' + cfg.pts + '</b> 分'
-    + (cfg.bet ? (' · 押注赢翻 <b>×' + cfg.bet + '</b>（押 50 赢一把净赚 ' + (50 * cfg.bet) + '）') : ' · 不可押注');
-  var mult = $('gaiMult'); if (mult) mult.textContent = String(cfg.bet);
+  if (desc) {
+    var rewardLine = '不押注打赢 <b>+' + (cfg.pts * boost) + '</b> 分';
+    var betLine;
+    if (!cfg.bet) betLine = '不可押注' + (GAI_PREF.color === 'white' ? '（低两档执白不加成）' : '');
+    else betLine = '押注赢翻 <b>×' + (cfg.bet * boost) + '</b>（押 50 赢一把净赚 ' + (50 * cfg.bet * boost) + '）'
+      + (boost > 1 ? '——执白难一档，奖励也翻倍' : '');
+    desc.innerHTML = '<b>' + esc(cfg.name) + '</b>：' + esc(cfg.desc)
+      + ' · ' + rewardLine + ' · ' + betLine;
+  }
+  var mult = $('gaiMult'); if (mult) mult.textContent = String(cfg.bet * boost);
   var bw = $('gaiBetWrap'); if (bw) bw.hidden = !cfg.bet;
   var st = $('gaiStart'); if (st) st.onclick = gaiStart;
   var bk = $('gaiBack'); if (bk) bk.onclick = function () { if (BACK_ENTRY) BACK_ENTRY(); };
