@@ -1082,15 +1082,21 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
    ②分配随机，同组出现相邻同色（draw / duel 都是 amber）与重复红；③颜色无规律可归纳。
    v2 把 15 张卡压成三组语义色，秩序有了，但个性全丢 → 死板。
    本版把颜色退回每卡一个，但改成一条「可推导的序列」（R-20 序列色思路）：
-     · 锁死 S=74% L=70%，只让 H 变 → 15 种色相等视觉重量，谁也不抢戏（P7）；
+     · 锁死 S=74% L=70%，只让 H 变 → 全部色相等视觉重量，谁也不抢戏（P7）；
        调参：嫌不够花就把 --tint 的 .10 往上调；嫌吵就降 S 或把 .10 降到 .06；
-     · 全页按 DOM 顺序沿色环每次 +24°，15 张恰好走完 360°；三组从不同起点
-       出发、各占一段色带（暖 / 青绿 / 蓝紫），相邻永不撞色，组仍可辨（P9）；
-     · 顶边做成「本卡色 → 下一卡色」的渐变，整页连成一条彩虹；末张 +24°
+     · 全页按 DOM 顺序沿色环每次 +20°，18 张恰好走完 360°；三组从不同起点
+       出发、各占一段色带（暖 / 青绿 / 蓝紫粉），相邻永不撞色，组仍可辨（P9）；
+     · 顶边做成「本卡色 → 下一卡色」的渐变，整页连成一条彩虹；末张 +20°
        正好绕回首张，序列闭合。眼睛能归纳出规律，就不判为乱。
      · 彩色只占小面积：3px 顶边 + 编号 + 6.5% 角光晕；标题/正文/静止箭头
        保持中性，彩色点由约 45 个降到约 30 个，hover 才让箭头亮起（R-15
        不把整卡边框染同色）。分组锚点从卡片颜色挪到组标题前的小色条。
+   2026-11-12 增补（用户拍板「全屏单光谱，别续接」）：联机组补进连连看 /
+     模拟炒股 / 骗子酒馆，全页 15 → 18 张。首案按 24° 续走色环（新三张
+     350/14/38），但 18×24° 超一圈，底部三张与日常组前三张撞色，用户否决。
+     改全线步长 = 360°/18 = 20°：三组起点重推为 350 / 70 / 170（组间首尾
+     恰好相接），18 色互异、末张 +20° 绕回首张，闭合恢复；旧 15 张色相随
+     步长微移（最大 mj 326→270，差 56°），色带语义（暖/青绿/蓝紫粉）不变。
    范围例外登记：P7「颜色不得仅为显得丰富而加入」面向工作台；此处是娱乐站
    的封面 / 入口导航，属指南「个性放在封面、插画、品牌图形」允许的位置。
    状态色、告警色与其它页面一律未动；这里的颜色不承担任何语义。
@@ -1098,7 +1104,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         取消末尾注释里的三行 = 回到 v2 三组语义色。                        */
 .mod-grid > .module{
   --i:0;
-  --hue:calc((var(--h0,350) + var(--i) * 24) * 1deg);
+  --hue:calc((var(--h0,350) + var(--i) * 20) * 1deg);
   --accent:hsl(var(--hue) 74% 70%)!important;
   --tint:hsl(var(--hue) 74% 70% / .10);
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface)
@@ -1108,11 +1114,14 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mod-grid > .module:nth-child(4){--i:3}
 .mod-grid > .module:nth-child(5){--i:4}
 .mod-grid > .module:nth-child(6){--i:5}
-#grp-daily{--h0:350}  /* 350/14/38/62   暖：日常 */
-#grp-solo{--h0:86}    /* 86/110/134/158/182  青绿：单人 */
-#grp-room{--h0:206}   /* 206/230/254/278/302/326  蓝紫粉：联机 */
+.mod-grid > .module:nth-child(7){--i:6}
+.mod-grid > .module:nth-child(8){--i:7}
+.mod-grid > .module:nth-child(9){--i:8}
+#grp-daily{--h0:350}  /* 350/10/30/50   暖：日常 */
+#grp-solo{--h0:70}    /* 70/90/110/130/150  青绿：单人 */
+#grp-room{--h0:170}   /* 170/190/210/230/250/270/290/310/330  青→蓝紫粉：联机 */
 .mod-grid > .module::before{height:3px;opacity:1;
-  background:linear-gradient(90deg,hsl(var(--hue) 74% 70%),hsl(calc(var(--hue) + 24deg) 74% 70%))}
+  background:linear-gradient(90deg,hsl(var(--hue) 74% 70%),hsl(calc(var(--hue) + 20deg) 74% 70%))}
 .mod-grid > .module:hover{
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface2)}
 .mod-grid > .module .module-arrow{color:var(--hint)}
