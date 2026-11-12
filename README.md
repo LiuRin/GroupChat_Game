@@ -70,7 +70,8 @@ GroupChat_Game/
 │                        echarts.min.js、mahjong/ SVG 牌面、rapfi/ 五子棋 AI 引擎
 │                        （linux 二进制要 glibc 2.34，见 docs/DEPLOY.md 五·补）
 ├─ tests/                回归与单测（scenario_tests.py 是公共底座：隔离服务器 + 帮手，别的测试 import 它）
-├─ tools/                部署侧脚本（build_rapfi_compat.sh：rapfi 兼容运行时）
+├─ tools/                运维脚本（build_rapfi_compat.sh：重建 rapfi 兼容运行时；
+│                        monthly_report.py：月度活动报表，下架前统计用）
 ├─ docs/                 文档（看 docs/INDEX.md 找路）
 ├─ _backup/              本地备份快照（命名带日期与原因；不进 git）
 ├─ state.json            运行时数据：积分/图鉴/账号/房间（**不进 git**）
