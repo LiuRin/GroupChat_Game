@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """骗子酒馆浏览器实流：python liar_frontend_tests.py（本机 Chrome）"""
 import json
+import sqlite3
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, expect
@@ -10,7 +11,7 @@ from scenario_tests import Srv, _acc
 def main():
     sv = Srv()
     try:
-        accounts = [_acc(sv, "liar_ui%d" % i, "酒馆玩家%d" % i) for i in range(2)]
+        accounts = [_acc(sv, "liar_ui%d" % i, "酒馆玩家%d" % i) for i in range(3)]
         base = "http://127.0.0.1:%d" % sv.port
         output = Path(".tmp/liar-browser")
         output.mkdir(parents=True, exist_ok=True)
@@ -34,7 +35,7 @@ def main():
                 assert p.locator('#modCount').inner_text() == '18 MODULES', (p.locator('#modCount').inner_text(), errors)
                 contexts.append(ctx)
                 pages.append(p)
-            host, guest, spectator = pages
+            host, guest, third, spectator = pages
             host.locator('[data-go="liar"]').first.click()
             host.locator("#liarCreate").click()
             host.locator(".liar-seat").first.wait_for()
@@ -79,6 +80,7 @@ def main():
             assert json.loads(host.evaluate("localStorage.getItem('gq-liar')")) == before
             print("PASS 暂离回桌与刷新保留原座位和手牌")
 
+            balances = [sv.post('/api/pass/profile', {'pass': a['pass'], 'sig': a['sig']})[1]['pts'] for a in accounts]
             st = state()
             actor = pages[st["TurnSeat"]]
             expect(actor.locator("[data-licard]").first).to_be_enabled()
@@ -129,12 +131,89 @@ def main():
             st = state()
             assert st["Phase"] == "over", st["Phase"]
             assert sum(p["Alive"] for p in st["Players"]) == 1
+            winner_seat = st["WinnerSeat"]
+            for i, a in enumerate(accounts[:2]):
+                profile = sv.post('/api/pass/profile', {'pass': a['pass'], 'sig': a['sig']})[1]
+                assert profile['pts'] == balances[i] + (8 if i == winner_seat else 0), profile['pts']
+                assert profile['st']['liar_n'] == 1
+                first = next(a for a in profile['ach'] if a['id'] == 'liar_first')
+                assert first['unlocked'] == (i == winner_seat)
+                wait_revision(pages[i], st['Revision'])
+                expect(pages[i].locator('#liarGame .tbl-hint').filter(has_text='本局到账')).to_contain_text('+%d 分' % (8 if i == winner_seat else 0))
+            reports = sv.get('/api/reports')[1]['reports']
+            assert any('骗子酒馆活到了最后' in r['txt'] for r in reports), reports
+            db = sqlite3.connect((Path(sv.dir) / 'plays.db').as_uri() + '?mode=ro', uri=True)
+            try:
+                rows = db.execute("SELECT result, score FROM plays WHERE game='liar'").fetchall()
+                assert sorted(rows) == [('lose', 0), ('win', 8)], rows
+            finally:
+                db.close()
+            print('PASS 终局实际积分、首次获胜成就、全局战报与逐人对局流水')
             host.locator('[data-liact="start"]').wait_for()
             host.locator("#liarGame").screenshot(path=str(output / "over.png"))
             host.locator('[data-liact="start"]').click()
             expect(host.locator(".liar-hand .liar-card")).to_have_count(5)
             assert state()["Round"] == 1
             print("PASS 完整对局、淘汰终局、再开一局")
+
+            # 三人桌由非下家点击质疑，核对真实发起者与判罚对象
+            tokens = []
+            for i, a in enumerate(accounts):
+                payload = {"name": a["name"], "pass": a["pass"], "sig": a["sig"]}
+                if i:
+                    payload["room"] = multi_code
+                status, joined = sv.post("/api/liar/" + ("join" if i else "create"), payload)
+                assert status == 200, joined
+                multi_code = joined["room"]
+                tokens.append(joined["token"])
+            _, started = sv.post("/api/liar/start", {"room": multi_code, "token": tokens[0]})
+            for i, p in enumerate((host, guest, third)):
+                p.evaluate("saved => localStorage.setItem('gq-liar', JSON.stringify(saved))",
+                           {"room": multi_code, "token": tokens[i]})
+                p.goto(base + "/?liar=" + multi_code)
+                p.wait_for_load_state("networkidle")
+                expect(p.locator('.liar-hand .liar-card')).to_have_count(5)
+                expect(p.locator('[data-liact="challenge"]')).to_have_count(0)
+            st = started["state"]
+            seat = st["TurnSeat"]
+            actor = pages[seat]
+            actor.locator('[data-licard]').first.click()
+            actor.locator('[data-liact="play"]').click()
+            wait_revision(actor, st["Revision"] + 1)
+            played = sv.get("/api/liar/state?room=%s&token=%s" % (multi_code, tokens[seat]))[1]["state"]
+            caller_seat = next(i for i in range(3) if i not in (seat, played["TurnSeat"]))
+            caller = pages[caller_seat]
+            for i, p in enumerate((host, guest, third)):
+                wait_revision(p, played["Revision"])
+                expect(p.locator('[data-liact="challenge"]')).to_have_count(0 if i == seat else 1)
+                if i != played["TurnSeat"]:
+                    expect(p.locator('[data-liact="play"]')).to_have_count(0)
+            spectator.goto(base + "/?liar=" + multi_code)
+            expect(spectator.locator('#liarGame .tbl-hint')).to_contain_text('观战')
+            expect(spectator.locator('[data-liact="challenge"]')).to_have_count(0)
+            caller.locator('[data-liact="challenge"]').click()
+            caller.locator('.liar-reveal').wait_for()
+            resolved = sv.get("/api/liar/state?room=%s&token=%s" % (multi_code, tokens[caller_seat]))[1]["state"]
+            reveal = resolved["Reveal"]
+            assert reveal["CallerSeat"] == caller_seat, reveal
+            assert reveal["LoserSeat"] == (caller_seat if reveal["Honest"] else seat), reveal
+            assert resolved["Players"][played["TurnSeat"]]["Shots"] == 0
+            expect(caller.locator('[data-liact="challenge"]')).to_have_count(0)
+            caller.locator('#liarGame').screenshot(path=str(output / 'nonturn-challenge.png'))
+            print("PASS 三人非下家质疑、自身与观战禁用、实际发起者判罚")
+            winner_page = pages[winner_seat]
+            winner_page.locator('#view-liar [data-go="home"]').click()
+            winner_page.locator('#myProfileGo').click()
+            panel = winner_page.locator('#profPanel')
+            for name in ('最后一杯', '你先别急', '这把我验了', '耐活王'):
+                expect(panel.locator('.ach-tile b').filter(has_text=name)).to_be_visible()
+            expect(panel.locator('.d-item').filter(has_text='骗子酒馆')).to_contain_text('存活到最后 1 / 1 局')
+            wear = panel.locator('[data-wear="liar_first"]')
+            expect(wear).to_be_enabled()
+            wear.click()
+            expect(panel.locator('[data-wear="liar_first"]')).to_have_text('佩戴中')
+            panel.locator('.ach-tile').filter(has_text='耐活王').screenshot(path=str(output / 'survivor-achievement.png'))
+            print('PASS 个人资料显示酒馆战绩、四个趣味成就与成就佩戴')
             assert not errors, errors
             print("PASS 页面运行时与控制台零错误")
             for ctx in contexts:
