@@ -15,6 +15,26 @@
 
 ---
 
+## 骗子酒馆（2026-11-12）
+
+复用注册表与共享房壳，系统信封沿用 `room/token/state/spectator/error`；新增玩法字段使用 PascalCase。入座沿用注册门禁，匿名可观战
+
+| 方法 | 路径 | 参数与行为 |
+|---|---|---|
+| POST | `/api/liar/create` | `name/pass/sig`；返回房号、座位 token 与状态 |
+| POST | `/api/liar/join` | `room/name/pass/sig/token?`；原 token 续座，局中或满员进入观战 |
+| POST | `/api/liar/start` | `room/token`；仅房主，2～4 人开局，终局可再开 |
+| GET | `/api/liar/state?room=1234&token=…` | 返回 `state`，轮询推进超时和 5 秒判罚展示窗口 |
+| POST | `/api/liar/play` | `room/token/Revision/Cards`；当前玩家扣出 1～3 张自己的牌，重复、过时请求拒绝 |
+| POST | `/api/liar/challenge` | `room/token/Revision`；仅当前玩家质疑上一手，翻牌并自动执行虚拟左轮判罚 |
+| POST | `/api/room/leave` | `game:liar, room, token, mode:passive/active`；复用暂离、宽限与房主移交 |
+
+`state`：`Code/Status/Phase/Host/Round/TableRank/Players/TurnSeat/TurnEndsAt/RevealEndsAt/Last/Reveal/WinnerSeat/MustChallenge/Revision/Log/ServerNow/You`。`Phase` 为 `playing/reveal/over`（大厅为 null），时间统一毫秒。`Status` 终局仍为 `playing`，`Phase:over` 与现有牌桌一致
+
+`Players[]`：`Seat/Name/Avatar/Pid/Nameplate/Here/Left/Alive/Shots/CardCount`，不含 token、手牌或子弹位置。`You` 仅本人下发 `Seat/Hand/IsTurn`，观众为 null。牌号 `0～5=A`、`6～11=K`、`12～17=Q`、`18～19=Joker`
+
+`Last` 只含 `Seat/Count`；质疑后 `Reveal` 公开 `CallerSeat/OwnerSeat/Cards/Honest/LoserSeat/Shot/Dead`。`Revision` 随开局、出牌、质疑与重发递增，动作须携带最近一次版本，避免旧回合请求作用于新牌局
+
 ## 页面与静态
 
 | 方法 | 路径 | 说明 |

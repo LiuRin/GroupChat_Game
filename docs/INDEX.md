@@ -76,6 +76,9 @@
 | `p2_economy_tests.py` | 连连看跨天和零分结算、炒股初始化与最高资产保存 |
 | `p2_rules_tests.py` | 扫雷免猜、画猜战报、麻将四风连打与立直 |
 | `p2_frontend_tests.py` | 注册取消、邀请、验证码定时器、多行编辑及首页故障重试（测试环境需 Playwright Chromium） |
+| `gq/games/liar.py` + `js/liar.js` | 骗子酒馆经典扑克牌：服务端规则与私密视图、前端独立牌桌 |
+| `liar_tests.py` | 骗子酒馆规则、2/3/4 人完整模拟、隐私、鉴权与隔离 HTTP 联机 |
+| `liar_frontend_tests.py` | 本机 Chrome 实测邀请、选牌、质疑、暂离续座、窄屏与完整终局，状态和日志使用临时实例 |
 
 ### `validate.py`（题库自检）
 

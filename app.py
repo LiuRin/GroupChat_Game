@@ -162,6 +162,8 @@ def _join_seats(data, game, payload):
         return len(players) < seats      # 画猜局中也能补座（L-01）
     if game == "spy":
         return room.get("status") in ("lobby", "over") and len(players) < seats
+    if game == "liar" and room.get("phase") == "over":
+        return any(p.get("left") and is_gone(p) for p in players)
     return room.get("status") == "lobby" and len(players) < seats
 
 
@@ -720,8 +722,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = load_state()
                 now = time.time()
                 out = []
-                caps = {"gomoku": 2, "duel": 2, "spy": 9, "draw": 8, "ddz": 3, "mj": 4}
-                for game in ("gomoku", "spy", "draw", "duel", "ddz", "mj"):
+                caps = {"gomoku": 2, "duel": 2, "spy": 9, "draw": 8, "ddz": 3, "mj": 4, "liar": 4}
+                for game in ("gomoku", "spy", "draw", "duel", "ddz", "mj", "liar"):
                     rooms = game_rooms(data, game)
                     clean_game_rooms(rooms, game)
                     for code, room in rooms.items():
