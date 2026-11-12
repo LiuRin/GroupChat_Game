@@ -19,6 +19,7 @@
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
 | 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
 | **某游戏出 bug 临时下线** | `ops.py maint <game> on [原因]`——**不停服**，API 立刻 503，修完 off 恢复；能拦哪些游戏见 [OPS.md](OPS.md) 维护开关节 |
+| **月底出一份用户活动统计**（总局数/人均/玩法分布/活跃榜/每日曲线） | `python tools/monthly_report.py --top 30 --csv _backup/report-202612`，口径与坑见 [OPS.md](OPS.md) 第六节 |
 | 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
 | 查某个字段什么含义 | `docs/DATA.md` |
 | 查聊天记录原文 / 统计素材 | `资料/聊天记录导出-2026-11-05/`（`fts_group.jsonl` 全文搜索） |
@@ -94,6 +95,7 @@
 | 文件 | 作用 | 什么时候用 |
 |---|---|---|
 | `tools/build_rapfi_compat.sh` | 在 Linux 上重建 `vendor/rapfi/compat/`（jammy 的 glibc 2.35 + libstdc++ 12 + libgcc_s 12 + ld-linux）与 `run-rapfi.sh` 包装脚本，自动自检能否 `START 15`；产物**不入 git**（`.gitignore` 已挡），换机靠脚本还原 | 服务器重建 / 换机 / 部署侧 compat 丢了（丢了 AI 静默退化成随机落子，详见 DEPLOY「五·补」）；服务器升级到 glibc≥2.34 后则应删掉这层 |
+| `tools/monthly_report.py` | **月度活动报表**（只读 `plays.db` + `state.json`）：总览/按游戏/玩家榜/每日活跃/积分榜，`--csv` 导出 utf-8-sig 表格；`--exclude-bots` 剔 AI 代打与无 pid 记录 | 月底下架前做用户活动统计（OPS 第六节） |
 
 ### 顶层其他
 

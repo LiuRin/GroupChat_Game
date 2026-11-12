@@ -297,4 +297,4 @@ scp root@106.52.115.47:/tmp/gq-data-$(date +%F).tgz "D:/project/4python/group_qu
 1. **传输无加密**：密码、通行证 cookie 明文过公网。用户已知情并接受。
 2. **建议在群里提醒一句**（可直接贴）：注册别用你常用的密码。
 3. 无 DDoS 防护，4Mbps 小水管被打满 = 临时下线，重启服务/等攻击停即可。
-4. 下架流程：`systemctl disable --now group-quiz` → 控制台删 8787 防火墙规则 → **按第七节把 `state.json` + `plays.db` 拉回本机** → 2026-12-04 到期不续费，自动释放。
+4. 下架流程：`systemctl disable --now group-quiz` → 控制台删 8787 防火墙规则 → **按第七节把 `state.json` + `plays.db` 拉回本机** → **先跑一次活动统计**（`python tools/monthly_report.py --csv _backup/report-202612`，见 OPS 第六节）→ 2026-12-04 到期不续费，自动释放。
