@@ -23,7 +23,7 @@ systemctl start group-quiz           # 3. 起服
 > python3 ops.py maint mj on "修 bug 中，预计 10 分钟"   # mj 立刻 503
 > python3 ops.py maint mj off                            # mj 恢复
 > ```
-> 只拦 ROOM_GAMES 六个（gomoku spy draw duel ddz mj），单人/留言板/榜不受影响。
+> 拦截面：注册表游戏的 GET `/api/{game}/state` 与 POST 动作都过 `_maint_check`（app.py 两处）。能对谁开由 ops.py 的硬编码白名单决定（`cmd_maint`：gomoku spy draw duel ddz mj）；`gq/registry.py` 的 ROOM_GAMES 实际是 spy/draw/duel/ddz/mj/lianli/liar 七个——lianli/liar 要拦得先把 ops.py 那行白名单补上；gomoku 虽不在 ROOM_GAMES（room_game=False）但在 ops.py 白名单里，`maint gomoku on` 照样拦它。单人玩法（gomokuai/mines/chimp/num/seq/stocks）/留言板/榜不受影响。
 
 ## 二、ops.py 命令
 
@@ -60,7 +60,7 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
 
 | 要干什么 | 怎么做 |
 |---|---|
-| 换进站口令 | 改 `app.py` 的 `ACCESS_CODE` → `systemctl restart group-quiz`。**口令给 16 位以上随机串**。gate 的伪装策略：无 cookie 时全站统一 nginx 风格 401（没有输口令的页面，进站只能靠带 `?k=` 的链接）；再加防爆破限流——同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，错误响应与"没带口令"逐字节一致（2026-11-05 增，隔离实例实测） |
+| 换进站口令 | 改 `gq/auth.py` 的 `ACCESS_CODE`（app.py 从它 import，**与 `start.cmd` 两处同步**）→ `systemctl restart group-quiz`。**口令给 16 位以上随机串**。gate 的伪装策略：无 cookie 时全站统一 nginx 风格 401（没有输口令的页面，进站只能靠带 `?k=` 的链接）；再加防爆破限流——同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，错误响应与"没带口令"逐字节一致（2026-11-05 增，隔离实例实测） |
 | 看服务日志 | `journalctl -u group-quiz -n 100`（服务本身不记请求日志，只看崩溃/启动） |
 | 手动备份 | 停服后同时备份 `state.json` + `plays.db`，见下方「备份与恢复」 |
 | 恢复备份 | 停服 → 按下方「备份与恢复」放回两件 → 验证 → 起服 |
