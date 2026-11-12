@@ -16,7 +16,7 @@
 
 | # | 做什么 | 在哪 | 不改的后果 |
 |---|---|---|---|
-| 1 | **换 `ACCESS_CODE`**——给 16 位以上随机串（如 `gq-7k2m-x9fp-4tqw` 量级），别和群里公开过的任何字符串相同 | `app.py` 常量区 | 口令在群里传开，路过的陌生人直接进站。**和 HTTP/HTTPS 无关，照样必须换**。gate 自带防爆破：同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，且错误响应与"没带口令"逐字节一致，枚举者看不出这是个口（2026-11-05 增，隔离实例实测） |
+| 1 | **换 `ACCESS_CODE`**——给 16 位以上随机串（如 `gq-7k2m-x9fp-4tqw` 量级），别和群里公开过的任何字符串相同 | `gq/auth.py`（app.py 从它 import；**与 `start.cmd` 两处同步**） | 口令在群里传开，路过的陌生人直接进站。**和 HTTP/HTTPS 无关，照样必须换**。gate 自带防爆破：同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，且错误响应与"没带口令"逐字节一致，枚举者看不出这是个口（2026-11-05 增，隔离实例实测） |
 | 2 | 确认静态白名单没被放开 | `app.py` 的 `static_allowed`（`STATIC_EXACT/DIRS/DATA` 三组） | `state.json` / `app.py` 可被直读 = P0 泄露 |
 
 **`state.json` 不上传。** `load_state` 在文件缺失时自建空状态（`app.py:286-287`），全新开服最干净——本地测试账号、测试房间零残留。早期文档里"清 rooms 保留 passes/users"是针对带数据上线的场景，全新开服不需要。
@@ -32,10 +32,13 @@ python -m py_compile app.py validate.py && python validate.py
 只传代码，不含 `资料/`（125MB）、`state.json`、`PROJECT-BRIEF.md`（内含口令历史，不上服务器）：
 
 ```bash
-# 本机 Git Bash，项目根执行
-tar czf gq.tgz app.py ops.py index.html validate.py data/ stickers/ vendor/ docs/ README.md
+# 本机 Git Bash，项目根执行。gq/（服务端模块包，app.py 只剩壳）、mahjong/（麻将算役库，mj import 它）、
+# js/（前端模块）、tools/（rapfi 兼容运行时脚本）、AGENTS.md（跨工具规则）少一个就跑不起来/没法干活
+tar czf gq.tgz app.py ops.py index.html validate.py gq/ mahjong/ js/ data/ stickers/ vendor/ tools/ docs/ README.md AGENTS.md
 scp gq.tgz root@106.52.115.47:/opt/
 ```
+
+`tests/` 属本地回归，不上服务器。
 
 服务器依赖：只要系统自带 `python3`，没有 pip install。
 
@@ -92,6 +95,8 @@ journalctl -u group-quiz -f        # 看日志确认起来了，Ctrl+C 退出
 
 仓库自带的 `vendor/rapfi/pbrain-rapfi-linux-clang-avx2` 是在新发行版上编译的，要 `GLIBC_2.32~2.34` / `GLIBCXX_3.4.29-30` / `CXXABI_1.3.13`。**Ubuntu 20.04 是 glibc 2.31，直接跑会 `version not found`。** 这时 `gq/games/gomoku_ai.py` 不会抛错，而是**静默退回随机落子** —— D3-D5 号称「高手/必胜级」，实际乱下，押注 ×5/×25 可被群友稳赚。所以这步是经济安全，不是优化。
 
+判据一条：服务器上 `ldd --version`，**≥ 2.34 可跳过本节**直接跑仓库自带二进制；低于（20.04 = 2.31）才往下做。
+
 做法（不动系统 glibc，独立运行时）：
 
 ```bash
@@ -99,6 +104,8 @@ sh tools/build_rapfi_compat.sh /opt/group_quiz/vendor/rapfi
 ```
 
 脚本从镜像取 jammy 的 `libc6 2.35` + `libstdc++6 12` + `libgcc-s1 12`，解出 8 个文件放 `vendor/rapfi/compat/`，生成 `run-rapfi.sh`，最后自动 `START 15` 自检（回 `OK` 才算成）。
+
+手工验协议（不跑脚本、单验引擎活不活）：`cd vendor/rapfi && echo 'START 15' | ./run-rapfi.sh`，秒回 `OK` 才算过；卡住不动、报 `GLIBC* not found` 或 `std::system_error` = 兼容层没配好，别上线。引擎细节与协议坑（USI 交互、权重加载、超时参数）见 `docs/GOMOKU-AI.md`。
 
 **这两个产物不进 git**（`.gitignore` 已挡，约 5.5MB 第三方二进制）：换机/重建时重跑脚本即可。手工搬也可以，但必须以脚本产物为准 —— 尤其 `libgcc_s.so.1` 必须是 gcc-12 那份，沿用系统 gcc-10 版会 C++ 运行时混版，引擎抛 `std::system_error: Invalid argument` 直接崩。
 
@@ -120,7 +127,7 @@ systemctl daemon-reload && systemctl restart group-quiz
 
 - [ ] 无 `?k=` 访问 → 任意路径（页面/接口/POST）统一 nginx 风格 401，无 cookie 无提示
 - [ ] 带 `?k=` 的正确链接 → 直接进首页；`curl -s -c /tmp/gq.ck "http://127.0.0.1:8787/?k=<新口令>"` 后带 cookie 访问 `/api/state` 返回 200（口令正确时服务端回 303 + Set-Cookie，curl 不跟随但 cookie 照存）
-- [ ] 小测 14 题走完 → 出卡 → 群史彩蛋能答
+- [ ] 小测（现 18 题）走完 → 出卡 → 群史彩蛋能答
 - [ ] 抽一次卡扣 20 分，图鉴多一张
 - [ ] 五子棋：手机 A 建房 → 手机 B 进房 → 各下一子 → 五连判胜
 - [ ] 手速 / 卧底 / 画猜 各开一局
