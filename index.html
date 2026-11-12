@@ -414,6 +414,72 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .mtile.sm{width:26px;height:36px;margin:0 1px;box-shadow:0 1px 1px rgba(31,41,51,.1)}
 .mtile.river{width:24px;height:33px;margin:0 1px;position:relative}
 .mtile.riichi{box-shadow:0 0 0 2px #C0392B,0 1px 1px rgba(31,41,51,.1)}
+/* 最新打出的牌：蓝青色微光（2026-11-12 用户拍板）。
+   fresh 规则必须放在 same/claim 之前——鸣牌目标（claim 金色）会同时带 fresh，
+   同权重靠后定义者赢，金色压掉青色。 */
+#mjGame .mtile.river.fresh,.mj-live #mjGame .mtile.river.fresh{
+  opacity:1;outline:2px solid rgba(70,190,220,.9);outline-offset:-1px;
+  box-shadow:0 0 12px rgba(70,190,220,.7),0 1px 2px rgba(31,41,51,.16);z-index:1}
+
+/* 点选手牌后，牌河同种牌金框高亮（手牌 kin 的河牌延伸，竖横屏都生效）。
+   用 #mjGame 前缀压过横屏皮肤里对河牌的降透明（opacity:.62），高亮时必须提亮。
+   2026-11-12 两次加强：外发光加档；皮肤加 .mj-live 前缀后 specificity 追平，
+   必须补一个 .mj-live 变体选择器才能继续压过皮肤（谁后定义谁赢）。
+   claim = 鸣牌窗口里被碰/吃/杠的目标牌，在弃牌者河里点亮（杠黄，与点选金区分）。 */
+#mjGame .mtile.river.same,.mj-live #mjGame .mtile.river.same{
+  opacity:1;outline:2px solid rgba(242,181,68,.95);outline-offset:-1px;
+  box-shadow:0 0 14px rgba(242,181,68,.85),0 0 34px rgba(242,181,68,.5),
+    0 1px 2px rgba(31,41,51,.16);z-index:1}
+#mjGame .mtile.river.claim,.mj-live #mjGame .mtile.river.claim{
+  opacity:1;outline:2px solid rgba(232,200,74,.95);outline-offset:-1px;
+  box-shadow:0 0 14px rgba(232,200,74,.85),0 0 32px rgba(232,200,74,.5),
+    0 1px 2px rgba(31,41,51,.16);z-index:1}
+
+/* ── 谁行动谁的席位亮 + 结算停留确认页（2026-11-12 用户拍板，电脑/手机通用）──
+   JS 渲染时给行动者座位 .opp、自己一侧 .mj-self 加 now（服务端下发 st.turn）；
+   phase=result 时盖一层确认卡：谁和几番、各家 ± 多少，「继续下一局」任意玩家可点。 */
+#mjGame .opp.now{border-color:rgba(242,181,68,.55);background:rgba(242,181,68,.07);
+  box-shadow:0 0 0 1px rgba(242,181,68,.18),0 0 16px rgba(242,181,68,.10)}
+#mjGame .opp.now .opp-name{color:var(--amber)}
+#mjGame .mj-self.now{border-color:rgba(242,181,68,.35)}
+#mjGame .mj-self.now>.opp-head .opp-name{color:var(--amber)}
+#mjGame .mj-self.now>.opp-head .pav{border-color:rgba(242,181,68,.5)}
+#mjGame{position:relative}   /* 结算确认层 .mj-result 的定位基准 */
+.mj-result{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;
+  background:rgba(4,10,8,.74);backdrop-filter:blur(2px)}
+/* 不给 .mj-result 挂入场动画：700ms 轮询整块重建会把它从头创建，动画每拍重放
+   （2026-11-12 用户反馈「结算窗口一直弹动画」）。确认页要的是稳，不是闪。 */
+.mj-result-card{width:min(560px,94%);max-height:94%;overflow-y:auto;background:var(--surface);
+  border:1px solid rgba(242,181,68,.32);border-radius:14px;padding:18px 22px 16px;
+  box-shadow:0 18px 48px rgba(0,0,0,.55);text-align:center}
+.mj-result-head{display:flex;align-items:baseline;justify-content:center;gap:10px;flex-wrap:wrap}
+.mj-result-head b{font-size:17px;color:var(--amber)}
+.mj-result-sub{font-family:var(--mono);font-size:11px;color:var(--hint);letter-spacing:.08em}
+.mj-result-tiles{display:flex;justify-content:center;gap:3px;margin:10px 0 2px;flex-wrap:wrap}
+/* 最右一张 = 胡牌张，与排序副牌隔开一截（雀魂口径） */
+.mj-result-tiles .mtile.win-last{margin-left:14px;outline:2px solid rgba(242,181,68,.85);outline-offset:-1px}
+.mj-result-rows{margin:10px 0 14px}
+/* 役种明细（雀魂式）：赢家下方逐役列出——用户反馈原来的单行低亮度不显眼，
+   改成居中的亮色块：役名金色粗体 + 番数白亮数字 */
+.mj-result-yakus{margin:4px 0 14px;padding:9px 14px;text-align:center;
+  border:1px solid rgba(242,181,68,.5);border-radius:10px;background:rgba(242,181,68,.14)}
+.mj-yaku{font-size:13.5px;line-height:1.7;font-weight:600;color:#F3EAD3}
+.mj-yaku b{color:var(--amber);font-weight:700;margin-right:8px}
+.mj-yaku .y{display:inline-block;margin:0 7px;white-space:nowrap}
+.mj-yaku .y i{font-style:normal;font-weight:700;color:#FFD98A}
+/* 听牌待牌的小牌图嵌在提示文字行里，对齐 + 紧排 */
+#mjGame .hint .mtile{vertical-align:middle;margin:0 1px}
+.mj-row{display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:8px;
+  font-size:13px;text-align:left}
+.mj-row.win{background:rgba(242,181,68,.08);outline:1px solid rgba(242,181,68,.25)}
+.mj-rname{font-weight:600;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mj-row.win .mj-rname{color:var(--amber)}
+.mj-rmid{font-size:11px;color:var(--hint);white-space:nowrap}
+.mj-rpts{font-size:12px;color:var(--muted);white-space:nowrap}
+.mj-rdelta{flex:none;width:64px;text-align:right;font-weight:600}
+.mj-rdelta.up{color:#E85B5B}   /* +红：中式口径，得分用红 */
+.mj-rdelta.dn{color:#3FBF7F}
+.mj-rdelta.z{color:var(--hint)}
 .mhand{display:flex;flex-wrap:wrap;align-items:flex-end;min-height:76px;margin:8px 0 4px}
 .mriver{display:flex;flex-wrap:wrap;max-width:330px;row-gap:2px;margin:4px 0}
 .mmelds{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0}
@@ -1697,6 +1763,359 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .sk-card .sk-warn{color:var(--hint)}
 .sk-links{margin-top:10px;font-size:12px}
 .sk-links a{margin-right:4px}
+
+/* ═══════════════════════════════════════════════════════════════════
+   麻将手机横屏 · 自由版「一盏灯 / 单焦点牌桌」（2026-11-12 用户定稿应用）
+   ───────────────────────────────────────────────────────────────────
+   位置：index.html <style> 的最末尾（必须最后，理由同期版）。
+   · 替代并删除了原「一期横屏段」；命中条件同为 横屏 + 高度 ≤500px，
+     竖屏（390×844）一条都不命中（实测逐像素一致）。
+   · 全部选择器以 #mjGame 限定，避免横屏斗地主/其他牌桌被误伤；
+     横屏宽 <760 会同时命中 @media(max-width:760px) 的手机断点，
+     靠 #mjGame 前缀 specificity + 末尾兜底段逐条覆盖回去。
+
+   设计规则只有四条：
+   ① 一盏灯  —— 台面有且只有一个光源（顶部暖光 + 中央亮区），四角压暗。
+                分区靠光影，不靠边框；横屏矮视口里每多一层 border 就多两条线。
+   ② 一个焦点 —— 牌是全场唯一的「实体」：象牙白 + 立体投影 + 略微浮起。
+                牌河降到半透明当桌面纹理，席位/仪表/战报一律退成环境层低对比文字。
+   ③ 一个亮色 —— 全场只有一颗实心按钮，给「此刻的主行动」。次要按钮是
+                「次一级的实体」：立起来的麻将牌（上圆下方 + 底部厚度带）42px
+                磨砂面、亮边、hover 抬起 2px，靠形状 + 左侧 3px 色条区分语义
+                —— 色条沿用用户给的雀魂色表（杠黄/吃绿/碰蓝/过灰/九种淡紫/
+                立直金），只占一条边不形成色块。「过」是唯一圆牌（退出语义）。
+                红金只留给「和了」：已收敛面积、压深酒红、去外圈光晕；和牌
+                出现时出牌自动降级为 chip（:has()，老浏览器退化为两颗实心）。
+   ④ 固定键位 —— 左端永远「打 xx」（order -100 + margin-right:auto 撑出呼吸区），
+                右端功能键顺序写死：胡 10 → 立直 20 → 杠 30 → 碰 40 → 吃 50 →
+                九种 60 → 过 70。主键位 min-width:150px、主按钮 48px、
+                功能 42px、「过」48px 圆，间距 10px（过 +8px）防误触。
+
+   时间线：旧版 .tbl-actions::before 细线已废弃；现在是 #mjGame 底部 100% 宽
+   倒计时条，--time-left 由 js/mj.js mjTimeLine() 每秒写入（出牌 20s / 鸣牌 8s
+   写入（出牌 20s / 鸣牌 8s 与 gq/games/mj.py 的 DISCARD_SECS/CLAIM_SECS 对齐）。
+   兼容：两处 :has()（和牌让位 / header 压暗）老浏览器无害退化。
+   ═══════════════════════════════════════════════════════════════════ */
+@media (orientation:landscape) and (max-height:500px),(min-width:1024px){
+  .mj-live #view-mj .panel{background:transparent;border:0;box-shadow:none;padding:3px 8px 0}
+
+  /* ① 台面 = 毡布 + 顶灯。所有内嵌框清零，只留一张有明暗的桌面 */
+  .mj-live #mjGame .tbl{position:relative;isolation:isolate;margin:1px 0 3px;padding:5px 10px 0;
+    border:0;border-radius:14px;overflow:hidden;
+    background:radial-gradient(ellipse 78% 92% at 50% 38%,#1E4034 0%,#122A22 46%,#07130F 100%);
+    box-shadow:inset 0 0 54px rgba(0,0,0,.6),0 10px 28px rgba(0,0,0,.42)}
+  .mj-live #mjGame .tbl::before{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;
+    background:repeating-linear-gradient(45deg,rgba(255,255,255,.016) 0 1px,transparent 1px 4px)}
+  .mj-live #mjGame .tbl::after{content:'';position:absolute;left:12%;right:12%;top:-46%;height:100%;
+    z-index:-1;pointer-events:none;border-radius:50%;
+    background:radial-gradient(ellipse at 50% 50%,rgba(255,226,160,.10),transparent 68%)}
+
+  /* 房号条：压成一行极淡的抬头，非操作项全部隐去 */
+  .mj-live #mjGame .g-roomline{gap:6px;padding:0 0 1px;margin:0 0 1px;border:0;
+    align-items:center;line-height:1.2}
+  .mj-live #mjGame .g-roomline .tag{font-size:8px;padding:0 5px;opacity:.55}
+  .mj-live #mjGame .g-roomline .g-code{font-size:12px;letter-spacing:.14em;color:rgba(242,181,68,.85);text-shadow:none}
+  .mj-live #mjGame .g-roomline .btn{display:none}
+  .mj-live #mjGame .g-actions{margin:2px 0 0;gap:6px}
+  .mj-live #mjGame .g-actions .btn{min-height:28px;padding:2px 9px;font-size:10px;opacity:.7}
+  .mj-live #mjGame .g-actions .hint{display:none}
+
+  /* ② 环境层：仪表成一条 ribbon，轮次成一条淡字，战报成一行纯文字 */
+  .mj-live #mjGame .tbl-head{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;margin:0 0 2px;line-height:1.15}
+  .mj-live #mjGame .tbl-round{font-size:9.5px;font-weight:500;letter-spacing:.04em;
+    color:rgba(234,241,248,.55);white-space:nowrap}
+  .mj-live #mjGame .tbl-dash{display:flex;flex:1 1 auto;gap:0;min-width:0;
+    border-bottom:1px solid rgba(255,255,255,.07);padding-bottom:2px}
+  .mj-live #mjGame .dash-cell{display:flex;align-items:baseline;justify-content:center;gap:5px;
+    flex:1 1 0;min-width:0;background:transparent;
+    border:0;border-radius:0;padding:0 4px}
+  .mj-live #mjGame .dash-k{font-size:8px;color:var(--hint);letter-spacing:.02em}
+  .mj-live #mjGame .dash-v{font:600 11px/1.15 var(--mono);margin:0;color:rgba(242,181,68,.82)}
+  .mj-live #mjGame .dash-v em{font-style:normal}
+  .mj-live #mjGame .tbl-turn{text-align:center;font-size:9.5px;line-height:1.3;letter-spacing:.06em;
+    color:rgba(234,241,248,.5);border:0;margin:0 0 2px;padding:0}
+  .mj-live #mjGame .tbl-turn b{color:rgba(242,181,68,.9);font-weight:600}
+  .mj-live #mjGame .tbl-log{margin:3px 0 0;padding:0;border:0;background:transparent;box-shadow:none}
+  .mj-live #mjGame .tbl-log-h{display:none}
+  .mj-live #mjGame .tbl-log-grid{display:flex;gap:12px;overflow:hidden;white-space:nowrap}
+  .mj-live #mjGame .tbl-log-grid .log-item{display:inline-flex;align-items:center;gap:5px;flex:none;
+    border:0;background:transparent;padding:0;font-size:9px;color:rgba(234,241,248,.38)}
+  .mj-live #mjGame .tbl-log-grid .log-item:not(:first-child){display:none}
+  .mj-live #mjGame .log-dot{width:3px;height:3px;border-radius:50%;background:rgba(242,181,68,.5)}
+
+  /* 席位 = 三条细横带，不是三张卡。底色/边框全清，靠极淡竖线分隔 */
+  .mj-live #mjGame .tbl-opps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:2px 0 3px}
+  .mj-live #mjGame .opp{background:transparent;border:0;border-radius:0;padding:1px 5px 2px;
+    box-shadow:none;min-width:0;overflow:visible}  /* 重置基线 .opp{overflow:hidden}：
+    牌河 wrap 增高后曾被裁掉（PC 皮肤「对手牌河显示不全」根因之一） */
+  .mj-live #mjGame .opp+.opp{border-left:1px solid rgba(255,255,255,.07)}
+  .mj-live #mjGame .opp-head{gap:5px;margin:0}
+  .mj-live #mjGame .opp-head .pav{width:15px;height:15px;min-width:15px;font-size:9px;
+    border-radius:50%;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16)}
+  .mj-live #mjGame .opp-name{font-size:10px;font-weight:500;color:rgba(234,241,248,.78)}
+  .mj-live #mjGame .opp-tag{display:inline-block!important;font-size:8px;padding:0 4px;
+    color:rgba(70,214,176,.8);background:rgba(70,214,176,.08);border:0;border-radius:8px}
+  .mj-live #mjGame .opp-sub{font-size:8.5px;line-height:1.3;color:var(--hint);margin:1px 0 0}
+  .mj-live #mjGame .cbacks{display:none}
+  /* 牌河：全显、不裁，但降到半透明当「桌面纹理」，不再是信息主体 */
+  .mj-live #mjGame .opp-river{display:flex;flex-wrap:wrap;overflow:visible;gap:1px;
+    margin:1px 0 0;min-height:0;align-content:flex-start}
+  .mj-live #mjGame .opp-river .mtile.river{flex:none;margin:0}
+  .mj-live #mjGame .river-slot{display:none}
+
+  /* ② 牌 = 全场唯一实体：象牙白立体牌，手牌浮起，选中牌抬起发光 */
+  .mj-live #mjGame .mtile{background:linear-gradient(180deg,#FCFAF2,#E6DFCB);
+    border:1px solid rgba(255,255,255,.55);border-radius:3px;color:#22302B;
+    box-shadow:0 2px 0 #A99F88,0 3px 7px rgba(0,0,0,.48)}
+  .mj-live #mjGame .mtile.river{width:var(--mjrw,20px);height:var(--mjrh,28px);opacity:.62;
+    box-shadow:0 1px 0 rgba(0,0,0,.35)}
+  .mj-live #mjGame .mtile.sm{width:var(--mjsmw,23px);height:var(--mjsmh,30px);opacity:.9;box-shadow:0 1px 0 rgba(0,0,0,.35)}
+  /* 手牌跟 mjFit 的 --mjw/--mjh 走并用 52px 封顶：写死 52px 会在通栏前把
+     14 张裁掉（牌宽必须永远 ≤ mjFit 反解值，否则「牌显示不全」） */
+  .mj-live #mjGame .mtile.hand{width:min(var(--mjw,52px),52px);
+    height:min(var(--mjh,70px),70px);margin:0 2px;transform:translateY(-3px);
+    box-shadow:0 3px 0 #A99F88,0 9px 16px rgba(0,0,0,.58)}
+  .mj-live #mjGame .mtile.hand.drawn{margin-left:12px}
+  .mj-live #mjGame .mtile.hand.sel{transform:translateY(-16px);
+    outline:2px solid rgba(242,181,68,.98);outline-offset:1px;border-color:transparent;
+    box-shadow:0 3px 0 #A99F88,0 16px 26px rgba(0,0,0,.62),
+      0 0 28px rgba(242,181,68,.8),0 0 64px rgba(242,181,68,.5)}
+  /* 选中后其余手牌退半步：牌图加载出来很花时焦点仍唯一（:has() 老浏览器退化成不压暗） */
+  .mj-live #mjGame .mhand:has(.mtile.hand.sel) .mtile.hand:not(.sel){opacity:.45;filter:saturate(.7)}
+  .mj-live #mjGame .mhand{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-end;
+    min-height:0;margin:3px 0 0;padding:0;overflow:visible}
+  .mj-live #mjGame .tbl-swipe{display:none}
+
+  /* 自己这一侧：牌河在上、手牌通栏、操作落右下，全部无框 */
+  .mj-live #mjGame .mj-self{background:transparent;border:0;box-shadow:none;
+    padding:2px 0 0;margin:2px 0 0;border-radius:0}
+  .mj-live #mjGame .mj-self>.opp-head{margin:0 0 2px;gap:6px}
+  .mj-live #mjGame .mj-self>.opp-head .opp-name{color:rgba(234,241,248,.7)}
+  .mj-live #mjGame .mj-self>.opp-river{opacity:.55;margin:0 0 4px;justify-content:center;
+    flex-wrap:wrap;overflow:visible;max-height:29px}
+  /* 操作栏：整行利用起来。左端固定打牌、右端固定功能键，中间是 auto 呼吸区。
+     按钮之间至少 10px，`过` 再额外 +8px，避免相邻误触。 */
+  .mj-live #mjGame .tbl-actions{position:relative;display:flex;align-items:center;
+    justify-content:flex-start;gap:0;flex-wrap:nowrap;
+    margin:3px 0 0;padding:0;border:0;background:transparent;box-shadow:none}
+  /* 时间线旧版（操作条上方 190px 细线）已删除：改为 #mjGame 底部 100% 宽倒计时条，
+     见文件末尾「底部倒计时条」块——非本轮显示的是当前行动者的真实剩余时间 */
+  /* 轮次/倒计时已在 tbl-turn 与时间线里，这一行只放按钮，不塞第三块信息 */
+  .mj-live #mjGame .act-side{display:none}
+  .mj-live #mjGame .act-btns{flex:1 1 auto;display:flex;align-items:center;
+    justify-content:flex-end;gap:10px;flex-wrap:nowrap;min-width:0;margin:0}
+  .mj-live #mjGame .act-btns .hint{display:none}
+  /* 键位表：位置由 order 固定，不依赖后端渲染顺序。
+     -100 = 永远最左「打 xx」；10~70 = 右侧固定顺序（用户拍板口径）。 */
+  /* 主键位固定 150px 宽：无论此刻是琥珀实心还是和牌时降级成 chip，
+     左端都保持同一块大目标，位置与面积都不随局势变。 */
+  .mj-live #mjGame .act-btns .btn[data-mjact="discard"]{order:-100;margin-right:auto;
+    min-width:150px}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="ron"],
+  .mj-live #mjGame .act-btns .btn[data-mjact="tsumo"]{order:10}
+  .mj-live #mjGame .act-btns .btn[data-mjact="riichi"]{order:20}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="kan"],
+  .mj-live #mjGame .act-btns .btn[data-mjkan],
+  .mj-live #mjGame .act-btns .btn[data-mjkakan]{order:30}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="pon"]{order:40}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="chi"]{order:50}
+  .mj-live #mjGame .act-btns .btn[data-mjact="nine"]{order:60}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="pass"]{order:70;margin-left:8px}
+
+  /* ③ 形状语言：所有操作都是「立起来的麻将牌」——上圆下方、底部一道厚度带。
+       形状 + 3px 色条承担语义，颜色只承担优先级：全场仍只有一颗实心。
+       次要按钮不是「弱化」，是「次一级的实体」：磨砂牌面、亮边、36px、hover 抬起。 */
+  .mj-live #mjGame .act-btns .btn{--ct:rgba(255,255,255,.28);
+    flex:0 0 auto;   /* 压过 @media(max-width:760px) 的 .tbl-actions .btn{flex:1 1 auto}，
+                        否则窄屏按钮会被拉伸、吃掉中间的分区空白 */
+    display:inline-flex;align-items:center;justify-content:center;
+    background:rgba(255,255,255,.085);border:1px solid rgba(255,255,255,.22);
+    color:rgba(234,241,248,.84);min-height:42px;padding:3px 16px 5px;
+    font-size:11.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap;
+    border-radius:6px 6px 10px 10px;
+    box-shadow:inset 3px 0 0 var(--ct),inset 0 -3px 0 rgba(0,0,0,.22),
+      0 2px 6px rgba(0,0,0,.35)}
+  .mj-live #mjGame .act-btns .btn:hover{transform:translateY(-2px);
+    background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.38);
+    color:#fff;filter:none;
+    box-shadow:inset 3px 0 0 var(--ct),inset 0 -3px 0 rgba(0,0,0,.22),
+      0 5px 12px rgba(0,0,0,.45)}
+  /* 3px 色条 = 用户给的雀魂色表，只占一条边，不形成色块也不抢亮源 */
+  .mj-live #mjGame .act-btns .btn[data-mjact="riichi"]{--ct:#F2B544}
+  .mj-live #mjGame .act-btns .btn[data-mjact="nine"]{--ct:#B9A0F5}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="kan"],
+  .mj-live #mjGame .act-btns .btn[data-mjkan],
+  .mj-live #mjGame .act-btns .btn[data-mjkakan]{--ct:#E8C84A}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="chi"]{--ct:#46D6B0}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="pon"]{--ct:#5BB0E6}
+  /* 跳过 / 过：唯一的异形——圆牌，语义是「退出这一步」，也最容易在角落找到 */
+  .mj-live #mjGame .act-btns .btn[data-mjcall="pass"]{--ct:rgba(255,255,255,.3);
+    border-radius:50%;width:48px;min-width:48px;min-height:48px;
+    padding:0;font-size:11.5px}
+  /* ③ 主行动：唯一实心，牌形放大 + 顶部高光，固定在最左主键位 */
+  .mj-live #mjGame .act-btns .btn.primary{min-height:48px;padding:0 28px 4px;
+    font-size:14px;font-weight:700;letter-spacing:.04em;
+    border-radius:7px 7px 12px 12px;--ct:transparent;
+    color:#231703;border-color:transparent;
+    background:linear-gradient(180deg,#F9CD63,#D99A24);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -4px 0 rgba(120,70,10,.28),
+      0 5px 16px rgba(242,181,68,.22)}
+  .mj-live #mjGame .act-btns .btn.primary:hover{transform:translateY(-2px);
+    background:linear-gradient(180deg,#FFD97B,#E4A62C);color:#231703;
+    border-color:transparent;filter:none}
+  /* 和了：仍是唯一实心，但收敛面积与红亮度——去掉 4px 外圈光晕、
+     宽度与出牌相当、酒红压深。焦点还在，不再糊脸。 */
+  .mj-live #mjGame .act-btns .btn.primary[data-mjact="tsumo"],
+  .mj-live #mjGame .act-btns .btn[data-mjcall="ron"]{min-height:48px;padding:0 22px 4px;
+    font-size:13.5px;font-weight:700;letter-spacing:.04em;
+    border-radius:7px 7px 12px 12px;--ct:transparent;
+    color:#FFE9B8;border-color:rgba(242,181,68,.75);
+    background:linear-gradient(180deg,#B23A32,#7C2422);
+    box-shadow:inset 0 1px 0 rgba(255,220,180,.16),inset 0 -4px 0 rgba(50,8,8,.35),
+      0 4px 12px rgba(160,45,40,.28)}
+  .mj-live #mjGame .act-btns .btn.primary:disabled{background:rgba(255,255,255,.06);
+    border-color:rgba(255,255,255,.14);color:var(--hint);box-shadow:none;
+    opacity:1;filter:none;--ct:transparent}
+  /* 能自摸/荣和时，唯一实心让给右侧红金；出牌降为 chip **但位置仍固定在最左**
+     （order:-100 继承），仍是 42px 实体牌形 + 琥珀色条，可点性不丢。
+     :has() 老浏览器退化成两颗实心，无害。 */
+  .mj-live #mjGame .act-btns:has(.btn[data-mjact="tsumo"]) .btn.primary[data-mjact="discard"],
+  .mj-live #mjGame .act-btns:has(.btn[data-mjcall="ron"]) .btn.primary[data-mjact="discard"]{
+    min-height:42px;padding:3px 16px 5px;font-size:11.5px;font-weight:600;
+    border-radius:6px 6px 10px 10px;color:rgba(234,241,248,.84);--ct:#F2B544;
+    border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.085);
+    box-shadow:inset 3px 0 0 var(--ct),inset 0 -3px 0 rgba(0,0,0,.22),
+      0 2px 6px rgba(0,0,0,.35)}
+  /* 兜底：横屏宽 <760 会同时命中 @media(max-width:760px)，逐条覆盖回去。
+     注意 .act-btns 必须保持 flex:1 1 auto —— 写成 0 0 auto 会让操作栏缩回
+     内容宽，左打牌/右功能之间的 auto 空白就消失了。 */
+  .mj-live #mjGame .tbl-actions .act-side{display:none}
+  .mj-live #mjGame .tbl-actions .act-btns{flex:1 1 auto;width:auto}
+  .mj-live #mjGame .opp{display:block}
+  /* 手牌尺寸只由 1856 行那条 min(var(--mjw),52px) 说话：这里不再写死——
+     写死值权重更高，曾把缩牌带顶掉，导致 761~1023 视口牌被裁（2026-11-12） */
+}
+/* 框外那条全局 header：麻将横屏时压矮压暗，别让 D12 抢走唯一亮源。
+   用 :has(#view-mj:not([hidden])) 限定「麻将视图正显示」，不影响其他页。
+   这一条超出 #mjGame 范围，不想要整段删掉即可。 */
+@media (orientation:landscape) and (max-height:500px){
+  body:has(#view-mj:not([hidden])) header{height:30px;min-height:30px;
+    background:rgba(5,12,10,.86);border-bottom-color:rgba(255,255,255,.05)}
+  body:has(#view-mj:not([hidden])) header .brand-name,
+  body:has(#view-mj:not([hidden])) header .hdr-fold{display:none}
+  body:has(#view-mj:not([hidden])) header .days{opacity:.4;filter:saturate(.3);
+    color:var(--muted);border-color:rgba(255,255,255,.12);background:transparent}
+  body:has(#view-mj:not([hidden])) header .brand-mark{opacity:.3;filter:saturate(.3)}
+}
+
+/* 手牌缩放带已删除：通栏 shell + mjFit 反解 + 皮肤 52px 封顶（min(var)) 三层
+   已经保证 14 张全部显示。旧的 44px 写死带因权重低于皮肤兜底规则从未生效，
+   留着只会误导（2026-11-12）。 */
+@media (prefers-reduced-motion:reduce){
+  #mjGame .mtile.hand,#mjGame .act-btns .btn{transition:none!important;animation:none!important}
+  #mjGame .act-btns .btn.primary{box-shadow:0 0 0 3px rgba(242,181,68,.1)}
+}
+
+/* ══ 横屏追加（2026-11-12 用户反馈批次 2）══════════════════════════════
+   ① 铺满竖向：横屏时台面没占满屏幕（底部一大块留白）——
+      shell 的 72px 底 padding 归零（仅麻将视图显示时）、view-head 藏掉、
+      panel→mjGame→tbl 三层 flex 拉伸，富余空间全落在毡布中央（自己一侧贴底）。
+   ② 行动席位横屏变体：横屏席位是无框横带，高亮改左侧琥珀条 + 微底色
+      （桌面版的高亮在自由版「无框」里没有边界可亮，见上方全局块）。
+   ③ 结算确认卡横屏紧凑版。
+   ═══════════════════════════════════════════════════════════════════ */
+@media (orientation:landscape) and (max-height:500px),(min-width:1024px){
+  .mj-live #view-mj .view-head{display:none}
+  .mj-live #view-mj .panel{display:flex;flex-direction:column;padding:3px 8px 2px;
+    min-height:calc(100vh - 30px);min-height:calc(100dvh - 30px)}
+  .mj-live #mjGame{flex:1 1 auto;display:flex;flex-direction:column}
+  .mj-live #mjGame .tbl{flex:1 1 auto;display:flex;flex-direction:column}
+  /* 铺满不裁切：各行禁 flex 收缩——默认 flex-shrink:1 会把对手区压扁、
+     再被 .opp{overflow:hidden} 裁掉牌河（PC 显示不全根因之二）。
+     内容真超高时让页面整体滚，不裁任何牌。 */
+  .mj-live #mjGame .tbl,.mj-live #mjGame .tbl-head,.mj-live #mjGame .tbl-turn,
+  .mj-live #mjGame .tbl-opps,.mj-live #mjGame .mj-self,
+  .mj-live #mjGame .tbl-actions{flex-shrink:0}
+  .mj-live #mjGame .mj-self{margin-top:auto}   /* 富余空间留在台面中央毡布上 */
+  .mj-live #mjGame .opp.now{background:rgba(242,181,68,.06);
+    box-shadow:inset 2px 0 0 rgba(242,181,68,.8),inset 0 -1px 0 rgba(242,181,68,.2)}
+  .mj-live #mjGame .mj-result-card{padding:12px 16px 10px;border-radius:12px}
+  .mj-live #mjGame .mj-result-head b{font-size:15px}
+  .mj-live #mjGame .mj-row{padding:3px 8px;font-size:12px}
+}
+
+/* 牌桌通栏仅手机横屏（2026-11-12 用户拍板：PC 宽度沿用 shell 原有分档，
+   只有手机横屏把左右两块空白收掉——shell 上限 760 在 761~1023 的横屏视口
+   会把台面挤窄。通栏后 mjFit 按新宽度重算手牌，14 张全显示） */
+@media (orientation:landscape) and (max-height:500px){
+  body.mj-live:has(#view-mj:not([hidden])) .shell{max-width:none;padding:0 8px 2px}
+}
+
+/* ── 皮肤桌面尺寸层（2026-11-12 用户拍板：桌面端同用横屏手机皮肤）──
+   皮肤块以 (min-width:1024px) 第二入口命中桌面；这里把纯尺寸调回桌面档。
+   注意：手牌回到 mjFit 的 --mjw/--mjh 变量并封顶 56px（皮肤里 60~68px 显得过大）。
+   纵向不撑满：桌面按手机横屏的比例自然排（min-height:0 盖掉铺满块的拉伸），
+   富余高度留给页面背景。
+   改手机横屏皮肤与桌面尺寸层时需对照两处。 */
+@media (min-width:1024px){
+  .mj-live #view-mj .panel{padding:10px 16px 8px;min-height:0}
+  .mj-live #mjGame .tbl{padding:8px 18px 0;border-radius:16px;margin:2px 0 4px}
+  .mj-live #mjGame .g-roomline .tag{font-size:10px}
+  .mj-live #mjGame .g-roomline .g-code{font-size:13px}
+  .mj-live #mjGame .g-actions{margin:6px 0 0;gap:10px}
+  .mj-live #mjGame .g-actions .btn{min-height:36px;padding:4px 14px;font-size:12.5px;opacity:1}
+  .mj-live #mjGame .g-actions .hint{display:block}
+  .mj-live #mjGame .tbl-round{font-size:13px}
+  .mj-live #mjGame .dash-k{font-size:11px}
+  .mj-live #mjGame .dash-v{font:600 14px/1.2 var(--mono)}
+  .mj-live #mjGame .tbl-turn{font-size:13px}
+  .mj-live #mjGame .tbl-log-grid{gap:16px}
+  .mj-live #mjGame .tbl-log-grid .log-item{font-size:12px}
+  .mj-live #mjGame .opp{padding:4px 10px 6px}
+  .mj-live #mjGame .opp-head{gap:8px}
+  .mj-live #mjGame .opp-head .pav{width:22px;height:22px;min-width:22px;font-size:12px}
+  .mj-live #mjGame .opp-name{font-size:13.5px}
+  .mj-live #mjGame .opp-tag{font-size:10px;padding:1px 6px}
+  .mj-live #mjGame .opp-sub{font-size:12px}
+  .mj-live #mjGame .mtile.river{width:var(--mjrw,30px);height:var(--mjrh,41px)}
+  .mj-live #mjGame .mtile.sm{width:var(--mjsmw,32px);height:var(--mjsmh,45px)}
+  /* 手牌 mjFit 在宽屏会算到 60~68px，在皮肤里显得过大（2026-11-12 用户反馈）：
+     桌面档封顶 56px；min() 保底——--mjw 内联变量压不过，只能用 min() 收口 */
+  .mj-live #mjGame .mtile.hand{width:min(var(--mjw,56px),56px);
+    height:min(var(--mjh,76px),76px);margin:0 3px}
+  .mj-live #mjGame .mtile.hand.drawn{margin-left:16px}
+  .mj-live #mjGame .mj-self>.opp-river{max-height:none}  /* 桌面自己的河不设上限；
+     手机横屏的 29px 收口只属于矮视口（见皮肤块内同名规则） */
+  .mj-live #mjGame .act-btns .btn{min-height:44px;font-size:13px;padding:4px 20px 6px}
+  .mj-live #mjGame .act-btns .btn[data-mjcall="pass"]{width:52px;min-width:52px;min-height:52px;font-size:13px}
+  .mj-live #mjGame .act-btns .btn.primary{min-height:52px;font-size:15px;padding:0 32px 5px}
+  .mj-live #mjGame .act-btns .btn[data-mjact="tsumo"],
+  .mj-live #mjGame .act-btns .btn[data-mjcall="ron"]{min-height:52px;font-size:14.5px;padding:0 26px 5px}
+}
+
+/* ── 手机横屏隐藏麻将封面大图（2026-11-12 用户反馈：.cv 高 268px 会把牌桌
+   推出首屏，横屏得滑到中间）；桌面/竖屏保留封面 ── */
+@media (orientation:landscape) and (max-height:500px){
+  #view-mj .cv{display:none}
+}
+
+/* ── 底部倒计时条（2026-11-12 用户拍板：贴台面底边、牌/操作行下面）──
+   旧版两版都被毙：190px 小细线（不明显）、#mjGame 窗口底边（出戏，倒计时是
+   游戏内元素）。现在 .mj-timeline 真实元素挂在 .tbl 里（.tbl 的 before/after
+   伪元素已被毡布纹理和顶灯占用），绝对定位贴台面底边。
+   mjTimeLine() 每秒写 --time-left：鸣牌窗口 = claimEndsAt/8s（仅当有我能鸣的牌），
+   出牌 = 我自己的 turnEndsAt/20s——只显示自己的倒计时（2026-11-12 用户拍板）；
+   没有进行中的自己 deadline 时 0% = 自然隐形。≤5s 变红（与 tbl-turn 的 mj-warn 同步）。 */
+@media (orientation:landscape) and (max-height:500px),(min-width:1024px){
+  .mj-live #mjGame .mj-timeline{position:absolute;left:0;right:0;bottom:0;height:3px;
+    z-index:5;pointer-events:none;border-radius:2px;
+    background:linear-gradient(90deg,
+      rgba(242,181,68,.95) 0 var(--time-left,0%),
+      rgba(255,255,255,.07) var(--time-left,0%) 100%)}
+  .mj-live #mjGame .mj-timeline.mj-time-warn{background:linear-gradient(90deg,
+      rgba(229,80,74,.95) 0 var(--time-left,0%),
+      rgba(255,255,255,.07) var(--time-left,0%) 100%)}
+}
 </style>
 </head>
 <body>

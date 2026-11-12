@@ -12,8 +12,9 @@ import { roomPollSafe, roomPost, roomStatus, roomUrlCode, roomLobbyHtml, roomTop
 
 // view 是最近一次服务端 state（权威态）；sel 是本地选中的牌号（渲染态）；
 // skew = serverNow − Date.now()，专供 1s 心跳把服务端毫秒戳换到本地时间轴。
-// east = 大厅「东风战」勾选：700ms 轮询会整块重建大厅，勾选必须存在模块变量里才不会闪回（F-05）
-var MJ={bet:0,east:false,room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0};
+// east = 大厅「东风战」勾选；ai = 「AI 补位」数量（0-3）：都随 700ms 轮询重建存活在模块变量里
+var MJ={bet:0,east:false,ai:0,room:null,token:null,view:null,poll:null,key:'',sel:null,skew:0,
+  waitsCache:null};  // 点选预判缓存（/api/mj/waits 结果，按牌号键）
 var MJ_TOUCH=false;  // I-13：手牌滚动手势进行中，推迟重绘防打断
 var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
 /* I-15 专属样式（js 注入，不动 index.html 的 923 行 CSS）：同型高亮 + 倒计时警示脉动 */
@@ -28,7 +29,11 @@ var MJ_TICK=null;    // I-15b：行动倒计时 1s 心跳
     +'.mtile.mtile-noface{display:inline-flex;align-items:center;justify-content:center;'
     +'font-size:10px;line-height:1.05;color:#1F2933;text-align:center;padding:1px;'
     +'box-sizing:border-box;overflow:hidden;word-break:break-all}'
-    +'.mtile.mtile-noface.hand{font-size:12px}';
+    +'.mtile.mtile-noface.hand{font-size:12px}'
+    /* AI 补位座位徽章（2026-11-12）：名牌/结算名单里跟在人名后面 */
+    +'.mj-ai{display:inline-block;font-style:normal;font-weight:600;font-size:10px;line-height:1;'
+    +'padding:2px 6px;margin-left:4px;border:1px solid var(--hint,#9aa5b1);border-radius:9px;'
+    +'color:var(--hint,#6b7684);vertical-align:1px;white-space:nowrap}';
   document.head.appendChild(s);
 })();
 var MJ_FILE=['Man1','Man2','Man3','Man4','Man5','Man6','Man7','Man8','Man9',
@@ -55,10 +60,13 @@ var MJ_BAD={};   /* 记住哪些牌图加载失败过，重绘时直接出文字
 var MJ_CN_NUM=['一','二','三','四','五','六','七','八','九'];
 var MJ_CN_SUIT=['万','筒','条'];
 var MJ_CN_HONOR=['东','南','西','北','白','发','中'];
-function mjTileZh(t){
+function mjTileZh(t,compact){
   var ty=t>>2, red=(t===16||t===52||t===88);
   if(ty>26) return MJ_CN_HONOR[ty-27]||'?';
   var suit=MJ_CN_SUIT[Math.floor(ty/9)]||'', n=MJ_CN_NUM[ty%9]||'?';
+  if(compact){  /* 河牌小格放不下中文：数字+花色首字母（用户口径 万m 饼p 条s），赤牌 r 前缀 */
+    return (red?'r':'')+((ty%9)+1)+'mps'[Math.floor(ty/9)];
+  }
   return (red?'赤':'')+n+suit;
 }
 /* 进房就预热牌图：慢网下等开局再拉 37 张，首手牌全是空白 */
@@ -84,7 +92,7 @@ document.addEventListener('error',function(e){
 function mjTile(t,cls,riichi){
   var bad=MJ_BAD[t];
   return '<span class="mtile '+(cls||'')+(riichi?' riichi':'')+(bad?' mtile-noface':'')+'" data-mtile="'+t+'">'
-    +(bad?mjTileZh(t):'<img src="vendor/mahjong/'+mjFile(t)+'" alt="">')+'</span>';
+    +(bad?mjTileZh(t,(cls||'').indexOf('river')>=0):'<img src="vendor/mahjong/'+mjFile(t)+'" alt="">')+'</span>';
 }
 function mjMeldsHtml(list){
   if(!list||!list.length) return '';  /* P5：没有副露就别画一个空容器 */
@@ -108,6 +116,7 @@ function mjStartTick(){
       var tt=el.closest('.tbl-turn');
       if(tt) tt.classList.toggle('mj-warn',mjLiveSecs(dl)<=5&&mjLiveSecs(dl)>0);
     });
+    mjTimeLine();  // 横屏时间线跟着倒计时收缩
   },1000);
 }
 // 心跳算秒数：截止时刻是服务端毫秒戳，先加 skew 换到本地时间轴，才能每 1s 自己递减。
@@ -133,30 +142,54 @@ function mjCbacks(n){
   for(var i=0;i<k;i++) s+='<i></i>';
   return s+'</div>';
 }
-function mjRiverHtml(s,cap,slots){
+/* 皮肤命中判定（与 index.html 的双入口断点保持一致）：
+   手机横屏矮视口 或 桌面宽屏。牌河 cap、河牌系数等都跟它走。 */
+function mjSkin(){
+  return (innerWidth>innerHeight&&innerHeight<=500)||innerWidth>=1024;
+}
+function mjRiverHtml(s,cap,slots,seat){
   var list=s.river||[], out='';
+  /* 点选手牌后，河牌里同种牌预置 same 高亮（跨拍存活：MJ.sel 每次重建都在） */
+  var selBase=MJ.sel!=null?(MJ.sel>>2):null;
+  /* 鸣牌窗口：被碰/吃/杠的目标牌在弃牌者河里点亮（claim，杠黄）——
+     不点亮的话「这轮在鸣谁打的那张」看不出来（2026-11-12 用户反馈） */
+  var st=MJ.view||{}, claimIdx=-1;
+  if(st.phase==='call'&&st.claimTile!=null&&st.claimFromSeat===seat){
+    for(var k=list.length-1;k>=0;k--){ if(list[k]===st.claimTile){ claimIdx=k; break; } }
+  }
+  /* fresh = 全局最新的一张打牌（2026-11-12 用户拍板：不是每家河各自最新，
+     是「这一轮」最新那张，让人知道现在出到哪儿了）。服务端下发 lastDiscard
+     {seat,idx}；被鸣走/和牌后服务端清掉，不再亮。 */
+  var ld=st.lastDiscard||null, freshIdx=(ld&&ld.seat===seat)?ld.idx:-1;
   if(!list.length){
     if(slots===false) return '';  /* 自己这一侧空河不画占位格：手牌才是焦点 */
     for(var i=0;i<4;i++) out+='<span class="river-slot"></span>';
   } else {
     var from=cap?Math.max(0,list.length-cap):0;
     out=list.slice(from).map(function(t,j){
-      return mjTile(t,'river',(s.riverRiichi||[]).indexOf(from+j)>=0);
+      /* fresh = 全局最新一张（蓝青）；claim = 鸣牌目标（金），两者同时在一张上时
+         CSS 靠后定义的 claim 赢 */
+      return mjTile(t,'river'+(selBase!=null&&(t>>2)===selBase?' same':'')
+          +(from+j===claimIdx?' claim':'')
+          +(from+j===freshIdx?' fresh':''),
+        (s.riverRiichi||[]).indexOf(from+j)>=0);
     }).join('');
   }
   return '<div class="opp-river">'+out+'</div>';
 }
 function mjOppHtml(s,i,mySeat){
   var tags=[];
+  /* 谁行动谁的席位亮（2026-11-12 用户拍板，电脑/手机都生效）：服务端 st.turn=座位号 */
+  var now=(MJ.view&&MJ.view.turn===i);
   if(s.wind) tags.push(esc(s.wind));
   if(s.isDealer) tags.push('亲家');
   if(s.riichi) tags.push('立直');
-  return '<div class="opp'+(i===mySeat?' me':'')+'">'
-    +'<div class="opp-head">'+avImg(s.av,s.name)+'<span class="opp-name">'+seatNameHtml(s)+'</span>'
-    +'<span class="opp-tag'+(s.left?' off':'')+'">'+(s.left?'离线':(s.here?'在线':'暂离'))+'</span></div>'
+  return '<div class="opp'+(i===mySeat?' me':'')+(now?' now':'')+'">'
+    +'<div class="opp-head">'+avImg(s.av,s.name)+'<span class="opp-name">'+seatNameHtml(s)+(s.ai?'<em class="mj-ai">AI</em>':'')+'</span>'
+    +'<span class="opp-tag'+(s.left?' off':'')+'">'+(s.ai?'AI':(s.left?'离线':(s.here?'在线':'暂离')))+'</span></div>'
     +'<div class="opp-sub">'+(s.pts!=null?esc(String(s.pts))+' 点':'')
       +(tags.length?' · '+tags.join(' · '):'')+' · '+(s.nHand||0)+' 张</div>'
-    +mjCbacks(s.nHand)+mjMeldsHtml(s.melds)+mjRiverHtml(s,8)+'</div>';
+    +mjCbacks(s.nHand)+mjMeldsHtml(s.melds)+mjRiverHtml(s,mjSkin()?0:8,undefined,i)+'</div>';
 }
 function tableLogHtml(log,title){
   var L=(log||[]).slice(-6).reverse();
@@ -177,12 +210,16 @@ function mjFit(){
   var W=Math.max(240,box.clientWidth-12), small=(innerWidth<=760);
   var lo=small?38:44, hi=small?46:(innerWidth>=1500?68:(innerWidth>=1200?60:54));
   var w=Math.min(hi,Math.max(lo,Math.round(W*0.88/n)-4));
+  /* 河牌/宝牌/副露小牌系数（2026-11-12 用户两轮拍板：1.5x 太大手机显示不全，
+     定格 1.25x）：手机横屏 river 16→20 / sm 18→23；PC river 24→30 / sm 26→32。
+     竖屏跟非横屏系数。 */
+  var land=(innerWidth>innerHeight&&innerHeight<=500);
   tbl.style.setProperty('--mjw',w+'px');
   tbl.style.setProperty('--mjh',Math.round(w*1.36)+'px');
-  tbl.style.setProperty('--mjrw',Math.round(w*0.55)+'px');
-  tbl.style.setProperty('--mjrh',Math.round(w*0.75)+'px');
-  tbl.style.setProperty('--mjsmw',Math.round(w*0.59)+'px');
-  tbl.style.setProperty('--mjsmh',Math.round(w*0.82)+'px');
+  tbl.style.setProperty('--mjrw',Math.round(w*(land?0.435:0.50))+'px');
+  tbl.style.setProperty('--mjrh',Math.round(w*(land?0.60:0.68))+'px');
+  tbl.style.setProperty('--mjsmw',Math.round(w*(land?0.49:0.54))+'px');
+  tbl.style.setProperty('--mjsmh',Math.round(w*(land?0.65:0.75))+'px');
 }
 window.addEventListener('resize',mjFit);
 function mjSave(){ try{ localStorage.setItem('gq-mj',JSON.stringify({room:MJ.room,token:MJ.token})); }catch(e){} }
@@ -233,7 +270,7 @@ function mjSeatLine(s){
   if(s.riichi) bits.push('<span style="color:#C0392B">立直</span>');
   bits.push(s.pts+' 点');
   return '<span class="rchip'+(s.left?' dead':(s.here?'':' off'))+'"'+seatPubAttr(s)+'">'
-    +(s.here?'':'<i></i>')+avImg(s.av,s.name)+seatNameHtml(s)
+    +(s.here?'':'<i></i>')+avImg(s.av,s.name)+seatNameHtml(s)+(s.ai?'<em class="mj-ai">AI</em>':'')
     +(bits.length?'<b style="font-weight:600">· '+bits.join(' · ')+'</b>':'')+'</span>';
 }
 // 重建时用的秒数：截止时刻与 serverNow 同为服务端毫秒戳，直接相减，不掺本地时钟。
@@ -241,6 +278,27 @@ function mjTimerSec(ms){
   var st=MJ.view;
   if(!st||!ms) return null;
   return Math.max(0, Math.ceil((ms-st.serverNow)/1000));
+}
+/* 底部倒计时条（2026-11-12 用户拍板：贴台面底边、牌/操作行下面）：
+   .mj-timeline 挂在 .tbl 里，mjTimeLine() 每秒写 --time-left。鸣牌窗口用
+   claimEndsAt/8s；出牌阶段用全局下发的 turnEndsAt/20s——那是「当前行动者」
+   的真实剩余时间，非本轮也有读数；没有任何 deadline 时 0% = 自然隐形。
+   ≤5s 挂 mj-time-warn 变红。总时长与 mj.py 的 DISCARD_SECS=20 / CLAIM_SECS=8
+   对齐，改要跟着改。 */
+function mjTimeLine(){
+  var st=MJ.view;
+  if(!st) return;
+  var el=document.querySelector('#mjGame .mj-timeline');
+  if(!el) return;
+  /* 只显示「自己的」倒计时（2026-11-12 用户拍板）：
+     我的出牌轮次 turnEndsAt/20s；有我能鸣的窗口 claimEndsAt/8s。其余隐形。 */
+  var dl=null,total=0;
+  if(st.phase==='call'&&st.claimEndsAt&&st.myClaims&&st.myClaims.length){ dl=st.claimEndsAt; total=8; }
+  else if(st.phase==='discard'&&st.you&&st.you.isTurn&&st.you.turnEndsAt){ dl=st.you.turnEndsAt; total=20; }
+  var left=dl?mjLiveSecs(dl):null;
+  var pct=(left!=null&&total)?Math.max(0,Math.min(100,left/total*100)):0;
+  el.style.setProperty('--time-left',pct+'%');
+  el.classList.toggle('mj-time-warn',left!=null&&left<=5&&left>0);
 }
 // render 只读 MJ.view + 本地 MJ.sel，不发请求；大厅 / 终局 / 对局三分支各自整块重建。
 // 观战（没有 you.seat）走单独分支：只画三家牌河与宝牌，不画手牌区。
@@ -264,35 +322,41 @@ function mjRender(){
         +'<div class="mj-field"><label>东风战</label>'
         +'<label class="mj-toggle"><input type="checkbox" id="mjEast"'+(MJ.east?' checked':'')+'><span class="mj-toggle__track"></span><span class="mj-toggle__txt">只打 4 局收官</span></label>'
         +'<small class="mj-field__hint">关=半庄（8 局） · 开=东风战（4 局）</small></div>'
+        +'<div class="mj-field"><label>AI 补位</label>'
+        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-ai="-1" aria-label="AI 补位减 1">−</button><span class="bet-val mono" id="mjAiVal">'+(MJ.ai||0)+'</span><button type="button" class="bet-btn" data-ai="1" aria-label="AI 补位加 1">+</button></div>'
+        +'<small class="mj-field__hint">差几个座就补几个 AI（0-3，1 人也能凑桌）；有 AI 的局不设底注</small></div>'
         +'</div>'
         +'<div class="mj-setup__actions"><button class="btn primary" data-mjact="start">开局 →</button></div>'
         +'</section>';
-      if(st.seats.length<4) html+='<p class="mj-wait">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友。</p>';
+      if(st.seats.length<4) html+='<p class="mj-wait">麻将要 4 个人，还差 '+(4-st.seats.length)+' 位。甩房号给群友，或在上面调「AI 补位」凑桌。</p>';
     } else {
       html+='<p class="mj-wait">等房主开局（4 人齐了就能开）'+(st.bet?(' · 底注 '+st.bet+' ') :' · 无积分纯玩 ')+'</p>';
     }
     html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
-    host.innerHTML=html; mjBind(); return;
+    host.innerHTML=html; mjBind(); document.body.classList.remove('mj-live'); return;
   }
   if(st.phase==='over'){
     // standings 由服务端排好序：rank 名次、pts 终局点数、chg 站内积分增减（0 = 纯玩），前端只排版。
     var html2=roomTopHtml('mj',st)
       +'<div class="solo-result" style="text-align:left"><div class="tag">半庄终了 · '+esc(st.handLabel||'')+''+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
       +st.standings.map(function(s){ var chg=s.chg?(' · <b>'+(s.chg>0?'+':'')+s.chg+' 分</b>'):'';
-        return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+s.pts+' 点'+chg+'</div>'; }).join('')
+        return '<div class="d-item"><b>'+s.rank+'. '+esc(s.name)+'</b>'+(s.ai?'<em class="mj-ai">AI</em>':'')+s.pts+' 点'+chg+'</div>'; }).join('')
       +(st.host?'<section class="mj-setup" style="margin-top:14px">'
         +'<p class="mj-setup__label">下一局设置</p>'
         +'<div class="mj-setup__fields">'
         +'<div class="mj-field"><label>底注</label>'
         +'<div class="bet-stepper"><button type="button" class="bet-btn" data-bet="-5" aria-label="底注减 5">−</button><span class="bet-val mono">'+(MJ.bet||0)+'</span><button type="button" class="bet-btn" data-bet="5" aria-label="底注加 5">+</button></div>'
         +'<small class="mj-field__hint">0=纯玩 · 最低 5（5 的倍数；除不尽时四舍五入取整，尾数由头名找平，每人 ≤±0.5 分）</small></div>'
+        +'<div class="mj-field"><label>AI 补位</label>'
+        +'<div class="bet-stepper"><button type="button" class="bet-btn" data-ai="-1" aria-label="AI 补位减 1">−</button><span class="bet-val mono" id="mjAiVal">'+(MJ.ai||0)+'</span><button type="button" class="bet-btn" data-ai="1" aria-label="AI 补位加 1">+</button></div>'
+        +'<small class="mj-field__hint">有人走了空出的座就补 AI（0-3）；有 AI 的局不设底注</small></div>'
         +'</div>'
         +'<div class="mj-setup__actions"><button class="btn primary" data-mjact="start">再来一局 →</button></div>'
         +'</section>'
         :'<p class="mj-wait" style="display:block;margin-top:10px">等房主开下一局</p>')
       +'</div>'
       +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-mjact="exit">退出房间</button></div>';
-    host.innerHTML=html2; mjBind(); return;
+    host.innerHTML=html2; mjBind(); document.body.classList.remove('mj-live'); return;
   }
   // ---- 对局中：一张牌桌，首焦=「轮到谁」，次焦=「我该点哪张」（P2/P13） ----
   // turn 文本直接拼进 HTML，不再先查 DOM 再写：刷新 / 中途进房的首帧也能显示
@@ -339,16 +403,21 @@ function mjRender(){
   html+='</div>';
   if(hasHand){
     var me=st.seats[mySeat]||{};
-    html+='<div class="mj-self">'
+    html+='<div class="mj-self'+(you.isTurn?' now':'')+'">'
       +'<div class="opp-head" style="margin-bottom:6px">'+avImg(me.av,me.name)
+      /* 自席也标风（2026-11-12 用户反馈：不知道自己是东南西北哪一家） */
         +'<span class="opp-name">'+esc(you.name||me.name||'你')+'</span>'
-        +'<span class="opp-tag">自己'+(me.pts!=null?' · '+esc(String(me.pts))+' 点':'')+'</span></div>'
+        +'<span class="opp-tag">'+(you.wind?esc(you.wind)+' · ':'')+'自己'+(me.pts!=null?' · '+esc(String(me.pts))+' 点':'')+'</span></div>'
       +mjMeldsHtml(me.melds)
-      +mjRiverHtml(me,0,false)
+      +mjRiverHtml(me,0,false,mySeat)
       +'<div class="mhand">'+you.hand.map(function(t){
-        return mjTile(t,'hand'+(you.isTurn?'':' lock')+(kinBase!=null&&(t>>2)===kinBase?' kin':''),MJ.sel===t);
+        /* sel 必须走 cls（第三参是 riichi 标记）：否则 700ms 重建后选中态丢失、
+           还会被误画上立直红框——「点牌浮起又缩回去」的根因（2026-11-12） */
+        return mjTile(t,'hand'+(you.isTurn?'':' lock')+(kinBase!=null&&(t>>2)===kinBase?' kin':'')
+          +(MJ.sel===t?' sel':''));
       }).join('')
-      +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock')+(kinBase!=null&&(you.drawn>>2)===kinBase?' kin':''),MJ.sel===you.drawn):'')
+      +(you.drawn!=null?mjTile(you.drawn,'hand drawn'+(you.isTurn?'':' lock')+(kinBase!=null&&(you.drawn>>2)===kinBase?' kin':'')
+          +(MJ.sel===you.drawn?' sel':'')):'')
       +'</div>'
       +'<div class="tbl-swipe">手牌可左右滑动 · 点一张再打</div>';
     // 行动条：主操作排最前，说明独占一行（P2/P3）
@@ -363,10 +432,31 @@ function mjRender(){
       bar+='<button class="btn ghost small" data-mjcall="pass">过</button>';
       var csecs=mjTimerSec(st.claimEndsAt);
       bar+='<span class="hint">'+esc(st.claimFrom||'')+' 打出 '+mjTileName(st.claimTile)+' · '+(csecs!=null?csecs+'s':'')+' 内决定</span>';
-    } else if(you.isTurn){
-      var selName=MJ.sel!=null?mjTileName(MJ.sel):null;
+      } else if(you.isTurn){
+        var selName=MJ.sel!=null?mjTileName(MJ.sel):null;
+        /* 点选预判行（2026-11-12 用户拍板）：未听牌时选中一张 → 打这张听什么/还差几向 */
+        if(!you.tenpai&&MJ.sel!=null&&MJ.waitsCache
+            &&MJ.waitsCache.tile===MJ.sel&&MJ.waitsCache.tenpai!=null){
+          var pvTxt='打 '+mjTileName(MJ.sel)+' → ';
+          if(MJ.waitsCache.tenpai){
+            pvTxt+='听 '+MJ.waitsCache.waits.map(function(t){ return mjTile(t,'sm'); }).join('');
+          } else {
+            var shN=MJ.waitsCache.shanten;
+            pvTxt+=(shN===1?'一向听':(shN===2?'两向听':(shN===3?'三向听':shN+' 向听')));
+            /* 一向听再报进张（2026-11-12 用户拍板）：差哪几张进牌就听牌，直接画图 */
+            if(shN===1&&MJ.waitsCache.accepts&&MJ.waitsCache.accepts.length){
+              pvTxt+=' · 进 '+MJ.waitsCache.accepts.map(function(t){
+                return mjTile(t,'sm'); }).join('')+' 后听牌';
+            }
+          }
+          bar+='<div class="hint" style="display:block;margin:6px 0">'+pvTxt+'</div>';
+        }
       if(you.tenpai){
-        bar+='<div class="hint" style="display:block;margin:6px 0">'+(you.waits&&you.waits.length?('已听牌 · 待: <b>'+esc(you.waits.join(' '))+'</b>'):'已听牌（待的牌无役或已断张）')+'</div>';
+        /* 待牌直接画小牌图（2026-11-12 用户拍板：纯文字不好认，waits 已改发牌 id） */
+        var wts=(you.waits||[]);
+        var wHtml=wts.length?wts.map(function(t){ return mjTile(t,'sm'); }).join('')
+          :'（待的牌无役或已断张）';
+        bar+='<div class="hint" style="display:block;margin:6px 0">已听牌 · 待 '+wHtml+'</div>';
       } else if(you.isTurn){
         bar+='<div class="hint" style="display:block;margin:6px 0">尚未听牌</div>';
       }
@@ -383,18 +473,106 @@ function mjRender(){
     html+='<div class="tbl-actions"><div class="act-btns">'+bar+'</div>'
       +'<div class="act-side"><span class="act-timer">'+(secs!=null?secs+'s':'—')+'</span>'
       +'<span class="act-note">'+(st.phase==='call'?'鸣牌窗口':(you.isTurn?'轮到你出牌':'等待对手'))
-        +' · 余 '+(st.wallLeft||0)+' 张</span></div></div></div>';
+        +' · 余 '+(st.wallLeft||0)+' 张</span></div>'
+      /* 倒计时条 = 游戏内元素，贴台面底边（牌/操作行下面）；
+         旧版挂窗口底边被用户毙了（2026-11-12：放到牌下面，别放窗口外） */
+      +'<div class="mj-timeline"></div></div></div>';
   } else {
     html+='<div class="tbl-hint">观战位：看得到牌河，看不到任何人的手牌。</div>';
   }
   html+='</div>'+tableLogHtml(st.log,'本局战报');
   html+='<div class="g-actions" style="justify-content:flex-start;align-items:center;gap:12px">'
     +'<button class="btn ghost small" data-mjact="exit">暂离牌桌</button>'
+    +'<button class="btn ghost small" data-mjact="fs">全屏</button>'
     +'<span class="hint" style="font-size:12px">座位和手牌留着，回来接着打</span></div>';
+  // 结算停留确认页（2026-11-12 用户拍板）：和牌/流局后先摆出「谁和几番、各家 ± 多少」，
+  // 任意玩家点「继续」就开下一局；没人点服务端 RESULT_SECS 超时自动开。
+  if(st.phase==='result'&&st.result){
+    var rs=st.result;
+    var rrows=(rs.rows||[]).map(function(r){
+      var d=r.delta||0;
+      var mid=r.win&&r.han!=null?(r.han+'番'+r.fu+'符')
+        :(r.tenpai!=null?(r.tenpai?'听牌':'未听'):'');
+      return '<div class="mj-row'+(r.win?' win':'')+'">'
+        +'<span class="mj-rname">'+esc(r.name)+'</span>'
+        +(mid?'<span class="mj-rmid">'+mid+'</span>':'')
+        +'<span class="mj-rpts mono">'+(r.pts!=null?r.pts+' 点':'')+'</span>'
+        +'<span class="mj-rdelta mono '+(d>0?'up':(d<0?'dn':'z'))+'">'+(d>0?'+'+d:String(d||'±0'))+'</span>'
+        +'</div>';
+    }).join('');
+    html+='<div class="mj-result"><div class="mj-result-card">'
+      +'<div class="mj-result-head"><b>'+esc(rs.head||'本局结束')+'</b>'
+      +'<span class="mj-result-sub">'+esc(rs.sub||'')+'</span></div>'
+      +((rs.tiles&&rs.tiles.length)?(function(){
+        /* 胡牌牌面：左边排序好的副牌 + 隔开一截的最右胡牌张（2026-11-12 用户拍板，
+           雀魂口径）。最后一列独立不排序；流局 tiles 无「胡牌张」概念但同样 13+0，
+           荣和/自摸时 tiles = 手牌 + [胡的那张] */
+        var ts=rs.tiles.slice();
+        var win=ts.pop();
+        ts.sort(function(a,b){ return a-b; });
+        return '<div class="mj-result-tiles">'
+          +ts.map(function(t){ return mjTile(t,'sm'); }).join('')
+          +mjTile(win,'sm win-last')+'</div>';
+      })():'')
+      +'<div class="mj-result-rows">'+rrows+'</div>'
+      /* 役种明细（2026-11-12 用户拍板：像雀魂那样列断幺九/宝牌/立直…每役番数） */
+      +(function(){
+        var bl=(rs.rows||[]).filter(function(r){ return r.win&&r.yakus&&r.yakus.length; })
+          .map(function(r){
+            return '<div class="mj-yaku"><b>'+esc(r.name)+'</b>'
+              +r.yakus.map(function(y){ return '<span class="y">'+esc(y.n)+' <i>'+y.h+'番</i></span>'; }).join('')
+              +'</div>';
+          }).join('');
+        return bl?'<div class="mj-result-yakus">'+bl+'</div>':'';
+      })()
+      +'<button class="btn primary" data-mjact="next">继续下一局 →</button>'
+      +'<div class="hint" style="margin-top:6px">任意玩家点了就开 · 没人点 <b class="mjsecs" data-dl="'
+      +(st.resultEndsAt||0)+'">'+(st.resultEndsAt?(mjTimerSec(st.resultEndsAt)||0):'20')
+      +'s</b> 后自动开</div>'
+      +'</div></div>';
+  }
   host.innerHTML=html;
-  mjBind(); mjFit();
+  mjBind(); mjFit(); mjTimeLine();
+  /* 皮肤开关（.mj-live）：只有真的坐在牌桌（.tbl 渲染出来了）才挂上。
+     手机横屏皮肤与桌面皮肤（min-width:1024 第二入口）都靠它区分大厅/对局——
+     没有它桌面大厅会被剥掉面板壳、房号条的「复制邀请」也会被藏掉。 */
+  document.body.classList.toggle('mj-live', !!host.querySelector('.tbl'));
   // I-13：回写重建前的手牌横滚位置
   if(prevScroll>0){ var mh=host.querySelector('.mhand'); if(mh) mh.scrollLeft=prevScroll; }
+}
+// 全屏状态变化：换「全屏 / 退出全屏」文案（桌面按 Esc 退出也要跟得上）
+document.addEventListener('fullscreenchange',function(){
+  var b=document.querySelector('[data-mjact="fs"]');
+  if(b) b.textContent=document.fullscreenElement?'退出全屏':'全屏';
+});
+document.addEventListener('webkitfullscreenchange',function(){
+  var b=document.querySelector('[data-mjact="fs"]');
+  if(b) b.textContent=document.webkitFullscreenElement?'退出全屏':'全屏';
+});
+// 点空白处取消选牌（2026-11-12 用户拍板）：没落在手牌区/操作按钮上的点击都算取消。
+// 模块顶层只注册一次；MJ.sel 只有对局里会置值，其他视图点了也无事发生。
+document.addEventListener('click',function(e){
+  if(MJ.sel==null) return;
+  if(e.target.closest('.mhand,[data-mjact],[data-mjcall],[data-mjkan],[data-mjkakan],.bet-stepper')) return;
+  MJ.sel=null;
+  Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile'),function(x){
+    x.classList.remove('sel','kin');
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.opp-river .mtile'),function(x){
+    x.classList.remove('same');
+  });
+  var btn=document.querySelector('[data-mjact="discard"]');
+  if(btn){ btn.disabled=true; btn.textContent='打 …'; }
+});
+/* 点选预判（2026-11-12 用户拍板）：非听牌时选中一张 → 服务端算「打出这张后
+   听什么 / 还差几向」。结果存 MJ.waitsCache（tile 键），重建时仍选中同一张就
+   直接复用；听牌态已有 you.waits 不发请求。 */
+function mjFetchWaits(t){
+  roomPost('/api/mj/waits',{room:MJ.room,token:MJ.token,tile:t},function(err,d){
+    if(err||!d) return;
+    MJ.waitsCache=d;
+    if(MJ.sel===d.tile) mjRender();  // 仍选中这张 → 带着预判重建一次
+  });
 }
 // 每次整块重建后都要重跑：onclick= 直接赋值可重复执行；document 级委托在模块顶层只注册一次。
 function mjBind(){
@@ -414,6 +592,15 @@ function mjBind(){
       if(vEl) vEl.textContent=MJ.bet;
     };
   });
+  /* AI 补位步进器（2026-11-12 拍板）：值存 MJ.ai，±1 步进，0-3；有 AI 的局服务端拒底注 */
+  Array.prototype.forEach.call(document.querySelectorAll('.bet-stepper [data-ai]'),function(b){
+    b.onclick=function(){
+      var d=parseInt(b.getAttribute('data-ai'),10)||0;
+      MJ.ai=Math.min(3,Math.max(0,(MJ.ai||0)+d));
+      var box=b.closest('.bet-stepper'), vEl=box?box.querySelector('.bet-val'):null;
+      if(vEl) vEl.textContent=MJ.ai;
+    };
+  });
   /* F-05：700ms 轮询整块重建大厅会清掉勾选；勾选状态存 MJ.east，重建时按它回填 */
   var eastEl=document.getElementById('mjEast');
   if(eastEl) eastEl.onchange=function(){ MJ.east=eastEl.checked; };
@@ -422,12 +609,37 @@ function mjBind(){
     b.onclick=function(){
       if(act==='start'){ var betVal=MJ.bet||0;
         var eastEl=document.getElementById('mjEast');
+        /* 单人直接开（2026-11-12 用户拍板）：结算卡上点「再来一局」，缺几个座就
+           自动补几个 AI，不用手动调「AI 补位」步进器；有 AI 的局不设底注，
+           bet 自动归零（服务端对 bet>0+补位仍会拦，这里直接不发） */
+        var aliveN=0;
+        ((MJ.view||{}).seats||[]).forEach(function(s){ if(!s.ai&&!s.left) aliveN++; });
+        var shortN=Math.max(0,4-aliveN);
+        if(shortN>0) betVal=0;
         roomPost('/api/mj/start',{room:MJ.room,token:MJ.token,bet:betVal>0?betVal:undefined,
-          eastOnly:!!(eastEl&&eastEl.checked)},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
+          eastOnly:!!(eastEl&&eastEl.checked),ai:Math.max(MJ.ai||0,shortN)},function(err,d){ if(err) roomStatus('mjStatus',err,true); else if(d.state) mjApply(d.state); }); }
       else if(act==='discard'){ if(MJ.sel!=null) mjAct({kind:'discard',tile:MJ.sel}); }
       else if(act==='riichi'){ if(MJ.sel!=null) mjAct({kind:'riichi',tile:MJ.sel}); }
       else if(act==='tsumo'){ mjAct({kind:'tsumo'}); }
       else if(act==='nine'){ mjAct({kind:'nine'}); }
+      else if(act==='next'){ mjAct({kind:'continue'}); }  /* 结算停留确认页：继续下一局 */
+      else if(act==='fs'){
+        /* 全屏（2026-11-12 用户拍板：手机横屏把浏览器工具条吃掉的高度抢回来）；
+           进全屏后顺手请求锁横屏（Android Chrome 支持，iOS/桌面静默忽略）。 */
+        var de=document.documentElement;
+        if(document.fullscreenElement||document.webkitFullscreenElement){
+          (document.exitFullscreen||document.webkitExitFullscreen||function(){}).call(document);
+        } else {
+          var rq=de.requestFullscreen||de.webkitRequestFullscreen;
+          if(rq){
+            var p=rq.call(de);
+            if(p&&p.then) p.then(function(){
+              try{ if(screen.orientation&&screen.orientation.lock)
+                screen.orientation.lock('landscape').catch(function(){}); }catch(e){}
+            }).catch(function(){});
+          }
+        }
+      }
       else if(act==='exit'){
         var lv=MJ.view||{}, live=(lv.status==='playing'&&lv.phase!=='over');
         if(live){
@@ -478,15 +690,26 @@ function mjBind(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjkan]'),function(b){
     b.onclick=function(){ mjAct({kind:'ankan',tile:parseInt(b.getAttribute('data-mjkan'),10)}); };
   });
+  // 全屏按钮：不支持 Fullscreen API 的环境（iOS iPhone）直接藏掉
+  var fsBtn=document.querySelector('[data-mjact="fs"]');
+  if(fsBtn&&!(document.documentElement.requestFullscreen||document.webkitRequestFullscreen)) fsBtn.style.display='none';
   Array.prototype.forEach.call(document.querySelectorAll('[data-mjkakan]'),function(b){
     b.onclick=function(){ mjAct({kind:'kakan',tile:parseInt(b.getAttribute('data-mjkakan'),10)}); };
   });
   // 点牌选中（手牌 + 摸牌）
-  // 再点同一张 = 取消选中；同型高亮（kin）只是视觉提示，不参与提交，提交的只有 MJ.sel 本身。
+  // 再点同一张 = 直接打出（2026-11-12 用户反馈：点浮起的牌不该缩回去，雀魂同口径）；
+  // 没轮到你（或不在出牌阶段）才退回取消选中。同型高亮（kin）只是视觉提示。
   Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile[data-mtile]'),function(el){
     el.onclick=function(){
       var t=parseInt(el.getAttribute('data-mtile'),10);
-      MJ.sel=(MJ.sel===t)?null:t;
+      if(MJ.sel===t){
+        var st=MJ.view||{}, you=st.you||{};
+        if(st.phase==='discard'&&you.isTurn){ mjAct({kind:'discard',tile:t}); return; }
+        MJ.sel=null;   // 非自己出牌阶段：退回取消选中（老口径）
+      } else MJ.sel=t;
+      // 未听牌时点选 → 异步取「打出这张后听什么/还差几向」预判（听牌态走 you.waits）
+      if(MJ.sel===t&&(MJ.view||{}).phase==='discard'
+          &&!((MJ.view||{}).you||{}).tenpai) mjFetchWaits(t);
       var kinBase=MJ.sel!=null?(MJ.sel>>2):null;
       Array.prototype.forEach.call(document.querySelectorAll('.mhand .mtile'),function(x){
         var v=parseInt(x.getAttribute('data-mtile'),10);
@@ -495,6 +718,12 @@ function mjBind(){
       });
       var btn=document.querySelector('[data-mjact="discard"]');
       if(btn){ btn.disabled=(MJ.sel==null); btn.textContent='打 '+(MJ.sel!=null?mjTileName(MJ.sel):'…'); }
+      /* 河牌同种高亮即时跟随点选（与手牌 kin 同口径：t>>2 同种，含赤牌）；
+         下一次 700ms 重建会由 mjRiverHtml 按 MJ.sel 预置，两种路径口径一致 */
+      Array.prototype.forEach.call(document.querySelectorAll('.opp-river .mtile[data-mtile]'),function(x){
+        var v=parseInt(x.getAttribute('data-mtile'),10);
+        x.classList.toggle('same',kinBase!=null&&(v>>2)===kinBase);
+      });
     };
   });
 }
