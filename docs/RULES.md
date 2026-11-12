@@ -53,9 +53,12 @@
 STATIC_EXACT = {"index.html"}
 STATIC_DIRS  = {"vendor", "stickers", "js"}
 STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
+VENDOR_SUB_EXTS = (".svg", ".js")   # vendor/<子目录>/<文件> 只认这两个后缀
 ```
 
 新增前端要用的静态文件（新图片目录、新数据文件、新脚本）→ **必须在这三处之一登记**，否则 404。
+
+`vendor/` 子目录是**后缀白名单**（2026-11-13 收口，见 `tests/scenario_tests.py` 的 `test_static_whitelist`）：只放行 `.svg` / `.js`。原来这条对 `vendor/<子目录>/<任意文件>` 全放行，结果 `vendor/rapfi/` 下的引擎二进制、10MB 权重、`config.toml`、部署侧 `compat/` 的 libc 全能被公网反复下载（白耗流量包，实测 `/vendor/rapfi/config.toml` 返回 200）。**新加子目录类型时先想清楚是不是前端要用的资源**——引擎/模型/配置这类服务端自用的文件本来就不该走 HTTP。
 
 **反过来，永远不要加 `..`、不要改成 `startswith(ROOT)` 前缀判断、不要把 `data/` 整个目录放行。** 历史原因：早期实现能直读 `/state.json`（全部座位 token + 全部通行证 = 可花别人积分）、`/app.py`（含 SECRET = 可伪造任意通行证）、`/data/spy_words.json`（含卧底答案）。这是 P0 级漏洞，2026-11-05 已修，别再开回去。
 

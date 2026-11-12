@@ -92,6 +92,10 @@ MIME = {
 STATIC_EXACT = {"index.html"}
 STATIC_DIRS = {"vendor", "stickers", "js"}
 STATIC_DATA = {"questions.json", "personalities.json", "trivia.json"}
+# vendor/ 子目录只放行前端资源（牌面 .svg、第三方库 .js）。2026-11-13 收口：
+# 原规则对 vendor/<子目录>/<任意文件> 全放行，导致 vendor/rapfi/ 下的引擎二进制、
+# 10MB 权重、config.toml、compat/ 的 libc 全可被公网反复下载（白耗流量包）。
+VENDOR_SUB_EXTS = (".svg", ".js")
 
 
 def static_allowed(rel):
@@ -108,8 +112,10 @@ def static_allowed(rel):
         return True
     if len(parts) == 2 and parts[1] and parts[0] in STATIC_DIRS:
         return True
-    if len(parts) == 3 and parts[0] == "vendor" and parts[1] and parts[2]:
+    if (len(parts) == 3 and parts[0] == "vendor" and parts[1] and parts[2]
+            and parts[2].lower().endswith(VENDOR_SUB_EXTS)):
         return True     # vendor/mahjong/1m.svg：牌面这类静态资源包（仍禁 ..）
+                        # 只认 .svg/.js；vendor/rapfi/ 的引擎与权重不对外
     if len(parts) == 2 and parts[0] == "data" and parts[1] in STATIC_DATA:
         return True
     return False
