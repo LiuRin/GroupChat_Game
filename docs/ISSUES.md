@@ -208,6 +208,8 @@
 | 适用范围 | 目前只有炒股 K 线用。画猜 / 五子棋 canvas 是绘图画布与棋盘、连连看 SVG 是连线动画、`myring` 是 36px 进度环、封面 art 是装饰 SVG——**都不迁 ECharts**。以后新增「带坐标系的数据图表」优先复用本底座 |
 | 坑（2026-11-09 实测） | ECharts 内部把 candlestick 数据补成 **5 维 `[dataIndex,O,C,L,H]`**，tooltip 里直接读 `params.data` 会把索引当开盘价（出现过「开 45.00 / 最高 31.94」的荒唐值）。**formatter 一律按 `dataIndex` 回查自己的 `bars`**，别猜库的内部维度顺序 |
 
+- **模拟炒股2（stockserver Node 子系统）不上服务器**（2026-11-12 用户拍板）：整个子系统拆到 `stock2-dev` 分支继续开发，main 零痕迹——`stockserver/` 目录、首页入口按钮、boot.js 跳转、app.py 的 `/api/stock2/*` 积分绑定接口（含页内登录/注册代理与十万开户赠分）全部只在 stock2-dev 分支存在。原因：群站刻意保持「Python 标准库单文件 + 零构建链」形态，不在生产机多养一个 Node 进程。**别把 stock2-dev 合回 main**（会把整个子系统带回来）；要恢复上线时整分支回灌 + 恢复入口即可，git 历史两侧都在。
+
 ---
 
 # 七、归档索引（做完了；细节看代码位置）
