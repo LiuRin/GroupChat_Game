@@ -214,6 +214,204 @@ def test_mj():
             rec("MJ %s后 _kakanDrawn 为空" % name, False, repr(exc))
 
 
+# ============ 1.5 麻将 AI 补位（2026-11-12 拍板：1 人 + 3 AI、启发式 v1） ============
+def ai_base_room():
+    """座 0 人类 + 座 1-3 AI 的四座房（形状同 base_room，键按各座位 token）。"""
+    room = MJ.mj_room("8888", "h", "人类", None)
+    room["players"] += [MJ.mj_bot_player(i) for i in range(3)]
+    toks = [p["token"] for p in room["players"]]
+    room.update({"status": "playing", "phase": "discard", "turn": 0, "points": [25000] * 4,
+                 "hands": {t: [] for t in toks}, "melds": {t: [] for t in toks},
+                 "rivers": {t: [] for t in toks}, "riichi": {t: False for t in toks},
+                 "ippatsu": {t: False for t in toks}, "furiten": {t: False for t in toks},
+                 "daburu": {t: False for t in toks}, "firstDiscards": [], "firstAround": 0,
+                 "log": [], "standings": [], "_gains": {}, "honba": 0, "kyoutaku": 0,
+                 "dealer": 0, "totalHands": 8, "wall": [], "deadwall": [], "gameNo": 1,
+                 "hand": 0, "rinshan": False, "turnDeadline": time.time() + 900})
+    return room
+
+
+def test_mj_ai():
+    # 2a 开局补位：1 人 + ai=3 → 四座齐；AI 不设底注；补位不足拒开；4 人局不受影响
+    store, code, toks = _mk(MJ, 1)
+    import gq.points as PT
+    PT.pass_record(store, "ph")["pts"] = 100000   # 垫余额，让「AI 局拒底注」走到 AI 分支
+    store["mj"]["rooms"][code]["players"][0]["pass"] = "ph"
+    h = H(); MJ._routes["start"](h, {"room": code, "token": toks[0], "ai": 3, "bet": 5})
+    rec("MJ AI 局拒底注", status(h) == 400 and "AI" in (body(h).get("error") or ""),
+        "st=%s %s" % (status(h), body(h)))
+    h = H(); MJ._routes["start"](h, {"room": code, "token": toks[0], "ai": 1})
+    room = store["mj"]["rooms"][code]
+    bots = [p for p in room["players"] if p.get("bot")]
+    # 2026-11-12 用户拍板：补位不足不再拒开——缺几个自动补几个（单人点「再来一局」直接进游戏）
+    rec("MJ 补位不足自动补齐开局", status(h) == 200 and len(bots) == 3 and len(room["players"]) == 4
+        and all(p["pass"] is None for p in bots),
+        "st=%s seats=%s" % (status(h), [p["name"] for p in room["players"]]))
+    rec("MJ AI 座位 view 带 ai/av 标记",
+        all(s["ai"] for s in body(h)["state"]["seats"] if s["name"].startswith("AI·"))
+        and all(not s["ai"] for s in body(h)["state"]["seats"] if not s["name"].startswith("AI·")))
+
+    store4, code4, toks4 = _mk(MJ, 4)
+    h = H(); MJ._routes["start"](h, {"room": code4, "token": toks4[0]})
+    rec("MJ 4 人无 AI 开局不受影响",
+        status(h) == 200 and not any(p.get("bot") for p in store4["mj"]["rooms"][code4]["players"]))
+
+    # 2b 房主补偿不落 bot 头上：人类全走光 → host 悬空而不是「AI·白」当房主
+    room = store["mj"]["rooms"][code]
+    room["players"][0]["left"] = True
+    R.ensure_host(room, code)
+    rec("MJ host 不落到 AI", room["host"] is None, "host=%r" % room.get("host"))
+
+    # 2c 只剩 AI 判过期：人类宽限内不算，宽限过了/主动退立即过期；纯人类房不受影响
+    room2 = ai_base_room()
+    room2["players"][0]["left"] = True
+    room2["players"][0]["grace_until"] = now() + 60
+    rec("MJ 只剩AI：宽限内不回收", not R.shared_expired("mj", room2, "8888", now()))
+    room2["players"][0]["grace_until"] = now() - 1
+    rec("MJ 只剩AI：宽限过即回收", R.shared_expired("mj", room2, "8888", now()))
+    human_room = base_room(("t0", "t1", "t2", "t3"))
+    human_room["players"][0].update({"left": True, "grace_until": now() - 1})
+    rec("MJ 纯人类房回收口径不变", not R.shared_expired("mj", human_room, "9999", now()))
+
+    # 2d bot 打牌：孤张字牌先走；有立直对手时孤张里打现物
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["bot:0"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 21, 33])
+    pick = MJ.mj_ai.bot_discard(room, "bot:0")
+    rec("MJ AI 打孤张字牌", pick is not None and pick // 4 == 33, "pick=%s" % MJ.tile_zh(pick or 0))
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["bot:0"] = al.hand([1, 2, 3, 4, 10, 11, 12, 14, 19, 20, 21, 27, 33])
+    room["riichi"]["bot:1"] = True
+    room["rivers"]["bot:1"] = [{"t": 27 * 4, "riichi": True}]
+    pick = MJ.mj_ai.bot_discard(room, "bot:0")
+    rec("MJ AI 对立直打现物", pick is not None and pick // 4 == 27, "pick=%s" % MJ.tile_zh(pick or 0))
+
+    # 2e bot 鸣牌：荣和必和；碰只要向听变好；听牌后碰不改善就过；吃取对的两张
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["bot:0"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 21, 31])
+    dec = MJ.mj_ai.bot_claim(room, 1, {"tile": al.take(31)[0], "offers": {1: ["ron"]}})
+    rec("MJ AI 荣和必和", dec == ("ron", None), "dec=%r" % (dec,))
+    al = Alloc(); room = ai_base_room()
+    hand = al.hand([0, 0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 26, 26])   # 1m1m + 三组 + 9s9s：碰完成型
+    room["hands"]["bot:0"] = hand
+    dec = MJ.mj_ai.bot_claim(room, 1, {"tile": al.take(0)[0], "offers": {1: ["pon"]}})
+    rec("MJ AI 碰向听变好就碰", dec is not None and dec[0] == "pon"
+        and all(t // 4 == 0 for t in dec[1]) and len(dec[1]) == 2, "dec=%r" % (dec,))
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["bot:0"] = al.hand([0, 0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 24, 25])  # 已听牌
+    dec = MJ.mj_ai.bot_claim(room, 1, {"tile": al.take(0)[0], "offers": {1: ["pon"]}})
+    rec("MJ AI 听牌碰不改善就过", dec is None, "dec=%r" % (dec,))
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["bot:0"] = al.hand([1, 2, 4, 5, 6, 10, 11, 12, 26, 26, 31, 32, 33])  # 2m3m 搭子
+    dec = MJ.mj_ai.bot_claim(room, 1, {"tile": al.take(3)[0], "offers": {1: ["chi"]}})    # 鸣 4m
+    rec("MJ AI 吃取成顺两张", dec is not None and dec[0] == "chi"
+        and sorted(t // 4 for t in dec[1]) == [1, 2], "dec=%r" % (dec,))
+
+    # 2f 鸣牌窗口到点：人类没应答按过，AI 照常碰
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["bot:0"] = al.hand([0, 0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 26, 26])
+    room["hands"]["h"] = al.hand([7, 8, 9, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25])
+    x = al.take(0)[0]
+    room["pending"] = {"tile": x, "from": 0, "offers": {1: ["pon"], 2: ["pon"]},
+                       "houtei": False, "chankan": False, "deadline": now() - 1}
+    room["phase"] = "call"
+    MJ.mj_resolve_claims(room, DATA, now())
+    rec("MJ 窗口到点 AI 碰人类过",
+        room["phase"] == "discard" and room["turn"] == 1
+        and room["melds"]["bot:0"] and not room["melds"]["h"]
+        and room["pending"] is None,
+        "phase=%s turn=%s melds=%s" % (room["phase"], room["turn"],
+                                       {k: len(v) for k, v in room["melds"].items()}))
+
+    # 2g 抢杠窗口 AI 全过 → 加杠成立（R-6 口径在 resolver 里不能丢）
+    al = Alloc(); room = ai_base_room()
+    pon = al.take(26, 3)
+    room["melds"]["bot:0"] = [{"type": "pon", "tiles": pon, "opened": True, "from": 3}]
+    room["hands"]["bot:0"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 21, 25])
+    # 人类立直听 7s8s 两面（等 6s/9s，手里无 9s）——同型只有 4 张，碰 3 + 杠 1 + 听 0 刚好分完
+    room["hands"]["h"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 27, 27, 24, 25])
+    room["riichi"]["h"] = True          # 抢杠荣和的役 = 立直
+    x = al.take(26)[0]                  # 第 4 张 9s：加杠
+    room["drawn"] = x
+    room["turn"] = 1
+    room["wall"] = al.free(20); room["deadwall"] = al.free(14)
+    dora_before = room["doraCount"]
+    err = MJ.mj_kakan(room, DATA, room["players"][1], x, now())
+    rec("MJ 加杠开出抢杠窗口", err is None and room["phase"] == "call"
+        and (room.get("pending") or {}).get("chankan") is True, "err=%r" % (err,))
+    MJ.mj_resolve_claims(room, DATA, now())
+    meld0 = room["melds"]["bot:0"][0]
+    rec("MJ 抢杠全过加杠成立", meld0["type"] == "shouminkan" and len(meld0["tiles"]) == 4
+        and room["doraCount"] == dora_before + 1 and room["phase"] == "discard"
+        and room["rinshan"] is True and room["furiten"]["h"] is True,
+        "type=%s dora=%s phase=%s" % (meld0["type"], room["doraCount"], room["phase"]))
+
+    # 2h AI 手番：到点才出手、首拍把思考窗收成拟人延迟；然后摸打（白/中两张孤字，无役可走）
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["h"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 21, 33])
+    # 三组顺 + 四张孤张：非听牌（sh=2），不触发立直/自摸分支，纯验摸打
+    room["hands"]["bot:0"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 25, 31, 33])
+    room["hands"]["bot:1"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 21, 32])
+    room["hands"]["bot:2"] = al.hand([1, 2, 3, 4, 5, 6, 10, 11, 12, 19, 20, 21, 33])
+    room["turn"] = 1
+    room["drawn"] = al.take(27)[0]     # bot:0 摸东 → 四组顺 + 白东孤张，无役不可和，只能打
+    room["wall"] = al.free(20); room["deadwall"] = al.free(14)
+    room["turnDeadline"] = now() + MJ.DISCARD_SECS
+    ticked = MJ.mj_tick(room, DATA, now())
+    rec("MJ AI 首拍收思考窗", ticked and room["phase"] == "discard"
+        and (room["turnDeadline"] - now()) <= MJ.MJ_BOT_THINK + 0.01
+        and len(room["rivers"]["bot:0"]) == 0,
+        "deadline_delta=%.2f" % (room["turnDeadline"] - now()))
+    MJ.mj_tick(room, DATA, now() + MJ.MJ_BOT_THINK + 0.1)
+    rec("MJ AI 到点摸打", len(room["rivers"]["bot:0"]) == 1, "river=%s" % room["rivers"]["bot:0"])
+
+    # 2i 全流程：1 人挂机 + 3 AI 打完东风战，点数守恒、各座位张数 13、人类独占发分
+    store, code, toks = _mk(MJ, 1)
+    PT.pass_record(store, "ph")["pts"] = 100000
+    store["users"]["u1"] = {"pass": "ph", "name": "A"}   # registered_pass 只认 users 绑定
+    store["mj"]["rooms"][code]["players"][0]["pass"] = "ph"
+    h = H(); MJ._routes["start"](h, {"room": code, "token": toks[0], "ai": 3, "eastOnly": True})
+    room = store["mj"]["rooms"][code]
+    t = time.time() + 100
+    for _ in range(60000):
+        if room.get("phase") == "over":
+            break
+        t += 2.0
+        MJ.mj_tick(room, store, t)   # 发分走同一份 store（registered_pass 查 users）
+    # 张数不变式（总张 = 闭手+副露牌数+手番摸牌）∈ [13+杠组数, 15+杠组数]：
+    # 下界=正常手数，上界=吃碰后等打（进张盈余）/ 杠后岭上未打；k 只对杠组放宽
+    counts = [len(room["hands"].get(p["token"]) or [])
+              + sum(len(m["tiles"]) for m in room["melds"].get(p["token"]) or [])
+              + (1 if room.get("drawn") is not None and i == room["turn"] else 0)
+              - sum(1 for m in room["melds"].get(p["token"]) or [] if m["type"] in ("kan", "shouminkan"))
+              for i, p in enumerate(room["players"])]
+    rec("MJ AI 全流程打完东风战", room.get("phase") == "over"
+        and sum(room["points"]) == 100000 and all(13 <= c <= 15 for c in counts)
+        and len(room["standings"]) == 4,
+        "phase=%s pts=%s counts=%s" % (room.get("phase"), sum(room["points"]), counts))
+    rec("MJ 结算名单带 AI 标注",
+        any(s.get("ai") for s in room["standings"]) and not all(s.get("ai") for s in room["standings"]),
+        "standings=%s" % [(s["name"], s.get("ai")) for s in room["standings"]])
+    rec("MJ AI 不领积分", room.get("_gains") and set(room["_gains"]) == {toks[0]},
+        "gains=%r" % (room.get("_gains"),))
+
+    # 2j 存量 P0 回归（2026-11-12 E2E 首次暴露）：pending 跨存盘（JSON 往返）后
+    # offers 的 int 座位键变 str——修复前按钮消失、act 全拒、荣和窗口过期 500
+    al = Alloc(); room = ai_base_room()
+    room["hands"]["bot:0"] = al.hand([0, 0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 26, 26])
+    room["hands"]["h"] = al.hand([7, 8, 9, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25])
+    x = al.take(0)[0]
+    room["pending"] = {"tile": x, "from": 0, "offers": {0: ["pon"], 1: ["pon"]},
+                       "houtei": False, "chankan": False, "deadline": now() - 1}
+    room["phase"] = "call"
+    rt = json.loads(json.dumps(room))   # 模拟存盘→读取：键全变 str
+    st = MJ.mj_view(rt, "8888", "h", now(), DATA)
+    rec("MJ 跨存盘后鸣牌按钮恢复", st.get("myClaims") == ["pon"], "myClaims=%r" % st.get("myClaims"))
+    MJ.mj_resolve_claims(rt, DATA, now())
+    rec("MJ 跨存盘后过期结算不 500",
+        rt["phase"] == "discard" and rt["melds"]["bot:0"] and rt["pending"] is None,
+        "phase=%s melds=%s" % (rt["phase"], bool(rt["melds"]["bot:0"])))
+
+
 # ============ 2. 房主不悬空 + 开局 400 而非 403 ============
 def _store():
     return {"passes": {}, "profiles": {}, "users": {}, "messages": [], "scores": [], "hidden": []}
@@ -289,13 +487,16 @@ def test_host():
     rec("画猜 host 不悬空且开局 400", room["host"] in _seats(room) and st == 400,
         "host ok=%s start=%s" % (room["host"] in _seats(room), st))
 
-    # 麻将（shell，4 座）：房主 left → 剩 3 人 → 400
+    # 麻将（shell，4 座）：房主 left → 剩 3 人 → bot_fill 自动补 1 AI 直接开
+    # （2026-11-12 用户拍板：补位不足自动补齐；host 先落回在场座位再开）
     store, code, toks = _mk(MJ, 4)
     room = store["mj"]["rooms"][code]
     room["players"][0]["left"] = True
     st = _start(MJ, code, toks[1], "/api/mj/start")
-    rec("麻将 host 不悬空且开局 400", room["host"] in _seats(room) and st == 400,
-        "host ok=%s start=%s" % (room["host"] in _seats(room), st))
+    bots = [p for p in room["players"] if p.get("bot")]
+    rec("麻将 host 不悬空且自动补位开局", room["host"] in _seats(room) and st == 200
+        and len(bots) == 1 and len(_seats(room)) == 4,
+        "host ok=%s start=%s bots=%s" % (room["host"] in _seats(room), st, len(bots)))
 
     # 斗地主（shell，3 座）：房主 left → 剩 2 人 → 400
     import gq.games.ddz as DD
@@ -1229,7 +1430,7 @@ def test_http_batch3():
 
 def main():
     playlog.DB = ":memory:"  # 进程内场景的游玩日志不落盘
-    for fn in (test_mj, test_host, test_touch, test_art, test_duel_cal,
+    for fn in (test_mj, test_mj_ai, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
                test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
                test_gacha_pity, test_http_econ, test_http_batch3):
