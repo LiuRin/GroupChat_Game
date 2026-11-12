@@ -71,14 +71,15 @@
 
 | 文件 | 覆盖范围 |
 | --- | --- |
-| `scenario_tests.py` | 原有场景、逐抽保底、周榜过滤及日志隔离 |
-| `p2_access_tests.py` | 连连看/手速入座、五子棋接盘注册与维护开关 |
-| `p2_economy_tests.py` | 连连看跨天和零分结算、炒股初始化与最高资产保存 |
-| `p2_rules_tests.py` | 扫雷免猜、画猜战报、麻将四风连打与立直 |
-| `p2_frontend_tests.py` | 注册取消、邀请、验证码定时器、多行编辑及首页故障重试（测试环境需 Playwright Chromium） |
+| `tests/scenario_tests.py` | 原有场景、逐抽保底、周榜过滤及日志隔离（测试底座：`Srv`/`rec`/`patch` 都在这） |
+| `tests/p2_access_tests.py` | 连连看/手速入座、五子棋接盘注册与维护开关 |
+| `tests/p2_economy_tests.py` | 连连看跨天和零分结算、炒股初始化与最高资产保存 |
+| `tests/p2_rules_tests.py` | 扫雷免猜、画猜战报、麻将四风连打与立直 |
+| `tests/p2_frontend_tests.py` | 注册取消、邀请、验证码定时器、多行编辑及首页故障重试（测试环境需 Playwright Chromium） |
+| `tests/gomokuai_tests.py` | 五子棋人机：bot 行为、押注流、奖励结算、AI 补踢、rapfi 冒烟 |
 | `gq/games/liar.py` + `js/liar.js` | 骗子酒馆经典扑克牌：服务端规则与私密视图、前端独立牌桌 |
-| `liar_tests.py` | 骗子酒馆规则、2/3/4 人完整模拟、隐私、鉴权与隔离 HTTP 联机 |
-| `liar_frontend_tests.py` | 本机 Chrome 实测邀请、选牌、质疑、暂离续座、窄屏与完整终局，状态和日志使用临时实例 |
+| `tests/liar_tests.py` | 骗子酒馆规则、2/3/4 人完整模拟、隐私、鉴权与隔离 HTTP 联机 |
+| `tests/liar_frontend_tests.py` | 本机 Chrome 实测邀请、选牌、质疑、暂离续座、窄屏与完整终局，状态和日志使用临时实例 |
 
 ### `validate.py`（题库自检）
 
@@ -110,6 +111,7 @@
 | 文件 | 作用 | 什么时候改 |
 |---|---|---|
 | `README.md` | 门面：是什么、怎么跑、去哪找 | 换路径/启动方式/依赖时 |
+| `AGENTS.md` | **规则层**：文件写入对号入座（测试进 `tests/`、备份进 `_backup/`）+ 连带同步清单，AI 开工必读 | 定/改规矩时 |
 | `docs/INDEX.md` | **本文件**，总索引 | 新增文件时 |
 | `docs/RULES.md` | 修改规则（硬约束） | 定新规矩时 |
 | `docs/DATA.md` | 数据字段 | 改数据结构时 |

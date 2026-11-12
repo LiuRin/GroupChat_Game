@@ -13,8 +13,13 @@
 用法：python p2_economy_tests.py   全绿退出码 0，任何 FAIL 退出码 1。
 """
 import copy
+import os
+import sys
 import time
 import traceback
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 import scenario_tests as ST
 
