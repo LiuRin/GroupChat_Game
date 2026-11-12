@@ -122,6 +122,30 @@ class Rules(unittest.TestCase):
         self.assertEqual(room, before)
         self.assertFalse(L.liar_view(room, "9998", "t1", 102, {"passes": {}})["You"]["CanChallenge"])
 
+    def test_owner_sole_cards_timeout_self_challenge(self):
+        """死角（main 侧补丁）：唯一有牌者恰为上一手出牌者，超时必须自我质疑兜底，
+        否则 liar_next 自绕回他、play 被 must_challenge 拒、challenge 被 can_challenge 拒，
+        桌子冻结到 TTL。自我质疑两种判罚结果都罚自己，能推进。"""
+        room = room_for(3)
+        room["hands"] = {"t0": [1, 2], "t1": [], "t2": []}
+        room["last"] = {"seat": 0, "cards": [3]}       # t0 刚出的 A，真牌
+        room["turn"] = 0                                # liar_next 自绕回 t0
+        rev0 = room["revision"]
+        self.assertTrue(L.liar_view(room, "9998", "t0", 102, {"passes": {}})["You"]["CanChallenge"])
+        self.assertTrue(L.liar_tick(room, {}, 131))     # 超时 → 自动强制质疑
+        self.assertEqual(room["revision"], rev0 + 1)
+        self.assertEqual(room["phase"], "reveal")
+        self.assertEqual(room["reveal"]["CallerSeat"], 0)
+        self.assertEqual(room["reveal"]["LoserSeat"], 0)   # 自我质疑必自罚
+        self.assertEqual(room["players"][0]["shots"], 1)
+        self.assertTrue(room["players"][0]["alive"])
+        # 正常状态（他人有牌）出牌者本人依旧不能自我质疑
+        room2 = room_for()
+        room2["hands"]["t0"] = [0, 6]
+        L.liar_on_play(room2, room2["players"][0], [0, 6], 101)
+        self.assertFalse(L.liar_view(room2, "9998", "t0", 102, {"passes": {}})["You"]["CanChallenge"])
+        self.assertTrue(L.liar_view(room2, "9998", "t1", 102, {"passes": {}})["You"]["CanChallenge"])
+
     def test_away_player_mandatory_challenge_still_times_out(self):
         room = room_for(3)
         room["hands"] = {"t0": [0], "t1": [1], "t2": []}
