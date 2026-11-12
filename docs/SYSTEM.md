@@ -44,6 +44,8 @@ register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True, ma
 - `room_game=True`：进 `ROOM_GAMES`，房号分配、`/api/room/leave`、大厅自动覆盖
 - `playing_ttl`：对局中房间回收 TTL 覆盖（默认 5 分钟，duel 特例已内建）
 - `max_players`：多人房注册实际座位上限，中央注册门禁据此区分入座和满员观战；与玩法容量共用同一常量
+- 骗子酒馆（2026-11-12）：`gq/games/liar.py` 复用 `shared_room_shell` 的 create/join；start 在本游戏内校验 2～4 人（共享 start 是固定人数），游戏视图新增字段为 PascalCase，系统信封沿用 `state/room/token/error`
+- `/api/rooms` 当前实现仍有固定展示名单，新增房间游戏需同步其 `caps` 和遍历名单；本批增加 liar 的大厅登记，游戏路由仍由注册表自动分发。中央 `_join_seats` 同时覆盖 liar 终局空位补座，匿名进入观战位仍放行，占座仍需注册
 - 纯单人游戏（mem/mn/hb 先例）：不用注册表也行，路由仍走 app.py 显式分支——注册表是**多人/新游戏**的接入面
 
 ## 铁律（validate.py「架构卫生」强制）
