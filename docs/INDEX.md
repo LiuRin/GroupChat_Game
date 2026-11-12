@@ -34,7 +34,7 @@
 
 | 区域 | 位置 | 内容 |
 |---|---|---|
-| 常量与配置 | 文件头 | 静态白名单 `STATIC_EXACT/STATIC_DIRS/STATIC_DATA`、数据缓存；**`SECRET` / `ACCESS_CODE` / 鉴权在 `gq/auth.py`** |
+| 常量与配置 | 文件头 | 静态白名单 `STATIC_EXACT/STATIC_DIRS/STATIC_DATA/VENDOR_SUB_EXTS`（vendor 子目录只放行 svg/js）、数据缓存；**`SECRET` / `ACCESS_CODE` / 鉴权在 `gq/auth.py`** |
 | 需要重启才生效的缓存 | 95–160 | `VALID_CARDS` `TYPES_DATA` `QUESTIONS_DATA` `STICKER_DATA` `STICKER_POOL` `STICKER_IDS` `RATES` |
 | 鉴权 / 通行证 | `gate_cookie_ok` `sign` `pass_id` `pass_record` `valid_uid` `hash_pw` | 口令 cookie、HMAC 签名、PBKDF2 |
 | 判卷 | `pick_rarity` `grade_quiz` | 抽卡稀有度、小测判卷（服务端权威） |
@@ -85,6 +85,12 @@
 
 结构校验 → 分轴 → 自洽性（每类全选自己必须判成自己）→ 28 对两两区分度（≥2 题分开）→ 2000 次随机抽样可达性。
 **出口码非 0 = 不能提交。**
+
+### `tools/`（运维脚本，非运行必需）
+
+| 文件 | 作用 | 什么时候用 |
+|---|---|---|
+| `tools/build_rapfi_compat.sh` | 在 Linux 上重建 `vendor/rapfi/compat/`（jammy 的 glibc 2.35 + libstdc++ 12 + libgcc_s 12 + ld-linux）与 `run-rapfi.sh` 包装脚本，自动自检能否 `START 15`；产物**不入 git**（`.gitignore` 已挡），换机靠脚本还原 | 服务器重建 / 换机 / 部署侧 compat 丢了（丢了 AI 静默退化成随机落子，详见 DEPLOY「五·补」）；服务器升级到 glibc≥2.34 后则应删掉这层 |
 
 ---
 

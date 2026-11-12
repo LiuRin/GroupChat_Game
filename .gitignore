@@ -44,3 +44,12 @@ tmp/
 # ── 服务器备份本机副本（含 state 快照=密码哈希，同 state.json 不入库）──
 _backup/
 .tmp/
+
+# ── rapfi 兼容运行时（部署侧生成，不入库）──────────────────
+# tools/build_rapfi_compat.sh 在 Linux 上重建这两样：jammy 的 glibc2.35 /
+# libstdc++12 / libgcc_s12 + ld-linux（约 5.5MB）和调用它的包装脚本。
+# 换机/重建用脚本一条命令还原，不把别人编译的二进制塞进历史。
+# 例外：将来若决定离线可用优先，删掉这两行再提交，并同步 docs/DEPLOY.md。
+vendor/rapfi/compat/
+vendor/rapfi/run-rapfi.sh
+
