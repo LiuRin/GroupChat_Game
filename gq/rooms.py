@@ -123,7 +123,7 @@ def settle_bets(data, pays, receives):
 # away for the TTL. gomoku keeps its board longer (turn-based, worth resuming);
 # the synchronous games reclaim a dead match instead of reviving ghosts.
 SHARED_LOBBY_TTL = 10 * 60
-START_OPT_KEYS = {"eastOnly"}   # 开局选项白名单：shell 只透传这些键（游戏自读自校验）
+START_OPT_KEYS = {"eastOnly", "ai"}   # 开局选项白名单：shell 只透传这些键（游戏自读自校验）
 SHARED_PLAYING_TTL = 5 * 60
 DUEL_PLAYING_TTL = 2 * 60
 # 下面这些常量单位一律秒（TTL / 心跳新鲜度 / 断线宽限）；GAME_CAP 例外，是「每个游戏最多几个房」。
@@ -253,8 +253,18 @@ def shared_ttl(game, room):
 
 
 def shared_expired(game, room, code, now=None):
-    """房间是否已超 TTL 没人。纯判断，不删——删除由调用方做（要连带清 PRESENCE）。"""
-    return (now or time.time()) - room_last_seen(room, code) > shared_ttl(game, room)
+    """房间是否已超 TTL 没人。纯判断，不删——删除由调用方做（要连带清 PRESENCE）。
+
+    AI 补位局特例（2026-11-12 拍板）：人类全部离场（含宽限已过的）就立刻判过期，
+    不再让 AI 空转到 TTL——落座 AI 的房间才走这条，纯人类房维持原 TTL 语义
+    （给手机断网的人留重连窗口）。宽限期内 is_gone=False，不会误杀刚掉线的人。
+    """
+    now = now or time.time()
+    players = room.get("players") or []
+    if players and any(p.get("bot") for p in players) and all(
+            p.get("bot") or is_gone(p, now) for p in players):
+        return True
+    return now - room_last_seen(room, code) > shared_ttl(game, room)
 
 
 def clean_game_rooms(rooms, game):
@@ -297,13 +307,15 @@ def last_active_token(room, code):
     """房主候选人：优先还在轮询的人，其次最近出现过的未离场玩家；一个都没有返回 None。
 
     不能把房主交给已离场（left）的幽灵，否则房主键会指向没人能操作的座位。
+    AI 座位同样排除（2026-11-12）：bot 没有心跳也没有操作能力，房主键落到它
+    头上后「等房主开局」就永远 403——人类全走光时宁可让 host 悬空等下一位入座。
     """
     # host handover: prefer someone still polling, then the most recently seen
     # non-left player; never hand the room to a ghost
     pres = PRESENCE.get(code) or {}
     members = pres.get("members") or {}
     now = time.time()
-    cands = [p for p in room["players"] if not p.get("left")]
+    cands = [p for p in room["players"] if not p.get("left") and not p.get("bot")]
     if not cands:
         return None
     online = [p for p in cands if now - (members.get(p["token"]) or 0) <= PRESENCE_TTL]
@@ -565,16 +577,33 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             if werr:
                 h._json({"error": werr}, 400)
                 return
-            # 落盘既是给前端展示本局底注，也是下一局「房主没填就沿用上局」的来源
+            # AI 补位（2026-11-12 拍板）：注册 bot_fill 的游戏允许声明 startOpts.ai
+            # 补空位开局；补位数必须盖住缺口，且 AI 不参与积分（有 AI 不设底注）。
+            # 校验必须赶在 room["bet"] 落盘之前——不然被拒的这次开局会把底注
+            # 残留在房间上，下一次「没填沿用上局」就继承了非法底注。
+            alive = [p for p in room["players"] if not p.get("left")]
+            short = seats - len(alive)
+            if short > 0:
+                if not (GAMES.get(game) or {}).get("bot_fill"):
+                    h._json({"error": "{}要 {} 个人，还差 {}".format(display, seats, short)}, 400)
+                    return
+                try:
+                    want = int((room.get("startOpts") or {}).get("ai") or 0)
+                except (TypeError, ValueError):
+                    want = 0
+                if want < short:
+                    # 单人直接开（2026-11-12 用户拍板：结算后点「再来一局」AI 自动
+                    # 补位，不再要求手动把补位数调到缺口）；底注限制照旧单独拦。
+                    want = short
+                    room.setdefault("startOpts", {})["ai"] = want
+                if bet:
+                    h._json({"error": "有 AI 补位的局不设底注（AI 不参与积分）"}, 400)
+                    return
             room["bet"] = bet
             if room.get("phase") == "over":
-                # 再来一局：真正离开的人不再占座
-                room["players"] = [p for p in room["players"] if not p.get("left")]
+                # 再来一局：真正离开的人不再占座（alive 已是同一集合）
+                room["players"] = alive
                 ensure_host(room, code)
-            alive = [p for p in room["players"] if not p.get("left")]
-            if len(alive) < seats:
-                h._json({"error": "{}要 {} 个人，还差 {}".format(display, seats, seats - len(alive))}, 400)
-                return
             room["players"] = alive
             ensure_host(room, code)   # 非 over 路径也会在这里丢掉 left 幽灵，房主键要同步收敛
             start_fn(room, now)

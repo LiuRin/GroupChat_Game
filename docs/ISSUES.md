@@ -200,6 +200,24 @@
 | 积分 | 本批纯娱乐，不增加积分、下注、榜单或成就 |
 | 验收 | 引擎规则与私密视图测试、隔离 HTTP 多人完整对局、邀请/续座/观战、桌面与手机浏览器实流、原接口回归 |
 
+## 麻将 AI 补位（2026-11-12 用户拍板，已本地验证，未部署）
+
+背景：4 人半庄凑不齐是常态，拍板 4 个口——①1 人 + 3 AI 允许；②v1 启发式贪心；③头像/名字零成本（UP 池现成贴纸 + 三元牌梗名）；④只给人类发分、结算名单标注 AI，人类全走光就回收房间。
+
+| 项 | 规格 |
+|---|---|
+| 决策层 | `gq/games/mj_ai.py`（新文件，纯决策不改状态）：打牌逐张候选算向听取最小，平手按「安全度（立直现物 > 字牌）> 孤张 > 散张（字牌<幺九<中张）> 避宝牌」；鸣牌荣和必和，碰/杠/吃以「向听变好」为唯一门槛；手番 自摸 > 暗杠 > 立直（门清听牌+1000 点）> 加杠 > 摸打。不 import mj.py（反向会环），执行全走 mj.py 既有校验入口 |
+| 接线 | `mj.py`：`mj_bot_player`（token `bot:N`、`pass=None`——结算/牌谱/成就各守卫天然跳过，**AI 不吃积分零泄漏**）、`mj_sync_bots`（开局按 `startOpts.ai` 重建 bot 座位，再来一局可改人数）、`mj_bot_act`（AI 手番，拟人延迟 1.2s 由 tick 收缩 deadline）、`mj_resolve_claims`（鸣牌窗口到点：人类未应答按过 + AI 决策，替代 mj_auto 的 call 分支） |
+| 节奏 | 全 AI 鸣牌窗口 8s 快进到 1s（`MJ_BOT_CLAIM`）；有人类候选仍保 8s；AI 手番 tick 首拍把 20s 收缩到 1.2s |
+| 壳层 | `registry.register` 加 `bot_fill` 开关（只有 mj 开）；`rooms.start` 缺口>0 时要求 `startOpts.ai ≥ 缺口` 且 **AI 局拒底注**（AI 不参与积分，进注结算会账目不平）；校验赶在 `room["bet"]` 落盘之前——否则被拒的开局把底注残留到房间，下次「沿用上局」继承非法底注 |
+| 回收 | `rooms.shared_expired`：落座 AI 的房间人类全部离场（宽限过）立即判过期；纯人类房维持原 TTL（保重连窗口）。`last_active_token` 排除 bot——不然房主键落到 AI 头上，「等房主开局」永久 403 |
+| 前端 | `js/mj.js`：大厅/下一局设置卡加「AI 补位」步进器（`MJ.ai` 存模块变量抗 700ms 重建）、名牌与结算名单 `AI` 徽章（`.mj-ai`）、start 提交带 `ai`； opponents 的在线/离线 tag 对 AI 座位恒显 `AI` |
+| 验收 | scenario_tests 114 条（AI 决策/补位/节奏/回收/跨存盘/全流程守恒，3 连绿）、regress 176 条零漂移、真 HTTP E2E（临时实例：1 人开局带 3 AI → AI 持续出牌零 500 → 人类退出即回收） |
+
+### AI 批次顺带修出的存量 P0：鸣牌窗口跨存盘整体失效（R-10）
+
+**为什么现在才发现**：`pending["offers"]` 以 int 座位号为键，而 `save_state` 是裸 `json.dump`——**dict 的 int 键写盘必变 str**，且 8 秒鸣牌窗口 vs 700ms 轮询意味着 pending **必然**跨存盘被下一次请求读回。后果三连：view 的 `my_seat in offers`（int 对 str）永远 False → **吃/碰/杠/荣按钮从不出**；mj_act 同键失配 → 鸣牌全被「轮不到你鸣」拒绝；带荣和候选的窗口到点走代打 → `room["players"][str]` TypeError → **state 轮询 500**。历史没抓到的原因：全链路白盒测试都在内存里构造 pending（int 键原样），浏览器 E2E 只条件渲染 `myClaims` 无断言——**纯 AI/内存 E2E 测不出跨存盘的真人路径 bug，又是 R-1 同款教训**。修复：`mj_norm_offers()` 统一键归一，读侧四个消费点（mj_act 鸣牌分支 / mj_view / mj_resolve_claims / mj_auto）一律先过；scenario 2j 用「JSON 往返后 view 出按钮 + 过期结算不 500」锁死。
+
 ## 五子棋人机模式（2026-11-12 用户拍板，已本地验证，未部署）
 
 背景：五子棋只有 PvP 房，单人没得玩。拍板五档 AI，最难档宣传「持黑无禁手必胜」（Allis 1994 已证先手必胜，完整必胜树没人算得出来，rapfi 满算力实战等效）；难度 3 起开押注，倍数 2/5/25（用户拍板「我觉得这个可以」）。选型结论：**Rapfi**（Gomocup 级、GPL v3、自带无禁手 NNUE 权重、预编译 Linux+Windows 二进制、piskvork 子进程协议）——KataGomo 那类 AlphaZero 要 GPU，2 核 2G 服务器养不起。

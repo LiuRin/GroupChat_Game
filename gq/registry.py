@@ -39,19 +39,22 @@ ROOM_GAMES = ["spy", "draw", "duel", "ddz", "mj"]
 
 
 def register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None,
-             state_fn=None, tier_fn=None, max_players=None):
+             state_fn=None, tier_fn=None, max_players=None, bot_fill=False):
     """注册一个游戏（在游戏模块底部调一次，import 即生效）。
 
     routes 是位置参数、没有默认值——只有 view/state_fn 的模块也得显式传 None。
     name 直接当 URL 段用（`/api/{name}/action`），同时是 state.json 里 rooms 的挂载键：
     改名 = 老客户端全部 404，老房间也读不出来。
+    bot_fill：壳层 start 允许用 AI 补空位开局（startOpts.ai 声明要补几个，
+    详见 rooms.shared_room_shell 的 start 与该游戏 start_fn 的补位实现）。
     """
     # 整条覆盖：想给已注册的游戏补字段，必须把原有字段一起传回，否则会被 None 冲掉。
     # routes=None 等价 {}；playing_ttl=None 时由 rooms.shared_ttl 回落到默认 TTL。
     # view 与 state_fn 同时传时，GET state 优先走 state_fn（app.py 先查它），view 形同虚设。
     GAMES[name] = {"routes": routes or {}, "view": view, "tick": tick,
                    "state_fn": state_fn, "playing_ttl": playing_ttl,
-                   "tier_fn": tier_fn, "max_players": max_players}
+                   "tier_fn": tier_fn, "max_players": max_players,
+                   "bot_fill": bool(bot_fill)}
     # 去重靠 list 的 in：同一游戏重复 register(room_game=True) 也只占一条
     if room_game and name not in ROOM_GAMES:
         ROOM_GAMES.append(name)
