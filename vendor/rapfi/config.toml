@@ -1,10 +1,12 @@
 # rapfi 引擎配置 —— group_quiz 五子棋 AI 专用精简版
 # 来源：https://github.com/dhbloo/rapfi Release 250615（GPL v3，见 AUTHORS / README）
-# 与原版 config.toml 的差异（只改了这三处，其余逐字保留）：
+# 与原版 config.toml 的差异（只改了这几处，其余逐字保留）：
 #   1. weights 只保留 freestyle（无禁手）一份——本项目只开无禁手局，
 #      留着 standard/renju 权重会多占 20MB 且发 INFO rule 时会误切有禁手权重。
 #   2. 注释掉本项目用不到的 database 段落（原样就没启用，行为不变）。
-#   3. default_thread_num 保持 1（2 核服务器单线程跑，并发由上层会话排队保证）。
+#   3. default_thread_num 保持 1（2 核服务器单线程跑；D5 的双线程走
+#      INFO thread_num 逐请求下发，见 gq/games/gomoku_ai.py DIFFS.th）。
+#   4. default_tt_size_kb 32768→65536（2026-11-13：D5 提强，2G 内存撑得住）。
 [requirement]
 min_version = [0,43,1]
 
@@ -16,7 +18,7 @@ message_mode = "normal"
 coord_conversion_mode = "none"
 default_candidate_range = "square3_line4"
 memory_reserved_mb = 0
-default_tt_size_kb = 32768
+default_tt_size_kb = 65536
 
 [model]
 binary_file = "model210901.bin"
