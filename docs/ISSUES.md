@@ -150,7 +150,7 @@
 
 **注册名额上限 50（I-11 护栏，已上线）**：满员后新注册拒绝 + 匿名 POST 全部 403，登录态零影响。做拼大小/农场这类可转移玩法前先看一眼这个数。
 
-**AUDIT 遗留并池（2026-11-13 自 `docs/AUDIT-ux-20261107.md` §三/§四搬入；那边清理后以这里为准，别丢活）**：
+**AUDIT 遗留并池（2026-11-13 自 `docs/archive/AUDIT-ux-20261107.md` §三/§四搬入；原暂存段已清理，以这里为准，别丢活）**：
 
 - **扫雷进阶（拍板口 18，未拍）**：chord 数字快开（纯前端，建议先做）+ 重打同一张图（服务端保留雷图）；各 1 小时级。
 - **两个翻案候选（等用户裁定，禁止自行开工）**：① ML-02——再优化「390 手机高级局横滚/缩放」会翻 2026-11-05 扫雷自适应的拍板（lo=32/30/28 保手机可点性的取舍）；② GK-04——给五子棋换边窗加软超时会翻 `gq/games/gomoku.py`「本游戏没有回合时钟」的设计口径（docstring 明写）。
@@ -315,7 +315,7 @@ piskvork 坐标 **0 基、逗号分隔**（`7,7,1` 不是 `7 7 1`，发错全盘
 | I-30 | 拆文件调未 import 的 `ptsSet` → ReferenceError 被 `roomPost` 的 `.catch` 伪装成「连不上了」并自动重发 | `js/room.js:13` `roomPost`（原 commit 失效） |
 | L-01 / L-02 | 画猜对局中进房拿不到 token（已发 token 入座）/ 手速挂机拖轮（宽限 6s→3s） | `gq/games/draw.py`（已发 token 入座分支）/ `gq/games/duel.py:30`（3 秒宽限；原 commit 失效） |
 | 批次 | 前端拆分步 0–4、牌桌批（ddz + 璃魂麻将）、曲线批、抽卡 UP 池配置化 | 无法追溯（批次类，原 `69428c3`…`2d95ee7` 段已因历史重写失效；功能散见 `gq/games/*`） |
-| **UX 审计批 1** | 全站 10 游戏真人视角评审 185 条 → 按根因去重 149 → 复现门判定 A49/B4/C92/D2/推测2（全表 docs/AUDIT-ux-20261107.md）；A 类 48 条修复：麻将副露判和/一发/荣和优先/加杠/双立直/立直禁杠/吃校验/秒过推进、斗地主纯飞机+四带一对/叫分手牌滚动/报错条前置、共享房 TTL/心跳判活/over 补座/重名尾缀、扫雷恢复优先+吞点击回归、卧底幽灵票/_gains/over 发座/描述期跳过、小测恢复页死按钮/进度续答/hide toggle/匿名周分每 IP 一周、抽卡欧气按池/UP 池文案/防抖、手速延迟补偿/单人轮/战报频控/冒名榜绑 pass、红包角标同步、越屏提醒 | 无法逐项追溯（原 `82cf1b8` 失效；修复散见 `gq/games/*`、`js/*`，行为验收记录已丢） |
+| **UX 审计批 1** | 全站 10 游戏真人视角评审 185 条 → 按根因去重 149 → 复现门判定 A49/B4/C92/D2/推测2（全表 docs/archive/AUDIT-ux-20261107.md）；A 类 48 条修复：麻将副露判和/一发/荣和优先/加杠/双立直/立直禁杠/吃校验/秒过推进、斗地主纯飞机+四带一对/叫分手牌滚动/报错条前置、共享房 TTL/心跳判活/over 补座/重名尾缀、扫雷恢复优先+吞点击回归、卧底幽灵票/_gains/over 发座/描述期跳过、小测恢复页死按钮/进度续答/hide toggle/匿名周分每 IP 一周、抽卡欧气按池/UP 池文案/防抖、手速延迟补偿/单人轮/战报频控/冒名榜绑 pass、红包角标同步、越屏提醒 | 无法逐项追溯（原 `82cf1b8` 失效；修复散见 `gq/games/*`、`js/*`，行为验收记录已丢） |
 | **UX 审计批 2** | 拍板口 10–13：手速延迟补偿（本地 rt + 物理可行区间采信）、duel/rx 本周最快副榜（span=week，ISO 周键清零）、UP 池锁定（base 显式 4 张老 SSR）、SSR 200 抽天井（gacha_pity） | 无法逐项追溯（原 `a9dd80d` 失效；`gq/games/duel.py:46`、`app.py:658` 可定位部分） |
 | **UX 审计批 3** | 拍板口 14–17：麻将役种速查+听牌/待牌下发（副露后也算）+东风战开关（START_OPT_KEYS 透传）、画猜作品存档（画师自动快照，房内留 5 张）、卧底 3 人局禁开/平票×2 自动作废/判重只查本轮、越屏提醒（标题闪烁+合成音） | 无法逐项追溯（原 `d669375` 失效；`gq/games/mj.py:15`、`gq/games/draw.py:341`、`gq/games/spy.py:102` 可定位部分） |
 | **基线重存** | 条数口径（防各处数字打架，统一按这条）：形状基线 = `regress_baseline.json`，行为场景 = `tests/scenario_tests.py` 实跑「N/N PASS」，**一律以两者实际条数为准**（2026-11-13 实跑 176 + 115；历史记录里的 43/61/114 是各时点快照）；165→167 那次的「10 处漂移 + gomoku resign/swap」已被后续多次重存吸收 | `regress_baseline.json`、[tests/scenario_tests.py](../tests/scenario_tests.py)（2026-11-13 起测试归拢 `tests/`，跑法 `python tests/xxx_tests.py`）；原 commit `9335e8e` 已失效 |
@@ -342,7 +342,7 @@ piskvork 坐标 **0 基、逗号分隔**（`7,7,1` 不是 `7 7 1`，发错全盘
 10. **模块内状态（`DDZ.sel` 等）在页面外摸不到**，别用 `page.evaluate` 直接清；走真实 UI（「重选」按钮）重置，否则视觉和数据会脱节，测出来的 FAIL 是假的。
 11. **提交要成对：消费方和提供方不能分在两次提交里**。`git add js/boot.js` 这种按文件提法在并行时会把别人工作树里的引用一起带走，落库的 HEAD 就引用了「还没提交」的符号——① `from gq.points import nameplate_of` 起服务直接 ImportError；② `import {x} from './y.js'` 里 y 没 export x 是**链接期**错误（不是运行期），整条模块图求值失败 → 全站白屏且只有一条 console 报错。`node --check` 和 `python -m py_compile` 都抓不到这种断链。判据：`git archive HEAD | tar -x -C <空目录>` 解出一份纯 HEAD 的树，跑 `python app.py` + 浏览器看首屏——本机 8787 从磁盘读工作树，永远照不出这个病。
 12. **脚本里 `subprocess.call(["taskkill","//PID",…])` 必失败且静默**：`//` 是 Git Bash 的 MSYS 路径转义招数，Python 的 subprocess 不做转换，`//PID` 被当非法参数。隔离实例用 `srv.terminate()` + `srv.wait(5)`（兜底 `srv.kill()`），收尾一律 `netstat -ano | grep :88xx` 复查——本次就靠这一步揪出 8833/8835 两个漏网实例（8829 不是我的，留着没动）。
-13. **codemod 类工具的 Property 分支必须「跳过键就不 walk 键」**：首版只计数没 return，把 6 处对象字面量的 `view:` 键误改——`node --check` 当场抓到，git 恢复重跑零损失（2026-11-06 store.js 收编的 AST 级 codemod 实踩，`docs/PLAN-frontend-split.md` 坑 #8）。
+13. **codemod 类工具的 Property 分支必须「跳过键就不 walk 键」**：首版只计数没 return，把 6 处对象字面量的 `view:` 键误改——`node --check` 当场抓到，git 恢复重跑零损失（2026-11-06 store.js 收编的 AST 级 codemod 实踩，`docs/archive/PLAN-frontend-split.md` 坑 #8）。
 14. **复制目录做隔离实例时 `mahjong/` 也要拷**：vendored 日麻库是 `mj.py` 的 import，漏了服务起不来；`regress.py` 的 `COPY_DIRS` 已含，手工复制目录时别漏（前端拆分批实踩，PLAN 坑 #4）。
 
 ---
