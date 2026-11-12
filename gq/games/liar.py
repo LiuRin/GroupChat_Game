@@ -81,9 +81,15 @@ def liar_must_challenge(room):
 
 
 def liar_can_challenge(room, me):
+    # 强制质疑态、且负担恰好落在出牌者本人头上（liar_next 自绕回他）时放行自我质疑：
+    # 否则超时兜底（tick 自动质疑）永远被拒，桌子冻结到 TTL。自我质疑两种判罚结果
+    # 都罚自己（honest→罚质疑者、有假→罚出牌者），能推进。turn 在别人手上时
+    # 超时会正常兜底，出牌者依旧不能自我质疑（不许无意义自罚）。
     return bool(room["phase"] == "playing" and room["last"] and me
                 and me["alive"]
-                and room["players"][room["last"]["seat"]] is not me)
+                and (room["players"][room["last"]["seat"]] is not me
+                     or (liar_must_challenge(room)
+                         and room["players"][room["turn"]] is me)))
 
 
 def liar_on_play(room, me, cards, now):
