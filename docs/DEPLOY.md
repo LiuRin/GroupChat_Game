@@ -168,7 +168,15 @@ Environment=GQ_RAPFI_BIN=/opt/group_quiz/vendor/rapfi/run-rapfi.sh
 systemctl daemon-reload && systemctl restart group-quiz
 ```
 
-验证（两处都对才算完）：进程环境里有这个变量，`tr '\0' '\n' < /proc/$(pgrep -f group_quiz/app.py | head -1)/environ | grep GQ_RAPFI`；以及 `python tests/gomokuai_tests.py` 的 rapfi 冒烟真走出合法落子 —— 只 `systemctl status` 看着 active 不算数，引擎起不来服务照样 active。
+验证（两处都对才算完）：进程环境里有这个变量，`tr '\0' '\n' < /proc/$(pgrep -f group_quiz/app.py | head -1)/environ | grep GQ_RAPFI`；以及 rapfi 冒烟真走出合法落子 —— 只 `systemctl status` 看着 active 不算数，引擎起不来服务照样 active。
+
+```bash
+cd /opt/group_quiz
+GQ_RAPFI_BIN=/opt/group_quiz/vendor/rapfi/run-rapfi.sh \
+  /opt/miniconda3/bin/python tests/gomokuai_tests.py     # 期望 29 checks, 0 FAIL
+```
+
+**手动跑测试时那个 `GQ_RAPFI_BIN=` 前缀不能省**（2026-11-13 实测）：测试进程不在 systemd 环境里，不传就走默认二进制路径，`rapfi D3 一手合法落子` 那条会 FAIL（返回 None），其余 28 条照样绿——看着像引擎坏了，其实是没告诉它走兼容层。
 
 **服务器升级到 glibc ≥ 2.34（如换 22.04）后**：删 `compat/` 与 `run-rapfi.sh`、去掉这行 env，直接跑仓库二进制。
 
