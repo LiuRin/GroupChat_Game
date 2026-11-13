@@ -24,7 +24,7 @@ var DIFFS = [
   { d: 3, name: '对手',   pts: 10,  bet: 2,  desc: '引擎 AI 开始认真了，五五开' },
   { d: 4, name: '高手',   pts: 30,  bet: 5,  desc: '每手想 3 秒，赢一把算战绩' },
   { d: 5, name: '必胜级', pts: 100, bet: 5, whiteMult: 50, betClosed: true,
-    desc: '每手想 12 秒。它持黑无禁手理论必胜——执白掀翻它就是传说。押注暂不开放（按实测强度重新校准中）' }
+    desc: '每手想 3 秒（引擎实测同档最稳）。它持黑无禁手理论必胜——执白掀翻它就是传说。押注暂不开放（按实测强度重新校准中）' }
 ];
 function gaiWhitePts(cfg) { return (GAI_PREF.color === 'white' && cfg.bet) ? cfg.pts * WHITE_BOOST : cfg.pts; }
 function gaiEffMult(cfg) {
@@ -195,7 +195,7 @@ function gaiRenderTop() {
     else if (r.betChg < 0) txt += ' · 押注 ' + r.betChg;
   } else if (st.aiThinking) {
     txt = st.hard ? 'AI 深算中…（每手 30 秒，倍数 ×2 的代价）'
-                  : 'AI 正在想…' + (st.diff === 5 ? '（必胜级一手要想 12 秒）' : '');
+                  : 'AI 正在想…' + (st.diff === 5 ? '（必胜级一手要想 3 秒）' : '');
   } else if (st.turn === st.color) {
     txt = '轮到你落子';
   } else {
