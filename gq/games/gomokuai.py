@@ -143,6 +143,11 @@ def _settle(data, s, outcome):
         gain = grant_daily(data, pid, "gkai", GKA_DAILY, nominal, out=flag)
         hardship = bool(flag.get("hardship"))
         st_inc(rec, "gkai_" + ("w" if outcome == "win" else "l" if outcome == "lose" else "d"))
+        if outcome == "win":
+            # 分难度胜场埋点：成就判定用（gkai_d1~d5 普通成就 + gkai_d5_white 金铭牌）
+            st_inc(rec, "gkai_w_d%d" % diff)
+            if boost > 1:                       # 执白（D3-5）
+                st_inc(rec, "gkai_w_d%d_white" % diff)
         check_ach(data, pid, rec)
         # 战报口径（2026-11-13 用户要求"打赢 AI 上战报"）：赢 D4/D5 或押注局赢都上——
         # D3 白打工赢胜率 ~50% 会刷屏 feed（扫雷"中级以上才报"同款防刷屏思路），

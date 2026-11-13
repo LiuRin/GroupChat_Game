@@ -663,9 +663,11 @@ function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:S
 function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
 /* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_/liar_）→ 其它。铭牌 id 必须与服务端
    gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（国士/九莲/四暗刻的双倍版：国士十三面
-   2026-11-07 拍板单独成条，九莲/四暗刻双倍版仍共用一条）。 */
+   2026-11-07 拍板单独成条，九莲/四暗刻双倍版仍共用一条）；
+   2026-11-13 追加 gkai_d5_white（执白掀翻必胜级 AI，五子棋侧首枚金铭牌）。 */
 var NP_ACH=['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
-  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou'];
+  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou',
+  'gkai_d5_white'];
 function achTileHtml(a,cls,wear,wn){
   /* wear=个人资料页才给佩戴按钮（群友档案只读）；wn=这张正戴着 */
   var btn=(wear&&a.unlocked)?('<button class="ach-wear'+(wn?' on':'')+'" data-wear="'+esc(a.id)+'" '

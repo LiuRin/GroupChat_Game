@@ -10,10 +10,11 @@
  */
 import { esc, toast } from './core.js';
 
-/* 铭牌（稀有役）id：与 gq/points.py 的 NAMEPLATE_IDS 逐个对应（共 12 个），
+/* 铭牌（稀有役）id：与 gq/points.py 的 NAMEPLATE_IDS 逐个对应（共 13 个），
  * 改一处必须同步另一处——这里决定走「揭幕大卡」还是「右下角小卡」。 */
 var NP = ['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
-  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou'];
+  'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou',
+  'gkai_d5_white'];
 /* seen 的存储键前缀；数据形状变了就升 v2，否则旧数据会被当新格式误读 */
 var KEY = 'gq-ach-seen-v1';
 var queue = [], busy = false, mask = null;

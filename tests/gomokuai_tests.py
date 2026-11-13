@@ -344,6 +344,46 @@ def test_hard_mode():
     rec("白打工勾深算被归一", store["gomokuai"]["sessions"][body(h)["token"]].get("hard") is False)
 
 
+def test_achievements():
+    """成就（2026-11-13 用户拍板）：D1~D5 首胜各有普通成就；执白掀翻必胜级 =
+    金铭牌「执白传说」（NAMEPLATE_IDS，全站金色播报+置顶 7 天）。"""
+    store = fresh_store(pts=100)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+    rec_ = lambda: store["passes"]["ph"]
+    # D1 首胜 → 普通成就「人机热身」
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    rec("D1 首胜解锁人机热身", "gkai_d1" in rec_().get("ach", []),
+        repr(rec_().get("ach", [])))
+    # 再胜不重复解锁
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    rec("重复胜不重复解锁", rec_().get("ach", []).count("gkai_d1") == 1)
+    # D5 执黑首胜 → 「必胜级破壁人」；执白首胜 → 金铭牌「执白传说」+金色播报置顶
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    rec("D5 首胜解锁破壁人", "gkai_d5" in rec_().get("ach", []))
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 0,
+                        "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"], color="white")
+    ach = rec_().get("ach", [])
+    rec("执白掀翻解锁金铭牌执白传说", "gkai_d5_white" in ach, repr(ach))
+    pinned = [r for r in store.get("reports", []) if r.get("pin_until")]
+    rec("金铭牌走金色播报置顶(解锁铭牌「执白传说」)",
+        any("执白传说" in (r.get("txt") or "") for r in pinned), repr(pinned[-1:]) )
+    # 埋点核对：分难度胜场 + 执白胜场
+    st = rec_().get("st", {})
+    rec("分难度埋点齐(1/5/5白)", st.get("gkai_w_d1") == 2 and st.get("gkai_w_d5") == 2
+        and st.get("gkai_w_d5_white") == 1, repr({k: v for k, v in st.items() if "gkai" in k}))
+
+
+
 def test_d5_win_report():
     """D5（必胜级）玩家赢：结算不抛异常，战报要落地。
 
@@ -423,7 +463,7 @@ def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
                test_bet_guards, test_daily_wall_and_anon, test_white_boost,
                test_d5_win_report, test_win_reports_scope, test_hard_mode,
-               test_ai_kick_and_recovery, test_expiry,
+               test_achievements, test_ai_kick_and_recovery, test_expiry,
                test_engine_smoke):
         try:
             fn()
