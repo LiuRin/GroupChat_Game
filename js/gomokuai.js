@@ -23,8 +23,8 @@ var DIFFS = [
   { d: 2, name: '进阶',   pts: 5,   bet: 0,  desc: '会堵会赢，但还是好欺负' },
   { d: 3, name: '对手',   pts: 10,  bet: 2,  desc: '引擎 AI 开始认真了，五五开' },
   { d: 4, name: '高手',   pts: 30,  bet: 5,  desc: '每手想 3 秒，赢一把算战绩' },
-  { d: 5, name: '必胜级', pts: 100, bet: 5, whiteMult: 50,
-    desc: '每手想 12 秒（可勾「深算 30 秒」加倍）。它持黑无禁手理论必胜——执白掀翻它就是传说（头奖 ×50，深算 ×100）' }
+  { d: 5, name: '必胜级', pts: 100, bet: 5, whiteMult: 50, betClosed: true,
+    desc: '每手想 12 秒。它持黑无禁手理论必胜——执白掀翻它就是传说。押注暂不开放（按实测强度重新校准中）' }
 ];
 function gaiWhitePts(cfg) { return (GAI_PREF.color === 'white' && cfg.bet) ? cfg.pts * WHITE_BOOST : cfg.pts; }
 function gaiEffMult(cfg) {
@@ -117,6 +117,7 @@ function gaiBindLobby() {
     var rewardLine = '不押注打赢 <b>+' + gaiWhitePts(cfg) + '</b> 分';
     var betLine;
     if (!cfg.bet) betLine = '不可押注' + (GAI_PREF.color === 'white' ? '（低两档执白不加成）' : '');
+    else if (cfg.betClosed) betLine = '<b>押注校准中，暂不开放</b>（白打工局照常）';
     else {
       betLine = '押注赢翻 <b>×' + gaiEffMult(cfg) + '</b>（押 50 赢一把净赚 ' + (50 * gaiEffMult(cfg)) + '）'
         + (GAI_PREF.color === 'white'
@@ -129,8 +130,8 @@ function gaiBindLobby() {
   if (desc) gaiRefreshDesc();
   var mult = $('gaiMult'); if (mult) mult.textContent = String(gaiEffMult(cfg));
   var bw = $('gaiBetWrap'); if (bw) bw.hidden = !cfg.bet;
-  // 深算 30s 只有 D5 有（其他档没有 whiteMult/倍数翻倍语义）
-  var hw = $('gaiHardWrap'); if (hw) hw.hidden = !cfg.whiteMult;
+  // 深算 30s 只有 D5 有，且随押注校准一起关（深算语义只在押注局）
+  var hw = $('gaiHardWrap'); if (hw) hw.hidden = !cfg.whiteMult || !!cfg.betClosed;
   var hb = $('gaiHard');
   if (hb) {
     hb.checked = !!GAI_PREF.hard && !!cfg.whiteMult;

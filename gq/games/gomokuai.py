@@ -337,6 +337,10 @@ def _check_bet(data, pid, diff, bet):
         return None
     if diff < 3:
         return "押注要从难度 3 开始（3 对手 / 4 高手 / 5 必胜级）"
+    if DIFFS[diff].get("betClosed"):
+        # 2026-11-13 拍板：D5 押注暂关——实测高手胜率远超标定假设，等 th=1
+        # 新数据重新定价后再开（DIFFS[5].betClosed 去掉即恢复）
+        return "必胜级押注正在按实测强度重新校准，暂不开放（白打工局照常）"
     if not pid or not registered_pass(data, pid):
         return "押注局得先注册通行证（右上角注册，免费）"
     if not (BET_MIN <= bet <= BET_MAX and bet % 5 == 0):

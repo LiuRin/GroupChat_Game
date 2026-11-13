@@ -296,10 +296,20 @@ def test_white_boost():
 
 def test_hard_mode():
     """D5 深算 30s 局（2026-11-13 用户拍板）：仅 D5 押注局可勾，全场倍数 ×2
-    （执黑 ×5→×10、执白 ×50→×100）；硬局 worker 用 msHard=30000；非押注局归一为普通局。"""
+    （执黑 ×5→×10、执白 ×50→×100）；硬局 worker 用 msHard=30000；非押注局归一为普通局。
+
+    2026-11-13 晚 D5 押注暂关（betClosed），本测试临时翻旗模拟开放期。"""
     from gq.games.gomoku_ai import DIFFS as AI_DIFFS
     rec("DIFFS.msHard/whiteMult 落位", AI_DIFFS[5].get("msHard") == 30000
         and AI_DIFFS[5].get("whiteMult") == 50 and AI_DIFFS[5]["mult"] == 5)
+    AI_DIFFS[5]["betClosed"] = False            # 暂关闸打开，测深算结算
+    try:
+        _hard_mode_body()
+    finally:
+        AI_DIFFS[5]["betClosed"] = True         # 还原暂关
+
+
+def _hard_mode_body():
     store = fresh_store(pts=500)
     patch(GA, store)
     GA._ai_kick = lambda data, token: None
@@ -394,6 +404,8 @@ def test_engine_void():
     GA._ai_kick = _REAL_KICK
     real_ai = GA.ai_move
     GA.ai_move = lambda *a, **k: None          # 引擎彻底罢工
+    from gq.games.gomoku_ai import DIFFS as AI_DIFFS
+    AI_DIFFS[5]["betClosed"] = False           # 作废退款测试需要 D5 押注可开
     rec_ = lambda: store["passes"]["ph"]       # 档案访问器（别和断言函数 rec 撞名）
     try:
         sig = A.sign("ph")
@@ -437,6 +449,28 @@ def test_engine_void():
             "moves=%s fb=%s" % (s.get("moves"), s.get("fbCount")))
     finally:
         GA.ai_move = real_ai
+        AI_DIFFS[5]["betClosed"] = True        # 还原暂关
+
+
+def test_d5_bet_closed():
+    """D5 押注暂关（2026-11-13 用户拍板）：实测高手胜率远超标定假设，关闸保经济。
+    白打工局照常；重开 = 去掉 DIFFS[5].betClosed。"""
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 20, "pass": "ph", "sig": sig})
+    rec("D5 押注暂关 → 400 校准文案", status(h) == 400
+        and "校准" in (body(h).get("error") or ""), repr(body(h)))
+    # 白打工照常
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "pass": "ph", "sig": sig})
+    rec("D5 白打工不受暂关影响", status(h) == 200 and body(h).get("token"))
+    # D3/D4 押注不受影响
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
+    rec("D3 押注不受暂关影响", status(h) == 200)
 
 
 def test_d5_win_report():
@@ -517,8 +551,8 @@ def test_win_reports_scope():
 def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
                test_bet_guards, test_daily_wall_and_anon, test_white_boost,
-               test_d5_win_report, test_win_reports_scope, test_hard_mode,
-               test_achievements, test_engine_void,
+               test_d5_bet_closed, test_d5_win_report, test_win_reports_scope,
+               test_hard_mode, test_achievements, test_engine_void,
                test_ai_kick_and_recovery, test_expiry,
                test_engine_smoke):
         try:
