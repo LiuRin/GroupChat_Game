@@ -1412,6 +1412,33 @@ def test_http_econ():
         "http.js/boot.js 未见重发或 flush 钩子")
 
 
+def test_crash_safe_silences_disconnect():
+    """断连不应污染日志（2026-11-13）：客户端关页/切网导致写响应抛 BrokenPipe，
+    以前会打完整栈，一天 40+ 条把 journalctl 淹没，真错误要翻半天才找到。
+    真实异常仍必须打栈 + 回 500。"""
+    h = app.Handler.__new__(app.Handler)      # 不走 __init__，不建 socket
+    sent = []
+    h._json = lambda obj, status=200: sent.append(status)
+
+    def boom(exc):
+        def fn():
+            raise exc
+        return fn
+
+    with mock_patch("app.traceback.print_exc") as pe:
+        h._crash_safe(boom(BrokenPipeError(32, "Broken pipe")))
+        quiet = pe.call_count == 0 and sent == []
+        h._crash_safe(boom(ConnectionResetError(104, "Connection reset by peer")))
+        quiet = quiet and pe.call_count == 0 and sent == []
+
+    with mock_patch("app.traceback.print_exc") as pe:
+        h._crash_safe(boom(ValueError("真错误")))
+        loud = pe.call_count == 1 and sent == [500]
+
+    rec("断连（BrokenPipe/ConnectionReset）不进日志也不回 500", quiet)
+    rec("真实异常仍打栈并回 500", loud, "sent=%r" % sent)
+
+
 def test_static_whitelist():
     """静态白名单收口（2026-11-13）：vendor/ 子目录只放行 .svg/.js。
 
@@ -1468,7 +1495,8 @@ def main():
     for fn in (test_mj, test_mj_ai, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
                test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
-               test_gacha_pity, test_http_econ, test_static_whitelist, test_http_batch3):
+               test_gacha_pity, test_http_econ, test_crash_safe_silences_disconnect,
+               test_static_whitelist, test_http_batch3):
         try:
             fn()
         except Exception:
