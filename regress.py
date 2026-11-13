@@ -35,7 +35,7 @@ TMP = os.path.join(ROOT, "_tmp_regress")
 BASELINE = os.path.join(ROOT, "regress_baseline.json")
 TIMEOUT = 8.0
 
-COPY_FILES = ["app.py", "index.html"]
+COPY_FILES = ["app.py", "index.html", "data/rogue_jokers.json"]
 COPY_DIRS = ["data", "stickers", "vendor", "gq", "mahjong"]
 
 # 与代码同步的接口清单（GET/POST 都会对每个路径各打一发，打错方法的落
@@ -174,10 +174,10 @@ def prepare_tmp():
     if os.path.exists(TMP):
         shutil.rmtree(TMP)
     os.makedirs(TMP)
-    for f in COPY_FILES:
-        shutil.copy2(os.path.join(ROOT, f), os.path.join(TMP, f))
     for d in COPY_DIRS:
         shutil.copytree(os.path.join(ROOT, d), os.path.join(TMP, d))
+    for f in COPY_FILES:      # 文件在后拷：data/rogue_jokers.json 这类带目录的条目要父目录先就位
+        shutil.copy2(os.path.join(ROOT, f), os.path.join(TMP, f))
     # 独立空状态：不复制 state.json / access.log，隔离实例自建
 
 
