@@ -412,9 +412,10 @@ def test_engine_void():
             time.sleep(0.2)
         s = store["gomokuai"]["sessions"][tok]
         rec("押注局作废（不落随机子）", s["status"] == "over" and s["moves"] == 0
-            and (s.get("result") or {}).get("outcome") == "void",
+            and (s.get("result") or {}).get("outcome") == "void"
+            and (s.get("result") or {}).get("comp") == 10,
             repr(s.get("result")))
-        rec("作废退款：押金+次数都还", store["passes"]["ph"]["pts"] == 500
+        rec("作废退款：押金+次数都还+补偿 10", store["passes"]["ph"]["pts"] == 510
             and store["passes"]["ph"].get("gkaiBetN") == 0,
             "pts=%s n=%s" % (store["passes"]["ph"]["pts"], store["passes"]["ph"].get("gkaiBetN")))
         rec("作废局不解锁成就不上战报", "gkai_d5" not in rec_().get("ach", [])
