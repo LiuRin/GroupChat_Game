@@ -75,6 +75,10 @@ def ai_move(board, me, diff, last=None, cfg=None):
 
     返回 (r, c)；失败（引擎失联等）返回 None，由调用方兜底。绝不修改 board。
     引擎调用在调用方线程里执行（gomokuai 的 AI worker 后台线程），本函数自己不加锁。"""
+    # 空盘首手 = 天元：引擎空盘几乎必下这（实测多次全 7,7），跳过冷启动权重加载
+    # 与长思考——服务器慢盘上这一手曾要 60~90s（c083fb6），没必要为必下的一手买单
+    if all(v == 0 for row in board for v in row):
+        return (7, 7)
     cfg = cfg or DIFFS.get(diff) or DIFFS[1]
     if cfg["kind"] == "py":
         return _bot_move(board, me, diff)
