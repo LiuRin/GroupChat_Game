@@ -290,13 +290,17 @@ def _rapfi_move(board, me, cfg):
         print("[gomokuai] engine lock busy, skip AI move (fallback)", flush=True)
         return None
     try:
+        fresh = False
         if _ENGINE is None or _ENGINE.poll() is not None:
             try:
                 _eng_start()
+                fresh = True               # 冷引擎：首请求含 NNUE 权重加载，宽限加长
             except OSError:
                 return None
-        # 首次请求要加载 10MB NNUE 权重（实测 2~4s），宽限给足；之后就是纯思考时间
-        deadline = time.time() + ms / 1000.0 + 12.0
+        # 2026-11-13 服务器实测教训：慢盘 + 弱机上冷启动加载 10MB 权重要几十秒，
+        # 42s 的统一 deadline 会把「合法的慢首手」误杀成作废（服务器上深算局第一手
+        # 60~90s 是正常现象）。冷首手 +45s（深算局 = 30 思考 + 45 ≈ 75s），热态 +12s。
+        deadline = time.time() + ms / 1000.0 + (45.0 if fresh else 12.0)
         try:
             _eng_send("RESTART")
             _eng_send("INFO timeout_turn {}".format(max(1, int(ms))))
