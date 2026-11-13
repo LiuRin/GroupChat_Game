@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""tools/rapfi_ab.py -- Rapfi 自对弈 A/B 标定:D4(3s/1T) vs D5(12s/1T) 引擎对引擎打分。
+"""tools/rapfi_ab.py -- Rapfi 三配置循环赛:D3/D4/D5 两两互打,标定服务器真实棋力排序。
 
 用途（2026-11-13）：服务器真实数据出现"难度梯度倒挂"（D4 执黑 1-6、D5 执黑 4-3），
-怀疑 12s/1T 在 2 vCPU 上不如 3s/1T。本脚本让**同一份引擎二进制**只按"每手时限"
-不同分出两个进程自对弈，隔离纯时间预算变量，直接验证难度阶梯是否成立。
+让**同一份引擎二进制**按三个时限档（300ms/3000ms/12000ms，全单线程）两两互打、
+先后手轮换，直接测出这台服务器上哪档配置棋力最强、难度阶梯是否成立。
 
 用法（服务器项目根目录）：
-    python3 tools/rapfi_ab.py                # 默认 4 局（约 20~30 分钟）
-    python3 tools/rapfi_ab.py --games 6      # 更多局
-    python3 tools/rapfi_ab.py --ms4 300 --ms5 1000 --games 2   # 快速冒烟
+    python3 tools/rapfi_ab.py                    # 默认每对 2 局（共 6 局，约 15~25 分钟）
+    python3 tools/rapfi_ab.py --per-pair 3       # 每对 3 局更稳
+    python3 tools/rapfi_ab.py --ms3 150 --ms4 1500 --ms5 6000   # 试别的时限组合
 
 引擎二进制自动探测：GQ_RAPFI_BIN 环境变量 > vendor/rapfi/run-rapfi.sh（compat 服务器）
 > 平台默认二进制。标准库实现，Python 3.8+ 可跑。协议要点见 docs/GOMOKU-AI.md
-（0 基逗号坐标 / 冷启动先 START / 不发 INFO rule）。
+（0 基逗号坐标 / 冷启动先 START 循环等 OK / 不发 INFO rule）。
 """
 import argparse
 import os
@@ -172,56 +172,77 @@ def autodetect_cmd(args_bin, repo_root):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Rapfi D4 vs D5 自对弈标定")
-    ap.add_argument("--games", type=int, default=4, help="总局数（黑白各半轮换）")
-    ap.add_argument("--ms4", type=int, default=3000, help="D4 侧每手时限 ms")
-    ap.add_argument("--ms5", type=int, default=12000, help="D5 侧每手时限 ms")
+    ap = argparse.ArgumentParser(description="Rapfi 三配置循环赛:D3/D4/D5 两两互打标定")
+    ap.add_argument("--per-pair", type=int, default=2,
+                    help="每对组合的局数（先后手各半轮换；3 对组合共 per-pair×3 局）")
+    ap.add_argument("--ms3", type=int, default=300, help="D3 每手时限 ms")
+    ap.add_argument("--ms4", type=int, default=3000, help="D4 每手时限 ms")
+    ap.add_argument("--ms5", type=int, default=12000, help="D5 每手时限 ms")
     ap.add_argument("--bin", default="", help="引擎命令覆盖（默认自动探测）")
     args = ap.parse_args()
 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cmd = autodetect_cmd(args.bin, repo_root)
-    eprint("引擎命令: {} | 每手时限: D4={}ms D5={}ms | 局数: {}".format(
-        " ".join(cmd), args.ms4, args.ms5, args.games))
+    configs = [("D3", args.ms3), ("D4", args.ms4), ("D5", args.ms5)]
+    eprint("引擎命令: {} | 时限: {} | 每对 {} 局".format(
+        " ".join(cmd), ", ".join("{}={}ms".format(n, m) for n, m in configs), args.per_pair))
 
-    eng4 = Engine("D4({}ms)".format(args.ms4), args.ms4, cmd, _ENG_CWD(cmd))
-    eng5 = Engine("D5({}ms)".format(args.ms5), args.ms5, cmd, _ENG_CWD(cmd))
-    score = {eng4.name: 0, eng5.name: 0, "draw": 0}
+    engs = {}
+    for name, ms in configs:
+        engs[name] = Engine("{}({}ms)".format(name, ms), ms, cmd, _ENG_CWD(cmd))
+    table = {engs[name].name: {"w": 0, "l": 0, "d": 0, "pts": 0.0} for name, _ in configs}
 
+    pairs = [("D3", "D4"), ("D3", "D5"), ("D4", "D5")]
+    gi = 0
     try:
-        for i in range(args.games):
-            # 黑白轮换：偶数局 D4 执黑，奇数局 D5 执黑
-            eb, ew = (eng4, eng5) if i % 2 == 0 else (eng5, eng4)
-            t0 = time.time()
-            winner, plies = play_game(i, eb, ew)
-            score[winner] = score.get(winner, 0) + 1
-            eprint("局 {}/{}: {} 先手 | {} 手 | 胜者={} | 用时 {:.0f}s | 比分 {}:{}(平 {})".format(
-                i + 1, args.games, eb.name, plies, winner, time.time() - t0,
-                score.get(eng4.name, 0), score.get(eng5.name, 0), score.get("draw", 0)))
+        for a_name, b_name in pairs:
+            for g in range(args.per_pair):
+                # 先后手轮换：偶数局 a 执黑，奇数局 b 执黑
+                eb, ew = (engs[a_name], engs[b_name]) if g % 2 == 0 else (engs[b_name], engs[a_name])
+                t0 = time.time()
+                winner, plies = play_game(gi, eb, ew)
+                gi += 1
+                loser = ew.name if winner == eb.name else eb.name
+                if winner == "draw":
+                    table[eb.name]["d"] += 1
+                    table[ew.name]["d"] += 1
+                    table[eb.name]["pts"] += 0.5
+                    table[ew.name]["pts"] += 0.5
+                else:
+                    table[winner]["w"] += 1
+                    table[winner]["pts"] += 1
+                    table[loser]["l"] += 1
+                eprint("[{} vs {}] 局 {}/{} | {} 先手 | {} 手 | 胜者={} | 用时 {:.0f}s".format(
+                    a_name, b_name, gi, args.per_pair * len(pairs), eb.name, plies,
+                    winner, time.time() - t0))
     except KeyboardInterrupt:
         eprint("\n手动中断，输出已完成局统计")
     finally:
-        eng4.shutdown()
-        eng5.shutdown()
+        for eng in engs.values():
+            eng.shutdown()
 
-    eprint("\n===== 标定结果 =====")
-    for eng in (eng4, eng5):
+    eprint("\n===== 循环赛积分表（胜 1 / 平 0.5）=====")
+    eng_by_name = {e.name: e for e in engs.values()}
+    rank = sorted(table.items(), key=lambda kv: -kv[1]["pts"])
+    for name, t in rank:
+        eng = eng_by_name[name]
         avg = eng.think_total / eng.think_n if eng.think_n else 0
-        eprint("{}: 胜 {} | 平均每手 {:.2f}s（{} 手）".format(
-            eng.name, score.get(eng.name, 0), avg, eng.think_n))
-    eprint("平局: {}".format(score.get("draw", 0)))
-    d4w, d5w = score.get(eng4.name, 0), score.get(eng5.name, 0)
-    if d5w > d4w * 2:
-        eprint("结论: 12s/1T 显著强于 3s/1T，难度阶梯成立")
-    elif d5w >= d4w:
-        eprint("结论: 12s/1T 略强/持平于 3s/1T——服务器上优势有限，建议继续观察真人数据")
-    else:
-        eprint("结论: !! 12s/1T 反而更弱——梯度倒挂实锤，D5 需要另想出路（查内存/换权重）")
+        eprint("{}: 积分 {:.1f} | 胜 {} 平 {} 负 {} | 平均每手 {:.2f}s（{} 手）".format(
+            name, t["pts"], t["w"], t["d"], t["l"], avg, eng.think_n))
+    top = rank[0][0] if rank else "-"
+    eprint("\n结论: 本机上最强配置 = {}。若 D5(12s) 排名垫底或落后 D3/D4，".format(top)
+           + "说明 2 vCPU 上深度搜索不划算（内存压力/算力摊薄），D5 档位应改用"
+             "与排名靠前档位同级的时限，而不是堆时长。")
+    eprint("提示: 本表是引擎对引擎的纯棋力标定，不含真人 playing 体验与服务器并发因素。")
 
 
 def _ENG_CWD(cmd):
     """引擎工作目录必须含 config.toml 与权重（cmd 指向的文件所在目录）。"""
     return os.path.dirname(os.path.abspath(cmd[0]))
+
+
+if __name__ == "__main__":
+    main()
 
 
 if __name__ == "__main__":
