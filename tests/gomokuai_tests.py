@@ -322,10 +322,51 @@ def test_d5_win_report():
         "reports=%d" % len(reps))
 
 
+def test_win_reports_scope():
+    """战报口径（2026-11-13 拍板）：赢 D4/D5 或押注局赢上首页战报；
+    D3 及以下白打工赢不上（胜率 ~50% 会刷屏，扫雷"中级以上才报"同款思路）。
+    押注局有 3 局/天闸天然限频，战报带押注金额；执白局带（执白）前缀。"""
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+
+    def win_reps():
+        # 只数本玩法的赢局战报——成就解锁/铭牌播报也走 add_report，别混进来
+        return [r for r in store.get("reports") or [] if "击败" in (r.get("txt") or "")]
+
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    rec("D1 赢不上战报", len(win_reps()) == 0)
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    rec("D3 白打工赢不上战报", len(win_reps()) == 0)
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    txts = [r.get("txt") or "" for r in win_reps()]
+    rec("D3 押注赢上战报(带金额)", len(win_reps()) == 1 and "押 10" in txts[-1]
+        and "净赚 +20" in txts[-1], txts[-1])
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "color": "white", "bet": 0,
+                        "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"], color="white")
+    txts = [r.get("txt") or "" for r in win_reps()]
+    rec("D4 执白赢上战报(带执白前缀)", len(win_reps()) == 2 and "（执白）" in txts[-1]
+        and "高手AI" in txts[-1], txts[-1])
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "pass": "ph", "sig": sig})
+    GA.gomokuai_resign(H(), {"token": body(h)["token"]})
+    rec("输局不上战报", len(win_reps()) == 2)
+
+
 def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
                test_bet_guards, test_daily_wall_and_anon, test_white_boost,
-               test_d5_win_report, test_ai_kick_and_recovery, test_expiry,
+               test_d5_win_report, test_win_reports_scope,
+               test_ai_kick_and_recovery, test_expiry,
                test_engine_smoke):
         try:
             fn()

@@ -155,8 +155,6 @@ function renderGaiGame() {
 function gaiRenderTop() {
   var st = GAI.view, el = $('gaiTop'); if (!st || !el) return;
   var over = st.status === 'over';
-  var youColor = st.color === 'black' ? '● 黑' : '○ 白';
-  var aiColor = st.aiColor === 'black' ? '● 黑' : '○ 白';
   var txt;
   if (over) {
     var r = st.result || {};
@@ -173,7 +171,8 @@ function gaiRenderTop() {
     txt = '等 AI 落子…';
   }
   el.innerHTML = '<div class="g-roomline"><span class="tag">AI</span><b>' + esc(st.diffName)
-    + '</b><span class="hint">难度 ' + st.diff + (st.bet ? ' · 押注 ' + st.bet + ' 分' : '') + '</span></div>'
+    + '</b><span class="hint">难度 ' + st.diff + ' · 你执' + (st.color === 'black' ? '黑(先手)' : '白(后手)')
+    + (st.bet ? ' · 押注 ' + st.bet + ' 分' : '') + '</span></div>'
     + '<div class="g-players">'
     + '<span class="g-p' + (st.turn === 'black' && !over ? ' act' : '') + '">● '
     + (st.color === 'black' ? esc(st.name || '你') : 'AI') + '</span>'
@@ -207,7 +206,7 @@ function gaiApply(st) {
   if (!st) return;
   GAI.view = st;
   var boardKey = JSON.stringify([st.board, st.last, st.winline, st.status, st.aiThinking, st.turn,
-                                 st.result && st.result.outcome]);
+                                 st.result && st.result.outcome, st.color, st.bet, st.diff]);
   if (boardKey !== GAI.key) {
     var wasPlaying = GAI.prevStatus === 'playing';
     GAI.key = boardKey;
