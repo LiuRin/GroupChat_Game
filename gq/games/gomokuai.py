@@ -65,13 +65,17 @@ def _sweep(sessions):
         del sessions[k]
 
 
-def new_session(name, diff, color, bet, pid, hard=False):
-    """新建一局（创建时锁内调用）：玩家 color 执子，AI 执另一色；hard=D5 深算 30s 局。"""
+def _cfg(diff):
+    """取难度配置；旧数据里的 diff=5（已撤的 12s 档）映射到最高档，防 KeyError。"""
+    return DIFFS.get(diff) or DIFFS[max(DIFFS)]
+
+
+def new_session(name, diff, color, bet, pid):
+    """新建一局（创建时锁内调用）：玩家 color 执子，AI 执另一色。"""
     now = time.time()
-    ai_color = "black" if color == "white" else "white"
     return {
         "token": uuid.uuid4().hex, "pid": pid, "name": name,
-        "diff": diff, "color": color, "bet": bet, "hard": bool(hard),
+        "diff": diff, "color": color, "bet": bet,
         "board": [[0] * GOMOKU_N for _ in range(GOMOKU_N)],
         "turn": "black", "status": "playing",
         "winner": None, "winline": None, "last": None, "moves": 0,
@@ -83,11 +87,12 @@ def new_session(name, diff, color, bet, pid, hard=False):
 
 
 def public_session(s):
-    """对外视图。aiColor 给前端画"对面是谁"；hard 给前端标"深算 30s"。"""
+    """对外视图。aiColor 给前端画"对面是谁"（D4 固定 AI 黑/玩家白）。"""
     return {
-        "token": s["token"], "diff": s["diff"], "diffName": DIFFS[s["diff"]]["name"],
+        "token": s["token"], "diff": s["diff"], "diffName": _cfg(s["diff"])["name"],
         "color": s["color"], "aiColor": "black" if s["color"] == "white" else "white",
-        "bet": s.get("bet", 0), "hard": bool(s.get("hard")),
+        "bet": s.get("bet", 0),
+        "fixedColor": _cfg(s["diff"]).get("fixedColor") or None,
         "status": s["status"], "turn": s["turn"],
         "board": s["board"], "last": s["last"], "winner": s["winner"],
         "winline": s["winline"], "moves": s["moves"],
@@ -98,15 +103,13 @@ def public_session(s):
 
 # ---------- 结算（必须在 LOCK 内、status 已置 over 后调用一次） ----------
 def _win_mult(s, cfg):
-    """押注赢的净赚倍数：执白用 whiteMult（缺省 mult×WHITE_BOOST），深算局 ×2。
+    """押注赢的净赚倍数：执白用 whiteMult（缺省 mult×WHITE_BOOST）。
 
-    2026-11-13 D5 反转：执黑 ×5（高手实测 ~50% 胜率，防刷分口）、执白 ×50
-    （AI 执黑理论必败方向，梦想头奖）；深算 30s 局全场 ×2（执黑 ×10/执白 ×100）。"""
+    2026-11-13 简化版：D3 执黑 ×5；D4 = 固定执白，whiteMult ×50（梦想头奖，
+    当前 betClosed 暂关，重开按实测白局胜率定价）。"""
     if s.get("diff", 1) >= 3 and s.get("color") == "white":
-        m = cfg.get("whiteMult", cfg["mult"] * WHITE_BOOST)
-    else:
-        m = cfg["mult"]
-    return m * (2 if s.get("hard") else 1)
+        return cfg.get("whiteMult", cfg["mult"] * WHITE_BOOST)
+    return cfg["mult"]
 
 
 def _settle(data, s, outcome):
@@ -120,12 +123,12 @@ def _settle(data, s, outcome):
     if s.get("result"):
         return
     diff = s["diff"]
-    cfg = DIFFS[diff]
+    cfg = _cfg(diff)
     bet = s.get("bet", 0)
     pid = s.get("pid")
     gain, hardship = 0, False
-    # 执白加成（2026-11-12 拍板）：仅 D3-5 且玩家执白时赢局奖励/倍数 ×2。
-    # 白棋胜率约减半，×2 → 期望与执黑大致打平；D1/D2 弱 AI 执白不算必输，不翻。
+    # 执白加成（2026-11-12 拍板）：仅 D3-4 且玩家执白时赢局奖励 ×2；
+    # 白棋胜率远低于执黑（48 局人类数据），D1/D2 弱 AI 执白不算必输，不翻。
     boost = WHITE_BOOST if (diff >= 3 and s.get("color") == "white") else 1
 
     if pid and registered_pass(data, pid):
@@ -145,13 +148,14 @@ def _settle(data, s, outcome):
         hardship = bool(flag.get("hardship"))
         st_inc(rec, "gkai_" + ("w" if outcome == "win" else "l" if outcome == "lose" else "d"))
         if outcome == "win":
-            # 分难度胜场埋点：成就判定用（gkai_d1~d5 普通成就 + gkai_d5_white 金铭牌）
+            # 分难度胜场埋点：成就判定用（gkai_d1~d4 普通成就 + gkai_d5_white 金铭牌，
+            # 后者为历史 id 沿用，条件挂在新 D4=固定执白档的胜场）
             st_inc(rec, "gkai_w_d%d" % diff)
-            if boost > 1:                       # 执白（D3-5）
+            if boost > 1:                       # 执白（D3-4）
                 st_inc(rec, "gkai_w_d%d_white" % diff)
         check_ach(data, pid, rec)
-        # 战报口径（2026-11-13 用户要求"打赢 AI 上战报"）：赢 D4/D5 或押注局赢都上——
-        # D3 白打工赢胜率 ~50% 会刷屏 feed（扫雷"中级以上才报"同款防刷屏思路），
+        # 战报口径（2026-11-13 用户要求"打赢 AI 上战报"）：赢 D4 或押注局赢都上——
+        # D3 白打工赢胜率不低会刷屏 feed（扫雷"中级以上才报"同款防刷屏思路），
         # 押注局有 3 局/天闸天然限频，带金额有故事性；执白局的（执白）前缀顺手带出加成。
         # 沿用 7aa6585 的教训：战报包 try/except，出错不许连累结算。
         if outcome == "win" and (diff >= 4 or bet):
@@ -159,7 +163,7 @@ def _settle(data, s, outcome):
                 add_report(data, "{}{}击败了五子棋{}AI{}".format(
                     pass_display(data, pid) or s.get("name") or "无名氏",
                     "（执白）" if boost > 1 else "",
-                    cfg["name"] + ("·深算" if s.get("hard") else ""),
+                    cfg["name"],
                     "（押 {} 分，净赚 +{}）".format(bet, bet * _win_mult(s, cfg)) if bet else "",
                 ), pid)
             except Exception:
@@ -170,8 +174,7 @@ def _settle(data, s, outcome):
                    "hardship": hardship}
     log_play("gomokuai", pid, s.get("name"), "{}-d{}".format(outcome, diff),
              gain + bet_chg, extra={"diff": diff, "bet": bet, "moves": s["moves"],
-                                    "color": s.get("color"), "fb": s.get("fbCount", 0),
-                                    "hard": bool(s.get("hard"))})
+                                    "color": s.get("color"), "fb": s.get("fbCount", 0)})
     # extra.color：执白胜率校准用——按分难度×分颜色的真实胜率回校 boost/倍数
     # extra.fb：本局 AI 兜底(随机)手数——非 0 的对局不算 AI 真实力，分析时剔除
 
@@ -242,7 +245,7 @@ def _void_game(data, s):
                    "hardship": False}
     log_play("gomokuai", pid, s.get("name"), "void-d{}".format(s["diff"]), comp,
              extra={"diff": s["diff"], "bet": bet, "moves": s["moves"],
-                    "hard": bool(s.get("hard")), "fb": s.get("fbCount", 0)})
+                    "fb": s.get("fbCount", 0)})
 
 
 def _ai_worker(token):
@@ -260,25 +263,14 @@ def _ai_worker(token):
             board = [row[:] for row in s["board"]]
             me = 1 if _ai_color(s) == "black" else 2
             diff, seq, last = s["diff"], s["seq"], s.get("last")
-            hard = bool(s.get("hard"))
+            cfg = _cfg(diff)
         # D1/D2 启发式毫秒级出解，睡一小会显得"像在想"，也避免棋盘刚画完就闪子
-        if DIFFS[diff]["kind"] == "py":
+        if cfg["kind"] == "py":
             time.sleep(0.6 + random.random() * 0.9)
-        if hard:
-            cfg = dict(DIFFS[diff])          # 深算局：拷贝一份把时限换成 30s
-            # 服务器排障旋钮（2026-11-13）：compat 运行时 30s+2T 楔死 100% 触发，
-            # 想试别的组合（如单线程 30s / 缩短时限）改环境变量即可，不用改代码
-            cfg["ms"] = int(os.environ.get("GQ_HARD_MS") or cfg.get("msHard", cfg["ms"]))
-            _th_env = os.environ.get("GQ_HARD_TH")
-            if _th_env:
-                cfg["th"] = max(1, int(_th_env))
-        else:
-            cfg = DIFFS[diff]
-        mv, used_fb = None, False
-        if DIFFS[diff]["kind"] == "py":
             mv = ai_move(board, me, diff, last, cfg)
         else:
             # 引擎档失败重试一次：杀掉的引擎下次请求自动重拉新进程，两连败才算真挂
+            mv = None
             for attempt in (1, 2):
                 mv = ai_move(board, me, diff, last, cfg)
                 if mv is not None:
@@ -336,10 +328,10 @@ def _check_bet(data, pid, diff, bet):
     if bet == 0:
         return None
     if diff < 3:
-        return "押注要从难度 3 开始（3 对手 / 4 高手 / 5 必胜级）"
-    if DIFFS[diff].get("betClosed"):
-        # 2026-11-13 拍板：D5 押注暂关——实测高手胜率远超标定假设，等 th=1
-        # 新数据重新定价后再开（DIFFS[5].betClosed 去掉即恢复）
+        return "押注要从难度 3 开始（3 对手 / 4 必胜级）"
+    if _cfg(diff).get("betClosed"):
+        # 2026-11-13 拍板：最高档押注暂关——白局实测样本不足，按实测胜率重新定价
+        # 后再开（DIFFS[4].betClosed 去掉即恢复）
         return "必胜级押注正在按实测强度重新校准，暂不开放（白打工局照常）"
     if not pid or not registered_pass(data, pid):
         return "押注局得先注册通行证（右上角注册，免费）"
@@ -357,19 +349,21 @@ def _check_bet(data, pid, diff, bet):
 
 
 def gomokuai_new(h, payload):
-    """开一局人机。押注局创建时即扣押金托管（弃局=认输，见模块头注释）。"""
+    """开一局人机。押注局创建时即扣押金托管（弃局=认输，见模块头注释）。
+
+    D4 是固定执子档（AI 黑 / 玩家白）：payload 里的 color 一律被服务端归一。"""
     diff = payload.get("diff")
     if not isinstance(diff, int) or diff not in DIFFS:
         diff = 1
     color = str(payload.get("color", "black"))
     if color not in ("black", "white"):
         color = "black"
+    _fixed = _cfg(diff).get("fixedColor")
+    if _fixed:                        # D4：玩家固定执白，忽略客户端选择
+        color = _fixed
     bet = payload.get("bet") or 0
     if isinstance(bet, bool) or not isinstance(bet, int):
         bet = 0
-    # 深算 30s（2026-11-13 用户拍板）：仅 D5 押注局可勾——白打工没有倍数语义，
-    # 开 30s 纯烧服务器；非 D5 无 msHard 定义
-    hard = (diff == 5 and bet > 0 and bool(payload.get("hard")))
     pid = pass_id(payload)
     name = str(payload.get("name", "")).strip()[:16] or "无名氏"
     with LOCK:
@@ -385,7 +379,7 @@ def gomokuai_new(h, payload):
             return
         if pid:
             pass_record(data, pid)["name"] = name
-        s = new_session(name, diff, color, bet, pid, hard=hard)
+        s = new_session(name, diff, color, bet, pid)
         if bet:
             rec = pass_record(data, pid)
             rec["pts"] = rec.get("pts", 0) - bet   # 托管
