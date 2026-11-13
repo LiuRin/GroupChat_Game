@@ -378,7 +378,26 @@ def gomokuai_new(h, payload):
             h._json({"error": err}, 400)
             return
         if pid:
-            pass_record(data, pid)["name"] = name
+            # 2026-11-13 实况 bug：手机端 S.PASS.name 未就绪时前端发兜底名「无名氏」，
+            # 这里原样写进档案 → 覆盖注册真名 → 战报/成就播报全变「无名氏」
+            # （pid 是真的，积分不受影响，纯显示污染）。规则：
+            #   ① 兜底名「无名氏」不许覆盖任何已有名字；
+            #   ② 档案名缺失或已被污染成「无名氏」时，用绑定账号的真名自愈，
+            #      并把该 pid 历史战报里的「无名氏」前缀一并改写（含置顶金铭牌播报）。
+            rec = pass_record(data, pid)
+            _acct = ""
+            for _u in (data.get("users") or {}).values():
+                if (_u or {}).get("pass") == pid and _u.get("name"):
+                    _acct = _u["name"]
+                    break
+            if _acct and rec.get("name") in (None, "", "无名氏"):
+                rec["name"] = _acct
+                for _r in (data.get("reports") or []):
+                    _txt = _r.get("txt") or ""
+                    if _r.get("pid") == pid and _txt.startswith("无名氏"):
+                        _r["txt"] = _acct + _txt[len("无名氏"):]
+            if name and name != "无名氏" and not rec.get("name"):
+                rec["name"] = name
         s = new_session(name, diff, color, bet, pid)
         if bet:
             rec = pass_record(data, pid)
