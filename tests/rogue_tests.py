@@ -120,6 +120,7 @@ def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, **over):
             js.append(d)
     s["jokers"] = js
     s["jokerSeq"] = len(js) + 1
+    over.setdefault("blindReq", 10 ** 9)   # C.2 清单：黄金向量默认隔离开关，免得高分手误击破进商店
     for k, v in over.items():
         s[k] = v
     return s
@@ -678,17 +679,17 @@ def t_economy():
 
 def t_endless():
     eq([RC.blind_req(a, b) for a in (1, 2, 3) for b in (0, 1, 2)],
-       [300, 450, 600, 800, 1200, 1600, 2000, 3000, 4000], "endless 三章 9 关真实值")
-    eq([RC.blind_req(4, b) for b in (0, 1, 2)], [5000, 7500, 10000],
-       "endless 第4章基数 ×2.5")
-    eq(RC.blind_req(5, 1), 18750, "endless 第5章再 ×2.5")
+       [240, 360, 480, 640, 960, 1280, 1600, 2400, 3200], "endless 三章 9 关（BLIND_MULT=0.8 档，附录 C.2）")
+    eq([RC.blind_req(4, b) for b in (0, 1, 2)], [4000, 6000, 8000],
+       "endless 第4章基数 ×2.5（0.8 档）")
+    eq(RC.blind_req(5, 1), 15000, "endless 第5章再 ×2.5（0.8 档）")
     s = RC.new_session(7, "t", {})
     for _ in range(9):
         s["phase"] = "shop"
         RC._open_shop(s, {})
         RC.shop_action(s, {}, "cashout")
     eq((s["ante"], s["endless"], s["blindIndex"], s["blindReq"]),
-       (4, True, 10, 5000), "endless 9关通关后自动进无尽层")
+       (4, True, 10, 4000), "endless 9关通关后自动进无尽层（0.8 档）")
     eq(s["depth"], 10, "endless depth=最深盲注序号")
 
 
