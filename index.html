@@ -1101,6 +1101,12 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
      改全线步长 = 360°/18 = 20°：三组起点重推为 350 / 70 / 170（组间首尾
      恰好相接），18 色互异、末张 +20° 绕回首张，闭合恢复；旧 15 张色相随
      步长微移（最大 mj 326→270，差 56°），色带语义（暖/青绿/蓝紫粉）不变。
+   2026-11-14 增补（肉鸽牌局入口卡上首页，全页 18 → 19 张）：步长全线改
+     = 360°/19 ≈ 18.947°（下面 --hue 公式与 ::before 渐变两处同步改）；
+     三组起点链式重推（下一组 = 上一组 h0 + 组卡数 × 步长）350 / 65.8 / 179.5。
+     单人组补至 6 张，新卡（单人第 6 位）色相 ≈160°（青绿带尾部）；联机末张
+     179.5 + 8×18.947 ≈ 331.1，+18.947° ≈ 350 绕回首张，闭合保持；19 色互异。
+     nth-child 梯子覆盖到第 9 格已够（最大组仍是联机 9 张），无需延长。
    范围例外登记：P7「颜色不得仅为显得丰富而加入」面向工作台；此处是娱乐站
    的封面 / 入口导航，属指南「个性放在封面、插画、品牌图形」允许的位置。
    状态色、告警色与其它页面一律未动；这里的颜色不承担任何语义。
@@ -1108,7 +1114,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
         取消末尾注释里的三行 = 回到 v2 三组语义色。                        */
 .mod-grid > .module{
   --i:0;
-  --hue:calc((var(--h0,350) + var(--i) * 20) * 1deg);
+  --hue:calc((var(--h0,350) + var(--i) * 18.947) * 1deg);
   --accent:hsl(var(--hue) 74% 70%)!important;
   --tint:hsl(var(--hue) 74% 70% / .10);
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface)
@@ -1121,11 +1127,11 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .mod-grid > .module:nth-child(7){--i:6}
 .mod-grid > .module:nth-child(8){--i:7}
 .mod-grid > .module:nth-child(9){--i:8}
-#grp-daily{--h0:350}  /* 350/10/30/50   暖：日常 */
-#grp-solo{--h0:70}    /* 70/90/110/130/150  青绿：单人 */
-#grp-room{--h0:170}   /* 170/190/210/230/250/270/290/310/330  青→蓝紫粉：联机 */
+#grp-daily{--h0:350}    /* 350/10/30/50   暖：日常 */
+#grp-solo{--h0:65.8}    /* 65.8/84.7/103.7/122.6/141.6/160.5  青绿：单人 */
+#grp-room{--h0:179.5}   /* 179.5/198.4/217.4/236.3/255.3/274.2/293.2/312.1/331.1  青→蓝紫粉：联机 */
 .mod-grid > .module::before{height:3px;opacity:1;
-  background:linear-gradient(90deg,hsl(var(--hue) 74% 70%),hsl(calc(var(--hue) + 20deg) 74% 70%))}
+  background:linear-gradient(90deg,hsl(var(--hue) 74% 70%),hsl(calc(var(--hue) + 18.947deg) 74% 70%))}
 .mod-grid > .module:hover{
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface2)}
 .mod-grid > .module .module-arrow{color:var(--hint)}
@@ -2129,6 +2135,155 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
       rgba(229,80,74,.95) 0 var(--time-left,0%),
       rgba(255,255,255,.07) var(--time-left,0%) 100%)}
 }
+/* ── rogue 肉鸽牌局（2026-11-14，规格 = docs/ROGUE-PLAN.md 附录 B）─────────────
+   390×844 手机竖屏首要：上区（盲注/血条/分数）→ 中区（小丑槽/已出牌/计分行）→
+   下区（手牌 + 出牌/弃牌大按钮）。暗色牌桌母题沿用 .tbl 台面，白牌是全站唯一强对比白。
+   触控目标 ≥44px（手牌卡 44、主按钮 52、小丑槽 56、商店卡与升级行 ≥44）；无 hover 依赖。 */
+.rg-tbl{position:relative;padding:14px 10px 16px;
+  background:radial-gradient(120% 100% at 50% 0%,#0E1B18 0%,#0A1311 68%)}
+.rg-home h3{font-size:18px;margin:10px 0 6px;color:var(--ink)}
+.rg-home p{color:var(--muted);font-size:13.5px;line-height:1.7;margin:6px 0 4px}
+.rg-rules{margin:10px 0}
+.rg-newbtn{margin-top:8px}
+/* 上区（≈150px 预算）：盲注名 + 血条 6px + 大数字 + meta 行 */
+.rg-top{border-bottom:1px dashed var(--felt-line);padding-bottom:10px;margin-bottom:10px}
+.rg-blindrow{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.rg-blind{font-size:13.5px;font-weight:500;color:var(--ink)}
+.rg-blind.rg-boss{padding:2px 8px;border:1px solid var(--amber);border-radius:6px;color:var(--amber)}
+.rg-money{font-family:var(--mono);font-size:14px;color:var(--amber)}
+.rg-barwrap{display:flex;align-items:center;gap:8px;margin:8px 0 4px}
+.rg-bar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+.rg-bar i{display:block;height:100%;border-radius:3px;background:var(--red)}
+.rg-bar.mint i{background:var(--mint)}
+.rg-bar.amber i{background:var(--amber)}
+.rg-bar.red i{background:var(--red)}
+.rg-req{font-family:var(--mono);font-size:12px;color:var(--muted);flex:none}
+.rg-score{font-family:var(--mono);font-size:28px;line-height:1.2;color:#FDFDFB}
+.rg-meta{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:2px}
+.rg-meta i{font-style:normal;opacity:.55}
+.rg-mm{color:var(--amber);font-family:var(--mono)}
+/* 中区（≈250px 预算）：小丑槽 5×56×72 / 已出牌 5×44×60 / 计分行 mono 22px */
+.rg-mid{border-bottom:1px dashed var(--felt-line);padding-bottom:10px;margin-bottom:10px}
+.rg-jrow{display:flex;gap:6px;margin-bottom:8px}
+.rg-jslot{position:relative;flex:none}
+.rg-jph{display:block;width:56px;height:72px;border:1px dashed var(--felt-line);border-radius:9px}
+.rg-joker{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;
+  width:56px;height:72px;padding:4px 2px;background:rgba(255,255,255,.05);border:1px solid var(--felt-line);
+  border-radius:9px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.rg-joker img{width:44px;height:44px;border-radius:6px;object-fit:cover;display:block}
+.rg-jname{font-size:10px;color:var(--muted);max-width:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg-bubble{position:absolute;top:76px;left:0;z-index:30;width:214px;padding:8px 10px;
+  background:var(--surface);border:1px solid var(--line2);border-radius:9px;box-shadow:var(--tile-shadow);
+  font-size:12.5px;color:var(--muted);line-height:1.55}
+.rg-bubble b{display:block;color:var(--ink);margin-bottom:2px}
+.rg-played{display:flex;align-items:flex-end;justify-content:flex-start;gap:2px;min-height:64px;
+  max-width:236px;margin:4px auto}
+.rg-played .pcard{width:44px;height:60px;margin:0;cursor:default}
+.rg-played .pcard b{font-size:16px}
+.rg-played .pcard i{font-size:11px;margin-top:2px}
+.rg-preview{font-size:12.5px;color:var(--muted);padding:6px 10px;border:1px dashed var(--felt-line);border-radius:8px}
+.rg-preview.dim{opacity:.7}
+.rg-countline{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:6px;
+  font-family:var(--mono);font-size:22px;min-height:30px}
+.rg-countline .rg-x{font-size:16px;color:var(--muted)}
+.rg-chips{color:var(--sky)}
+.rg-mult{color:var(--amber)}
+.rg-mult.rg-xhot{color:var(--red)}
+/* 下区（≈110px+52px 预算）：手牌 8×44 恰满一行，>8 张走横滚（R-23：禁 center，两端 auto margin） */
+.rg-hand{display:flex;align-items:flex-end;overflow-x:auto;padding:14px 0 4px;min-height:80px;
+  scrollbar-width:thin;scrollbar-color:var(--felt-line) transparent}
+.rg-hand::-webkit-scrollbar{height:6px}
+.rg-hand::-webkit-scrollbar-track{background:rgba(255,255,255,.05);border-radius:3px}
+.rg-hand::-webkit-scrollbar-thumb{background:var(--felt-line);border-radius:3px}
+.rg-card{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;flex:none;
+  width:44px;height:62px;margin:0 2px;background:#FDFDFB;border:1px solid #C9D2DC;border-radius:7px;
+  color:#1F2933;font-weight:700;line-height:1;cursor:pointer;user-select:none;-webkit-user-select:none;
+  box-shadow:var(--tile-shadow);transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
+.rg-card b{font-size:16px;letter-spacing:-.02em}
+.rg-card i{font-style:normal;font-size:11px;margin-top:2px}
+.rg-card.red{color:#C0392B}
+.rg-card.sel{transform:translateY(-12px);border-color:var(--sky);box-shadow:0 6px 14px rgba(0,0,0,.5)}
+.rg-card:focus-visible{outline:2px solid var(--sky);outline-offset:1px}
+.rg-btns{display:flex;gap:8px;align-items:center;margin-top:8px}
+.rg-btns .btn{flex:1;min-height:52px}
+.rg-btns .btn.ghost.small{flex:none;min-height:44px}
+/* 禁用主按钮：灰面灰字（R-02，同 .tbl-actions 口径） */
+.rg-btns .btn:disabled,.rg-btns .btn.primary:disabled{background:var(--surface2);border-color:var(--line2);
+  color:var(--hint);opacity:1;cursor:not-allowed}
+/* 商店（B.3.4）：cashout 是离店唯一出口，不设「下一关」按钮 */
+.rg-shop-top{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.rg-cashout{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.rg-cashout .btn{min-height:52px}
+.rg-cashout .hint{font-size:12px}
+.rg-shopgrid{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.rg-shopcard{display:flex;flex-direction:column;align-items:center;gap:4px;width:150px;min-height:180px;
+  padding:10px 8px;background:rgba(255,255,255,.05);border:1px solid var(--felt-line);border-radius:10px;text-align:center}
+.rg-shopcard img{width:48px;height:48px;border-radius:6px;object-fit:cover}
+.rg-shopcard b{font-size:12.5px;color:var(--ink)}
+.rg-shopdesc{font-size:11px;color:var(--muted);line-height:1.5;flex:1}
+.rg-shopprice{font-family:var(--mono);font-size:12px;color:var(--amber)}
+.rg-shophint{font-size:11.5px;color:var(--red)}
+.rg-shoprow{display:flex;gap:8px;margin-bottom:10px}
+.rg-shoprow .btn{flex:1;min-height:52px}
+.rg-ups{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.rg-uprow{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 10px;
+  background:rgba(255,255,255,.04);border:1px solid var(--felt-line);border-radius:9px;
+  color:var(--muted);cursor:pointer;text-align:left;font-size:12.5px;touch-action:manipulation}
+.rg-uprow b{color:var(--ink);font-weight:500;flex:none}
+.rg-uplv{font-family:var(--mono);color:var(--sky);flex:none}
+.rg-upnote{flex:1;font-size:11px;opacity:.75}
+.rg-upprice{font-family:var(--mono);color:var(--amber);flex:none}
+.rg-uprow:disabled{opacity:.55;cursor:not-allowed}
+.rg-shopfoot{margin:0}
+/* 终局：降饱和 + solo-result 结算卡（A13） */
+.rg-dead{filter:grayscale(.55)}
+.rg-over .tag{display:block;margin-bottom:10px}
+.rg-overline{font-size:14px;color:var(--ink);margin:6px 0}
+.rg-overline b{color:var(--amber)}
+.rg-overbtns{display:flex;gap:8px;justify-content:center;margin-top:14px}
+.rg-overbtns .btn{min-height:48px}
+/* 横幅（击破/无尽层）与飘字：全部绝对定位在 .rg-tbl（position:relative）上 */
+.rg-banner{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);z-index:40;
+  padding:10px 18px;background:rgba(12,20,18,.92);border:1px solid var(--mint);border-radius:10px;
+  font-size:15px;font-weight:600;color:var(--mint);white-space:nowrap;pointer-events:none}
+.rg-banner.gold{border-color:var(--amber);color:var(--amber)}
+.rg-float{position:absolute;z-index:35;font-family:var(--mono);font-size:15px;font-weight:700;
+  pointer-events:none;white-space:nowrap}
+.rg-fchips{color:var(--sky)}
+.rg-fmult{color:var(--red)}
+.rg-fx{color:#FFC961;font-size:19px}
+.rg-fhand{color:var(--amber);font-size:13px}
+.rg-fscore{color:#FDFDFB;font-size:22px}
+/* 动效 keyframes（B.4）：P0=A1–A5、P1=A6/A7/A8/A10/A11/A12/A13/A14，全包 reduced-motion；
+   reduce 时数字直跳终值、无位移、无飘字横幅 */
+@media(prefers-reduced-motion:no-preference){
+  @keyframes rgPulse{0%,100%{transform:none;background:transparent}
+    40%{background:rgba(242,181,68,.16);border-radius:10px;transform:scale(1.04)}}
+  @keyframes rgPop{0%{transform:scale(1)}45%{transform:scale(1.12)}100%{transform:scale(1)}}
+  @keyframes rgGlow{0%,100%{box-shadow:0 0 0 0 rgba(240,115,111,0)}
+    40%{box-shadow:0 0 14px 2px rgba(240,115,111,.55);border-color:var(--red)}}
+  @keyframes rgFloatUp{0%{opacity:0;transform:translateY(6px)}18%{opacity:1}
+    100%{opacity:0;transform:translateY(-26px)}}
+  @keyframes rgBannerIn{0%{opacity:0;transform:translate(-50%,-50%) scale(.9)}
+    14%{opacity:1;transform:translate(-50%,-50%) scale(1)}82%{opacity:1}100%{opacity:0}}
+  @keyframes rgBarFlash{0%,100%{box-shadow:none}35%{box-shadow:0 0 0 3px rgba(253,253,251,.85)}}
+  @keyframes rgBounce{0%,100%{transform:none}45%{transform:scale(1.28)}}
+  @keyframes rgShakeK{0%,100%{transform:none}20%{transform:translateX(-3px)}45%{transform:translateX(3px)}
+    70%{transform:translateX(-2px)}}
+  .rg-float{animation:rgFloatUp .9s ease-out both}
+  .rg-banner{animation:rgBannerIn 2.1s ease both}
+  .rg-countline.rg-lit{animation:rgPulse .6s ease}
+  .rg-played .rg-pop{animation:rgPop .15s ease}
+  .rg-joker.rg-glow{animation:rgGlow .6s ease}
+  .rg-mult.rg-xhot{animation:rgBounce .45s ease}
+  .rg-bar.rg-full{animation:rgBarFlash .8s ease}
+  .rg-money.rg-pop{animation:rgBounce .45s ease}
+  .rg-tbl.rg-shake{animation:rgShakeK .42s ease}
+}
+@media(prefers-reduced-motion:reduce){
+  .rg-float,.rg-banner{display:none}
+  .rg-dead{filter:none}
+}
 </style>
 </head>
 <body>
@@ -2218,6 +2373,10 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
       <button class="module" data-go="mines" style="--accent:var(--mint)">
         <span class="module-no">12 / MINES</span><span class="module-title">扫雷</span>
         <span class="module-desc">经典雷区，拼个最快通关</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="rogue">
+        <span class="module-no">19 / ROGUE</span><span class="module-title">肉鸽牌局</span>
+        <span class="module-desc">抽 8 出 4，攒小丑打出爆炸分</span><span class="module-arrow">→</span>
       </button>
         </div>
       </section>
@@ -2436,6 +2595,12 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   <section id="view-stocks" class="view" hidden>
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">17 / stocks</span></div>
     <div class="panel" id="stocksPanel"></div>
+  </section>
+
+  <!-- ROGUE -->
+  <section id="view-rogue" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">20 / rogue</span></div>
+    <div class="panel" id="roguePanel"></div>
   </section>
 </main>
 
