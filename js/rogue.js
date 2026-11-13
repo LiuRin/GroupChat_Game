@@ -10,7 +10,7 @@ import { roomStatus } from './room.js';
 import { gjson, apiPost } from './http.js';
 
 /* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-PLAN §5）；联调只改这一行 ★★★ */
-const LIVE = false;
+const LIVE = true;
 
 /* ---------- 会话内存（权威回包快照；localStorage 只存 token） ---------- */
 var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
@@ -37,7 +37,10 @@ function rgPost(path, body, cb){
     catch(e){ cb({error:'本地 mock 出错：'+e.message}); }
     return;
   }
-  apiPost('/api/rogue/'+path, body||{})
+  /* 凭证与全站惯例一致（gomokuai.js:148 同款）：body 里带 pass/sig，服务端 pass_id 验签 */
+  var b = body || {};
+  if (S.PASS && S.PASS.id) { b = Object.assign({}, b, { pass: S.PASS.id, sig: S.PASS.sig }); }
+  apiPost('/api/rogue/'+path, b)
     .then(function(r){ return gjson(r); })
     .then(function(d){ cb(d && d.error ? String(d.error) : null, d); })
     .catch(function(e){ if(e && e.message==='gate') return; cb('连不上服务器，再试一次'); });
