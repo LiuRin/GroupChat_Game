@@ -96,6 +96,7 @@
 |---|---|---|
 | `tools/build_rapfi_compat.sh` | 在 Linux 上重建 `vendor/rapfi/compat/`（jammy 的 glibc 2.35 + libstdc++ 12 + libgcc_s 12 + ld-linux）与 `run-rapfi.sh` 包装脚本，自动自检能否 `START 15`；产物**不入 git**（`.gitignore` 已挡），换机靠脚本还原 | 服务器重建 / 换机 / 部署侧 compat 丢了（丢了 AI 静默退化成随机落子，详见 DEPLOY「五·补」）；服务器升级到 glibc≥2.34 后则应删掉这层 |
 | `tools/monthly_report.py` | **月度活动报表**（只读 `plays.db` + `state.json`）：总览/按游戏/玩家榜/每日活跃/积分榜，`--csv` 导出 utf-8-sig 表格；`--exclude-bots` 剔 AI 代打与无 pid 记录 | 月底下架前做用户活动统计（OPS 第六节） |
+| `tools/rapfi_ab.py` | **Rapfi 自对弈 A/B 标定**（引擎对引擎）：同一份二进制按"每手时限"分两个进程互打，`--games/--ms4/--ms5/--bin` 可调，验证难度阶梯（2026-11-13：D4 3s/1T vs D5 12s/1T 梯度倒挂的实锤工具）；黑白轮换、超时判负、输出每手均时与结论 | 服务器/本地标定 AI 档位强度、调时限前后对照 |
 
 ### 顶层其他
 
