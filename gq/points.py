@@ -226,10 +226,10 @@ ACH_DEFS = [
     ("gk_thirty", "老登棋圣", "五子棋生涯 30 胜"),
     ("gkai_d1", "人机热身", "击败入门 AI（五子棋）"),
     ("gkai_d2", "小试锋芒", "击败进阶 AI（五子棋）"),
-    ("gkai_d3", "引擎挑战者", "击败对手 AI（五子棋）"),
-    ("gkai_d4", "屠龙高手", "击败高手 AI（五子棋）"),
-    ("gkai_d5", "必胜级破壁人", "击败必胜级 AI（五子棋）"),
-    # 铭牌 · 传说（金框组，2026-11-13 用户拍板）：执白掀翻必胜级——理论必败位的胜利
+    ("gkai_d3", "引擎挑战者", "击败对手 AI（五子棋，3 秒档）"),
+    ("gkai_d4", "必胜级破壁人", "击败必胜级 AI（五子棋，对方固定执黑）"),
+    # 铭牌 · 传说（金框组，2026-11-13 用户拍板）：执白掀翻必胜级——理论必败位的胜利。
+    # id 沿用 gkai_d5_white（历史成就改名会丢已解锁记录），条件挂在新 D4 的白局胜场。
     ("gkai_d5_white", "执白传说", "执白掀翻必胜级 AI（五子棋）"),
     ("duel_300", "300ms 俱乐部", "手速对决跑进 300ms"),
     ("duel_200", "电竞选手", "手速对决跑进 200ms"),
@@ -438,8 +438,9 @@ def check_ach(data, pid, rec):
         "gkai_d2": st.get("gkai_w_d2", 0) >= 1,
         "gkai_d3": st.get("gkai_w_d3", 0) >= 1,
         "gkai_d4": st.get("gkai_w_d4", 0) >= 1,
-        "gkai_d5": st.get("gkai_w_d5", 0) >= 1,
-        "gkai_d5_white": st.get("gkai_w_d5_white", 0) >= 1,
+        # 金铭牌「执白传说」：新 D4 = 固定 AI 执黑、玩家执白，所有 D4 胜场都是白局胜场；
+        # 历史键 gkai_w_d5_white（旧 12s 档白胜）也并入条件，保老玩家不掉
+        "gkai_d5_white": st.get("gkai_w_d4_white", 0) >= 1 or st.get("gkai_w_d5_white", 0) >= 1,
         "duel_300": st.get("duel_best") is not None and st["duel_best"] <= 300,
         "duel_200": st.get("duel_best") is not None and st["duel_best"] <= 200,
         "duel_150": st.get("duel_best") is not None and st["duel_best"] <= 150,
