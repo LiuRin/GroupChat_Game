@@ -151,8 +151,9 @@ def _settle(data, s, outcome):
                    "hardship": hardship}
     log_play("gomokuai", pid, s.get("name"), "{}-d{}".format(outcome, diff),
              gain + bet_chg, extra={"diff": diff, "bet": bet, "moves": s["moves"],
-                                    "color": s.get("color")})
-    # extra.color：执白胜率校准用——上线后按分难度×分颜色的真实胜率回校 boost/倍数
+                                    "color": s.get("color"), "fb": s.get("fbCount", 0)})
+    # extra.color：执白胜率校准用——按分难度×分颜色的真实胜率回校 boost/倍数
+    # extra.fb：本局 AI 兜底(随机)手数——非 0 的对局不算 AI 真实力，分析时剔除
 
 
 def _finish(data, s, winner_color, winline=None):
@@ -213,8 +214,13 @@ def _ai_worker(token):
         if DIFFS[diff]["kind"] == "py":
             time.sleep(0.6 + random.random() * 0.9)
         mv = ai_move(board, me, diff, last)
-        if mv is None:
+        used_fb = mv is None
+        if used_fb:
             mv = _fallback(board)
+            # 2026-11-13：兜底必须留痕——引擎失联时 AI 下的是随机棋，玩家会
+            # "莫名赢了必胜级"，不留痕就会把引擎故障误判成 AI 太弱（复盘教训）
+            print("[gomokuai] engine fallback: sess={} diff={} seq={}".format(
+                token[:8], diff, seq), flush=True)
         if mv is None:
             return
         r, c = mv
@@ -225,6 +231,8 @@ def _ai_worker(token):
                     or s["seq"] != seq or s["turn"] != _ai_color(s)
                     or s["board"][r][c] != 0):
                 return
+            if used_fb:
+                s["fbCount"] = s.get("fbCount", 0) + 1   # 结算时进 extra.fb，防"假胜局"污染胜率数据
             color = _ai_color(s)
             s["board"][r][c] = 1 if color == "black" else 2
             s["last"] = [r, c]

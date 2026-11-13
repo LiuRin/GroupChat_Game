@@ -130,13 +130,15 @@ def _candidates(board):
 def _bot_move(board, me, diff):
     """内置启发式：score = 己方落子分 + 对方落子分×防守权重（×噪声）。
 
-    D1 入门：防守权重 0.5 且 25% 概率整手不防（漏防才有 90% 目标胜率），
+    D1 入门：防守权重 0.35 且 40% 概率整手不防（漏防才有 90% 目标胜率），
              大噪声让走法看着"像人"；己方能连五必拿（不然玩家看着都急）。
+             2026-11-13 调弱：真实样本（1 局 33 手险胜 + 5 局游客全负）表明
+             0.25/0.5 的 D1 太强，偏离 90% 目标，漏防率与噪声放宽一档。
     D2 进阶：防守 0.9，小噪声。两者都不做搜索，强度封顶在一步棋型。"""
     opp = 3 - me
-    noise = (0.5, 1.5) if diff == 1 else (0.92, 1.08)
-    defense = 0.5 if diff == 1 else 0.9
-    skip_defense = diff == 1 and random.random() < 0.25
+    noise = (0.4, 1.6) if diff == 1 else (0.92, 1.08)
+    defense = 0.35 if diff == 1 else 0.9
+    skip_defense = diff == 1 and random.random() < 0.40
     best, best_s = None, -1.0
     for (r, c) in _candidates(board):
         my = _cell_score(board, r, c, me)
