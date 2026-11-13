@@ -122,6 +122,7 @@
 | `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
 | `stickers/*.webp` | 网页用的 75 张图 | ✅ | 重启（大小写敏感，路径写死） |
 | `data/gacha.json` | 卡池/概率/价格/重复返分（引擎 `gq/gacha.py`） | ✅ | 重启 |
+| `data/rogue_jokers.json` | 肉鸽牌局小丑表（`docs/ROGUE-PLAN.md` §5 schema；`rogue-dev` 分支） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |
@@ -147,6 +148,7 @@
 | `docs/SERVER.md` | **机器档案**：实例规格与到期、两台实例对照（8787/8788）、`/opt` 目录布局、端口矩阵、依赖、容量增长、排障入口、换机 checklist | 换机 / 改端口目录 / 加依赖时 |
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
 | `docs/GOMOKU-AI.md` | 五子棋 AI 引擎档案：rapfi 文件清单、piskvork 协议坑、退化行为 | 改引擎 / 调协议 / 部署引擎时 |
+| `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**施工在 `rogue-dev` 分支** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
 | `docs/archive/` | 已完结的历史文档（UX 审计总表、前端拆分 PLAN 等），只读 | 查历史时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |
 | `docs/ISSUES.md` | **唯一权威进度与跟踪文件**（2026-11-06 由 ROADMAP+ISSUES 合并；**2026-11-07 大扫除**：1321→不足 200 行，做完的删正文只留归档索引）九节：一拍板清单 / 二开工中（三路 agent 派单）/ 三等验证 / 四已立项未排期 / 五经济批方向 / 六明确不做 / 七归档索引（编号→文件：行）/ 八可复用的坑 / 九改这里的规矩 | 做完一件事 / 报障 / 提需求 / 改状态时 |
