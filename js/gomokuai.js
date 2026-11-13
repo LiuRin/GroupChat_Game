@@ -22,7 +22,7 @@ var DIFFS = [
   { d: 2, name: '进阶',   pts: 5,   bet: 0,  desc: '会堵会赢，但还是好欺负' },
   { d: 3, name: '对手',   pts: 10,  bet: 2,  desc: '引擎 AI 开始认真了，五五开' },
   { d: 4, name: '高手',   pts: 30,  bet: 5,  desc: '每手想 3 秒，赢一把算战绩' },
-  { d: 5, name: '必胜级', pts: 100, bet: 25, desc: '每手想 12 秒。它持黑无禁手理论必胜——赢一把吹一年' }
+  { d: 5, name: '必胜级', pts: 100, bet: 5,  desc: '每手想 12 秒。它持黑无禁手理论必胜——执白掀翻它就是传说（头奖 ×10）' }
 ];
 function gaiEffBoost(cfg) { return (cfg.bet && GAI_PREF.color === 'white') ? WHITE_BOOST : 1; }
 var GAI = { token: null, view: null, pollTimer: null, key: '', prevStatus: '', lastOpts: null };
