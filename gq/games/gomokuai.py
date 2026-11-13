@@ -22,6 +22,7 @@ D5 一手 12s，持锁等于全站所有游戏停摆。玩家落子请求立刻�
 等于诈骗；注水风险由 BET_DAILY 次数闸 + BET_MAX 封顶压住（对齐麻将 I-11 下注闸思路）。
 押注局照发难度奖励分（走 grant_daily 曲线）——对齐麻将"顺位分+底注结算并存"口径。
 """
+import os
 import random
 import threading
 import time
@@ -36,7 +37,7 @@ from gq.registry import register
 from gq.store import LOCK, load_state, registered_pass, save_state, today
 from gq.games.gomoku import GOMOKU_N, win_line
 from gq.games.gomoku_ai import (BET_DAILY, BET_MAX, BET_MIN, DIFFS, GKA_DAILY,
-                                LOSE_PTS, DRAW_RATE, WHITE_BOOST, ai_move)
+                                LOSE_PTS, DRAW_RATE, VOID_COMP, WHITE_BOOST, ai_move)
 
 GKA_TTL = 3 * 3600     # 会话回收（对齐 gomoku 房间 3h：turn-based 值得续）
 MAX_SESSIONS = 64      # 单人局没有房号竞争，纯防内存堆积
@@ -220,21 +221,26 @@ def _fallback(board):
 
 
 def _void_game(data, s):
-    """押注局引擎故障作废：退还押金与押注次数、不结算胜负/成就/战报，log 记 void 供审计。
+    """押注局引擎故障作废：退还押金与押注次数 + 10 分补偿，不结算胜负/成就/战报，log 记 void 供审计。
 
-    与 _settle 严格分离：作废局不进胜率、不发难度分、不解锁成就——它根本不算一局。"""
+    与 _settle 严格分离：作废局不进胜率、不发难度分、不解锁成就——它根本不算一局。
+    补偿 10 分（2026-11-13 用户拍板）：玩家白等一场还占了一次押注次数，故障不是他的错。"""
     s["status"] = "over"
     s["winner"] = None
     s["winline"] = None
     s["aiThinking"] = False
     bet = s.get("bet", 0)
     pid = s.get("pid")
-    if bet and pid and registered_pass(data, pid):
+    comp = VOID_COMP
+    if pid and registered_pass(data, pid):
         rec = pass_record(data, pid)
-        rec["pts"] = rec.get("pts", 0) + bet                 # 押金退还
-        rec["gkaiBetN"] = max(0, rec.get("gkaiBetN", 1) - 1)  # 次数也退还（故障不是玩家的错）
-    s["result"] = {"outcome": "void", "gain": 0, "betChg": 0, "hardship": False}
-    log_play("gomokuai", pid, s.get("name"), "void-d{}".format(s["diff"]), 0,
+        rec["pts"] = rec.get("pts", 0) + comp                  # 故障补偿（直接进，不走曲线）
+        if bet:
+            rec["pts"] = rec.get("pts", 0) + bet               # 押金退还
+            rec["gkaiBetN"] = max(0, rec.get("gkaiBetN", 1) - 1)  # 次数也退还（故障不是玩家的错）
+    s["result"] = {"outcome": "void", "gain": comp, "betChg": 0, "comp": comp,
+                   "hardship": False}
+    log_play("gomokuai", pid, s.get("name"), "void-d{}".format(s["diff"]), comp,
              extra={"diff": s["diff"], "bet": bet, "moves": s["moves"],
                     "hard": bool(s.get("hard")), "fb": s.get("fbCount", 0)})
 
@@ -260,7 +266,12 @@ def _ai_worker(token):
             time.sleep(0.6 + random.random() * 0.9)
         if hard:
             cfg = dict(DIFFS[diff])          # 深算局：拷贝一份把时限换成 30s
-            cfg["ms"] = cfg.get("msHard", cfg["ms"])
+            # 服务器排障旋钮（2026-11-13）：compat 运行时 30s+2T 楔死 100% 触发，
+            # 想试别的组合（如单线程 30s / 缩短时限）改环境变量即可，不用改代码
+            cfg["ms"] = int(os.environ.get("GQ_HARD_MS") or cfg.get("msHard", cfg["ms"]))
+            _th_env = os.environ.get("GQ_HARD_TH")
+            if _th_env:
+                cfg["th"] = max(1, int(_th_env))
         else:
             cfg = DIFFS[diff]
         mv, used_fb = None, False
