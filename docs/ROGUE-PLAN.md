@@ -11,7 +11,7 @@
 
 | 决定 | 内容 | 依据 |
 |---|---|---|
-| 玩法骨架 | 扑克牌型 roguelike（Balatro 式）：抽 8 出 4 弃 3、每关 4 手出牌、5 个小丑槽、伤害 =（牌型筹码+牌面筹码+加成）×（牌型倍率+加成）×乘倍率 | 对话拍板 2026-11-13 |
+| 玩法骨架 | 扑克牌型 roguelike（Balatro 式）：抽 8、每关 4 手出牌 + 3 次弃牌、**每手出 1–5 张**（红队 2026-11-14 拍板口径，与 Splash「不满 5 张」/Half「≤3 张」自洽）、5 个小丑槽、伤害 =（牌型筹码+牌面筹码+加成）×（牌型倍率+加成）×乘倍率 | 对话拍板 2026-11-13；张数口径红队定稿 |
 | 牌型表 | 高牌 5×1 / 对子 10×2 / 两对 20×2 / 三条 30×3 / 顺子 30×4 / 同花 35×4 / 葫芦 40×4 / 四条 60×7 / 同花顺 100×8；牌面筹码 2–10 面值、JQK=10、A=11 | balatrowiki.org 真实值 |
 | 关卡曲线 | 9 关三章 = Ante1–3 真实值：`300/450/600、800/1200/1600、2000/3000/4000`；通关后无尽层每章基数 ×2.5 | 同上 |
 | 经济 | 起始 $4；过关奖励 $3/$4/$5 + 剩余出牌每手 $1；利息每 $5 得 $1、单关上限 $5；重掷 $5 起每次 +$1 换店重置；小丑定价 Common $2–6 | 同上（弃牌基础不返钱） |
@@ -51,7 +51,7 @@
 
 - [x] **P0-1 小丑映射表**：附录 A 61 张里**全量落地 51 张**（排除 9 张 ✂：8 Ball、Superposition、Hallucination、Red Card、Credit Card、Egg、Swashbuckler、Golden Ticket、Riff-Raff，外加 Fortune Teller）。每张绑定一个表情包编号（`data/stickers.json`，75 张），梗名与描述用群内语境。**数值与触发条件逐字照抄附录 A，只换名字和牌面**。~~子 agent 产出~~ **2026-11-13 改由主 agent 亲自产出**（两次重派均 15 分钟零活动卡死，坑记 ISSUES §八）。产出 `data/rogue_jokers.json`，映射理由在 `note` 字段，命名 3 套候选在晨报。
       产出：`data/rogue_jokers.json`（schema 见 §5 扩展词表）+ 映射理由写进文件 `note` 字段。验收：逐条与附录 A 对得上 + 效果能被 §5 词表表达，表达不了就在报告里列出来给替换建议，**不许硬造机制**。
-- [ ] **P0-2 红队审查**（Explore，只读）：拿 P0-1 产物找——无限叠乘 combo、触发顺序歧义、经济失控（钱小丑 + 利息）、依赖未实现机制。裁决规则 = **砍数值或换卡，不加新机制**。修改后回写 jokers.json。
+- [x] **P0-2 红队审查**（Explore，只读）：2026-11-14 完成。结论：**无指数失控 combo**（乘区封顶 ×24，与 Balatro 原版同级）、**经济无滚雪球通道**（全开理论上限 ≈$50/关，务实 $20–30，留 sim 观察）、**51/51 全部可表达零超纲**。必修 5 条（出牌张数口径 P0 + retrigger 挂点/card_scored 交错序/growth 实例状态/Reserved Parking held 时机 4×P1）已全部落进 §0/§5/附录 B.1；P2 六条打包 pin 同批落。
 - [ ] **P0-3 UI/交互规格**：竖屏三区（上：关卡血条与分数；中：小丑槽与已出牌；下：手牌 + 出牌/弃牌大按钮）、点选/再点取消、无 hover 依赖、动效清单（伤害飘字、倍率滚动、震屏、顿帧、商店入场）。回填本文 **附录 B**。
 
 ### P1 引擎与数值（≈2.5h；core 先行，sim 随后；同时 P3 脚手架并行开工）
@@ -137,7 +137,18 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
   - `destroy: {denom: 6|1000, when: "round_end"}`（Gros Michel / Cavendish）
   - `retrigger: {on: "first_scored", times: 2}`（Hanging Chad）
   - `held_lowest_mult: 2`（Raised Fist：手中最小点数 ×2 计入倍率）；Shoot the Moon 用 held_card cond rank:12
-- 算分顺序（冻结）：牌型基础 → 出牌牌面左→右（+chips 与 card_scored 触发）→ 小丑槽左→右（含各自 growth 现值）→ 手牌持有类（held_card / held_lowest_mult / retrigger）→ round_end（钱与计数）。**全整数**；概率类全部用局内 seed 派生，不读系统随机。
+- 算分顺序（冻结；**红队 2026-11-14 定稿**，retrigger 归入出牌段）：牌型基础 → **出牌牌面左→右：每张先加面值筹码，再按小丑槽左→右触发满足条件的 card_scored 小丑；首张计分牌结算完立即按 retrigger 次数同序复跑（含其 card_scored 小丑）** → 小丑槽左→右（含各自 growth 现值）→ 手牌持有类（held_card / held_lowest_mult，每手结算）→ round_end（钱与计数）。**全整数**；概率类全部用局内 seed 派生，不读系统随机。
+- **语义 pin（红队 2026-11-14，实现不得另解）**：
+  - `even` = {2,4,6,8,10}；`odd` = {3,5,7,9,14}（A 算奇数，与 Scholar rank:14 并存）
+  - growth 现值 **clamp ≥0**，归零后卡仍占槽位（Ice Cream / Popcorn / Green Joker 不产生负加成）
+  - `reset_on` 枚举统一 `face_scored`，对应 cond `no_face_scored`，按「**计分**」判定（不是打出）
+  - `joker_count` **含自身**（Abstract：5 槽 = +15）
+  - `held_lowest_mult` 指牌面点数 r（2..14，A=14→+28），同点取最左
+  - `discarded_face_ge:3` = **单次弃牌动作内** ≥3 张人头（不是全关累计）
+  - `chance.on:"held"` = **关底结算时对手牌判定一次**（Reserved Parking ≈$1–2/关，不得复用 held_card 的每手路径）
+  - 免费重掷（Chaos）**不推高** rerollCost；Misprint 随机 0..23 **闭区间**均匀
+  - growth 计数器是**小丑实例私有**：会话内小丑槽存 `[{uid,id,g:[各growth项现值]}...]`，同 id 两张计数独立（附录 B.1 的 `[id...]` 仅为 UI 展开层）；`popcorn` 衰减从**买入关**起算
+  - 停损预案（P1-4 用）：若 sim 显示 Ante2/3 通过率 >95% 且单手伤害中位 > blindReq×3，先砍 rg_hanging_chad `times:2→1`（乘区 ×24→×12），不动 Cavendish/Photograph，晨报登记
 
 ## 6. 停损与降级（预授权，无需再问）
 
@@ -251,7 +262,7 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
 | `money` | int | 现金 $ |
 | `hands` / `discards` | int | 剩余出牌手数 / 弃牌次数（本关） |
 | `hand` | `[{r,s}...]` 8 张起 | 手牌（Juggler 类 mod 可 >8） |
-| `jokers` | `[id...]` ≤5 | 小丑槽 id 序列；**回包时服务端展开为 `{id,sticker,name,desc}`**，UI 零额外请求 |
+| `jokers` | 槽 ≤5：**会话内 `[{uid,id,g:[growth现值]}]`，回包展开为 `{id,sticker,name,desc,growth显示?}`** | 小丑槽；growth 计数器实例私有（红队定稿），UI 可显示「先不说 ×7」 |
 | `handLevels` | `{<type>:{chips,mult}}` 全 8 型 | 牌型面板现值（含升级加成，服务端算好） |
 | `deckLeft` | int | 牌堆剩余张数（显示用） |
 | `depth` | int | 已达最深层数（与 `st_max rogue_best_depth` 同口径，终局显示） |

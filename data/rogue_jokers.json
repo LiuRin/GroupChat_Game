@@ -76,7 +76,7 @@
      "name": "吾符符", "desc": "每有 1 张小丑 +3 倍率——懂的不用翻译",
      "note": "抽象热度随阵容增长"},
     {"id": "rg_delayed_gratification", "sticker": "38", "cost": 4, "trigger": "round_end", "cond": "no_discards_used", "per": "discards", "ops": [["money", 2]],
-     "name": "还是算了", "desc": "本关没用过弃牌 → 结算每弃 +$2——又想了一遍，忍住了",
+     "name": "还是算了", "desc": "本关没用过弃牌 → 结算每剩 1 次弃牌 +$2——又想了一遍，忍住了",
      "note": "思索到放弃发言=弃牌全额变现"},
     {"id": "rg_gros_michel", "sticker": "39", "cost": 5, "trigger": "static", "ops": [["mult", 15]], "destroy": {"denom": 6, "when": "round_end"},
      "name": "龙角恶魔", "desc": "+15 倍率；每关结束 1/6 自毁——角一出来群里瞬间安静，然后就没然后了",
