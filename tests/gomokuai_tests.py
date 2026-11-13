@@ -287,10 +287,46 @@ def test_white_boost():
     rec("D1 执白赢不加成（+2）", r1["gain"] == 2, repr(r1))
 
 
+def test_d5_win_report():
+    """D5（必胜级）玩家赢：结算不抛异常，战报要落地。
+
+    2026-11-13 线上事故回归：`_settle` 里 add_report 漏传第一个参数 data，抛
+    AttributeError: 'str' object has no attribute 'setdefault' → gomokuai_move
+    500「服务器开小差了」，且 save_state 没执行、这手白下。D5 玩家赢是稀有事件，
+    以前没覆盖到，所以这个坑躺到了线上。
+    """
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    h = H()
+    GA.gomokuai_new(h, {"name": "D5玩家", "diff": 5, "pass": "ph", "sig": A.sign("ph")})
+    tok = body(h)["token"]
+    err = None
+    for c in range(5):
+        store["gomokuai"]["sessions"][tok]["turn"] = "black"
+        hh = H()
+        try:
+            GA.gomokuai_move(hh, {"token": tok, "r": 0, "c": c})
+        except Exception as exc:                      # 修复前这里就是 AttributeError
+            err = repr(exc)
+            break
+        if status(hh) != 200:
+            err = "status=%s body=%r" % (status(hh), body(hh))
+            break
+    s = store["gomokuai"]["sessions"][tok]
+    rec("D5 玩家赢：不抛异常、结算写进 result", err is None and s.get("status") == "over"
+        and bool(s.get("result")), "err=%s status=%s result=%r"
+        % (err, s.get("status"), s.get("result")))
+    reps = store.get("reports") or []
+    rec("D5 玩家赢：战报落地", any("必胜级" in (r.get("txt") or "") for r in reps),
+        "reports=%d" % len(reps))
+
+
 def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
                test_bet_guards, test_daily_wall_and_anon, test_white_boost,
-               test_ai_kick_and_recovery, test_expiry, test_engine_smoke):
+               test_d5_win_report, test_ai_kick_and_recovery, test_expiry,
+               test_engine_smoke):
         try:
             fn()
         except Exception:
