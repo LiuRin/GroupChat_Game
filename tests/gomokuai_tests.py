@@ -1,14 +1,22 @@
 # -*- coding: utf-8 -*-
 """gomokuai_tests.py -- 五子棋人机模式场景回归（秒级、不碰 state.json）
 
-覆盖（2026-11-12 拍板口径）：
-  D1/D2 启发式 bot 的关键行为（必拿五连 / 必堵四连）；
-  押注流：托管扣款 → 赢退押金+倍数 / 输沉没 / 次数闸 / 门槛校验；
-  奖励结算：走 gkai 次数墙+曲线、匿名不发、超限降速；
-  AI 补踢线程：玩家执白时 AI 执黑自动开局；
+2026-11-13 简化版四档口径：
+  D1/D2 内置启发式；D3=玩家执黑/AI 白/3s/1T；D4=**AI 固定执黑**/玩家执白/3s/2T。
+  原 D5（12s/深算 30s）已撤，旧数据 diff=5 由 _cfg 映射到 D4。
+
+覆盖：
+  D1/D2 启发式关键行为（必拿五连 / 必堵四连）；
+  档位表结构（四档、D4 固定执子/2T、倍率）；
+  押注流：托管扣款 → 赢退押金+倍数 / 输沉没 / 次数闸 / 门槛校验 / D4 暂关；
+  奖励结算：gkai 次数墙+曲线、匿名不发、超限降速、执白 ×2；
+  固定执子：D4 强制玩家执白（客户端选择被归一）；
+  成就：D1~D4 首胜各一枚 + 金铭牌「执白传说」（新 D4 白胜，含旧键兜底）；
+  战报口径：赢 D4 或押注局赢上战报；
+  AI 补踢线程 / 引擎兜底 / 押注局引擎故障作废退款 / 过期回收；
   引擎冒烟：rapfi 在位时一手合法落子（二进制缺失自动跳过）。
 
-用法：python gomokuai_tests.py   全绿退出码 0。
+用法：python tests/gomokuai_tests.py   全绿退出码 0。
 """
 import contextlib
 import os
@@ -19,9 +27,8 @@ import traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根（本文件在 tests/）
 sys.path.insert(0, ROOT)
 
-# 2026-11-13 事故修复：本套件曾在服务器上直接写进生产 plays.db（test_bet_win 等五_in_row
-# 特征行：胜局 moves=5 / 投降 moves=0 / 押注=测试常量 50/20/10），把"测试数据"污染成了
-# "内测对局数据"。根因 = log_play 在 import 时读 GQ_PLAYLOG，而本套件没隔离——
+# 本套件曾在服务器上直接写进生产 plays.db（胜利行 moves=5 / 投降 moves=0 等特征行被
+# 误读成"内测数据"）。根因 = log_play 在 import 时读 GQ_PLAYLOG，本套件没隔离——
 # 必须赶在 gq.* 任何 import 之前把日志指到临时库。
 import tempfile
 os.environ["GQ_PLAYLOG"] = os.path.join(tempfile.mkdtemp(prefix="gqai_test_"), "plays.db")
@@ -93,10 +100,15 @@ def test_bot():
         b3[7][c] = 2
     mv = ai_move(b3, 1, 2)
     rec("D2 对方四连必堵", mv[0] == 7 and mv[1] in (2, 7), repr(mv))
-    # 引擎难度表口径：3/4/5 走 rapfi，1/2 走内置
-    rec("难度表引擎分配", [DIFFS[i]["kind"] for i in (1, 2, 3, 4, 5)]
-        == ["py", "py", "rapfi", "rapfi", "rapfi"])
-    rec("倍数拍板值(D5 反转:执黑×5/执白经 boost ×10)", [DIFFS[i]["mult"] for i in (3, 4, 5)] == [2, 5, 5])
+    # 档位表口径：四档，D3/D4 走引擎
+    rec("难度表四档引擎分配", [DIFFS[i]["kind"] for i in (1, 2, 3, 4)]
+        == ["py", "py", "rapfi", "rapfi"])
+    rec("D3=3s/1T、D4=3s/2T", DIFFS[3]["ms"] == 3000 and DIFFS[3]["th"] == 1
+        and DIFFS[4]["ms"] == 3000 and DIFFS[4]["th"] == 2)
+    rec("D4 固定执白 + 押注暂关", DIFFS[4].get("fixedColor") == "white"
+        and DIFFS[4].get("betClosed") is True)
+    rec("倍率：D3 ×5 / D4 白 ×50", DIFFS[3]["mult"] == 5
+        and DIFFS[4]["mult"] == 25 and DIFFS[4]["whiteMult"] == 50)
 
 
 def test_win_reward():
@@ -128,8 +140,8 @@ def test_bet_win():
     five_in_row(store, tok)
     r = store["gomokuai"]["sessions"][tok]["result"]
     p = store["passes"]["ph"]
-    # 赢 = 退押金 50 + 净赚 50×2 + 难度奖励 10（新账号曲线全额）→ 450+150+10=610
-    rec("D3 押注赢：押金+倍数+奖励分", p["pts"] == 610 and r["betChg"] == 100 and r["gain"] == 10,
+    # D3 赢 = 退押金 50 + 净赚 50×5 + 难度奖励 30（新号曲线全额）→ 450+300+30=780
+    rec("D3 押注赢：押金+倍数+奖励分", p["pts"] == 780 and r["betChg"] == 250 and r["gain"] == 30,
         "pts=%s r=%r" % (p["pts"], r))
 
 
@@ -138,14 +150,14 @@ def test_bet_lose():
     patch(GA, store)
     GA._ai_kick = lambda data, token: None
     h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 20, "pass": "ph", "sig": A.sign("ph")})
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 20, "pass": "ph", "sig": A.sign("ph")})
     tok = body(h)["token"]
     h2 = H()
     GA.gomokuai_resign(h2, {"token": tok})
     r = store["gomokuai"]["sessions"][tok]["result"]
     p = store["passes"]["ph"]
     # 投降=押金沉没（只剩难度辛苦分 1）→ 100-20+1=81
-    rec("D4 押注投降：押金沉没+辛苦分 1", p["pts"] == 81 and r["betChg"] == -20 and r["gain"] == 1,
+    rec("D3 押注投降：押金沉没+辛苦分 1", p["pts"] == 81 and r["betChg"] == -20 and r["gain"] == 1,
         "pts=%s r=%r" % (p["pts"], r))
     rec("负局档案 gkai_l+1", p.get("st", {}).get("gkai_l") == 1)
 
@@ -178,8 +190,29 @@ def test_bet_guards():
     # 余额不足
     store["passes"]["ph"]["pts"] = 5
     h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 10, "pass": "ph", "sig": sig})
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 10, "pass": "ph", "sig": sig})
     rec("押注门槛：余额不足拒", status(h) == 400, repr(body(h)))
+
+
+def test_fixed_color():
+    """D4 固定执子：玩家必须执白（AI 黑先手）；D3 仍可选。"""
+    store = fresh_store()
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 0, "color": "black", "pass": "ph", "sig": sig})
+    tok = body(h)["token"]
+    s = store["gomokuai"]["sessions"][tok]
+    rec("D4 客户端选黑被归一为白", status(h) == 200 and s["color"] == "white"
+        and s["turn"] == "black", "color=%s turn=%s" % (s.get("color"), s.get("turn")))
+    rec("D4 视图带 fixedColor", body(h)["state"].get("fixedColor") == "white")
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 0, "color": "black", "pass": "ph", "sig": sig})
+    rec("D3 执黑照常", body(h)["state"].get("color") == "black")
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 0, "color": "white", "pass": "ph", "sig": sig})
+    rec("D3 执白照常", body(h)["state"].get("color") == "white")
 
 
 def test_daily_wall_and_anon():
@@ -191,8 +224,8 @@ def test_daily_wall_and_anon():
     GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 0, "pass": "ph", "sig": A.sign("ph")})
     five_in_row(store, body(h)["token"])
     r = store["gomokuai"]["sessions"][body(h)["token"]]["result"]
-    # 名义 10 超限 → int(10*0.3)=3，hardship 标记
-    rec("次数墙满后 D3 赢降速到 3 分", r["gain"] == 3 and r["hardship"] is True, repr(r))
+    # 名义 30 超限 → int(30*0.3)=9，hardship 标记
+    rec("次数墙满后 D3 赢降速到 9 分", r["gain"] == 9 and r["hardship"] is True, repr(r))
     # 匿名：结算不发分但局面照常终结
     h = H()
     GA.gomokuai_new(h, {"name": "anon", "diff": 1, "bet": 0})
@@ -268,9 +301,9 @@ def test_engine_smoke():
 
 
 def test_white_boost():
-    """执白加成（2026-11-12 拍板）：仅 D3-5 赢局奖励/押注倍数 ×2，D1/D2 不翻。"""
+    """执白加成：D3/D4 白局赢局奖励 ×2（倍率：D3 白 = mult×2 = ×10；D4 白 = whiteMult ×50）。"""
     from gq.games.gomoku_ai import WHITE_BOOST
-    rec("执白加成常量=2 且仅作用于押注档", WHITE_BOOST == 2)
+    rec("执白加成常量=2", WHITE_BOOST == 2)
     store = fresh_store(pts=500)
     patch(GA, store)
     GA._ai_kick = lambda data, token: None
@@ -282,8 +315,8 @@ def test_white_boost():
     five_in_row(store, tok, color="white")
     r = store["gomokuai"]["sessions"][tok]["result"]
     p = store["passes"]["ph"]
-    # 赢 = 退押金 50 + 50×2(倍数)×2(执白) + 奖励 10×2=20 → 450+250+20=720
-    rec("D3 执白押注赢：倍数与奖励都 ×2", p["pts"] == 720 and r["betChg"] == 200 and r["gain"] == 20,
+    # 赢 = 退押金 50 + 50×5×2 = 500 净赚 + 奖励 30×2=60 → 450+550+60=1060
+    rec("D3 执白押注赢：倍率 ×10、奖励 ×2", p["pts"] == 1060 and r["betChg"] == 500 and r["gain"] == 60,
         "pts=%s r=%r" % (p["pts"], r))
     # D1 执白赢：不翻（弱 AI 执白不算必输）
     h = H()
@@ -294,74 +327,14 @@ def test_white_boost():
     rec("D1 执白赢不加成（+2）", r1["gain"] == 2, repr(r1))
 
 
-def test_hard_mode():
-    """D5 深算 30s 局（2026-11-13 用户拍板）：仅 D5 押注局可勾，全场倍数 ×2
-    （执黑 ×5→×10、执白 ×50→×100）；硬局 worker 用 msHard=30000；非押注局归一为普通局。
-
-    2026-11-13 晚 D5 押注暂关（betClosed），本测试临时翻旗模拟开放期。"""
-    from gq.games.gomoku_ai import DIFFS as AI_DIFFS
-    rec("DIFFS.msHard/whiteMult 落位", AI_DIFFS[5].get("msHard") == 30000
-        and AI_DIFFS[5].get("whiteMult") == 50 and AI_DIFFS[5]["mult"] == 5)
-    AI_DIFFS[5]["betClosed"] = False            # 暂关闸打开，测深算结算
-    try:
-        _hard_mode_body()
-    finally:
-        AI_DIFFS[5]["betClosed"] = True         # 还原暂关
-
-
-def _hard_mode_body():
-    store = fresh_store(pts=500)
-    patch(GA, store)
-    GA._ai_kick = lambda data, token: None
-    sig = A.sign("ph")
-    # D5 执黑深算押 20 赢：净赚 20×5×2=200 → pts=500-20+200+100(奖励)=780
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "black", "bet": 20,
-                        "hard": True, "pass": "ph", "sig": sig})
-    tok = body(h)["token"]
-    s = store["gomokuai"]["sessions"][tok]
-    rec("硬局会话落 hard 标记", s.get("hard") is True)
-    five_in_row(store, tok)
-    r = s["result"]
-    # 赢 = 退押金 20 + 净赚 20×5×2=200 + 奖励 100（新号曲线全额）→ 480+220+100=800
-    rec("D5 执黑深算赢：倍数 ×10", r["betChg"] == 200
-        and store["passes"]["ph"]["pts"] == 500 - 20 + (20 + 200) + 100, repr(r))
-    # D5 执白深算押 20 赢：净赚 20×50×2=2000 → pts=500-20+2000+200(执白奖励×2)=2680
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 20,
-                      "hard": True, "pass": "ph", "sig": sig})
-    tok = body(h)["token"]
-    s = store["gomokuai"]["sessions"][tok]
-    five_in_row(store, tok, color="white")
-    # 赢 = 退押金 20 + 净赚 20×50×2=2000 + 奖励 200（执白×2；本店当日名义已 100，
-    # 本笔 200 过曲线=170）→ 780+20+2000+170=2970
-    r = s["result"]
-    rec("D5 执白深算赢：倍数 ×100", r["betChg"] == 2000
-        and store["passes"]["ph"]["pts"] == 780 + (20 + 2000) + r["gain"], repr(r))
-    # 非 D5 勾 hard → 服务端归一为普通局（D3 押 10 赢 = ×2×2(执白)=×4）
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 3, "color": "white", "bet": 10,
-                        "hard": True, "pass": "ph", "sig": sig})
-    tok = body(h)["token"]
-    rec("非 D5 勾深算被归一", store["gomokuai"]["sessions"][tok].get("hard") is False)
-    five_in_row(store, tok, color="white")
-    r = store["gomokuai"]["sessions"][tok]["result"]
-    rec("D3 执白普通局倍数不受影响(×4)", r["betChg"] == 40, repr(r))
-    # 白打工勾 hard → 归一
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "hard": True,
-                        "pass": "ph", "sig": sig})
-    rec("白打工勾深算被归一", store["gomokuai"]["sessions"][body(h)["token"]].get("hard") is False)
-
-
 def test_achievements():
-    """成就（2026-11-13 用户拍板）：D1~D5 首胜各有普通成就；执白掀翻必胜级 =
-    金铭牌「执白传说」（NAMEPLATE_IDS，全站金色播报+置顶 7 天）。"""
+    """成就（2026-11-13 简化版）：D1~D4 首胜各有普通成就；执白掀翻必胜级 =
+    金铭牌「执白传说」（新 D4 白胜；历史键 gkai_w_d5_white 也兜底）。"""
     store = fresh_store(pts=100)
     patch(GA, store)
     GA._ai_kick = lambda data, token: None
     sig = A.sign("ph")
-    rec_ = lambda: store["passes"]["ph"]
+    rec_ = lambda: store["passes"]["ph"]       # 档案访问器（别和断言函数 rec 撞名）
     # D1 首胜 → 普通成就「人机热身」
     h = H()
     GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
@@ -373,45 +346,105 @@ def test_achievements():
     GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
     five_in_row(store, body(h)["token"])
     rec("重复胜不重复解锁", rec_().get("ach", []).count("gkai_d1") == 1)
-    # D5 执黑首胜 → 「必胜级破壁人」；执白首胜 → 金铭牌「执白传说」+金色播报置顶
+    # D4（固定执白）首胜 → 「必胜级破壁人」+ 金铭牌「执白传说」+ 金色播报置顶
     h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "pass": "ph", "sig": sig})
-    five_in_row(store, body(h)["token"])
-    rec("D5 首胜解锁破壁人", "gkai_d5" in rec_().get("ach", []))
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 0,
-                        "pass": "ph", "sig": sig})
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 0, "pass": "ph", "sig": sig})
     five_in_row(store, body(h)["token"], color="white")
     ach = rec_().get("ach", [])
+    rec("D4 首胜解锁破壁人", "gkai_d4" in ach, repr(ach))
     rec("执白掀翻解锁金铭牌执白传说", "gkai_d5_white" in ach, repr(ach))
     pinned = [r for r in store.get("reports", []) if r.get("pin_until")]
     rec("金铭牌走金色播报置顶(解锁铭牌「执白传说」)",
-        any("执白传说" in (r.get("txt") or "") for r in pinned), repr(pinned[-1:]) )
+        any("执白传说" in (r.get("txt") or "") for r in pinned))
     # 埋点核对：分难度胜场 + 执白胜场
     st = rec_().get("st", {})
-    rec("分难度埋点齐(1/5/5白)", st.get("gkai_w_d1") == 2 and st.get("gkai_w_d5") == 2
-        and st.get("gkai_w_d5_white") == 1, repr({k: v for k, v in st.items() if "gkai" in k}))
+    rec("分难度埋点齐(1/4/4白)", st.get("gkai_w_d1") == 2 and st.get("gkai_w_d4") == 1
+        and st.get("gkai_w_d4_white") == 1, repr({k: v for k, v in st.items() if "gkai" in k}))
+    # 历史键兜底：老玩家 st 里有 gkai_w_d5_white 也应保住金铭牌
+    rec2 = store["passes"]["ph"]
+    rec2["ach"] = [k for k in rec2.get("ach", []) if k != "gkai_d5_white"]
+    rec2["st"]["gkai_w_d5_white"] = 1
+    from gq.points import check_ach
+    check_ach(store, "ph", rec2)
+    rec("历史键 gkai_w_d5_white 兜底金铭牌", "gkai_d5_white" in rec2.get("ach", []))
 
+
+def test_win_reports_scope():
+    """战报口径：赢 D4 或押注局赢上战报；D3 及以下白打工赢不上（防刷屏）。"""
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+
+    def win_reps():
+        return [r for r in store.get("reports") or [] if "击败" in (r.get("txt") or "")]
+
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    rec("D1 赢不上战报", len(win_reps()) == 0)
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    rec("D3 白打工赢不上战报", len(win_reps()) == 0)
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"])
+    txts = [r.get("txt") or "" for r in win_reps()]
+    rec("D3 押注赢上战报(带金额)", len(win_reps()) == 1 and "押 10" in txts[-1]
+        and "净赚 +50" in txts[-1], txts[-1])
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 0, "pass": "ph", "sig": sig})
+    five_in_row(store, body(h)["token"], color="white")
+    txts = [r.get("txt") or "" for r in win_reps()]
+    rec("D4 白打工赢上战报(执白+必胜级)", len(win_reps()) == 2 and "（执白）" in txts[-1]
+        and "必胜级AI" in txts[-1], txts[-1])
+    # 输局不上战报
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 0, "pass": "ph", "sig": sig})
+    GA.gomokuai_resign(H(), {"token": body(h)["token"]})
+    rec("输局不上战报", len(win_reps()) == 2)
+
+
+def test_d4_bet_closed():
+    """D4 押注暂关（2026-11-13 拍板）：白局实测样本不足，按实测胜率重新定价后再开。
+    白打工照常；D3 押注不受影响；重开 = 去掉 DIFFS[4].betClosed。"""
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 20, "pass": "ph", "sig": sig})
+    rec("D4 押注暂关 → 400 校准文案", status(h) == 400
+        and "校准" in (body(h).get("error") or ""), repr(body(h)))
+    # 白打工照常
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 0, "pass": "ph", "sig": sig})
+    rec("D4 白打工不受暂关影响", status(h) == 200 and body(h).get("token"))
+    # D3 押注不受影响
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
+    rec("D3 押注不受暂关影响", status(h) == 200)
 
 
 def test_engine_void():
-    """押注局引擎故障 → 作废退款（2026-11-13 用户拍板）：不给随机 AI 送头奖。
+    """押注局引擎故障 → 作废退款（2026-11-13 拍板）：不给随机 AI 送头奖。
 
-    引擎两连败（重拉重算也不出招）才算真挂：押注局 _void_game（退押金+退次数、
-    不结算胜负/成就/战报、log 记 void）；白打工局随机垫手续玩（fbCount 记号）。"""
+    引擎两连败（重拉重算也不出招）才算真挂：押注局 _void_game（退押金+退次数+
+    补偿 10、不结算胜负/成就/战报、log 记 void）；白打工局随机垫手续玩（fb 记号）。"""
     store = fresh_store(pts=500)
     patch(GA, store)
     GA._ai_kick = _REAL_KICK
     real_ai = GA.ai_move
     GA.ai_move = lambda *a, **k: None          # 引擎彻底罢工
     from gq.games.gomoku_ai import DIFFS as AI_DIFFS
-    AI_DIFFS[5]["betClosed"] = False           # 作废退款测试需要 D5 押注可开
+    AI_DIFFS[4]["betClosed"] = False           # 作废退款测试需要 D4 押注可开
     rec_ = lambda: store["passes"]["ph"]       # 档案访问器（别和断言函数 rec 撞名）
     try:
         sig = A.sign("ph")
         h = H()
-        GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 20,
-                            "hard": True, "pass": "ph", "sig": sig})
+        GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 20,
+                            "pass": "ph", "sig": sig})
         tok = body(h)["token"]
         rec("押注局创建：押金托管", status(h) == 200 and store["passes"]["ph"]["pts"] == 480
             and store["passes"]["ph"].get("gkaiBetN") == 1,
@@ -430,12 +463,11 @@ def test_engine_void():
         rec("作废退款：押金+次数都还+补偿 10", store["passes"]["ph"]["pts"] == 510
             and store["passes"]["ph"].get("gkaiBetN") == 0,
             "pts=%s n=%s" % (store["passes"]["ph"]["pts"], store["passes"]["ph"].get("gkaiBetN")))
-        rec("作废局不解锁成就不上战报", "gkai_d5" not in rec_().get("ach", [])
+        rec("作废局不解锁成就不上战报", "gkai_d4" not in rec_().get("ach", [])
             and not any("击败" in (r.get("txt") or "") for r in store.get("reports") or []))
-        # 白打工局：随机垫手续玩（fbCount 记号）——玩家执白让 AI 先走
+        # 白打工局：随机垫手续玩（fbCount 记号）——D4 固定执白、AI 黑先走
         h = H()
-        GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 0,
-                            "pass": "ph", "sig": sig})
+        GA.gomokuai_new(h, {"name": "A", "diff": 4, "bet": 0, "pass": "ph", "sig": sig})
         tok = body(h)["token"]
         deadline = time.time() + 8
         while time.time() < deadline:
@@ -449,112 +481,35 @@ def test_engine_void():
             "moves=%s fb=%s" % (s.get("moves"), s.get("fbCount")))
     finally:
         GA.ai_move = real_ai
-        AI_DIFFS[5]["betClosed"] = True        # 还原暂关
+        AI_DIFFS[4]["betClosed"] = True        # 还原暂关
 
 
-def test_d5_bet_closed():
-    """D5 押注暂关（2026-11-13 用户拍板）：实测高手胜率远超标定假设，关闸保经济。
-    白打工局照常；重开 = 去掉 DIFFS[5].betClosed。"""
-    store = fresh_store(pts=500)
+def test_legacy_diff5():
+    """旧数据兼容：diff=5（已撤档）会话/请求不炸——_cfg 映射到 D4。"""
+    rec("_cfg(5) 映射到最高档", GA._cfg(5)["name"] == "必胜级" and GA._cfg(5).get("fixedColor") == "white")
+    store = fresh_store()
     patch(GA, store)
     GA._ai_kick = lambda data, token: None
-    sig = A.sign("ph")
+    # 伪造一条旧 D5 会话，public_session 不 KeyError
+    s = {"token": "legacy", "pid": None, "name": "old", "diff": 5, "color": "black",
+         "bet": 0, "board": [[0] * 15 for _ in range(15)], "turn": "black",
+         "status": "playing", "winner": None, "winline": None, "last": None, "moves": 0,
+         "seq": 0, "aiThinking": False, "created": 0, "activity": time.time(), "result": None}
+    store["gomokuai"] = {"sessions": {"legacy": s}}
+    v = GA.public_session(s)
+    rec("旧 D5 会话视图不炸", v.get("diffName") == "必胜级")
+    # 新开 D5 请求（旧前端残留）应被归一为 D1
     h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 20, "pass": "ph", "sig": sig})
-    rec("D5 押注暂关 → 400 校准文案", status(h) == 400
-        and "校准" in (body(h).get("error") or ""), repr(body(h)))
-    # 白打工照常
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "pass": "ph", "sig": sig})
-    rec("D5 白打工不受暂关影响", status(h) == 200 and body(h).get("token"))
-    # D3/D4 押注不受影响
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
-    rec("D3 押注不受暂关影响", status(h) == 200)
-
-
-def test_d5_win_report():
-    """D5（必胜级）玩家赢：结算不抛异常，战报要落地。
-
-    2026-11-13 线上事故回归：`_settle` 里 add_report 漏传第一个参数 data，抛
-    AttributeError: 'str' object has no attribute 'setdefault' → gomokuai_move
-    500「服务器开小差了」，且 save_state 没执行、这手白下。D5 玩家赢是稀有事件，
-    以前没覆盖到，所以这个坑躺到了线上。
-    """
-    store = fresh_store(pts=500)
-    patch(GA, store)
-    GA._ai_kick = lambda data, token: None
-    h = H()
-    GA.gomokuai_new(h, {"name": "D5玩家", "diff": 5, "pass": "ph", "sig": A.sign("ph")})
-    tok = body(h)["token"]
-    err = None
-    for c in range(5):
-        store["gomokuai"]["sessions"][tok]["turn"] = "black"
-        hh = H()
-        try:
-            GA.gomokuai_move(hh, {"token": tok, "r": 0, "c": c})
-        except Exception as exc:                      # 修复前这里就是 AttributeError
-            err = repr(exc)
-            break
-        if status(hh) != 200:
-            err = "status=%s body=%r" % (status(hh), body(hh))
-            break
-    s = store["gomokuai"]["sessions"][tok]
-    rec("D5 玩家赢：不抛异常、结算写进 result", err is None and s.get("status") == "over"
-        and bool(s.get("result")), "err=%s status=%s result=%r"
-        % (err, s.get("status"), s.get("result")))
-    reps = store.get("reports") or []
-    rec("D5 玩家赢：战报落地", any("必胜级" in (r.get("txt") or "") for r in reps),
-        "reports=%d" % len(reps))
-
-
-def test_win_reports_scope():
-    """战报口径（2026-11-13 拍板）：赢 D4/D5 或押注局赢上首页战报；
-    D3 及以下白打工赢不上（胜率 ~50% 会刷屏，扫雷"中级以上才报"同款思路）。
-    押注局有 3 局/天闸天然限频，战报带押注金额；执白局带（执白）前缀。"""
-    store = fresh_store(pts=500)
-    patch(GA, store)
-    GA._ai_kick = lambda data, token: None
-    sig = A.sign("ph")
-
-    def win_reps():
-        # 只数本玩法的赢局战报——成就解锁/铭牌播报也走 add_report，别混进来
-        return [r for r in store.get("reports") or [] if "击败" in (r.get("txt") or "")]
-
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
-    five_in_row(store, body(h)["token"])
-    rec("D1 赢不上战报", len(win_reps()) == 0)
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 0, "pass": "ph", "sig": sig})
-    five_in_row(store, body(h)["token"])
-    rec("D3 白打工赢不上战报", len(win_reps()) == 0)
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 3, "bet": 10, "pass": "ph", "sig": sig})
-    five_in_row(store, body(h)["token"])
-    txts = [r.get("txt") or "" for r in win_reps()]
-    rec("D3 押注赢上战报(带金额)", len(win_reps()) == 1 and "押 10" in txts[-1]
-        and "净赚 +20" in txts[-1], txts[-1])
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 4, "color": "white", "bet": 0,
-                        "pass": "ph", "sig": sig})
-    five_in_row(store, body(h)["token"], color="white")
-    txts = [r.get("txt") or "" for r in win_reps()]
-    rec("D4 执白赢上战报(带执白前缀)", len(win_reps()) == 2 and "（执白）" in txts[-1]
-        and "高手AI" in txts[-1], txts[-1])
-    h = H()
-    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "pass": "ph", "sig": sig})
-    GA.gomokuai_resign(H(), {"token": body(h)["token"]})
-    rec("输局不上战报", len(win_reps()) == 2)
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "pass": "ph", "sig": A.sign("ph")})
+    rec("新开 diff=5 请求归一到 D1", status(h) == 200 and body(h)["state"]["diff"] == 1)
 
 
 def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
-               test_bet_guards, test_daily_wall_and_anon, test_white_boost,
-               test_d5_bet_closed, test_d5_win_report, test_win_reports_scope,
-               test_hard_mode, test_achievements, test_engine_void,
-               test_ai_kick_and_recovery, test_expiry,
-               test_engine_smoke):
+               test_bet_guards, test_fixed_color, test_daily_wall_and_anon,
+               test_white_boost, test_d4_bet_closed, test_win_reports_scope,
+               test_achievements, test_engine_void, test_legacy_diff5,
+               test_ai_kick_and_recovery, test_expiry, test_engine_smoke):
         try:
             fn()
         except Exception:
