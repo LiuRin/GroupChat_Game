@@ -294,6 +294,56 @@ def test_white_boost():
     rec("D1 执白赢不加成（+2）", r1["gain"] == 2, repr(r1))
 
 
+def test_hard_mode():
+    """D5 深算 30s 局（2026-11-13 用户拍板）：仅 D5 押注局可勾，全场倍数 ×2
+    （执黑 ×5→×10、执白 ×50→×100）；硬局 worker 用 msHard=30000；非押注局归一为普通局。"""
+    from gq.games.gomoku_ai import DIFFS as AI_DIFFS
+    rec("DIFFS.msHard/whiteMult 落位", AI_DIFFS[5].get("msHard") == 30000
+        and AI_DIFFS[5].get("whiteMult") == 50 and AI_DIFFS[5]["mult"] == 5)
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+    # D5 执黑深算押 20 赢：净赚 20×5×2=200 → pts=500-20+200+100(奖励)=780
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "black", "bet": 20,
+                        "hard": True, "pass": "ph", "sig": sig})
+    tok = body(h)["token"]
+    s = store["gomokuai"]["sessions"][tok]
+    rec("硬局会话落 hard 标记", s.get("hard") is True)
+    five_in_row(store, tok)
+    r = s["result"]
+    # 赢 = 退押金 20 + 净赚 20×5×2=200 + 奖励 100（新号曲线全额）→ 480+220+100=800
+    rec("D5 执黑深算赢：倍数 ×10", r["betChg"] == 200
+        and store["passes"]["ph"]["pts"] == 500 - 20 + (20 + 200) + 100, repr(r))
+    # D5 执白深算押 20 赢：净赚 20×50×2=2000 → pts=500-20+2000+200(执白奖励×2)=2680
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 20,
+                      "hard": True, "pass": "ph", "sig": sig})
+    tok = body(h)["token"]
+    s = store["gomokuai"]["sessions"][tok]
+    five_in_row(store, tok, color="white")
+    # 赢 = 退押金 20 + 净赚 20×50×2=2000 + 奖励 200（执白×2；本店当日名义已 100，
+    # 本笔 200 过曲线=170）→ 780+20+2000+170=2970
+    r = s["result"]
+    rec("D5 执白深算赢：倍数 ×100", r["betChg"] == 2000
+        and store["passes"]["ph"]["pts"] == 780 + (20 + 2000) + r["gain"], repr(r))
+    # 非 D5 勾 hard → 服务端归一为普通局（D3 押 10 赢 = ×2×2(执白)=×4）
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 3, "color": "white", "bet": 10,
+                        "hard": True, "pass": "ph", "sig": sig})
+    tok = body(h)["token"]
+    rec("非 D5 勾深算被归一", store["gomokuai"]["sessions"][tok].get("hard") is False)
+    five_in_row(store, tok, color="white")
+    r = store["gomokuai"]["sessions"][tok]["result"]
+    rec("D3 执白普通局倍数不受影响(×4)", r["betChg"] == 40, repr(r))
+    # 白打工勾 hard → 归一
+    h = H()
+    GA.gomokuai_new(h, {"name": "A", "diff": 5, "bet": 0, "hard": True,
+                        "pass": "ph", "sig": sig})
+    rec("白打工勾深算被归一", store["gomokuai"]["sessions"][body(h)["token"]].get("hard") is False)
+
+
 def test_d5_win_report():
     """D5（必胜级）玩家赢：结算不抛异常，战报要落地。
 
@@ -372,7 +422,7 @@ def test_win_reports_scope():
 def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
                test_bet_guards, test_daily_wall_and_anon, test_white_boost,
-               test_d5_win_report, test_win_reports_scope,
+               test_d5_win_report, test_win_reports_scope, test_hard_mode,
                test_ai_kick_and_recovery, test_expiry,
                test_engine_smoke):
         try:

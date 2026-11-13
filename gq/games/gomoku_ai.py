@@ -39,18 +39,22 @@ DIFFS = {
     2: {"name": "进阶", "kind": "py", "ms": 0,     "pts": 5,   "mult": 0},
     3: {"name": "对手", "kind": "rapfi", "ms": 300, "pts": 10,  "mult": 2, "th": 1},
     4: {"name": "高手", "kind": "rapfi", "ms": 3000, "pts": 30, "mult": 5, "th": 1},
-    5: {"name": "必胜级", "kind": "rapfi", "ms": 12000, "pts": 100, "mult": 5, "th": 2},
+    5: {"name": "必胜级", "kind": "rapfi", "ms": 12000, "msHard": 30000, "pts": 100,
+        "mult": 5, "whiteMult": 50, "th": 2},
 }
 # th = 引擎线程数（INFO thread_num，运行时逐请求下发，实测有效）。
 # 2026-11-13 拍板：D5 用 2 线程吃满服务器 2 核——实测证据：同局面 1 线程 8s
 # 看不到的必胜线（eval 746 无杀），2 线程直接看到 +M65。D3/D4 维持 1 线程，
-# 2 核机要给 HTTP 服务线程留余量；30s 时限是体验口子，未拍板不动。
+# 2 核机要给 HTTP 服务线程留余量。
 #
-# mult 反转（2026-11-13 用户拍板）：D5 原按"高手胜率 3~5%"标 ×25，但实测高手
-# 执黑（AI 执白）胜率 ~50%（add_report bug 吞掉的 2 局胜利截图 + 日志 2 负），
-# ×25 = 每局期望 +1200/3 局 +3600/天的刷分口。改为**执黑 ×5**（与 D4 同档，
-# 期望 +200/局、封顶 +600/天），**执白 ×10（5×WHITE_BOOST）**——AI 执黑理论上
-# 必胜、玩家执白掀翻是近乎永不兑现的梦想头奖，期望为负无刷分风险。
+# mult / whiteMult / msHard（2026-11-13 两轮拍板）：
+#   D5 原按"高手胜率 3~5%"标 ×25，实测高手执黑（AI 执白）胜率 ~50%（add_report
+#   bug 吞掉的 2 局胜利截图 + 日志 2 负）→ 执黑削到 ×5（与 D4 同档，期望
+#   +200/局、封顶 600/天）。执白=AI 执黑、理论必败方向，base ×50（用户估 5%
+#   胜率，实测白局 0 胜）。
+#   D5 押注局可选「深算 30 秒」（msHard，仅押注局可勾，白打工局无倍数语义）：
+#   AI 每手 30s 更强，作为交换全场倍数 ×2（执黑 ×10 / 执白 ×100）。头奖越大
+#   越依赖"白局胜率趋零"——盯 fb=0 的白局，真有人稳定 5% 再砍。
 DRAW_RATE = 0.5    # 未押注平局按名义分减半
 LOSE_PTS = 1       # 辛苦分（超限走 grant_repeat ×0.3 → 0，跟站内口径一致）
 GKA_DAILY = 15     # gkai 渠道次数墙（对齐 gomoku 的 GK_DAILY=15）
@@ -62,12 +66,13 @@ WHITE_BOOST = 2    # 执白后行奖励/倍数加成（2026-11-12 用户拍板�
 # 低两档是弱 AI，执白并不"几乎必输"，翻倍会让「执白打 D1」变成最优刷分路线，故不翻。
 
 
-def ai_move(board, me, diff, last=None):
-    """入口：board 15×15 的 0/1/2（1=黑 2=白），me 是 AI 的子色（1/2），diff 1-5。
+def ai_move(board, me, diff, last=None, cfg=None):
+    """入口：board 15×15 的 0/1/2（1=黑 2=白），me 是 AI 的子色（1/2），diff 1-5；
+    cfg 缺省取 DIFFS[diff]，深算 30s 局由调用方传换过时限的副本。
 
     返回 (r, c)；失败（引擎失联等）返回 None，由调用方兜底。绝不修改 board。
     引擎调用在调用方线程里执行（gomokuai 的 AI worker 后台线程），本函数自己不加锁。"""
-    cfg = DIFFS.get(diff) or DIFFS[1]
+    cfg = cfg or DIFFS.get(diff) or DIFFS[1]
     if cfg["kind"] == "py":
         return _bot_move(board, me, diff)
     return _rapfi_move(board, me, cfg)
