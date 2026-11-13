@@ -26,7 +26,8 @@ APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
 # 一致性由 .tmp 单测与 docs 兜住（改动任一处都要同步另两处）。
 NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren", "mj_chinroto",
                            "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
-                           "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou"))
+                           "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou",
+                           "gkai_d5_white"))
 
 
 def avatar_of(data, pid):
@@ -223,6 +224,13 @@ ACH_DEFS = [
     ("gk_first", "落子无悔", "赢下第一局五子棋"),
     ("gk_ten", "棋盘钉子户", "五子棋生涯 10 胜"),
     ("gk_thirty", "老登棋圣", "五子棋生涯 30 胜"),
+    ("gkai_d1", "人机热身", "击败入门 AI（五子棋）"),
+    ("gkai_d2", "小试锋芒", "击败进阶 AI（五子棋）"),
+    ("gkai_d3", "引擎挑战者", "击败对手 AI（五子棋）"),
+    ("gkai_d4", "屠龙高手", "击败高手 AI（五子棋）"),
+    ("gkai_d5", "必胜级破壁人", "击败必胜级 AI（五子棋）"),
+    # 铭牌 · 传说（金框组，2026-11-13 用户拍板）：执白掀翻必胜级——理论必败位的胜利
+    ("gkai_d5_white", "执白传说", "执白掀翻必胜级 AI（五子棋）"),
     ("duel_300", "300ms 俱乐部", "手速对决跑进 300ms"),
     ("duel_200", "电竞选手", "手速对决跑进 200ms"),
     ("duel_150", "闪电本闪", "手速对决跑进 150ms"),
@@ -425,6 +433,13 @@ def check_ach(data, pid, rec):
         "gk_first": st.get("gk_w", 0) >= 1,
         "gk_ten": st.get("gk_w", 0) >= 10,
         "gk_thirty": st.get("gk_w", 0) >= 30,
+        # 五子棋人机：分难度首胜（gomokuai._settle 按 gkai_w_d{d}/_white 埋点）
+        "gkai_d1": st.get("gkai_w_d1", 0) >= 1,
+        "gkai_d2": st.get("gkai_w_d2", 0) >= 1,
+        "gkai_d3": st.get("gkai_w_d3", 0) >= 1,
+        "gkai_d4": st.get("gkai_w_d4", 0) >= 1,
+        "gkai_d5": st.get("gkai_w_d5", 0) >= 1,
+        "gkai_d5_white": st.get("gkai_w_d5_white", 0) >= 1,
         "duel_300": st.get("duel_best") is not None and st["duel_best"] <= 300,
         "duel_200": st.get("duel_best") is not None and st["duel_best"] <= 200,
         "duel_150": st.get("duel_best") is not None and st["duel_best"] <= 150,
