@@ -35,8 +35,9 @@ def eprint(*a):
 class Engine:
     """一个 rapfi 子进程实例。cmd 是完整命令（可为 compat 包装脚本）。"""
 
-    def __init__(self, name, ms, cmd, cwd, match_info=False):
+    def __init__(self, name, ms, cmd, cwd, match_info=False, th=1):
         self.name, self.ms = name, ms
+        self.th = max(1, int(th))              # 线程数（INFO thread_num；1=不发，走 config 默认）
         self.match_info = match_info           # 是否喂 timeout_match/time_left（正确喂时）
         self.time_left = ms * 60.0             # 整局预算：60 手余量（match_info 模式用）
         self.times = []                        # 每手实际耗时（统计用）
@@ -79,6 +80,8 @@ class Engine:
         """按 piskvork 协议请求一手；超时/错误/进程死返回 None（判负）。"""
         self._send("RESTART")
         self._send("INFO timeout_turn {}".format(self.ms))
+        if self.th > 1:
+            self._send("INFO thread_num {}".format(self.th))
         if self.match_info:
             # 正确喂时（2026-11-13 服务器 AI 假设：缺 timeout_match/time_left 会误导
             # rapfi 的整局时间分配，D5 实测每手只用预算一半）。整局预算=每手×60 手
@@ -184,6 +187,9 @@ def main():
     ap.add_argument("--ms3", type=int, default=300, help="D3 每手时限 ms")
     ap.add_argument("--ms4", type=int, default=3000, help="D4 每手时限 ms")
     ap.add_argument("--ms5", type=int, default=12000, help="D5 每手时限 ms")
+    ap.add_argument("--th3", type=int, default=1, help="D3 线程数（>1 时下发 INFO thread_num）")
+    ap.add_argument("--th4", type=int, default=1, help="D4 线程数")
+    ap.add_argument("--th5", type=int, default=1, help="D5 线程数")
     ap.add_argument("--bin", default="", help="引擎命令覆盖（默认自动探测）")
     ap.add_argument("--match-info", action="store_true",
                     help="喂 INFO timeout_match/time_left（正确喂时；默认只发 timeout_turn，"
@@ -192,15 +198,16 @@ def main():
 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cmd = autodetect_cmd(args.bin, repo_root)
-    configs = [("D3", args.ms3), ("D4", args.ms4), ("D5", args.ms5)]
-    eprint("引擎命令: {} | 时限: {} | 每对 {} 局".format(
-        " ".join(cmd), ", ".join("{}={}ms".format(n, m) for n, m in configs), args.per_pair))
+    configs = [("D3", args.ms3, args.th3), ("D4", args.ms4, args.th4), ("D5", args.ms5, args.th5)]
+    eprint("引擎命令: {} | 配置: {} | 每对 {} 局".format(
+        " ".join(cmd), ", ".join("{}={}ms/{}T".format(n, m, t) for n, m, t in configs),
+        args.per_pair))
 
     engs = {}
-    for name, ms in configs:
-        engs[name] = Engine("{}({}ms)".format(name, ms), ms, cmd, _ENG_CWD(cmd),
-                        match_info=args.match_info)
-    table = {engs[name].name: {"w": 0, "l": 0, "d": 0, "pts": 0.0} for name, _ in configs}
+    for name, ms, th in configs:
+        engs[name] = Engine("{}({}ms/{}T)".format(name, ms, th), ms, cmd, _ENG_CWD(cmd),
+                        match_info=args.match_info, th=th)
+    table = {engs[name].name: {"w": 0, "l": 0, "d": 0, "pts": 0.0} for name, _, _ in configs}
 
     pairs = [("D3", "D4"), ("D3", "D5"), ("D4", "D5")]
     gi = 0
