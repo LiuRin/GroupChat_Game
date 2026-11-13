@@ -210,16 +210,41 @@ def _ai_kick(data, token):
 
 
 def _fallback(board):
-    """引擎失联兜底：last 附近 2 格随机一手（没有就全盘随机），游戏不中断。"""
+    """引擎失联兜底：last 附近 2 格随机一手（没有就全盘随机），游戏不中断。
+
+    只给白打工局用——押注局引擎故障走 _void_game 作废退款，绝不给随机 AI
+    送 ×5/×50/×100 的头奖（2026-11-13 用户拍板）。"""
     from gq.games.gomoku_ai import _candidates
     cands = _candidates(board)
     return random.choice(cands) if cands else None
 
 
+def _void_game(data, s):
+    """押注局引擎故障作废：退还押金与押注次数、不结算胜负/成就/战报，log 记 void 供审计。
+
+    与 _settle 严格分离：作废局不进胜率、不发难度分、不解锁成就——它根本不算一局。"""
+    s["status"] = "over"
+    s["winner"] = None
+    s["winline"] = None
+    s["aiThinking"] = False
+    bet = s.get("bet", 0)
+    pid = s.get("pid")
+    if bet and pid and registered_pass(data, pid):
+        rec = pass_record(data, pid)
+        rec["pts"] = rec.get("pts", 0) + bet                 # 押金退还
+        rec["gkaiBetN"] = max(0, rec.get("gkaiBetN", 1) - 1)  # 次数也退还（故障不是玩家的错）
+    s["result"] = {"outcome": "void", "gain": 0, "betChg": 0, "hardship": False}
+    log_play("gomokuai", pid, s.get("name"), "void-d{}".format(s["diff"]), 0,
+             extra={"diff": s["diff"], "bet": bet, "moves": s["moves"],
+                    "hard": bool(s.get("hard")), "fb": s.get("fbCount", 0)})
+
+
 def _ai_worker(token):
     """后台算 AI 一手：快照（持锁）→ 思考（不持锁！）→ 落子结算（持锁）。
 
-    seq 对不上（这期间玩家投降/会话被删/重来）就整手丢弃。"""
+    seq 对不上（这期间玩家投降/会话被删/重来）就整手丢弃。
+    引擎档两连败（重拉新引擎重算也不出招）才算引擎真挂：
+      押注局 → 本局作废退款（不给随机 AI 送头奖）；白打工局 → 随机垫手续玩。"""
     try:
         with LOCK:
             data = load_state()
@@ -238,7 +263,17 @@ def _ai_worker(token):
             cfg["ms"] = cfg.get("msHard", cfg["ms"])
         else:
             cfg = DIFFS[diff]
-        mv = ai_move(board, me, diff, last, cfg)
+        mv, used_fb = None, False
+        if DIFFS[diff]["kind"] == "py":
+            mv = ai_move(board, me, diff, last, cfg)
+        else:
+            # 引擎档失败重试一次：杀掉的引擎下次请求自动重拉新进程，两连败才算真挂
+            for attempt in (1, 2):
+                mv = ai_move(board, me, diff, last, cfg)
+                if mv is not None:
+                    break
+                print("[gomokuai] engine move failed (attempt {}): sess={} diff={}".format(
+                    attempt, token[:8], diff), flush=True)
         used_fb = mv is None
         if used_fb:
             mv = _fallback(board)
@@ -255,6 +290,12 @@ def _ai_worker(token):
             if (s is None or s["status"] != "playing"
                     or s["seq"] != seq or s["turn"] != _ai_color(s)
                     or s["board"][r][c] != 0):
+                return
+            if used_fb and s.get("bet"):
+                # 押注局引擎故障：作废退款——绝不给随机 AI 送头奖/成就/胜率
+                _void_game(data, s)
+                s["activity"] = time.time()
+                save_state(data)
                 return
             if used_fb:
                 s["fbCount"] = s.get("fbCount", 0) + 1   # 结算时进 extra.fb，防"假胜局"污染胜率数据

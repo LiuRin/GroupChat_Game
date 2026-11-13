@@ -384,6 +384,60 @@ def test_achievements():
 
 
 
+def test_engine_void():
+    """押注局引擎故障 → 作废退款（2026-11-13 用户拍板）：不给随机 AI 送头奖。
+
+    引擎两连败（重拉重算也不出招）才算真挂：押注局 _void_game（退押金+退次数、
+    不结算胜负/成就/战报、log 记 void）；白打工局随机垫手续玩（fbCount 记号）。"""
+    store = fresh_store(pts=500)
+    patch(GA, store)
+    GA._ai_kick = _REAL_KICK
+    real_ai = GA.ai_move
+    GA.ai_move = lambda *a, **k: None          # 引擎彻底罢工
+    rec_ = lambda: store["passes"]["ph"]       # 档案访问器（别和断言函数 rec 撞名）
+    try:
+        sig = A.sign("ph")
+        h = H()
+        GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 20,
+                            "hard": True, "pass": "ph", "sig": sig})
+        tok = body(h)["token"]
+        rec("押注局创建：押金托管", status(h) == 200 and store["passes"]["ph"]["pts"] == 480
+            and store["passes"]["ph"].get("gkaiBetN") == 1,
+            "st=%s pts=%s" % (status(h), store["passes"]["ph"]["pts"]))
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            s = store["gomokuai"]["sessions"][tok]
+            if s.get("status") == "over":
+                break
+            time.sleep(0.2)
+        s = store["gomokuai"]["sessions"][tok]
+        rec("押注局作废（不落随机子）", s["status"] == "over" and s["moves"] == 0
+            and (s.get("result") or {}).get("outcome") == "void",
+            repr(s.get("result")))
+        rec("作废退款：押金+次数都还", store["passes"]["ph"]["pts"] == 500
+            and store["passes"]["ph"].get("gkaiBetN") == 0,
+            "pts=%s n=%s" % (store["passes"]["ph"]["pts"], store["passes"]["ph"].get("gkaiBetN")))
+        rec("作废局不解锁成就不上战报", "gkai_d5" not in rec_().get("ach", [])
+            and not any("击败" in (r.get("txt") or "") for r in store.get("reports") or []))
+        # 白打工局：随机垫手续玩（fbCount 记号）——玩家执白让 AI 先走
+        h = H()
+        GA.gomokuai_new(h, {"name": "A", "diff": 5, "color": "white", "bet": 0,
+                            "pass": "ph", "sig": sig})
+        tok = body(h)["token"]
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            s = store["gomokuai"]["sessions"][tok]
+            if s.get("moves", 0) >= 1 and not s.get("aiThinking"):
+                break
+            time.sleep(0.2)
+        s = store["gomokuai"]["sessions"][tok]
+        rec("白打工引擎故障：随机垫手续玩且 fb 记号", s.get("moves", 0) >= 1
+            and s.get("fbCount", 0) >= 1 and s["status"] == "playing",
+            "moves=%s fb=%s" % (s.get("moves"), s.get("fbCount")))
+    finally:
+        GA.ai_move = real_ai
+
+
 def test_d5_win_report():
     """D5（必胜级）玩家赢：结算不抛异常，战报要落地。
 
@@ -463,7 +517,8 @@ def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
                test_bet_guards, test_daily_wall_and_anon, test_white_boost,
                test_d5_win_report, test_win_reports_scope, test_hard_mode,
-               test_achievements, test_ai_kick_and_recovery, test_expiry,
+               test_achievements, test_engine_void,
+               test_ai_kick_and_recovery, test_expiry,
                test_engine_smoke):
         try:
             fn()
