@@ -263,7 +263,7 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
 | `hands` / `discards` | int | 剩余出牌手数 / 弃牌次数（本关） |
 | `hand` | `[{r,s}...]` 8 张起 | 手牌（Juggler 类 mod 可 >8） |
 | `jokers` | 槽 ≤5：**会话内 `[{uid,id,g:[growth现值]}]`，回包展开为 `{id,sticker,name,desc,growth显示?}`** | 小丑槽；growth 计数器实例私有（红队定稿），UI 可显示「先不说 ×7」 |
-| `handLevels` | `{<type>:{chips,mult}}` 全 8 型 | 牌型面板现值（含升级加成，服务端算好） |
+| `handLevels` | `{<type>:{chips,mult}}` 全 9 型（含 high_card；P1-1 实测 9 型，2026-11-14 修正） | 牌型面板现值（含升级加成，服务端算好） |
 | `deckLeft` | int | 牌堆剩余张数（显示用） |
 | `depth` | int | 已达最深层数（与 `st_max rogue_best_depth` 同口径，终局显示） |
 
@@ -338,7 +338,7 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
 | A6 | `kind:"card"`（chips） | ref 定位出牌区卡：卡面 pop（scale 1→1.12→1，150ms）+ 蓝「+N」飘字上浮消散 | CSS transform + 飘字元素 | P1 |
 | A7 | `kind:"joker"` chips/mult | ref 定位小丑槽格：glow 亮起 + 红「+N 倍」飘字 + 倍率数字弹跳变色 | CSS transform + rAF | P1 |
 | A8 | `kind:"joker"` xmult | 倍率数字大弹跳（scale→1.5）amber→red + 金「×N」飘字 | CSS transform + rAF | P1 |
-| A9 | `kind:"held"` | ref 定位手牌区牌：亮起 + 飘字 | 同 A6 | P1 |
+| A9 | `kind:"held"` | ref 定位手牌区牌：亮起 + 飘字（**2026-11-14 修订：retrigger 复跑事件归 `kind:"card"` ref=出牌下标，见 §5 定稿；A9 现仅指 Shoot the Moon / Raised Fist 类 held 直接触发**） | 同 A6 | P1 |
 | A10 | `ref` 定位失败兜底 | 退化为计分行整体脉冲，不中断队列 | CSS | P1 |
 | A11 | `blindCleared:true`（回包级） | 血条满格闪白 → 牌桌震屏（复用 `mnShake`）+「盲注击破」横幅 + `gain` toastGrant | CSS keyframes | P1 |
 | A12 | `state.money` 变化 | $ 数字滚动 + 「+$N」飘字 | rAF + 飘字 | P1 |
