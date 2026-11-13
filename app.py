@@ -672,6 +672,12 @@ class Handler(BaseHTTPRequestHandler):
     def _crash_safe(self, fn):
         try:
             fn()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # 客户端先断了（关页、切网、轮询被取消、5G 抖一下）：写响应必然失败，
+            # 栈里没有任何值得看的东西。2026-11-13 加——此前这类断连会打完整栈，
+            # 一天 40+ 条把 journalctl 洗成一片红，真错误（如 AttributeError）反而
+            # 要翻半天。静默丢弃，不写响应也不记日志。
+            pass
         except StateWriteError as e:
             traceback.print_exc()
             try:
