@@ -35,14 +35,15 @@ def eprint(*a):
 class Engine:
     """一个 rapfi 子进程实例。cmd 是完整命令（可为 compat 包装脚本）。"""
 
-    def __init__(self, name, ms, cmd, cwd):
+    def __init__(self, name, ms, cmd, cwd, match_info=False):
         self.name, self.ms = name, ms
+        self.match_info = match_info           # 是否喂 timeout_match/time_left（正确喂时）
+        self.time_left = ms * 60.0             # 整局预算：60 手余量（match_info 模式用）
+        self.times = []                        # 每手实际耗时（统计用）
         self.p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   text=True, encoding="utf-8", errors="replace", bufsize=1)
         self.q = queue.Queue()
-        self.think_total = 0.0
-        self.think_n = 0
 
         def pump(proc, q):
             for line in proc.stdout:
@@ -78,6 +79,11 @@ class Engine:
         """按 piskvork 协议请求一手；超时/错误/进程死返回 None（判负）。"""
         self._send("RESTART")
         self._send("INFO timeout_turn {}".format(self.ms))
+        if self.match_info:
+            # 正确喂时（2026-11-13 服务器 AI 假设：缺 timeout_match/time_left 会误导
+            # rapfi 的整局时间分配，D5 实测每手只用预算一半）。整局预算=每手×60 手
+            self._send("INFO timeout_match {}".format(int(self.time_left + self.ms * 5)))
+            self._send("INFO time_left {}".format(int(self.time_left)))
         self._send("BOARD")
         for r in range(N):
             for c in range(N):
@@ -142,8 +148,8 @@ def play_game(idx, eng_black, eng_white):
         t0 = time.time()
         mv = turn.move(board, me)
         dt = time.time() - t0
-        turn.think_total += dt
-        turn.think_n += 1
+        turn.times.append(dt)
+        turn.time_left -= dt
         if mv is None:
             return (eng_white if turn is eng_black else eng_black).name, ply + 1
         r, c = mv
@@ -179,6 +185,9 @@ def main():
     ap.add_argument("--ms4", type=int, default=3000, help="D4 每手时限 ms")
     ap.add_argument("--ms5", type=int, default=12000, help="D5 每手时限 ms")
     ap.add_argument("--bin", default="", help="引擎命令覆盖（默认自动探测）")
+    ap.add_argument("--match-info", action="store_true",
+                    help="喂 INFO timeout_match/time_left（正确喂时；默认只发 timeout_turn，"
+                         "与生产适配层一致——用于对照验证'缺整局时间字段导致 D5 分配不良'的假设）")
     args = ap.parse_args()
 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -189,7 +198,8 @@ def main():
 
     engs = {}
     for name, ms in configs:
-        engs[name] = Engine("{}({}ms)".format(name, ms), ms, cmd, _ENG_CWD(cmd))
+        engs[name] = Engine("{}({}ms)".format(name, ms), ms, cmd, _ENG_CWD(cmd),
+                        match_info=args.match_info)
     table = {engs[name].name: {"w": 0, "l": 0, "d": 0, "pts": 0.0} for name, _ in configs}
 
     pairs = [("D3", "D4"), ("D3", "D5"), ("D4", "D5")]
@@ -226,9 +236,12 @@ def main():
     rank = sorted(table.items(), key=lambda kv: -kv[1]["pts"])
     for name, t in rank:
         eng = eng_by_name[name]
-        avg = eng.think_total / eng.think_n if eng.think_n else 0
-        eprint("{}: 积分 {:.1f} | 胜 {} 平 {} 负 {} | 平均每手 {:.2f}s（{} 手）".format(
-            name, t["pts"], t["w"], t["d"], t["l"], avg, eng.think_n))
+        ts = sorted(eng.times)
+        avg = sum(ts) / len(ts) if ts else 0
+        med = ts[len(ts) // 2] if ts else 0
+        mx = ts[-1] if ts else 0
+        eprint("{}: 积分 {:.1f} | 胜 {} 平 {} 负 {} | 每手 均 {:.2f}s / 中位 {:.2f}s / 最长 {:.2f}s（{} 手）".format(
+            name, t["pts"], t["w"], t["d"], t["l"], avg, med, mx, len(ts)))
     top = rank[0][0] if rank else "-"
     eprint("\n结论: 本机上最强配置 = {}。若 D5(12s) 排名垫底或落后 D3/D4，".format(top)
            + "说明 2 vCPU 上深度搜索不划算（内存压力/算力摊薄），D5 档位应改用"
