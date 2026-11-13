@@ -18,6 +18,7 @@
 """
 import os
 import platform
+import queue
 import random
 import subprocess
 import threading
@@ -163,9 +164,10 @@ def _bot_move(board, me, diff):
     return best
 
 
-# ---------- Rapfi 引擎适配（常驻单进程 + 请求锁） ----------
+# ---------- Rapfi 引擎适配（常驻单进程 + 请求锁 + 读超时强杀） ----------
 _ENGINE = None          # subprocess.Popen，惰性建
-_ENG_LOCK = threading.RLock()   # 串行化所有请求；重连也要持它
+_ENGINE_Q = None        # 每个引擎进程配套的 stdout 泵队列（读线程在 _eng_start 里拉起）
+_ENG_LOCK = threading.RLock()   # 串行化所有请求；acquire 带 timeout，防卡死请求楔死全局
 _ENG_DIR = os.path.join(ROOT, "vendor", "rapfi")
 
 
@@ -178,21 +180,47 @@ def _engine_bin():
             else "pbrain-rapfi-linux-clang-avx2")
 
 
+def _eng_kill(reason):
+    """杀引擎并留痕。触发场景：读超时 / 协议 ERROR / 进程死亡后的异常状态。
+
+    必须杀干净而不是留着：超时的请求不知道引擎什么时候才吐完旧输出，管道会失配，
+    下一次请求可能读到上一局的残行；而且卡死的请求曾把 _ENG_LOCK 握到永久
+    （2026-11-13 服务器实况：D5 深算首手永久不落 = 一次引擎沉默被 readline
+    无限阻塞放大成全局楔死）。句柄置 None = 「没有引擎」，下次请求自动重拉
+    新进程新队列，游戏不断。"""
+    global _ENGINE, _ENGINE_Q
+    print("[gomokuai] engine killed: {}".format(reason), flush=True)
+    try:
+        _ENGINE.kill()
+    except Exception:
+        pass
+    _ENGINE = None
+    _ENGINE_Q = None
+
+
 def _eng_start():
     """拉起引擎子进程并握手。cwd 必须 = vendor/rapfi（引擎从工作目录读 config.toml
     与权重）；exe 用绝对路径——Windows CreateProcess 不按 cwd 解析相对 exe 名。
-    冷启动必须先发 START，否则后续一切命令都被 "No game has been started" 拒掉。"""
-    global _ENGINE
+    冷启动必须先发 START，否则后续一切命令都被 "No game has been started" 拒掉。
+    stdout 由常驻泵线程转进队列——所有读取都带 deadline，绝不裸 readline。"""
+    global _ENGINE, _ENGINE_Q
     _ENGINE = subprocess.Popen(
         [os.path.join(_ENG_DIR, _engine_bin())], cwd=_ENG_DIR,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         text=True, encoding="utf-8", errors="replace", bufsize=1)
+    _ENGINE_Q = queue.Queue()
+    def _pump(proc, q):
+        for line in proc.stdout:
+            q.put(line.rstrip("\n"))
+        q.put(None)                      # EOF 哨兵：进程死/管道断
+    threading.Thread(target=_pump, args=(_ENGINE, _ENGINE_Q), daemon=True).start()
     deadline = time.time() + 15.0
     _eng_send("START 15")     # 握手：不发 START 引擎就永远不回 OK（实测踩坑）
     while time.time() < deadline:
-        if _ENGINE.poll() is not None:
-            raise OSError("rapfi exited during handshake")
-        line = _ENGINE.stdout.readline().strip()
+        line = _eng_readline(deadline)
+        if line is None:             # 超时/EOF：握手失败，杀掉重来
+            _eng_kill("handshake timeout")
+            raise OSError("rapfi handshake failed")
         if line == "OK":
             return
         if line.startswith("ERROR"):
@@ -205,24 +233,36 @@ def _eng_send(line):
     _ENGINE.stdin.flush()
 
 
+def _eng_readline(deadline):
+    """从泵队列取一行；deadline 内没等到 / EOF 都返回 None。这是引擎读取的唯一入口。"""
+    left = deadline - time.time()
+    if _ENGINE_Q is None or left <= 0:
+        return None
+    try:
+        return _ENGINE_Q.get(timeout=left)
+    except queue.Empty:
+        return None
+
+
 def _eng_read_move(deadline):
     """读到落子行（\\d+,\\d+）为止；ERROR / 进程死亡 / 超时都返回 None。
-    引擎的 MESSAGE 播报行（搜索深度等）直接跳过。"""
+    引擎的 MESSAGE 播报行（搜索深度等）直接跳过。超时 = 引擎沉默（兼容运行时
+    卡死/失配），直接杀进程让下次请求重拉——绝不带着失配管道继续用。"""
     while True:
-        left = deadline - time.time()
-        if left <= 0:
+        if time.time() >= deadline:
+            _eng_kill("read timeout (no move by deadline)")
             return None
         if _ENGINE.poll() is not None:
             return None
-        # readline 无超时参数：线程里挂着等也行，但为了兜底超时这里粗暴地
-        # 用「deadline 整体兜底」——正常路径引擎都会在时限内出招
-        line = _ENGINE.stdout.readline()
-        if not line:
+        line = _eng_readline(deadline)
+        if line is None:             # EOF 或等到超时
+            _eng_kill("EOF / read timeout")
             return None
         line = line.strip()
         if not line or line.startswith("MESSAGE"):
             continue
         if line.startswith("ERROR"):
+            _eng_kill("engine ERROR")   # 协议失配：杀干净防残行污染下一请求
             return None
         parts = line.split(",")
         if len(parts) == 2:
@@ -232,6 +272,7 @@ def _eng_read_move(deadline):
                     return (r, c)
             except ValueError:
                 pass
+            _eng_kill("unparseable move line: {!r}".format(line))
             return None
         # OK / 其他确认行：继续等落子行
 
@@ -240,10 +281,13 @@ def _rapfi_move(board, me, cfg):
     """一次引擎请求：RESTART 清盘 → 全量 BOARD → DONE → 读落子。cfg 取 ms/th。
 
     请求锁内完成全程（同一时刻只有一个会话在问引擎）；进程死亡自动重拉一次。
-    失败返回 None（调用方兜底随机点，游戏不中断）。"""
-    global _ENGINE
+    失败返回 None（调用方兜底随机点，游戏不中断）。锁的获取也带超时——
+    一个卡死的请求最多拖垮自己那 42s，不会再把全局 AI 楔死（2026-11-13 教训）。"""
     ms = cfg["ms"]
-    with _ENG_LOCK:
+    if not _ENG_LOCK.acquire(timeout=ms / 1000.0 + 25.0):
+        print("[gomokuai] engine lock busy, skip AI move (fallback)", flush=True)
+        return None
+    try:
         if _ENGINE is None or _ENGINE.poll() is not None:
             try:
                 _eng_start()
@@ -267,8 +311,7 @@ def _rapfi_move(board, me, cfg):
             return _eng_read_move(deadline)
         except OSError:
             # 管道断裂：进程已死，下次请求重拉
-            try:
-                _ENGINE.kill()
-            except OSError:
-                pass
+            _eng_kill("broken pipe")
             return None
+    finally:
+        _ENG_LOCK.release()
