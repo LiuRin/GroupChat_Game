@@ -19,6 +19,13 @@ import traceback
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根（本文件在 tests/）
 sys.path.insert(0, ROOT)
 
+# 2026-11-13 事故修复：本套件曾在服务器上直接写进生产 plays.db（test_bet_win 等五_in_row
+# 特征行：胜局 moves=5 / 投降 moves=0 / 押注=测试常量 50/20/10），把"测试数据"污染成了
+# "内测对局数据"。根因 = log_play 在 import 时读 GQ_PLAYLOG，而本套件没隔离——
+# 必须赶在 gq.* 任何 import 之前把日志指到临时库。
+import tempfile
+os.environ["GQ_PLAYLOG"] = os.path.join(tempfile.mkdtemp(prefix="gqai_test_"), "plays.db")
+
 import gq.auth as A
 import gq.games.gomokuai as GA
 from gq.games.gomoku_ai import ai_move, DIFFS
