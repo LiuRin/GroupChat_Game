@@ -504,12 +504,41 @@ def test_legacy_diff5():
     rec("新开 diff=5 请求归一到 D1", status(h) == 200 and body(h)["state"]["diff"] == 1)
 
 
+def test_name_not_clobbered():
+    """2026-11-13 实况 bug 回归：客户端发兜底名「无名氏」不许覆盖注册真名；
+    已被污染的档案与历史战报在下一次开局时自愈（手机端 S.PASS.name 未就绪触发）。"""
+    store = fresh_store()
+    store["users"]["u1"]["name"] = "琉小凜"      # 绑定账号真名
+    patch(GA, store)
+    GA._ai_kick = lambda data, token: None
+    sig = A.sign("ph")
+    store["passes"]["ph"]["name"] = "琉小凜"
+    h = H()
+    GA.gomokuai_new(h, {"name": "无名氏", "diff": 4, "bet": 0, "pass": "ph", "sig": sig})
+    rec("兜底名不覆盖真名", store["passes"]["ph"]["name"] == "琉小凜")
+    five_in_row(store, body(h)["token"], color="white")
+    txts = [r.get("txt") or "" for r in store.get("reports") or [] if "击败" in (r.get("txt") or "")]
+    rec("战报用注册真名", bool(txts) and "琉小凜" in txts[-1], repr(txts[-1:]))
+    # 已污染：档案名「无名氏」+ 旧战报 → 下一次开局自愈（含置顶播报改写）
+    store2 = fresh_store()
+    store2["users"]["u1"]["name"] = "琉小凜"
+    store2["passes"]["ph"]["name"] = "无名氏"
+    store2["reports"] = [{"t": "11-13 20:00", "txt": "无名氏 解锁铭牌「执白传说」",
+                          "pid": "ph", "pin_until": time.time() + 86400}]
+    patch(GA, store2)
+    h = H()
+    GA.gomokuai_new(h, {"name": "无名氏", "diff": 1, "bet": 0, "pass": "ph", "sig": sig})
+    rec("污染档案自愈为真名", store2["passes"]["ph"]["name"] == "琉小凜")
+    rec("历史战报前缀一并改写", store2["reports"][0]["txt"].startswith("琉小凜"))
+
+
 def main():
     for fn in (test_bot, test_win_reward, test_bet_win, test_bet_lose,
                test_bet_guards, test_fixed_color, test_daily_wall_and_anon,
                test_white_boost, test_d4_bet_closed, test_win_reports_scope,
                test_achievements, test_engine_void, test_legacy_diff5,
-               test_ai_kick_and_recovery, test_expiry, test_engine_smoke):
+               test_name_not_clobbered, test_ai_kick_and_recovery,
+               test_expiry, test_engine_smoke):
         try:
             fn()
         except Exception:
