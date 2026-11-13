@@ -119,6 +119,14 @@ TYPE_KEYS = ("high_card", "pair", "two_pair", "trips", "straight", "flush",
 # 三章真实值：300/450/600、800/1200/1600、2000/3000/4000；无尽层每章基数 ×2.5
 _BASE_BLINDS = ((300, 450, 600), (800, 1200, 1600), (2000, 3000, 4000))
 _ENDLESS_RATIO = 2.5
+# P1-4 唯一精调旋钮：乘在 blind_req 全部结果上（三章与无尽层同乘）。
+# 当前 1.0 = 附录 A 真实值口径（tests/rogue_tests.py 黄金值按 1.0 写死）。
+# P1-4 标定结论（tools/deck_sim.py 1000 局×6 档扫描，迭代记录见附录 C）：
+# 推荐值 0.8（三章通过率通关口径 69/54/49、到达口径 87/56/52，目标
+# 85/55/30；第三章条件通过率因小丑滚雪球结构性偏高，单旋钮压不到 30）。
+# 落地 0.8 须同批同步测试：mk() 补 blindReq 隔离 + t_endless 黄金值
+# （清单见附录 C），否则套件会在多手测试处崩（blindReq 变小被误击破）。
+BLIND_MULT = 0.8
 START_MONEY = 4
 HANDS_PER_BLIND = 4
 BASE_DISCARDS = 3
@@ -148,11 +156,12 @@ def chip_value(r):
 
 
 def blind_req(ante, blind_no):
-    """本关目标分：三章真实值；ante>3 无尽层 = ante3 同位基数 ×2.5^(ante-3)。"""
+    """本关目标分：三章真实值；ante>3 无尽层 = ante3 同位基数 ×2.5^(ante-3)。
+    全部结果再乘 BLIND_MULT（P1-4 血量标定旋钮，1.0=真实值）。"""
     if ante <= 3:
-        return _BASE_BLINDS[ante - 1][blind_no]
+        return int(_BASE_BLINDS[ante - 1][blind_no] * BLIND_MULT)
     mult = _ENDLESS_RATIO ** (ante - 3)
-    return int(_BASE_BLINDS[2][blind_no] * mult)
+    return int(_BASE_BLINDS[2][blind_no] * mult * BLIND_MULT)
 
 
 def hand_levels_initial():
