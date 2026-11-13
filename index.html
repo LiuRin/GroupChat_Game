@@ -310,6 +310,10 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 /* gomoku */
 .g-lobby{display:flex;flex-direction:column;gap:12px;max-width:430px}
 .g-lobby input{width:100%}
+/* 难度说明：左琥珀条锚点 + 微底色，从「飘着的灰字」变成面板的一部分
+   （2026-11-13 用户反馈 D5 界面格格不入） */
+#gaiDiffDesc{padding:9px 12px;border-left:3px solid var(--amber);
+  background:rgba(242,181,68,.06);border-radius:0 8px 8px 0;line-height:1.75}
 .g-form-row{display:flex;gap:10px}
 .g-form-row input{flex:1;min-width:0}
 .g-form-row .btn{flex:none}
