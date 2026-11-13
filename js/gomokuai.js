@@ -14,17 +14,24 @@ function gaiSetBootRefresh(fn) { BOOT_REFRESH = fn || null; }
 var BACK_ENTRY = null;    // 「回到对战大厅」，boot.js 注入 renderGomoku
 function gaiSetBack(fn) { BACK_ENTRY = fn || null; }
 
-/* 难度表与服务端 gq/games/gomoku_ai.py 的 DIFFS 对齐（pts=不押注赢分，bet=押注倍数）。
- * 执白加成（2026-11-12 拍板）：仅 3-5 档执白时 pts/bet ×2（WHITE_BOOST），1/2 档不翻。 */
+/* 难度表与服务端 gq/games/gomoku_ai.py 的 DIFFS 对齐（pts=不押注赢分，bet=执黑押注倍数，
+ * whiteMult=执白倍数覆盖——D5 执白是 ×50 梦想头奖而不是 bet×2）。
+ * 深算 30s（2026-11-13 拍板）：仅 D5 押注局可勾，AI 每手 30s 更强，全场倍数 ×2。 */
 var WHITE_BOOST = 2;
 var DIFFS = [
   { d: 1, name: '入门',   pts: 2,   bet: 0,  desc: '内置弱 AI，偶尔漏防，练手用' },
   { d: 2, name: '进阶',   pts: 5,   bet: 0,  desc: '会堵会赢，但还是好欺负' },
   { d: 3, name: '对手',   pts: 10,  bet: 2,  desc: '引擎 AI 开始认真了，五五开' },
   { d: 4, name: '高手',   pts: 30,  bet: 5,  desc: '每手想 3 秒，赢一把算战绩' },
-  { d: 5, name: '必胜级', pts: 100, bet: 5,  desc: '每手想 12 秒。它持黑无禁手理论必胜——执白掀翻它就是传说（头奖 ×10）' }
+  { d: 5, name: '必胜级', pts: 100, bet: 5, whiteMult: 50,
+    desc: '每手想 12 秒（可勾「深算 30 秒」加倍）。它持黑无禁手理论必胜——执白掀翻它就是传说（头奖 ×50，深算 ×100）' }
 ];
-function gaiEffBoost(cfg) { return (cfg.bet && GAI_PREF.color === 'white') ? WHITE_BOOST : 1; }
+function gaiWhitePts(cfg) { return (GAI_PREF.color === 'white' && cfg.bet) ? cfg.pts * WHITE_BOOST : cfg.pts; }
+function gaiEffMult(cfg) {
+  // 执白用 whiteMult 覆盖（D5 ×50），其余 bet×2；深算局全场再 ×2
+  var base = (GAI_PREF.color === 'white' && cfg.whiteMult) ? cfg.whiteMult : cfg.bet;
+  return base * (GAI_PREF.hard ? 2 : 1);
+}
 var GAI = { token: null, view: null, pollTimer: null, key: '', prevStatus: '', lastOpts: null };
 var GSIZE = 15;
 
@@ -61,7 +68,7 @@ function renderGomokuAI() {
 }
 
 /* ---------- 大厅：难度 / 执子 / 押注 ---------- */
-var GAI_PREF = { diff: 1, color: 'black' };
+var GAI_PREF = { diff: 1, color: 'black', hard: false };
 function renderGaiLobby() {
   var p = $('gPanel');
   p.innerHTML = '<div class="section-title">五子棋 · 单挑 AI</div>'
@@ -83,6 +90,8 @@ function renderGaiLobby() {
     + '<div id="gaiBetWrap"><div class="hint" style="display:block">押注（可选）</div>'
     + '<div class="g-form-row"><input id="gaiBet" inputmode="numeric" placeholder="0 = 不押注；押 10~100，5 的倍数">'
     + '</div>'
+    + '<label id="gaiHardWrap" style="display:flex;gap:8px;align-items:center;margin:2px 0">'
+    + '<input type="checkbox" id="gaiHard"> <span>深算 30 秒（AI 每手想 30 秒，更强；押注倍数 ×2）</span></label>'
     + '<div class="hint" style="display:block">每天最多 3 局押注局。押注赢 = 拿回押金 + 押金×' + '<span id="gaiMult"></span>' + '（净赚）；平局退押金；输了押金不退。</div></div>'
     + '<div class="g-form-row"><button class="btn primary" id="gaiStart">开始对局 →</button></div>'
     + '<div class="g-form-row"><button class="btn ghost" id="gaiBack">← 回到对战大厅</button></div>'
@@ -94,6 +103,7 @@ function gaiBindLobby() {
   Array.prototype.forEach.call(document.querySelectorAll('[data-gai-d]'), function (btn) {
     btn.onclick = function () {
       GAI_PREF.diff = parseInt(btn.getAttribute('data-gai-d'), 10);
+      GAI_PREF.hard = false;            // 换难度重置深算（只有 D5 有）
       renderGaiLobby();
     };
   });
@@ -101,19 +111,34 @@ function gaiBindLobby() {
     btn.onclick = function () { GAI_PREF.color = btn.getAttribute('data-gai-c'); renderGaiLobby(); };
   });
   var cfg = DIFFS[GAI_PREF.diff - 1];
-  var boost = gaiEffBoost(cfg);
   var desc = $('gaiDiffDesc');
-  if (desc) {
-    var rewardLine = '不押注打赢 <b>+' + (cfg.pts * boost) + '</b> 分';
+  function gaiRefreshDesc() {
+    var rewardLine = '不押注打赢 <b>+' + gaiWhitePts(cfg) + '</b> 分';
     var betLine;
     if (!cfg.bet) betLine = '不可押注' + (GAI_PREF.color === 'white' ? '（低两档执白不加成）' : '');
-    else betLine = '押注赢翻 <b>×' + (cfg.bet * boost) + '</b>（押 50 赢一把净赚 ' + (50 * cfg.bet * boost) + '）'
-      + (boost > 1 ? '——执白难一档，奖励也翻倍' : '');
+    else {
+      betLine = '押注赢翻 <b>×' + gaiEffMult(cfg) + '</b>（押 50 赢一把净赚 ' + (50 * gaiEffMult(cfg)) + '）'
+        + (GAI_PREF.color === 'white'
+          ? (cfg.whiteMult ? '——执白难两档，头奖独立标定' : '——执白难一档，奖励也翻倍')
+          : '');
+    }
     desc.innerHTML = '<b>' + esc(cfg.name) + '</b>：' + esc(cfg.desc)
       + ' · ' + rewardLine + ' · ' + betLine;
   }
-  var mult = $('gaiMult'); if (mult) mult.textContent = String(cfg.bet * boost);
+  if (desc) gaiRefreshDesc();
+  var mult = $('gaiMult'); if (mult) mult.textContent = String(gaiEffMult(cfg));
   var bw = $('gaiBetWrap'); if (bw) bw.hidden = !cfg.bet;
+  // 深算 30s 只有 D5 有（其他档没有 whiteMult/倍数翻倍语义）
+  var hw = $('gaiHardWrap'); if (hw) hw.hidden = !cfg.whiteMult;
+  var hb = $('gaiHard');
+  if (hb) {
+    hb.checked = !!GAI_PREF.hard && !!cfg.whiteMult;
+    hb.onchange = function () {
+      GAI_PREF.hard = hb.checked;
+      if (mult) mult.textContent = String(gaiEffMult(cfg));
+      if (desc) gaiRefreshDesc();
+    };
+  }
   var st = $('gaiStart'); if (st) st.onclick = gaiStart;
   var bk = $('gaiBack'); if (bk) bk.onclick = function () { if (BACK_ENTRY) BACK_ENTRY(); };
 }
@@ -124,7 +149,9 @@ function gaiStart() {
   var bet = 0;
   var inp = $('gaiBet');
   if (inp && inp.value.trim()) bet = parseInt(inp.value.trim(), 10) || 0;
+  var hardBox = $('gaiHard');
   var opts = { diff: GAI_PREF.diff, color: GAI_PREF.color, bet: bet,
+               hard: !!(hardBox && hardBox.checked && bet > 0),   // 白打工没有倍数语义，服务端同样会归一
                name: (S.PASS && S.PASS.authed && S.PASS.name) ? S.PASS.name : '无名氏',
                pass: S.PASS && S.PASS.id, sig: S.PASS && S.PASS.sig };
   gaiPost('/api/gomokuai/new', opts, function (err, d) {
@@ -164,7 +191,8 @@ function gaiRenderTop() {
     if (r.betChg > 0) txt += ' · 押注 +' + r.betChg;
     else if (r.betChg < 0) txt += ' · 押注 ' + r.betChg;
   } else if (st.aiThinking) {
-    txt = 'AI 正在想…' + (st.diff === 5 ? '（必胜级一手要想 12 秒）' : '');
+    txt = st.hard ? 'AI 深算中…（每手 30 秒，倍数 ×2 的代价）'
+                  : 'AI 正在想…' + (st.diff === 5 ? '（必胜级一手要想 12 秒）' : '');
   } else if (st.turn === st.color) {
     txt = '轮到你落子';
   } else {
@@ -172,6 +200,7 @@ function gaiRenderTop() {
   }
   el.innerHTML = '<div class="g-roomline"><span class="tag">AI</span><b>' + esc(st.diffName)
     + '</b><span class="hint">难度 ' + st.diff + ' · 你执' + (st.color === 'black' ? '黑(先手)' : '白(后手)')
+    + (st.hard ? ' · <b>深算 30s</b>' : '')
     + (st.bet ? ' · 押注 ' + st.bet + ' 分' : '') + '</span></div>'
     + '<div class="g-players">'
     + '<span class="g-p' + (st.turn === 'black' && !over ? ' act' : '') + '">● '
@@ -206,7 +235,7 @@ function gaiApply(st) {
   if (!st) return;
   GAI.view = st;
   var boardKey = JSON.stringify([st.board, st.last, st.winline, st.status, st.aiThinking, st.turn,
-                                 st.result && st.result.outcome, st.color, st.bet, st.diff]);
+                                 st.result && st.result.outcome, st.color, st.bet, st.diff, !!st.hard]);
   if (boardKey !== GAI.key) {
     var wasPlaying = GAI.prevStatus === 'playing';
     GAI.key = boardKey;
