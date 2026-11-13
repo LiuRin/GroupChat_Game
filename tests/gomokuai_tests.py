@@ -96,7 +96,7 @@ def test_bot():
     # 引擎难度表口径：3/4/5 走 rapfi，1/2 走内置
     rec("难度表引擎分配", [DIFFS[i]["kind"] for i in (1, 2, 3, 4, 5)]
         == ["py", "py", "rapfi", "rapfi", "rapfi"])
-    rec("倍数拍板值", [DIFFS[i]["mult"] for i in (3, 4, 5)] == [2, 5, 25])
+    rec("倍数拍板值(D5 反转:执黑×5/执白经 boost ×10)", [DIFFS[i]["mult"] for i in (3, 4, 5)] == [2, 5, 5])
 
 
 def test_win_reward():
