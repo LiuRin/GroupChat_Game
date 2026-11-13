@@ -205,11 +205,18 @@ function gaiRenderTop() {
     + (st.hard ? ' · <b>深算 30s</b>' : '')
     + (st.bet ? ' · 押注 ' + st.bet + ' 分' : '') + '</span></div>'
     + '<div class="g-players">'
-    + '<span class="g-p' + (st.turn === 'black' && !over ? ' act' : '') + '">● '
-    + (st.color === 'black' ? esc(st.name || '你') : 'AI') + '</span>'
+    /* 座位芯片 = 实色棋子圆点 + 文字双保险（●/○ 字符在深色主题渲染成浅色、
+       纯色圆点在深芯片上像空圈，都出过"我是白"的误读，2026-11-13 报障）。
+       文字按执子方向动态写，执黑座永远是"执黑"语义。 */
+    + '<span class="g-p' + (st.turn === 'black' && !over ? ' act' : '') + '">'
+    + '<span style="display:inline-block;width:12px;height:12px;border-radius:50%;'
+      + 'background:#111826;border:2px solid #DDE6F0;vertical-align:-2px"></span>'
+    + '<span>' + (st.color === 'black' ? '你 · 执黑' : 'AI · 执黑') + '</span></span>'
     + '<span class="g-vs">VS</span>'
-    + '<span class="g-p' + (st.turn === 'white' && !over ? ' act' : '') + '">○ '
-    + (st.color === 'white' ? esc(st.name || '你') : 'AI') + '</span></div>'
+    + '<span class="g-p' + (st.turn === 'white' && !over ? ' act' : '') + '">'
+    + '<span style="display:inline-block;width:12px;height:12px;border-radius:50%;'
+      + 'background:#E9EFF6;border:2px solid #8FA3BC;vertical-align:-2px"></span>'
+    + '<span>' + (st.color === 'white' ? '你 · 执白' : 'AI · 执白') + '</span></span></div>'
     + '<div class="g-turn' + (st.turn === st.color && !over ? ' hot' : '') + ' ' + (over ? 'over' : '') + '">'
     + esc(txt) + '</div>';
 }
@@ -291,8 +298,14 @@ function gaiDraw() {
     var v = st.board[r][c]; if (!v) continue;
     var x = pad + c * cell, y = pad + r * cell, rad = cell * 0.44;
     ctx.beginPath(); ctx.arc(x, y, rad, 0, 7);
-    if (v === 1) { ctx.fillStyle = '#111826'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(234,241,248,.45)'; ctx.stroke(); }
-    else { ctx.fillStyle = '#E9EFF6'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(11,15,23,.3)'; ctx.stroke(); }
+    if (v === 1) { ctx.fillStyle = '#111826'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(234,241,248,.7)'; ctx.stroke(); }
+    else { ctx.fillStyle = '#E9EFF6'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(11,15,23,.45)'; ctx.stroke(); }
+    /* 己方子加青色外环：黑子在深棋盘上太低调，玩家曾把自己的子当成空气、
+       把顶着"最后一手"标记的 AI 白子当成自己的（2026-11-13 报障） */
+    if (v === (st.color === 'black' ? 1 : 2)) {
+      ctx.beginPath(); ctx.arc(x, y, rad + 2.5, 0, 7);
+      ctx.strokeStyle = 'rgba(125,211,252,.9)'; ctx.lineWidth = 2; ctx.stroke();
+    }
   }
   if (st.last && st.status !== 'over') {
     ctx.beginPath();
