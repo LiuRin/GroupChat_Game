@@ -186,7 +186,8 @@ function gaiRenderTop() {
   var txt;
   if (over) {
     var r = st.result || {};
-    if (r.outcome === 'win') txt = '你赢了！' + (r.gain ? ' +' + r.gain + ' 分' : '');
+    if (r.outcome === 'void') txt = 'AI 引擎故障，本局作废 · 押金已退还';
+    else if (r.outcome === 'win') txt = '你赢了！' + (r.gain ? ' +' + r.gain + ' 分' : '');
     else if (r.outcome === 'draw') txt = '满盘平局' + (st.bet ? ' · 押金已退' : '');
     else txt = '你输了，再来一手？';
     if (r.betChg > 0) txt += ' · 押注 +' + r.betChg;
@@ -247,7 +248,8 @@ function gaiApply(st) {
       var total = (r.gain || 0) + (r.betChg > 0 ? r.betChg : 0);
       if (total > 0 && BOOT_REFRESH) BOOT_REFRESH();
       if (total > 0) toastGrant(total, '五子棋AI', r.hardship);
-      if (r.hardship) gaiStatus(HARDSHIP_TIP, false);
+      if (r.outcome === 'void') gaiStatus('AI 引擎出了点故障，本局作废，押金已原路退还（不计战绩）', true);
+      else if (r.hardship) gaiStatus(HARDSHIP_TIP, false);
     }
     GAI.prevStatus = st.status;
   }
