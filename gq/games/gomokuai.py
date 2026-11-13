@@ -133,8 +133,15 @@ def _settle(data, s, outcome):
         check_ach(data, pid, rec)
         # 必胜级是稀有事件，赢一把值得上战报；D4 胜率 ~20% 会刷屏，不上
         if outcome == "win" and diff == 5:
-            add_report("{} 击败了五子棋必胜级 AI（难度 5）".format(
-                pass_display(data, pid) or s.get("name") or "无名氏"), pid)
+            # 2026-11-13 修：原来漏了第一个参数 data（写成 add_report(文本, pid)），
+            # 触发 AttributeError: 'str' object has no attribute 'setdefault' →
+            # 整手落子回滚 + 前端「服务器开小差了」。战报是锦上添花，再加一层兜底，
+            # 以后写战报出错也不许连累结算（结算数据在 _finish 之后由调用方 save_state）。
+            try:
+                add_report(data, "{} 击败了五子棋必胜级 AI（难度 5）".format(
+                    pass_display(data, pid) or s.get("name") or "无名氏"), pid)
+            except Exception:
+                pass
     bet_chg = (bet * cfg["mult"] * boost if (bet and outcome == "win")
                else -bet if (bet and outcome == "lose") else 0)
     s["result"] = {"outcome": outcome, "gain": gain, "betChg": bet_chg,
