@@ -17,7 +17,7 @@
 | 经济 | 起始 $4；过关奖励 $3/$4/$5 + 剩余出牌每手 $1；利息每 $5 得 $1、单关上限 $5；重掷 $5 起每次 +$1 换店重置；小丑定价 Common $2–6 | 同上（弃牌基础不返钱） |
 | 星球卡替身 | **不做塔罗/星球牌面**；商店放一个「升级牌型」按钮：花钱给某牌型 +10 筹码 +1 倍率（价格 $6，每级 +$2）。成长轴全靠它 + 小丑 | 本会话拍板（功能牌后置） |
 | 防伪架构 | **服务端逐手权威判定**：牌堆 seed 在服务端、出牌/弃牌/买牌全部服务端结算，前端纯渲染。**不做前端模拟 + 提交重放**（回合制算分是微秒级，无延迟压力） | 本会话架构拍板 |
-| 内容 | v1 = **20 张小丑**，全部 Common 档，从附录 A 的 61 张真实 Balatro Common 里选，**数值逐字照抄**、不得自创；75 张群友表情包作牌面（映射由 P0-1 产出）。SSR 信物位 / 稀有度对接抽卡 = v2，本批不做 | 用户拍板「先做好玩」 |
+| 内容 | v1 = **52 张小丑**（附录 A 61 张 Common 排除 9 张依赖未实现机制的 ✂ 卡 + Fortune Teller），**数值逐字照抄**、不得自创；75 张群友表情包按梗映射（P0-1 产出）。**75 张全覆盖路线**：SSR（约 12–15 张）= v2 从 wiki 拉 Uncommon/Rare 真实数值补齐 + 信物位 | 用户拍板（2026-11-13 追问后由 20 扩为 52） |
 | 命名 | 注册名 `rogue`，游戏名「肉鸽牌局」（改名 = 全文档替换一次） | — |
 | 范围红线 | 不动股票、不动现有游戏的行为、不合 main、不部署服务器；`js/boot.js` 只许加 import 行 + showView 分支；`js/store.js` 尽量不碰 | 用户拍板 + ARCHITECTURE 守则 |
 | 积分口径 ⚖ | 默认：每过一关 +5（走 `grant_solo` 共享日预算与曲线）、通关三章一次性 +25、无尽层每层 +10；`st_max rogue_best_depth` 记最深层数；`board=rogue` 榜单按最深层数。上线前可调，数值进代码常量 | 本会话默认值，未正式拍板 |
@@ -49,15 +49,15 @@
 
 ### P0 设计收敛（≈1h，2 agent 并行）
 
-- [ ] **P0-1 小丑映射表**：从附录 A 61 张里选 20 张（先排除「需要塔罗/补充包/卖价/负债/造卡」的 9 张：8 Ball、Superposition、Hallucination、Red Card、Credit Card、Egg、Swashbuckler、Golden Ticket、Riff-Raff），按效果类配平：无条件 ×3、牌型条件 ×5、按牌面 ×4、经济 ×3、成长缩放 ×3、结构（重触发/乘倍率）×2。每张绑定一个表情包编号（`data/stickers.json`，75 张），梗名与描述用群内语境。**数值与触发条件逐字照抄附录 A，只换名字和牌面**。
-      产出：`data/rogue_jokers.json`（schema 见 §5）+ 映射理由写进文件 `note` 字段。验收：逐条与附录 A 对得上 + 效果能被 §5 词表表达，表达不了就换卡。
+- [ ] **P0-1 小丑映射表**：附录 A 61 张里**全量落地 52 张**（排除 9 张 ✂：8 Ball、Superposition、Hallucination、Red Card、Credit Card、Egg、Swashbuckler、Golden Ticket、Riff-Raff，外加 Fortune Teller）。每张绑定一个表情包编号（`data/stickers.json`，75 张），梗名与描述用群内语境，尽量把非 SSR 表情包用满。**数值与触发条件逐字照抄附录 A，只换名字和牌面**。
+      产出：`data/rogue_jokers.json`（schema 见 §5 扩展词表）+ 映射理由写进文件 `note` 字段。验收：逐条与附录 A 对得上 + 效果能被 §5 词表表达，表达不了就在报告里列出来给替换建议，**不许硬造机制**。
 - [ ] **P0-2 红队审查**（Explore，只读）：拿 P0-1 产物找——无限叠乘 combo、触发顺序歧义、经济失控（钱小丑 + 利息）、依赖未实现机制。裁决规则 = **砍数值或换卡，不加新机制**。修改后回写 jokers.json。
 - [ ] **P0-3 UI/交互规格**：竖屏三区（上：关卡血条与分数；中：小丑槽与已出牌；下：手牌 + 出牌/弃牌大按钮）、点选/再点取消、无 hover 依赖、动效清单（伤害飘字、倍率滚动、震屏、顿帧、商店入场）。回填本文 **附录 B**。
 
 ### P1 引擎与数值（≈2.5h；core 先行，sim 随后；同时 P3 脚手架并行开工）
 
 - [ ] **P1-1 `gq/games/rogue_core.py`**：纯函数模块，**零 I/O 零路由**（白名单只许标准库）。内容：seed 洗牌（服务端 SECRET 参与派生，玩家不可预测）、发牌、牌型判定、算分（**全整数**）、小丑触发（固定顺序见 §5）、商店生成（2 小丑 + 重掷价，seed 派生）、无尽层基数推进。
-- [ ] **P1-2 `tests/rogue_tests.py`**：≥30 条黄金向量（手牌 × 小丑组合 → 精确分数，含触发顺序）、牌型判定全表、洗牌确定性（同 seed 同序）、jokers.json 词表合法性校验。开头 `sys.path.insert(0, 项目根)`，跑临时 `GQ_PLAYLOG`。
+- [ ] **P1-2 `tests/rogue_tests.py`**：黄金向量——**52 张小丑每张至少 1 条** + 触发顺序专项 ≥10 条 + 牌型判定全表 + 洗牌确定性（同 seed 同序）+ jokers.json 词表合法性校验。开头 `sys.path.insert(0, 项目根)`，跑临时 `GQ_PLAYLOG`。
 - [ ] **P1-3 `tools/deck_sim.py`**：离线 Monte Carlo（复用 rogue_core），贪心策略玩家（出当前最高分手、弃牌拉向高分手、钱够才重掷、买强度提升最大的件）。`--quick`（1000 局）/ `--full`（10000 局）。输出：三章通过率、小丑选取率、单关伤害分布、平均时长、破产率。
 - [ ] **P1-4 数值标定**：调血量乘数（唯一精调旋钮）使三章通过率 ≈ 85%/55%/30%，选取率最高/均值 <2。结果回填 **附录 C**。**6h 时仍未收敛 → 触发 §6 降级**。
 
@@ -95,9 +95,9 @@
 | 时段 | 在跑 |
 |---|---|
 | H0–H1 | P0 两 agent（映射 + UI 规格）→ 红队审查 |
-| H1–H3.5 | P1 core+tests（agent A）∥ P3 脚手架（agent B，对冻结 API 用 mock） |
-| H3.5–H5 | P1 sim + 标定（agent A）∥ P2 服务端（agent B） |
-| H5–H8 | P3 完成 + 联调（前端接真接口） |
+| H1–H4 | P1 core+tests（agent A，词表含扩展机制）∥ P3 脚手架（agent B，对冻结 API 用 mock） |
+| H4–H5.5 | P1 sim + 标定（agent A）∥ P2 服务端（agent B） |
+| H5.5–H8 | P3 完成 + 联调（前端接真接口） |
 | H8–H9.5 | P4 全量验收 |
 | H9.5–H10 | P5 commit + 晨报 |
 
@@ -124,14 +124,24 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
  "trigger":"hand_contains","cond":"pair","ops":[["mult",8]],"note":"…映射理由…"}
 ```
 
-- `trigger` 词表：`static` / `hand_contains`（cond: pair|two_pair|trips|straight|flush|full_house|quads|straight_flush）/ `card_scored`（cond: rank:N | face | even | odd | suit:k）/ `held_card`（同 card_scored）/ `round_end` / `scaler`（key: hands_left | discards_left | money | joker_count | deck_left）
+- `trigger` 词表：`static` / `hand_contains`（cond: pair|two_pair|trips|straight|flush|full_house|quads|straight_flush）/ `card_scored`（cond: rank:N | face | even | odd | suit:k）/ `held_card`（同 card_scored）/ `round_end` / `scaler`（key: hands_left | discards_left | money | joker_count | deck_left；可带 cond 如 `discards_zero`）
 - `ops` 词表：`["chips",n]` / `["mult",n]` / `["xmult",n]` / `["money",n]`（仅 round_end）
-- 算分顺序（冻结）：牌型基础 → 出牌牌面左→右（+chips 与 card_scored 触发）→ 小丑槽左→右 → 手牌持有类（held_card）→ round_end 只结钱。**全整数**。
-- 重触发（retrigger）与复制类 v2 再加；入选卡若带此机制则本批换卡（附录 A 标 ✂）。
+- **扩展机制位**（可选字段，52 张全量覆盖所需）：
+  - `growth: {on: "hand_played"|"hand_contains"|"round_end", cond?, op:["chips"|"mult",n], decay?: n}` —— 小丑自带计数器（Runner / Square Joker / Ride the Bus / Green Joker / Supernova / Popcorn / Ice Cream）
+  - `mod: {hand_size?: 1, discards?: 1}`（Juggler / Drunkard）
+  - `chance: {denom: 2, money: 2, on: "card_scored"|"held", cond?}`（Business Card / Reserved Parking）
+  - `target: {kind: "hand_type"|"rank", money: 4}`（To Do List / Mail-In Rebate，目标每关由 seed 换）
+  - `random: {op: "mult", lo: 0, hi: 23}`（Misprint，每手由 seed 派生）
+  - `score_all: true`（Splash：出牌不满 5 张也计全部牌面筹码）
+  - `free_rerolls: 1`（Chaos the Clown）
+  - `destroy: {denom: 6, when: "round_end"}`（Gros Michel / Cavendish：1/denom 概率自毁）
+  - `retrigger: {on: "first_scored"|"face_scored", times: 2}`（Hanging Chad）
+  - held 特例：`held_lowest_mult: 2`（Raised Fist：手中最小点数 ×2 计入倍率）；Shoot the Moon 用 held_card cond rank:12
+- 算分顺序（冻结）：牌型基础 → 出牌牌面左→右（+chips 与 card_scored 触发）→ 小丑槽左→右（含各自 growth 现值）→ 手牌持有类（held_card / held_lowest_mult / retrigger）→ round_end（钱与计数）。**全整数**；概率类全部用局内 seed 派生，不读系统随机。
 
 ## 6. 停损与降级（预授权，无需再问）
 
-1. **H6 时 P1 未收敛**（黄金向量不过或 sim 指标调不齐）→ 小丑砍到 12 张、9 关砍到 6 关复跑；仍不行 → **去死门改纯分数追逐**（血量曲线改成无尽爬升，榜单按总分）——这是对话里已拍板的兜底，照做不犹豫。
+1. **H6 时 P1 未收敛**（黄金向量不过或 sim 指标调不齐）→ **小丑池 JSON 裁剪回 24 张（引擎与词表不动，只删数据）**、9 关砍到 6 关复跑；仍不行 → **去死门改纯分数追逐**（血量曲线改成无尽爬升，榜单按总分）——这是对话里已拍板的兜底，照做不犹豫。
 2. **P3 超 4h** → 砍掉全部动效（P3-4）与音效，保可玩与手机适配。
 3. **P4 发现阻塞性 bug 且 2 次修复失败** → 该功能项降级为「已知问题」写进晨报，不带病交付。
 4. 任何时刻与红线冲突（改了别的游戏/动了股票/要合 main）→ 停手写进晨报。
@@ -218,7 +228,7 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
 | Hanging Chad | $4 | 首个计分牌额外触发 2 次 |
 | Shoot the Moon | $5 | 手中每张 Q +13 倍率 |
 
-> Hanging Chad 的 retrigger 超出 §5 v1 词表——要么 v2 扩词表后入池，要么换 Photograph 顶替结构位。P0-1 裁决。
+> ✂ 9 张 + Fortune Teller 不入 v1，其余 **52 张全量入池**（§5 词表已含 growth / destroy / retrigger / chance / target / random 等机制位）。SSR 档（约 12–15 张）v2 从 wiki 拉 Uncommon/Rare 真实数值补齐，达成 75 张全覆盖。
 
 ## 附录 B · UI/交互规格（P0-3 产出后回填）
 
