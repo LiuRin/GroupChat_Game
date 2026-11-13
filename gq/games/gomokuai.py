@@ -131,15 +131,18 @@ def _settle(data, s, outcome):
         hardship = bool(flag.get("hardship"))
         st_inc(rec, "gkai_" + ("w" if outcome == "win" else "l" if outcome == "lose" else "d"))
         check_ach(data, pid, rec)
-        # 必胜级是稀有事件，赢一把值得上战报；D4 胜率 ~20% 会刷屏，不上
-        if outcome == "win" and diff == 5:
-            # 2026-11-13 修：原来漏了第一个参数 data（写成 add_report(文本, pid)），
-            # 触发 AttributeError: 'str' object has no attribute 'setdefault' →
-            # 整手落子回滚 + 前端「服务器开小差了」。战报是锦上添花，再加一层兜底，
-            # 以后写战报出错也不许连累结算（结算数据在 _finish 之后由调用方 save_state）。
+        # 战报口径（2026-11-13 用户要求"打赢 AI 上战报"）：赢 D4/D5 或押注局赢都上——
+        # D3 白打工赢胜率 ~50% 会刷屏 feed（扫雷"中级以上才报"同款防刷屏思路），
+        # 押注局有 3 局/天闸天然限频，带金额有故事性；执白局的（执白）前缀顺手带出加成。
+        # 沿用 7aa6585 的教训：战报包 try/except，出错不许连累结算。
+        if outcome == "win" and (diff >= 4 or bet):
             try:
-                add_report(data, "{} 击败了五子棋必胜级 AI（难度 5）".format(
-                    pass_display(data, pid) or s.get("name") or "无名氏"), pid)
+                add_report(data, "{}{}击败了五子棋{}AI{}".format(
+                    pass_display(data, pid) or s.get("name") or "无名氏",
+                    "（执白）" if boost > 1 else "",
+                    cfg["name"],
+                    "（押 {} 分，净赚 +{}）".format(bet, bet * cfg["mult"] * boost) if bet else "",
+                ), pid)
             except Exception:
                 pass
     bet_chg = (bet * cfg["mult"] * boost if (bet and outcome == "win")
