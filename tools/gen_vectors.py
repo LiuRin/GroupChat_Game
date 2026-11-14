@@ -87,6 +87,9 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
     score, br, htype2, _scoring = RC.score_play(sess, jcfg, played, set(sel))
     assert htype2 == htype
     final = br[-1]["after"]
+    # T1 分解式（2026-11-14）：base = 牌型基础筹码（breakdown[0] hand 事件的 chips，
+    # 含等级加成）；cardChips = 终态 chips − base（口径就是差值，小丑 chips 也落这里）。
+    assert br[0]["kind"] == "hand"
     vec = {
         "name": name,
         "hand": hand,
@@ -95,7 +98,9 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
         "hands": hands, "discards": discards, "money": money,
         "deckLeft": deckLeft,
         "want": {"handType": htype, "chips": final["chips"],
-                 "mult": final["mult"], "score": score},
+                 "mult": final["mult"], "score": score,
+                 "base": br[0]["chips"],
+                 "cardChips": final["chips"] - br[0]["chips"]},
     }
     if counts:
         vec["handTypeCounts"] = dict(counts)

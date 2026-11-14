@@ -21,8 +21,11 @@
  *     curTarget     当前关目标（target 类卡用：hand_type 为型串 / rank 为点数 int）
  *   selIdx [int...] 选中的手牌下标（出牌序 = 手牌左→右序，与服务端 _resolve_cards
  *          升序归一一致；重复/越界忽略）
- *   输出   {handType, level:{chips,mult}, chips, mult, score, notes:[string...]}
- *          score = chips × mult（全整数）；notes = 近似项/到账说明（空数组 = 全精确）。
+ *   输出   {handType, level:{chips,mult}, base, cardChips, chips, mult, score,
+ *           notes:[string...]}
+ *          score = chips × mult（全整数）；base = 牌型基础筹码（含等级加成），
+ *          cardChips = chips − base（预览口径下即计分牌面值合计）；notes = 近似项/
+ *          到账说明（空数组 = 全精确）。
  */
 
 /* ---------- §0 冻结数值表（与 gq/games/rogue_core.py 逐字同步，改动两处一起改） ---------- */
@@ -382,10 +385,14 @@ export function rgPreview(st, selIdx){
     }
   }
 
-  /* 全整数（chance/money 类从未进分，这里天然是整数） */
+  /* 全整数（chance/money 类从未进分，这里天然是整数）。
+   * base/cardChips（T1 分解式展示，2026-11-14）：base = 牌型基础筹码（含等级加成），
+   * cardChips = chips − base；注意小丑 chips 加成也落在 cardChips 里（口径就是差值）。 */
   var score = Math.round(cur.chips) * Math.round(cur.mult);
   return { handType: htype,
            level: { chips: lv.chips, mult: lv.mult },
+           base: Math.round(lv.chips),
+           cardChips: Math.round(cur.chips) - Math.round(lv.chips),
            chips: Math.round(cur.chips), mult: Math.round(cur.mult),
            score: score, notes: notes };
 }
@@ -423,8 +430,11 @@ export function rgPreviewBase(st, selIdx){
   for (i = 0; i < played.length; i++){
     if (splash || (i in scoring)) chips += rgChipValue(played[i].r);
   }
+  /* base/cardChips（T1 分解式展示）：预览不剧透小丑，cardChips 恰 = 计分牌面值合计 */
   return { handType: htype,
            level: { chips: lv.chips, mult: lv.mult },
+           base: lv.chips,
+           cardChips: Math.round(chips) - lv.chips,
            chips: Math.round(chips), mult: Math.round(mult),
            score: Math.round(chips) * Math.round(mult), notes: [] };
 }

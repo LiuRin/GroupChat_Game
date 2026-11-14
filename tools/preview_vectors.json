@@ -47,7 +47,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 5,
-    "score": 70
+    "score": 70,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -89,7 +91,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 4,
-    "score": 60
+    "score": 60,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -130,7 +134,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 4,
-    "score": 60
+    "score": 60,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -171,7 +177,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 4,
-    "score": 60
+    "score": 60,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -212,7 +220,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 4,
-    "score": 60
+    "score": 60,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -257,7 +267,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 10,
-    "score": 220
+    "score": 220,
+    "base": 10,
+    "cardChips": 12
    }
   },
   {
@@ -304,7 +316,9 @@
     "handType": "two_pair",
     "chips": 52,
     "mult": 12,
-    "score": 624
+    "score": 624,
+    "base": 20,
+    "cardChips": 32
    }
   },
   {
@@ -349,7 +363,9 @@
     "handType": "pair",
     "chips": 72,
     "mult": 2,
-    "score": 144
+    "score": 144,
+    "base": 10,
+    "cardChips": 62
    }
   },
   {
@@ -396,7 +412,9 @@
     "handType": "two_pair",
     "chips": 132,
     "mult": 2,
-    "score": 264
+    "score": 264,
+    "base": 20,
+    "cardChips": 112
    }
   },
   {
@@ -442,7 +460,9 @@
     "handType": "trips",
     "chips": 54,
     "mult": 15,
-    "score": 810
+    "score": 810,
+    "base": 30,
+    "cardChips": 24
    }
   },
   {
@@ -488,7 +508,9 @@
     "handType": "trips",
     "chips": 154,
     "mult": 3,
-    "score": 462
+    "score": 462,
+    "base": 30,
+    "cardChips": 124
    }
   },
   {
@@ -536,7 +558,9 @@
     "handType": "straight",
     "chips": 65,
     "mult": 16,
-    "score": 1040
+    "score": 1040,
+    "base": 30,
+    "cardChips": 35
    }
   },
   {
@@ -584,7 +608,9 @@
     "handType": "straight",
     "chips": 165,
     "mult": 4,
-    "score": 660
+    "score": 660,
+    "base": 30,
+    "cardChips": 135
    }
   },
   {
@@ -632,7 +658,9 @@
     "handType": "flush",
     "chips": 76,
     "mult": 14,
-    "score": 1064
+    "score": 1064,
+    "base": 35,
+    "cardChips": 41
    }
   },
   {
@@ -680,7 +708,9 @@
     "handType": "flush",
     "chips": 156,
     "mult": 4,
-    "score": 624
+    "score": 624,
+    "base": 35,
+    "cardChips": 121
    }
   },
   {
@@ -726,7 +756,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 21,
-    "score": 294
+    "score": 294,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -773,7 +805,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -818,7 +852,9 @@
     "handType": "high_card",
     "chips": 74,
     "mult": 1,
-    "score": 74
+    "score": 74,
+    "base": 5,
+    "cardChips": 69
    }
   },
   {
@@ -863,7 +899,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 16,
-    "score": 224
+    "score": 224,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -908,7 +946,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -953,7 +993,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 6,
-    "score": 132
+    "score": 132,
+    "base": 10,
+    "cardChips": 12
    }
   },
   {
@@ -998,7 +1040,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1040,7 +1084,9 @@
     "handType": "high_card",
     "chips": 45,
     "mult": 1,
-    "score": 45
+    "score": 45,
+    "base": 5,
+    "cardChips": 40
    }
   },
   {
@@ -1089,7 +1135,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 11,
-    "score": 154
+    "score": 154,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1134,7 +1182,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1179,7 +1229,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 16,
-    "score": 224
+    "score": 224,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1222,7 +1274,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 5,
-    "score": 75
+    "score": 75,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -1265,7 +1319,9 @@
     "handType": "high_card",
     "chips": 47,
     "mult": 1,
-    "score": 47
+    "score": 47,
+    "base": 5,
+    "cardChips": 42
    }
   },
   {
@@ -1308,7 +1364,9 @@
     "handType": "pair",
     "chips": 72,
     "mult": 10,
-    "score": 720
+    "score": 720,
+    "base": 10,
+    "cardChips": 62
    }
   },
   {
@@ -1350,7 +1408,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 1,
-    "score": 15
+    "score": 15,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -1395,7 +1455,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 5,
-    "score": 110
+    "score": 110,
+    "base": 10,
+    "cardChips": 12
    },
    "handTypeCounts": {
     "pair": 2
@@ -1443,7 +1505,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 4,
-    "score": 60
+    "score": 60,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -1488,7 +1552,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 1,
-    "score": 15
+    "score": 15,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -1538,7 +1604,9 @@
     "handType": "straight",
     "chips": 95,
     "mult": 4,
-    "score": 380
+    "score": 380,
+    "base": 30,
+    "cardChips": 65
    }
   },
   {
@@ -1585,7 +1653,9 @@
     "handType": "high_card",
     "chips": 74,
     "mult": 1,
-    "score": 74
+    "score": 74,
+    "base": 5,
+    "cardChips": 69
    }
   },
   {
@@ -1632,7 +1702,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1670,7 +1742,9 @@
     "handType": "pair",
     "chips": 37,
     "mult": 2,
-    "score": 74
+    "score": 74,
+    "base": 10,
+    "cardChips": 27
    }
   },
   {
@@ -1715,7 +1789,9 @@
     "handType": "high_card",
     "chips": 76,
     "mult": 1,
-    "score": 76
+    "score": 76,
+    "base": 5,
+    "cardChips": 71
    }
   },
   {
@@ -1760,7 +1836,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1808,7 +1886,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 2,
-    "score": 28
+    "score": 28,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1856,7 +1936,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1901,7 +1983,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 2,
-    "score": 44
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
    },
    "curTarget": {
     "handType": "pair",
@@ -1950,7 +2034,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 3,
-    "score": 42
+    "score": 42,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -1997,7 +2083,9 @@
     "handType": "high_card",
     "chips": 26,
     "mult": 1,
-    "score": 26
+    "score": 26,
+    "base": 5,
+    "cardChips": 21
    }
   },
   {
@@ -2045,7 +2133,9 @@
     "handType": "flush",
     "chips": 76,
     "mult": 8,
-    "score": 608
+    "score": 608,
+    "base": 35,
+    "cardChips": 41
    }
   },
   {
@@ -2088,7 +2178,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 2,
-    "score": 30
+    "score": 30,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -2129,7 +2221,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 1,
-    "score": 15
+    "score": 15,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -2174,7 +2268,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 2,
-    "score": 44
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
    },
    "curTarget": {
     "handType": "flush",
@@ -2223,7 +2319,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -2268,7 +2366,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -2313,7 +2413,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 1,
-    "score": 14
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -2360,7 +2462,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 13,
-    "score": 182
+    "score": 182,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -2403,7 +2507,9 @@
     "handType": "high_card",
     "chips": 25,
     "mult": 5,
-    "score": 125
+    "score": 125,
+    "base": 5,
+    "cardChips": 20
    }
   },
   {
@@ -2446,7 +2552,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 6,
-    "score": 90
+    "score": 90,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -2489,7 +2597,9 @@
     "handType": "high_card",
     "chips": 32,
     "mult": 1,
-    "score": 32
+    "score": 32,
+    "base": 5,
+    "cardChips": 27
    }
   },
   {
@@ -2530,7 +2640,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 28,
-    "score": 616
+    "score": 616,
+    "base": 10,
+    "cardChips": 12
    }
   },
   {
@@ -2577,7 +2689,9 @@
     "handType": "high_card",
     "chips": 125,
     "mult": 1,
-    "score": 125
+    "score": 125,
+    "base": 5,
+    "cardChips": 120
    }
   },
   {
@@ -2624,7 +2738,9 @@
     "handType": "high_card",
     "chips": 35,
     "mult": 8,
-    "score": 280
+    "score": 280,
+    "base": 5,
+    "cardChips": 30
    }
   },
   {
@@ -2671,7 +2787,9 @@
     "handType": "high_card",
     "chips": 15,
     "mult": 6,
-    "score": 90
+    "score": 90,
+    "base": 5,
+    "cardChips": 10
    }
   },
   {
@@ -2720,7 +2838,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 30,
-    "score": 660
+    "score": 660,
+    "base": 10,
+    "cardChips": 12
    }
   },
   {
@@ -2769,7 +2889,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 14,
-    "score": 308
+    "score": 308,
+    "base": 10,
+    "cardChips": 12
    }
   },
   {
@@ -2807,7 +2929,9 @@
     "handType": "pair",
     "chips": 37,
     "mult": 2,
-    "score": 74
+    "score": 74,
+    "base": 10,
+    "cardChips": 27
    }
   },
   {
@@ -2855,7 +2979,9 @@
     "handType": "two_pair",
     "chips": 52,
     "mult": 18,
-    "score": 936
+    "score": 936,
+    "base": 20,
+    "cardChips": 32
    }
   },
   {
@@ -2900,7 +3026,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 3,
-    "score": 66
+    "score": 66,
+    "base": 10,
+    "cardChips": 12
    }
   },
   {
@@ -2951,7 +3079,9 @@
     "handType": "high_card",
     "chips": 74,
     "mult": 3,
-    "score": 222
+    "score": 222,
+    "base": 5,
+    "cardChips": 69
    }
   },
   {
@@ -2996,7 +3126,9 @@
     "handType": "high_card",
     "chips": 104,
     "mult": 1,
-    "score": 104
+    "score": 104,
+    "base": 5,
+    "cardChips": 99
    }
   },
   {
@@ -3041,7 +3173,9 @@
     "handType": "high_card",
     "chips": 14,
     "mult": 51,
-    "score": 714
+    "score": 714,
+    "base": 5,
+    "cardChips": 9
    }
   },
   {
@@ -3089,7 +3223,9 @@
     "handType": "straight",
     "chips": 55,
     "mult": 16,
-    "score": 880
+    "score": 880,
+    "base": 30,
+    "cardChips": 25
    }
   },
   {
@@ -3147,7 +3283,9 @@
     "handType": "pair",
     "chips": 122,
     "mult": 40,
-    "score": 4880
+    "score": 4880,
+    "base": 10,
+    "cardChips": 112
    }
   },
   {
@@ -3183,7 +3321,9 @@
     "handType": "high_card",
     "chips": 12,
     "mult": 5,
-    "score": 60
+    "score": 60,
+    "base": 5,
+    "cardChips": 7
    }
   },
   {
@@ -3223,7 +3363,9 @@
     "handType": "pair",
     "chips": 22,
     "mult": 2,
-    "score": 44
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
    }
   },
   {
@@ -3265,7 +3407,9 @@
     "handType": "two_pair",
     "chips": 52,
     "mult": 2,
-    "score": 104
+    "score": 104,
+    "base": 20,
+    "cardChips": 32
    }
   },
   {
@@ -3306,7 +3450,9 @@
     "handType": "trips",
     "chips": 54,
     "mult": 3,
-    "score": 162
+    "score": 162,
+    "base": 30,
+    "cardChips": 24
    }
   },
   {
@@ -3349,7 +3495,9 @@
     "handType": "straight",
     "chips": 65,
     "mult": 4,
-    "score": 260
+    "score": 260,
+    "base": 30,
+    "cardChips": 35
    }
   },
   {
@@ -3392,7 +3540,9 @@
     "handType": "straight",
     "chips": 55,
     "mult": 4,
-    "score": 220
+    "score": 220,
+    "base": 30,
+    "cardChips": 25
    }
   },
   {
@@ -3435,7 +3585,9 @@
     "handType": "flush",
     "chips": 76,
     "mult": 4,
-    "score": 304
+    "score": 304,
+    "base": 35,
+    "cardChips": 41
    }
   },
   {
@@ -3478,7 +3630,9 @@
     "handType": "full_house",
     "chips": 75,
     "mult": 4,
-    "score": 300
+    "score": 300,
+    "base": 40,
+    "cardChips": 35
    }
   },
   {
@@ -3521,7 +3675,9 @@
     "handType": "quads",
     "chips": 100,
     "mult": 7,
-    "score": 700
+    "score": 700,
+    "base": 60,
+    "cardChips": 40
    }
   },
   {
@@ -3564,7 +3720,9 @@
     "handType": "straight_flush",
     "chips": 135,
     "mult": 8,
-    "score": 1080
+    "score": 1080,
+    "base": 100,
+    "cardChips": 35
    }
   },
   {
@@ -3610,6 +3768,8 @@
     "chips": 52,
     "mult": 9,
     "score": 468,
+    "base": 40,
+    "cardChips": 12,
     "level": {
      "chips": 40,
      "mult": 5
@@ -3694,7 +3854,9 @@
     "handType": "straight",
     "chips": 81,
     "mult": 4,
-    "score": 324
+    "score": 324,
+    "base": 30,
+    "cardChips": 51
    }
   }
  ]
