@@ -106,6 +106,27 @@ Boss effect 词表（引擎全部认得的具体语义就这些，同小丑 trig
                  The Needle=1 整体替换后再乘 BLIND_MULT）
   param.hands    本关出牌手数（The Needle=1）
 
+P7-3 消耗品（星球/塔罗 ×2 槽 + 商店补充包；定义在 data/rogue_consumables.json，
+服务端开局整包传入 new_session(ccfg=…)，引擎只认 effect 词表与 param 键）：
+  cdefs           {id:{name,desc,kind,effect,param,icon}}  开局定格快照
+  consumables     [{"uid":int,"id":str}...]  持有槽（≤2，满则拒绝购买/开包）
+  consumableSeq   int   下一个实例 uid
+  lastConsumable  str   上一张真正生效的消耗品 id（愚者复制用；愚者自身不覆盖）
+  shopConsumable  str   本店 1 张消耗品 id（seed 派生；买走置 ""）
+  shopPack        [id×3] 本店补充包内容（未购前内容不下发；买走置 []）
+  pendingPack     [id×3] 已购未选的补充包（open_pack 选 1，其余弃掉；待选期间
+                 不许 next/cashout 离店）
+effect 词表：
+  hand_level     param={handType,chips,mult}：对应牌型 +chips/+mult、等级 +1
+                 （星球，立即生效，盲注/商店都可）
+  suit_convert   param={suit,max}：最多 max 张选中手牌转成花色 suit（仅盲注）
+  rank_up        param={max}：最多 max 张选中手牌点数 +1（K→A、A→2；仅盲注）
+  destroy_cards  param={max}：销毁最多 max 张选中手牌（不回牌堆，仅盲注）
+  money_double   param={cap}：钱翻倍，增量封顶 cap（任何非终局阶段）
+  sell_value     param={cap}：获得全部小丑卖价总和，封顶 cap（任何非终局阶段）
+  copy_last      复制 lastConsumable 的效果（愚者；同样走目标校验）
+入口：use_consumable(sess, jcfg, uid, cards=None) / open_pack(sess, idx)。
+
 jokers schema（定稿词表，超纲字段忽略）：
   id/sticker/cost/name/desc/note           元信息（引擎只用 id/cost）
   trigger  static|hand_contains|card_scored|held_card|round_end|scaler
@@ -194,6 +215,10 @@ UPGRADE_STEP = 2             # 每级 +$2
 UPGRADE_CHIPS = 10           # 每级 +10 筹码
 UPGRADE_MULT = 1             # 每级 +1 倍率
 MAX_JOKERS = 5
+MAX_CONSUMABLES = 2          # P7-3：消耗品槽 ×2（用户拍板默认 2）
+CONSUMABLE_COST = 3          # 商店单张消耗品（星球/塔罗）定价
+PACK_COST = 4                # 补充包定价（开启后 3 选 1）
+PACK_SIZE = 3                # 补充包内容张数
 FACE_RANKS = (11, 12, 13)
 EVEN_RANKS = (10, 8, 6, 4, 2)   # 红队 pin：even={2,4,6,8,10}
 ODD_RANKS = (14, 9, 7, 5, 3)    # 红队 pin：odd={3,5,7,9,14}（A 记奇数）
@@ -344,6 +369,89 @@ def _tag_effect(sess, tid):
     return _tag_def(sess, tid).get("effect") or ""
 
 
+# ---------- 消耗品（P7-3：星球/塔罗；数据驱动，引擎只认 effect 词表） ----------
+
+def consumable_defs(ccfg):
+    """data/rogue_consumables.json（{meta, planets:[...], tarots:[...]}）或平铺
+    列表 → 会话快照 {id:{name,desc,kind,effect,param,icon}}。坏行忽略（同
+    tag_defs 纪律）；池空 = 商店不卖消耗品、补充包不开。"""
+    rows = []
+    if isinstance(ccfg, dict):
+        if "planets" in ccfg or "tarots" in ccfg:
+            rows.extend(ccfg.get("planets") or [])
+            rows.extend(ccfg.get("tarots") or [])
+        elif "id" in ccfg and "effect" in ccfg:       # 单条定义
+            rows.append(ccfg)
+        else:                                        # 已归一 {id: def}
+            rows.extend(v for v in ccfg.values() if isinstance(v, dict))
+    elif isinstance(ccfg, (list, tuple)):
+        rows = list(ccfg)
+    out = {}
+    for d in rows:
+        if isinstance(d, dict) and d.get("id") and d.get("effect"):
+            out[str(d["id"])] = {"name": str(d.get("name") or d["id"]),
+                                 "desc": str(d.get("desc") or ""),
+                                 "kind": str(d.get("kind") or "tarot"),
+                                 "effect": str(d["effect"]),
+                                 "param": dict(d.get("param") or {}),
+                                 "icon": str(d.get("icon") or "")}
+    return out
+
+
+def _cdefs(sess):
+    d = sess.get("cdefs")
+    return d if isinstance(d, dict) else {}
+
+
+def _cpool(sess):
+    """本局消耗品池（按 id 排序，与文件行序无关）；旧会话无 cdefs = 空池。"""
+    return sorted(_cdefs(sess).keys())
+
+
+def _level_nums(sess):
+    """牌型等级号表（P7-3：星球升级幅度逐型不同，不能再用 chips 反推等级）。
+    旧会话无该字段时按各型星球步长反推一次，尽量贴近真实等级。"""
+    nums = sess.get("handLevelNums")
+    if not isinstance(nums, dict):
+        nums = {}
+        for t in TYPE_KEYS:
+            step = UPGRADE_CHIPS
+            for cd in _cdefs(sess).values():
+                p = cd.get("param") or {}
+                if cd.get("effect") == "hand_level" and p.get("handType") == t:
+                    try:
+                        step = max(1, int(p.get("chips", UPGRADE_CHIPS)))
+                    except (TypeError, ValueError):
+                        step = UPGRADE_CHIPS
+                    break
+            lv = sess["handLevels"].get(t) or {"chips": HAND_TABLE[t][0]}
+            nums[t] = 1 + max(0, (int(lv.get("chips", HAND_TABLE[t][0]))
+                                  - HAND_TABLE[t][0]) // step)
+        sess["handLevelNums"] = nums
+    return nums
+
+
+def _planet_step(sess, t):
+    """该牌型的星球升级幅度 (chips, mult)；无配置回落旧 +10/+1（兼容）。"""
+    for cd in _cdefs(sess).values():
+        p = cd.get("param") or {}
+        if cd.get("effect") == "hand_level" and p.get("handType") == t:
+            try:
+                return int(p.get("chips", UPGRADE_CHIPS)), int(p.get("mult", UPGRADE_MULT))
+            except (TypeError, ValueError):
+                break
+    return UPGRADE_CHIPS, UPGRADE_MULT
+
+
+def _gain_hand_level(sess, t, chips, mult, levels=1):
+    """升 t 牌型 levels 级：handLevels 加数值、handLevelNums 加 levels
+    （等级号权威；星球逐型步长不同，不能再用 chips 反推）。"""
+    sess["handLevels"][t]["chips"] += chips
+    sess["handLevels"][t]["mult"] += mult
+    nums = _level_nums(sess)
+    nums[t] = int(nums.get(t, 1)) + levels
+
+
 def _consume_tag_effect(sess, effect):
     """消耗第一个该 effect 的标签并返回 (id, def)；没有返回 ("", {})。
     一次性标签（优惠券/D6/杂耍）在真正生效的时点移出持有列表。"""
@@ -400,9 +508,9 @@ def gain_tag(sess, tid, salt=0):
     if eff == "hand_level":
         i = rand(sess["seed"], "tag_level", sess["blindIndex"], salt) % len(TYPE_KEYS)
         t = TYPE_KEYS[i]
-        lv = sess["handLevels"][t]
-        lv["chips"] += _tag_param(sess, tid, "chips", UPGRADE_CHIPS * 3)
-        lv["mult"] += _tag_param(sess, tid, "mult", UPGRADE_MULT * 3)
+        chips = _tag_param(sess, tid, "chips", UPGRADE_CHIPS * 3)
+        mult = _tag_param(sess, tid, "mult", UPGRADE_MULT * 3)
+        _gain_hand_level(sess, t, chips, mult, 3)   # 轨道 = 升 3 级（P7-1 契约）
     elif eff == "money_double":
         sess["money"] = min(sess["money"] * 2, _tag_param(sess, tid, "cap", 40))
     elif eff == "money_speed":
@@ -538,11 +646,13 @@ def _new_joker(jid, jdef, uid):
             "g": [0] * len(jdef.get("growth") or [])}
 
 
-def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None):
+def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None):
     """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
     {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
-    tcfg = data/rogue_tags.json 的 {id: def} 整包（P7-1，可选）：同上定格标签池。"""
+    tcfg = data/rogue_tags.json 的 {id: def} 整包（P7-1，可选）：同上定格标签池。
+    ccfg = data/rogue_consumables.json 整包或平铺列表（P7-3，可选）：定格消耗品
+    池（{id:{name,desc,kind,effect,param,icon}}）；旧存档无此字段 = 商店不卖消耗品。"""
     jcfg = jcfg or {}
     bdefs = {}
     for d in (bcfg or {}).values():
@@ -571,6 +681,7 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None):
         "jokers": [],
         "jokerSeq": 1,
         "handLevels": hand_levels_initial(),
+        "handLevelNums": {t: 1 for t in TYPE_KEYS},
         "handTypeCounts": {},
         "playCount": 0,
         "shopJokers": [],
@@ -592,6 +703,15 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None):
         "handBonus": 0,
         "shopFree": False,
         "doubleTag": False,
+        # P7-3 消耗品（星球/塔罗 ×2 槽）+ 商店消耗品/补充包（旧存档无 = 空，
+        # 全部消费入口都走 .get，兼容）
+        "cdefs": consumable_defs(ccfg),
+        "consumables": [],
+        "consumableSeq": 1,
+        "lastConsumable": "",
+        "shopConsumable": "",
+        "shopPack": [],
+        "pendingPack": [],
     }
     _deal(sess, jcfg)
     return sess
@@ -1005,8 +1125,10 @@ def discard_cards(sess, jcfg, cards):
 # ---------- 商店 ----------
 
 def _shop_pair(sess, jcfg):
-    """seed + shopNo 派生 2 张候选（v1 全 Common，池内均匀）。"""
-    ids = sorted(jcfg.keys())
+    """seed + shopNo 派生 2 张候选（池内均匀；**已拥有小丑移出池**——用户实报
+    买过的小丑仍上架、可买两张同名；Balatro 原版买过即移出商店池，P7-3 修）。"""
+    owned = {j["id"] for j in sess["jokers"]}
+    ids = sorted(k for k in jcfg.keys() if k not in owned)
     if len(ids) < 2:
         return list(ids)
     i = rand(sess["seed"], "shop", sess["shopNo"], 0) % len(ids)
@@ -1014,6 +1136,30 @@ def _shop_pair(sess, jcfg):
     if j >= i:
         j += 1
     return [ids[i], ids[j]]
+
+
+def _shop_consumable(sess):
+    """本店货架上的 1 张消耗品（星球/塔罗同池均匀，seed + shopNo 派生）。
+    无消耗品池（旧会话 / 数据坏）返回 ""。"""
+    pool = _cpool(sess)
+    if not pool:
+        return ""
+    return pool[rand(sess["seed"], "shopc", sess["shopNo"], 0) % len(pool)]
+
+
+def _shop_pack(sess):
+    """本店补充包内容（PACK_SIZE 张互不相同的消耗品，seed + shopNo 派生）；
+    未购前内容不下发（B.1 形状只给价），买后回包/待选态才展开。"""
+    pool = _cpool(sess)
+    if len(pool) < PACK_SIZE:
+        return []
+    picks = []
+    for k in range(PACK_SIZE):
+        cand = [x for x in pool if x not in picks]
+        if not cand:
+            break
+        picks.append(cand[rand(sess["seed"], "shoppack", sess["shopNo"], k) % len(cand)])
+    return picks
 
 
 def _free_rerolls_of(sess, jcfg):
@@ -1031,6 +1177,9 @@ def _open_shop(sess, jcfg):
         sess["shopFree"] = True
     sess["shopNo"] += 1
     sess["shopJokers"] = _shop_pair(sess, jcfg)
+    sess["shopConsumable"] = _shop_consumable(sess)
+    sess["shopPack"] = _shop_pack(sess)
+    sess["pendingPack"] = []             # 上一店没选完的补充包作废（防御；next 已拦）
     sess["rerollCost"] = REROLL_BASE
     tid, _ = _consume_tag_effect(sess, "reroll_free")
     if tid:
@@ -1038,10 +1187,25 @@ def _open_shop(sess, jcfg):
     sess["freeRerolls"] = _free_rerolls_of(sess, jcfg)
 
 
+def _cons_entry(sess, cid):
+    """消耗品展示条目（state/shop/pack 共用）：{id,name,desc,kind,effect,param,icon}。
+    effect/param 是机器读集（前端判「目标类塔罗」进选牌模式），其余给人看。"""
+    d = _cdefs(sess).get(cid) or {}
+    return {"id": cid,
+            "name": d.get("name") or cid,
+            "desc": d.get("desc") or "",
+            "kind": d.get("kind") or "tarot",
+            "effect": d.get("effect") or "",
+            "param": dict(d.get("param") or {}),
+            "icon": d.get("icon") or ""}
+
+
 def shop_view(sess, jcfg):
     """商店对象（B.1 冻结形状）：jokers 展开 + rerollCost + upgradeCost +
     cashout（服务端算好一个数）。phase != shop 返回 None。
-    P7-1：带 free（优惠券生效，本店小丑全免费，商品 cost 按 0 下发）。"""
+    P7-1：带 free（优惠券生效，本店小丑全免费，商品 cost 按 0 下发）。
+    P7-3：货架加 consumables（1 张 $3 星球/塔罗）与 pack（$4，内容买后展开）；
+    pendingPack = 已买未选的补充包 3 张（断线恢复后前端据此重开 3 选 1）。"""
     if sess["phase"] != "shop":
         return None
     free = bool(sess.get("shopFree"))
@@ -1052,12 +1216,24 @@ def shop_view(sess, jcfg):
                    "desc": jdef.get("desc", ""),
                    "cost": 0 if free else jdef.get("cost", 0),
                    "sticker": jdef.get("sticker", "")})
+    cons = []
+    cid = sess.get("shopConsumable") or ""
+    if cid and cid in _cdefs(sess):
+        e = _cons_entry(sess, cid)
+        e["cost"] = CONSUMABLE_COST
+        cons.append(e)
+    pack = None
+    if sess.get("shopPack"):
+        pack = {"cost": PACK_COST, "size": len(sess["shopPack"])}
+    pending = [_cons_entry(sess, x) for x in (sess.get("pendingPack") or [])]
+    nums = _level_nums(sess)
     upgrade = {}
     for t in TYPE_KEYS:
-        lvl = (sess["handLevels"][t]["chips"] - HAND_TABLE[t][0]) // UPGRADE_CHIPS
+        lvl = int(nums.get(t, 1)) - 1
         upgrade[t] = UPGRADE_BASE + UPGRADE_STEP * lvl
     gain = sess.get("lastGain") or {"base": 0, "hands": 0, "interest": 0, "total": 0}
-    return {"jokers": js, "rerollCost": sess["rerollCost"],
+    return {"jokers": js, "consumables": cons, "pack": pack,
+            "pendingPack": pending, "rerollCost": sess["rerollCost"],
             "upgradeCost": upgrade, "gain": dict(gain), "free": free}
 
 
@@ -1092,35 +1268,65 @@ def _settle_blind(sess, jcfg):
 
 
 def shop_action(sess, jcfg, action, arg=None):
-    """商店动作：buy | upgrade | reroll | sell | next（cashout=兼容别名，只推进不发钱）。
-    返回 {state, shop?}（phase 仍为 shop 时带 shop）。"""
+    """商店动作：buy | buy_pack | upgrade | reroll | sell | next（cashout=兼容别名，
+    只推进不发钱）。返回 {state, shop?, pack?}（phase 仍为 shop 时带 shop；
+    buy_pack 带 pack=[3 张消耗品 id]，服务端展开下发 3 选 1）。
+
+    P7-3：buy 支持小丑与消耗品两种货架商品（arg 命中哪个就买哪个）；补充包
+    buy_pack 买下后内容存 pendingPack，open_pack 选 1 进槽；待选期间不许离店
+    （next/cashout 拒绝），避免玩家花钱买包又空手走。"""
     if sess["phase"] != "shop":
         raise ValueError("当前不在商店阶段")
+    pack_bought = None
     if action == "buy":
-        if arg not in sess["shopJokers"]:
-            raise ValueError("该小丑不在售")
-        jdef = jcfg.get(arg)
-        if not jdef:
-            raise ValueError("未知小丑")
-        if len(sess["jokers"]) >= MAX_JOKERS:
-            raise ValueError("小丑槽已满")
-        cost = 0 if sess.get("shopFree") else jdef.get("cost", 0)  # 优惠券：全店免费
-        if sess["money"] < cost:
+        if arg in sess["shopJokers"]:
+            jdef = jcfg.get(arg)
+            if not jdef:
+                raise ValueError("未知小丑")
+            if len(sess["jokers"]) >= MAX_JOKERS:
+                raise ValueError("小丑槽已满")
+            cost = 0 if sess.get("shopFree") else jdef.get("cost", 0)  # 优惠券：全店免费
+            if sess["money"] < cost:
+                raise ValueError("钱不够")
+            sess["money"] -= cost
+            sess["jokers"].append(_new_joker(arg, jdef, sess["jokerSeq"]))
+            sess["jokerSeq"] += 1
+            sess["shopJokers"].remove(arg)
+        elif arg and arg == (sess.get("shopConsumable") or ""):
+            if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+                raise ValueError("消耗品槽已满")
+            if sess["money"] < CONSUMABLE_COST:
+                raise ValueError("钱不够")
+            sess["money"] -= CONSUMABLE_COST
+            sess.setdefault("consumables", []).append(
+                {"uid": sess.get("consumableSeq", 1), "id": arg})
+            sess["consumableSeq"] = sess.get("consumableSeq", 1) + 1
+            sess["shopConsumable"] = ""
+        else:
+            raise ValueError("该商品不在售")
+    elif action == "buy_pack":
+        if not sess.get("shopPack"):
+            raise ValueError("补充包已售出")
+        if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+            raise ValueError("消耗品槽已满")
+        if sess.get("pendingPack"):
+            raise ValueError("先把上一包选完")
+        if sess["money"] < PACK_COST:
             raise ValueError("钱不够")
-        sess["money"] -= cost
-        sess["jokers"].append(_new_joker(arg, jdef, sess["jokerSeq"]))
-        sess["jokerSeq"] += 1
-        sess["shopJokers"].remove(arg)
+        sess["money"] -= PACK_COST
+        pack_bought = list(sess["shopPack"])
+        sess["pendingPack"] = list(pack_bought)
+        sess["shopPack"] = []
     elif action == "upgrade":
         if arg not in HAND_TABLE:
             raise ValueError("未知牌型")
-        lvl = (sess["handLevels"][arg]["chips"] - HAND_TABLE[arg][0]) // UPGRADE_CHIPS
+        lvl = int(_level_nums(sess).get(arg, 1)) - 1
         cost = UPGRADE_BASE + UPGRADE_STEP * lvl
         if sess["money"] < cost:
             raise ValueError("钱不够")
         sess["money"] -= cost
-        sess["handLevels"][arg]["chips"] += UPGRADE_CHIPS
-        sess["handLevels"][arg]["mult"] += UPGRADE_MULT
+        chips, mult = _planet_step(sess, arg)
+        _gain_hand_level(sess, arg, chips, mult, 1)
     elif action == "reroll":
         if sess["freeRerolls"] > 0:
             sess["freeRerolls"] -= 1          # Chaos the Clown：免费，不推高价
@@ -1131,6 +1337,8 @@ def shop_action(sess, jcfg, action, arg=None):
             sess["rerollCost"] += REROLL_STEP
         sess["shopNo"] += 1
         sess["shopJokers"] = _shop_pair(sess, jcfg)
+        sess["shopConsumable"] = _shop_consumable(sess)
+        sess["shopPack"] = _shop_pack(sess)
     elif action == "sell":
         slot = next((j for j in sess["jokers"] if str(j.get("uid")) == str(arg)), None)
         if slot is None:
@@ -1139,14 +1347,147 @@ def shop_action(sess, jcfg, action, arg=None):
         sess["jokers"].remove(slot)
     elif action in ("next", "cashout"):
         # next = 旧「兑现」动词（2026-11-14 重构）：钱已在进店时结清，这里只推进。
-        # cashout 保留为兼容别名（不再发钱）。
+        # cashout 保留为兼容别名（不再发钱）。P7-3：补充包买了必须选完才能走。
+        if sess.get("pendingPack"):
+            raise ValueError("补充包还没选，先开包")
         _advance_blind(sess, jcfg)
     else:
         raise ValueError("未知商店动作")
     out = {"state": sess}
+    if pack_bought is not None:
+        out["pack"] = pack_bought
     if sess["phase"] == "shop":
         out["shop"] = shop_view(sess, jcfg)
     return out
+
+
+# ---------- 消耗品使用 / 补充包开启（P7-3） ----------
+
+_TARGET_EFFECTS = ("suit_convert", "rank_up", "destroy_cards")
+
+
+def _resolve_use_cards(sess, cards, maxn):
+    """消耗品选牌参数归一：1..maxn 张手牌下标（去重、0 起，出牌序 = 升序）。
+    目标类塔罗专用；planet / 钱类不需要 cards。"""
+    hand = sess["hand"]
+    if not isinstance(cards, (list, tuple)) or not (1 <= len(cards) <= maxn):
+        raise ValueError("选 1~%d 张手牌" % maxn)
+    used, idxs = set(), []
+    for c in cards:
+        if isinstance(c, bool) or not isinstance(c, int):
+            raise ValueError("手牌下标非法")
+        if not (0 <= c < len(hand)) or c in used:
+            raise ValueError("手牌下标非法")
+        used.add(c)
+        idxs.append(c)
+    return sorted(idxs)
+
+
+def use_consumable(sess, jcfg, uid, cards=None):
+    """使用一个消耗品（星球/塔罗）。返回 {id, effect, source, detail, cards}；
+    非法操作 raise ValueError（服务端原样回前端）。
+
+    规则（P7-3 拍板）：
+      - 星球 hand_level 立即生效（盲注/商店都可）；钱类塔罗（Hermit/Temperance）
+        随时可用；目标类塔罗（改花色/升点/销毁）**仅盲注阶段**且必须选 1~max 张。
+      - 愚者 copy_last 复制上一张用过的消耗品（自身除外），同样走目标校验；
+        使用愚者不更新 lastConsumable（否则连用两张愚者会自我复制）。
+      - 用后消耗品离槽；lastConsumable 只记真正生效的消耗品 id。"""
+    phase = sess.get("phase")
+    if phase not in ("blind", "shop"):
+        raise ValueError("本局已经结束")
+    slots = sess.setdefault("consumables", [])
+    slot = next((x for x in slots if str(x.get("uid")) == str(uid)), None)
+    if slot is None:
+        raise ValueError("没有这张消耗品")
+    cid = str(slot.get("id") or "")
+    d0 = _cdefs(sess).get(cid)
+    if not d0:
+        raise ValueError("未知消耗品")
+    eff0 = d0.get("effect") or ""
+    eff, param, source = eff0, dict(d0.get("param") or {}), cid
+    if eff0 == "copy_last":
+        last = str(sess.get("lastConsumable") or "")
+        d2 = _cdefs(sess).get(last) if last else None
+        if not last or last == cid or not d2 or d2.get("effect") == "copy_last":
+            raise ValueError("没有可复制的消耗品（先使用一张别的）")
+        eff = d2.get("effect") or ""
+        param = dict(d2.get("param") or {})
+        source = last
+    idxs = []
+    if eff in _TARGET_EFFECTS:
+        if phase != "blind":
+            raise ValueError("目标类塔罗只能在盲注阶段使用")
+        maxn = int(param.get("max", 3))
+        idxs = _resolve_use_cards(sess, cards, maxn)
+    detail = {}
+    if eff == "hand_level":
+        t = str(param.get("handType") or "")
+        if t not in HAND_TABLE:
+            raise ValueError("未知牌型")
+        chips = int(param.get("chips", UPGRADE_CHIPS))
+        mult = int(param.get("mult", UPGRADE_MULT))
+        _gain_hand_level(sess, t, chips, mult, 1)
+        detail = {"handType": t, "chips": chips, "mult": mult,
+                  "level": _level_nums(sess)[t],
+                  "now": dict(sess["handLevels"][t])}
+    elif eff == "suit_convert":
+        s = int(param.get("suit", 0))
+        if s not in (0, 1, 2, 3):
+            raise ValueError("未知花色")
+        for i in idxs:
+            sess["hand"][i]["s"] = s
+        detail = {"suit": s, "cards": list(idxs)}
+    elif eff == "rank_up":
+        for i in idxs:
+            r = int(sess["hand"][i]["r"]) + 1
+            sess["hand"][i]["r"] = 2 if r > 14 else r     # K→A、A→2 回绕
+        detail = {"cards": list(idxs)}
+    elif eff == "destroy_cards":
+        for i in sorted(idxs, reverse=True):
+            sess["hand"].pop(i)                           # 手牌变少，牌堆不回收
+        detail = {"cards": list(idxs), "handLeft": len(sess["hand"])}
+    elif eff == "money_double":
+        cap = int(param.get("cap", 20))
+        before = int(sess["money"])
+        gain = min(before, cap)                    # 翻倍，增量封顶 $20（Balatro 原表口径）
+        sess["money"] = before + gain
+        detail = {"money": sess["money"], "gain": gain, "cap": cap}
+    elif eff == "sell_value":
+        cap = int(param.get("cap", 50))
+        total = sum(sell_value(jcfg.get(j["id"], {})) for j in sess["jokers"])
+        gain = min(total, cap)
+        sess["money"] += gain
+        detail = {"money": sess["money"], "gain": gain, "cap": cap}
+    else:
+        raise ValueError("消耗品效果未知：%s" % eff)
+    slots.remove(slot)
+    if eff0 != "copy_last":                               # 愚者不覆盖上张记录
+        sess["lastConsumable"] = cid
+    return {"id": cid, "effect": eff, "source": source,
+            "detail": detail, "cards": idxs}
+
+
+def open_pack(sess, idx):
+    """从已购补充包 3 张里选 1 进消耗品槽（其余弃掉，不留存）。
+    返回 {id}；idx = 0..len-1（服务端校验）。"""
+    if sess.get("phase") != "shop":
+        raise ValueError("当前不在商店阶段")
+    pending = list(sess.get("pendingPack") or [])
+    if not pending:
+        raise ValueError("没有待选的补充包")
+    if isinstance(idx, bool) or not isinstance(idx, int) or not (0 <= idx < len(pending)):
+        raise ValueError("选择补充包里的哪一张？")
+    if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+        raise ValueError("消耗品槽已满")
+    cid = pending[idx]
+    if cid not in _cdefs(sess):
+        raise ValueError("补充包内容损坏")
+    sess.setdefault("consumables", []).append(
+        {"uid": sess.get("consumableSeq", 1), "id": cid})
+    sess["consumableSeq"] = sess.get("consumableSeq", 1) + 1
+    sess["pendingPack"] = []                              # 其余弃掉
+    return {"id": cid}
 
 
 def _round_end(sess, jcfg):

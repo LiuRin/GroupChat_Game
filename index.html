@@ -2757,6 +2757,57 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-dexq{display:flex;align-items:center;justify-content:center;width:64px;height:64px;
   border:1px dashed var(--rg2-line);border-radius:9px;font-size:26px;color:var(--rg2-dim)}
 
+/* ── P7-3 消耗品槽 / 塔罗选牌 / 补充包 ─────────────────────────────── */
+.rg2-jtop{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rg2-crow{display:flex;gap:8px;justify-content:center;align-items:flex-start;min-height:56px}
+.rg2-cslot{position:relative;flex:0 0 auto;width:var(--rg2-jw)}
+.rg2-cph{display:flex;align-items:center;justify-content:center;width:100%;height:56px;
+  border:1px dashed var(--rg2-line);border-radius:9px;color:var(--rg2-dim);font-size:10px;opacity:.55}
+.rg2-cbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  width:100%;min-height:56px;padding:4px 2px;border-radius:9px;cursor:pointer;transition:.16s ease;
+  border:1px solid rgba(167,139,250,.45);background:linear-gradient(165deg,#2B2142,#141020);color:#EDE6FF}
+.rg2-cbtn.planet{background:linear-gradient(165deg,#11283E,#0A1622);
+  border-color:rgba(78,168,240,.45);color:#DCEBFA}
+.rg2-cbtn:hover:not(:disabled){transform:translateY(-3px);filter:brightness(1.12)}
+.rg2-cbtn:disabled{opacity:.5;cursor:not-allowed}
+.rg2-cbtn .rg2-cicon{font-size:20px;line-height:1}
+.rg2-cbtn b{font-size:9.5px;font-weight:700;max-width:100%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.rg2-cicon{display:inline-flex;align-items:center;justify-content:center}
+.rg2-cicon.big{font-size:44px;line-height:1.1;margin:2px 0}
+.rg2-usebar{margin-top:2px;padding:7px 10px;border-radius:9px;font-size:11.5px;text-align:center;
+  border:1px solid rgba(167,139,250,.55);background:rgba(120,90,200,.16);color:#E9E1FF}
+.rg2-usepv{color:#E9E1FF;border-color:rgba(167,139,250,.55)}
+.rg2-consdetail{display:flex;flex-direction:column;align-items:center;gap:8px;
+  text-align:center;padding:8px 6px 4px}
+.rg2-consdetail>b{font-size:20px;color:#FDFDFB}
+.rg2-consdetail p{font-size:13px;line-height:1.7;color:var(--rg2-dim);margin:0;max-width:420px}
+.rg2-consmeta{font-family:var(--mono);font-size:11px;color:var(--rg2-amber);letter-spacing:.08em}
+.rg2-conshint{width:100%;max-width:420px;margin:2px 0}
+.rg2-usebtn{min-height:46px;min-width:180px}
+.rg2-cons-shop{background:linear-gradient(170deg,#241B38,#120D1E);
+  border-color:rgba(167,139,250,.4)}
+.rg2-cons-shop.planet{background:linear-gradient(170deg,#1B2436,#0E1420);
+  border-color:rgba(78,168,240,.35)}
+.rg2-cons-shop .rg2-cicon.big{font-size:42px;color:#EDE6FF;margin:2px 0 4px}
+.rg2-cons-shop .rg2-shopdesc,.rg2-pack-shop .rg2-shopdesc{color:#C9BEE8}
+.rg2-pack-shop{background:linear-gradient(170deg,#2A2313,#151007);
+  border-color:rgba(242,181,68,.45)}
+.rg2-pack-shop .rg2-cicon.big{font-size:42px;margin:2px 0 4px}
+.rg2-packgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rg2-packcard{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:190px;
+  padding:14px 12px;border-radius:12px;cursor:pointer;text-align:center;color:#EDE6FF;
+  border:1px solid rgba(167,139,250,.45);background:linear-gradient(165deg,#2B2142,#141020);
+  transition:.16s ease}
+.rg2-packcard.planet{background:linear-gradient(165deg,#11283E,#0A1622);
+  border-color:rgba(78,168,240,.5);color:#DCEBFA}
+.rg2-packcard:hover:not(:disabled){transform:translateY(-4px);filter:brightness(1.12)}
+.rg2-packcard:disabled{opacity:.55;cursor:wait}
+.rg2-packcard b{font-size:16px}
+.rg2-packcard span{font-size:12px;line-height:1.6;color:#C9BEE8;flex:1}
+.rg2-packcard i{font-style:normal;font-size:11.5px;color:var(--rg2-amber);
+  border:1px solid rgba(242,181,68,.5);border-radius:20px;padding:4px 12px}
+
 /* ── 断点：竖屏 = PC 同套 DOM 回流成上下（左轨变顶部横条） ──────────── */
 @media (max-width:759px) and (orientation:portrait){
   .rg2-tbl{--rg2-cardw:44px;--rg2-cardh:62px;--rg2-jw:52px;--rg2-jh:74px;
@@ -2785,6 +2836,13 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-counter{flex-direction:column;align-items:flex-start;padding:6px 8px;gap:1px}
   .rg2-counter small{font-size:10px}
   .rg2-jrow{justify-content:flex-start;overflow-x:auto;min-height:var(--rg2-jh)}
+  .rg2-crow{justify-content:flex-start;overflow-x:auto;min-height:50px}
+  .rg2-cph,.rg2-cbtn{height:50px;min-height:50px}
+  .rg2-cbtn b{font-size:9px}
+  .rg2-packgrid{grid-template-columns:1fr}
+  .rg2-packcard{min-height:0;padding:10px;flex-direction:row;text-align:left;flex-wrap:wrap}
+  .rg2-packcard .rg2-cicon.big{font-size:30px;margin:0}
+  .rg2-packcard span{flex:1 1 60%}
   .rg2-hand{padding-top:20px}
   .rg2-slot{margin-left:calc(var(--rg2-cardw)*-.26)}
   .rg2-card.sel{transform:translateY(-14px) scale(1.03)}
@@ -2862,6 +2920,16 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-wallet small{font-size:9px}
   .rg2-link{min-height:28px;font-size:10px}
   .rg2-jrow{gap:6px}
+  .rg2-crow{gap:6px;justify-content:flex-start;min-height:0}
+  .rg2-cph,.rg2-cbtn{height:44px;min-height:44px}
+  .rg2-cbtn .rg2-cicon{font-size:16px}
+  .rg2-cbtn b{font-size:8.5px}
+  .rg2-usebar{font-size:9.5px;padding:4px 6px}
+  .rg2-packgrid{gap:6px}
+  .rg2-packcard{min-height:110px;padding:7px;gap:4px}
+  .rg2-packcard .rg2-cicon.big{font-size:26px}
+  .rg2-packcard b{font-size:11.5px}
+  .rg2-packcard span{font-size:9.5px}
   .rg2-joker{padding:4px 3px;gap:2px;border-radius:7px}
   .rg2-joker img{width:calc(var(--rg2-jw) - 10px);height:calc(var(--rg2-jw) - 10px)}
   .rg2-jname{font-size:8.5px}
@@ -3172,6 +3240,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 /* ── T1：筹码盒 (基础 + 牌面) 分解式 ───────────────────────────────── */
 .rg2-cplus{font-style:normal;font-weight:800;font-size:.62em;color:rgba(255,255,255,.72);
   margin:0 1px;align-self:center}
+/* P7-3：小丑加倍率时红色药丸轻脉冲（数值滚动仍由 rgStepFx 统一做） */
+@media(prefers-reduced-motion:no-preference){
+  @keyframes rg2MHit{0%,100%{transform:none}40%{transform:scale(1.14)}}
+  .rg-mult.rg2-mhit{animation:rg2MHit .3s ease}
+}
 .rg2-eqtotal i{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 
 /* ── T3：牌型名居中大字（序列第 1 步，800ms 停留后淡出） ─────────────── */

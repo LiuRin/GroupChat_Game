@@ -33,6 +33,7 @@ async function main() {
   const vecs = loadJson('tools/preview_vectors.json').vectors;
 
   let pass = 0;
+  let jokerChipVec = 0;
   const fails = [];
   for (const v of vecs) {
     const st = {
@@ -90,6 +91,14 @@ async function main() {
         diff.push('base: 出 ' + out.base + ' / 期望 ' + w.base);
       if (out.cardChips !== w.cardChips)
         diff.push('cardChips: 出 ' + out.cardChips + ' / 期望 ' + w.cardChips);
+      /* P7-3 三段分解不变式：base + cardOnly + jokerChips = chips（预览含
+         确定性小丑筹码；UI 的蓝计三段按此显示） */
+      if (out.cardOnly != null && out.jokerChips != null){
+        if (out.base + out.cardOnly + out.jokerChips !== out.chips)
+          diff.push('三段分解: ' + out.base + '+' + out.cardOnly + '+'
+            + out.jokerChips + ' != ' + out.chips);
+        if (out.jokerChips) jokerChipVec++;
+      }
       if (w.level && (!out.level || out.level.chips !== w.level.chips
         || out.level.mult !== w.level.mult))
         diff.push('level: 出 ' + JSON.stringify(out.level)
@@ -98,6 +107,26 @@ async function main() {
     if (diff.length) fails.push({ name: v.name, sel: v.sel, diff: diff });
     else pass++;
   }
+
+  /* P7-3 商店专属控件状态机（用户实报：击破动画期间不能露出「卖」按钮）：
+     纯函数 rgShopChrome 只在这 5 种状态下判断，node 直接断言。 */
+  let uiPass = 0;
+  const uiCases = [
+    ['商店画面显示商店控件', { phase: 'shop' }, false, null, false, true],
+    ['盲注画面不显示', { phase: 'blind' }, false, null, false, false],
+    ['击破动画（anim）不显示', { phase: 'shop' }, true, [{ r: 7, s: 0 }], false, false],
+    ['冻结帧（played）不显示', { phase: 'shop' }, false, [{ r: 7, s: 0 }], false, false],
+    ['提现屏（cashing）不显示', { phase: 'shop' }, false, null, true, false]
+  ];
+  for (const c of uiCases) {
+    const got = mod.rgShopChrome
+      ? !!mod.rgShopChrome(c[1], c[2], c[3], c[4])
+      : false;
+    if (got === c[5]) uiPass++;
+    else fails.push({ name: 'UI·' + c[0], sel: [], diff: ['rgShopChrome 出 ' + got + ' / 期望 ' + c[5]] });
+  }
+  console.log('G7 商店控件状态机: ' + uiPass + '/' + uiCases.length + ' 通过');
+  console.log('G7 预览小丑筹码三段分解: ' + jokerChipVec + ' 条向量 jokerChips>0');
 
   for (const f of fails) {
     console.log('FAIL  ' + f.name + '  sel=' + JSON.stringify(f.sel));
