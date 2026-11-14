@@ -1375,6 +1375,75 @@ def http_hb_decay(sv):
         "active=%r grab=%r" % (act2 and act2.get("decayed"), g))
 
 
+def http_account_edit(sv):
+    """账号自助改资料（2026-11-14）：改名同时写 users.name 与 passes[pid].name
+    （pass_display 先读档案名，只改一处会出现「改完名字没变」）；改密码验旧密码、
+    复用 AUTH_FAILS 限流，pass 不变所以别处登录不掉。"""
+    u = _acc(sv, "edituser", "旧名")
+    pw = {"pass": u["pass"], "sig": u["sig"]}
+
+    # 建房会把昵称写进 passes[pid].name，先制造「档案名与账号名一致」的现场
+    sv.post("/api/gomoku/create", dict(pw, name="旧名"))
+    sv.post("/api/message", dict(pw, text="改资料测试"))
+    _, bd = sv.get("/api/board")
+    before = next((m.get("name") for m in reversed(bd.get("messages", []))
+                   if m.get("pid") == u["pass"]), None)
+
+    st, b = sv.post("/api/auth/profile", dict(pw, name="新名"))
+    rec("改资料 HTTP 改名成功", st == 200 and b.get("name") == "新名", "st=%r %r" % (st, b))
+    _, boot = sv.post("/api/pass/boot", dict(pw))
+    rec("改资料 HTTP 改名后 boot 下发新名字", boot.get("name") == "新名",
+        "name=%r" % (boot.get("name"),))
+    _, lg = sv.post("/api/auth/login", {"id": "edituser", "password": "pw123456"})
+    rec("改资料 HTTP 改名后登录回新名字", lg.get("name") == "新名", "name=%r" % (lg.get("name"),))
+    _, bd2 = sv.get("/api/board")
+    after = next((m.get("name") for m in reversed(bd2.get("messages", []))
+                  if m.get("pid") == u["pass"]), None)
+    rec("改资料 HTTP 改名覆盖通行证档案名（历史留言署名跟着变）",
+        before == "旧名" and after == "新名", "before=%r after=%r" % (before, after))
+
+    st, b = sv.post("/api/auth/profile", dict(pw, name="   "))
+    rec("改资料 HTTP 空名字 400", st == 400 and b.get("error"), "st=%r %r" % (st, b))
+    st, b = sv.post("/api/auth/profile", dict(pw, name="x" * 17))
+    rec("改资料 HTTP 超长名字 400（不静默截断）", st == 400, "st=%r %r" % (st, b))
+    st, b = sv.post("/api/auth/profile", {"name": "黑客", "pass": u["pass"], "sig": "bad"})
+    rec("改资料 HTTP 假签名 403", st == 403, "st=%r %r" % (st, b))
+    _, anon = sv.post("/api/pass/boot", {})
+    st, b = sv.post("/api/auth/profile", {"name": "匿名改名", "pass": anon["pass"], "sig": anon["sig"]})
+    rec("改资料 HTTP 匿名通行证 403 needRegister", st == 403 and b.get("needRegister") is True,
+        "st=%r %r" % (st, b))
+
+    st, b = sv.post("/api/auth/password", dict(pw, old="wrongpw", new="newpw123"))
+    rec("改密码 HTTP 旧密码错 403", st == 403 and "当前密码" in (b.get("error") or ""),
+        "st=%r %r" % (st, b))
+    st, b = sv.post("/api/auth/password", dict(pw, old="pw123456", new="123"))
+    rec("改密码 HTTP 新密码太短 400", st == 400, "st=%r %r" % (st, b))
+    st, b = sv.post("/api/auth/password", dict(pw, old="pw123456", new="newpw123"))
+    rec("改密码 HTTP 改成功", st == 200 and b.get("ok") is True, "st=%r %r" % (st, b))
+    st, lg2 = sv.post("/api/auth/login", {"id": "edituser", "password": "newpw123"})
+    rec("改密码 HTTP 新密码可登录且 pass 不变",
+        st == 200 and lg2.get("pass") == u["pass"], "st=%r pass=%r" % (st, lg2.get("pass")))
+    st, lg3 = sv.post("/api/auth/login", {"id": "edituser", "password": "pw123456"})
+    rec("改密码 HTTP 旧密码已失效 403", st == 403, "st=%r %r" % (st, lg3))
+
+    # 限流与登录共用一套计数：连错 8 次锁 5 分钟（否则这里就是免限流的爆破口）
+    u2 = _acc(sv, "bruteuser", "爆破")
+    sts = [sv.post("/api/auth/password", dict(u2, old="nope%d" % i, new="abcdef1"))[0]
+           for i in range(8)]
+    rec("改密码 HTTP 旧密码连错 8 次后 429", sts[:7] == [403] * 7 and sts[-1] == 429,
+        "sts=%r" % (sts,))
+
+
+def test_http_account():
+    sv = Srv()
+    try:
+        http_account_edit(sv)
+    except Exception:
+        rec("http_account_edit HTTP 异常", False, traceback.format_exc())
+    finally:
+        sv.close()
+
+
 def http_boot_identity(sv):
     u = _acc(sv, "bootid", "BootId")
     _, b = sv.post("/api/pass/boot", {"pass": u["pass"], "sig": u["sig"]})
@@ -1495,7 +1564,8 @@ def main():
     for fn in (test_mj, test_mj_ai, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
                test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
-               test_gacha_pity, test_http_econ, test_crash_safe_silences_disconnect,
+               test_gacha_pity, test_http_econ, test_http_account,
+               test_crash_safe_silences_disconnect,
                test_static_whitelist, test_http_batch3):
         try:
             fn()

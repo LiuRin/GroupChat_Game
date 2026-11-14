@@ -61,6 +61,8 @@
 | POST | `/api/pass/profile` | 个人战绩页：`st` 生涯统计 + 段位 + 成就 |
 | POST | `/api/auth/register` | 注册。`link` 传已验证的旧通行证 = 积分图鉴无缝带走 |
 | POST | `/api/auth/login` | 登录，返回绑定的 `pass` + `sig`（跨浏览器领回同一份数据） |
+| POST | `/api/auth/profile` | 改用户名（登录后自助，2026-11-14 拍板）：body `pass`+`sig`+`name`。空名/超 16 字/带换行制表符一律 400（**不静默截断**）；未绑定账号 403 `needRegister`。回包 `{name}`。会同时写 `users[].name` 与 `passes[pass].name`（`pass_display` 先读档案名），所以历史留言/战报署名立刻跟着变。ID 是登录键，**不开放修改** |
+| POST | `/api/auth/password` | 改密码：body `pass`+`sig`+`old`+`new`。新密码 6–64 位；`old` 错 403「当前密码不对」并计入 `AUTH_FAILS`（与登录共用一套限流：同 pass 连错 8 次锁 5 分钟——否则这里就是绕过登录限流的爆破口）。成功只换 `salt`+`hash`，`pass` 不变，别的设备登录态不掉。回包 `{ok: true}` |
 
 注册 ID：`^[A-Za-z0-9_]{3,16}$`，小写唯一。同 ID 连错 8 次锁 5 分钟（`AUTH_FAILS`，内存）。
 

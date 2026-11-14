@@ -400,6 +400,22 @@
  },
  {
   "m": "GET",
+  "p": "/api/auth/profile",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/auth/password",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/pass/boot",
   "status": 404,
   "body": {

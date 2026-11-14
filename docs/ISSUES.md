@@ -351,6 +351,7 @@ D4 20%、执白 0-18**（难度阶梯必须以人类数据为准，自对弈只�
 
 | 编号 | 一句话 | 代码位置（原 commit 号已因历史重写失效） |
 |---|---|---|
+| 账号自助改资料（2026-11-14） | 通行证弹窗加「改名字 / 密码」（登录后自助）。改名写 `users[].name` **和** `passes[pass].name` 两处（`pass_display` 先读档案名，只改一处会出现「改完名字没变」），历史留言/战报署名立刻跟着变；改密码验旧密码并复用 `AUTH_FAILS` 限流（错 8 次锁 5 分钟，否则就是绕过登录限流的爆破口），只换 salt+hash、`pass` 不变所以别处登录不掉；ID 是登录键，不开放修改。验收：scenario 131/131（新增 14 条 HTTP 用例）+ regress 178 条 + 浏览器实测（UI 注册→改名→改密码→旧密码失败/新密码登录成功；360/390/1280 三视口无横滚） | `app.py`（`/api/auth/profile`、`/api/auth/password`）、`js/boot.js`（`openAccountModal`）、`index.html`（`.pm-lab`、`.pm-row .btn` 44px） |
 | 扫雷彩蛋（2026-11-11） | `↑↑↓↓BABA` 解锁红白机皮肤，手机标题滑动后浮出 B/A，支持换肤与本机记忆；已用隔离实例 + Chrome 验证错误/超时不触发、刷新恢复、局内存档不变、高级总览与翻格、减弱动效及爆炸显示 | `js/mines.js`（`mnEggFeed` / `mnEggBind`）、`index.html`（`.mn-retro`） |
 | I-02 | 外观槽位模型 + 头像首槽 + nameplate/badge 双槽（上传自定义图仍未做，见第一节 7） | `gq/points.py:26` `NAMEPLATE_IDS` |
 | I-03 | 六个对局位 + 大厅头像下发（`avatar_of`，匿名兜底首字） | `gq/points.py:31` `avatar_of` |

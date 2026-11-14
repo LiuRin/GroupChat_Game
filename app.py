@@ -1479,6 +1479,90 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"pass": pid, "sig": sign(pid), "name": user["name"], "id": user["display"]})
             return
 
+        if path == "/api/auth/profile":
+            # 2026-11-14 用户拍板：已登录账号可自助改「用户名」（ID 是登录键，不改）。
+            # 写两处：users.name 是账号真名，passes[pid].name 是 pass_display 的第一优先
+            # （建房时会写），只改 users 会出现「改完名字没变」。
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，重新登录"}, 403)
+                return
+            name = str(payload.get("name", "")).strip()
+            if not name:
+                self._json({"error": "名字不能为空"}, 400)
+                return
+            if len(name) > MAX_NAME:
+                self._json({"error": "名字最多 %d 个字" % MAX_NAME}, 400)
+                return
+            if any(ch in name for ch in "\r\n\t"):
+                self._json({"error": "名字里不能有换行或制表符"}, 400)
+                return
+            with LOCK:
+                data = load_state()
+                if not registered_pass(data, pid):
+                    self._json({"error": "要先注册账号才能改资料", "needRegister": True}, 403)
+                    return
+                user = next((u for u in data.get("users", {}).values()
+                             if (u or {}).get("pass") == pid), None)
+                if user is None:  # users 里有这个 pass 却找不到记录 = 数据被手工改过
+                    self._json({"error": "账号记录异常，找站长"}, 500)
+                    return
+                user["name"] = name
+                pass_record(data, pid)["name"] = name
+                save_state(data)
+            self._json({"name": name})
+            return
+
+        if path == "/api/auth/password":
+            # 改密码必须验旧密码（前端只做表单校验，真相在服务端）；旧密码错误复用
+            # AUTH_FAILS 限流——否则这里就是一个绕过登录限流的爆破口。
+            # 只换 salt+hash，pass 不变：其他设备上的登录态不会掉。
+            pid = pass_id(payload)
+            if not pid:
+                self._json({"error": "通行证无效，重新登录"}, 403)
+                return
+            old = str(payload.get("old", ""))
+            new = str(payload.get("new", ""))
+            if len(new) < 6:
+                self._json({"error": "新密码至少 6 位"}, 400)
+                return
+            if len(new) > 64:
+                self._json({"error": "新密码最多 64 位"}, 400)
+                return
+            now = time.time()
+            fail = AUTH_FAILS.get(pid) or [0, 0]
+            if fail[1] > now and fail[0] >= AUTH_MAX_FAILS:
+                self._json({"error": "试太多次了，五分钟后再来"}, 429)
+                return
+            if fail[1] and fail[1] <= now:
+                AUTH_FAILS.pop(pid, None)
+            with LOCK:
+                data = load_state()
+                if not registered_pass(data, pid):
+                    self._json({"error": "要先注册账号才能改密码", "needRegister": True}, 403)
+                    return
+                user = next((u for u in data.get("users", {}).values()
+                             if (u or {}).get("pass") == pid), None)
+                if user is None:
+                    self._json({"error": "账号记录异常，找站长"}, 500)
+                    return
+                if not hmac.compare_digest(user["hash"], hash_pw(old, user["salt"])):
+                    fail = AUTH_FAILS.setdefault(pid, [0, 0])
+                    fail[0] += 1
+                    if fail[0] >= AUTH_MAX_FAILS:
+                        fail[1] = now + AUTH_LOCK
+                        self._json({"error": "试太多次了，五分钟后再来"}, 429)
+                        return
+                    self._json({"error": "当前密码不对"}, 403)
+                    return
+                AUTH_FAILS.pop(pid, None)
+                salt = os.urandom(16).hex()
+                user["salt"] = salt
+                user["hash"] = hash_pw(new, salt)
+                save_state(data)
+            self._json({"ok": True})
+            return
+
         if path == "/api/pass/boot":
             # called once per page load: issues/verifies the pass and syncs points &
             # collection; 每日首访 +5 只发给注册账号（2026-11-07 拍板）

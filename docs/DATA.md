@@ -113,6 +113,11 @@
 
 > `uid` 规则：`^[A-Za-z0-9_]{3,16}$`，存储时小写化，所以大小写不敏感、不能重名。
 
+> **改名/改密码（2026-11-14）**：`/api/auth/profile` 改 `name` 时**同时**写 `users[].name` 与
+> `passes[pass].name`——`pass_display` 先读通行证档案名（建房/入座会写它），只改 `users` 会出现
+> 「改完名字没变」。改密码只换该账号的 `salt`+`hash`（同一套 PBKDF2 参数，`PBKDF2_ITERS` 不动），
+> `pass` 不变。
+
 ### 房间（八个游戏共用骨架）
 
 八个游戏有房间：`gomoku` / `draw` / `spy` / `duel`（老四家）+ `ddz` / `mj` / `lianli` / `liar`（注册表批）。
