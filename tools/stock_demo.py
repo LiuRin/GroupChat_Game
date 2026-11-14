@@ -12,14 +12,16 @@
   3. python tools/stock_demo.py --apply     # 真注入（跑前自动备份到 _backup/）
   4. 启动服务 → 打开炒股页 → 强刷（Ctrl+F5）
 
-说明：
+  说明：
   - 假记录 pid 全部带 `demo-` 前缀、score 一律 NULL（不进任何分数榜单）；
     `--clean` 可随时删干净（只删这些行，不动价格）
   - 演示热度会进基线 EMA：之后两周内这些游戏的真实热度信号会被基线吃掉一部分，
-    想完全重来就恢复 _backup/ 里的备份
+    `--revert` 一键回到最近一次 --apply 之前（行情恢复、演示行清掉、
+    **apply 之后你做的真实交易原样保留**）
   - 回拨只动 data["stocks"]["market"] 的桶位/历史/基线，**持仓、积分、图鉴一律不碰**
 """
 import argparse
+import glob
 import json
 import math
 import os
@@ -80,9 +82,35 @@ def main():
     ap.add_argument("--hours", type=int, default=72)
     ap.add_argument("--apply", action="store_true", help="真注入（默认只预览）")
     ap.add_argument("--clean", action="store_true", help="只删 demo- 演示行，不动行情")
+    ap.add_argument("--revert", action="store_true", help="回到最近一次 --apply 之前（行情恢复+演示行清掉，保留 apply 后的真实交易）")
     args = ap.parse_args()
 
     now_b = int(time.time() // HOUR)
+
+    if args.revert:
+        """恢复 = state 只还原 stocks.market（积分/持仓/图鉴保持现状）+ plays 删演示行。"""
+        bdir = os.path.join(ROOT, "_backup")
+        cands = sorted(glob.glob(os.path.join(bdir, "state.json.bak-*-stockdemo")))
+        if not cands:
+            raise SystemExit("没找到 stockdemo 备份——--apply 还没跑过？")
+        bak_state = cands[-1]
+        tag = os.path.basename(bak_state).split("bak-")[1].rsplit("-stockdemo", 1)[0]
+        with open(bak_state, encoding="utf-8") as f:
+            bak = json.load(f)
+        with open(args.state, encoding="utf-8") as f:
+            cur = json.load(f)
+        cur.setdefault("stocks", {})["market"] = bak.get("stocks", {}).get("market", {})
+        tmp = args.state + ".stockdemo.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False)
+        os.replace(tmp, args.state)
+        c = sqlite3.connect(args.db)
+        with c:
+            n = c.execute("DELETE FROM plays WHERE pid LIKE ?", (PREFIX + "%",)).rowcount
+        c.close()
+        print("已回到 %s 的 --apply 之前：行情恢复原状（面值重新起跑）、删除 %d 行演示记录。" % (tag, n))
+        print("apply 之后你做的真实交易/积分变动都保留了。启动服务强刷即可看真实数据。")
+        return
 
     if args.clean:
         c = sqlite3.connect(args.db)
