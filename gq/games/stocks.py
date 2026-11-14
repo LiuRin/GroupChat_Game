@@ -159,6 +159,21 @@ def _is_legacy(root):
 
 
 # ---------- 市场状态（调用方必须持 LOCK） ----------
+def _heal_entry(m):
+    """逐条自愈（同 gq.store.normalize 惯例）：老格式条目补齐后加字段。
+    多信号批给条目加了 rema/evt/evtName——上一代条目（有 bema 无 rema）不算
+    legacy、不走迁移，漏自愈就是 KeyError: 'rema'（2026-11-14 线上实测踩过）。"""
+    m.setdefault("rema", [1.0] * 24)
+    m.setdefault("evt", 0)
+    m.setdefault("evtName", "")
+    m.setdefault("act", 0)
+    m.setdefault("base", 1.0)
+    m.setdefault("hist", [m.get("price", E("face"))])
+    m.setdefault("hema", 0.0)
+    m.setdefault("anchor", m.get("price", E("face")))
+    m.setdefault("open", m.get("price", E("face")))
+
+
 def stocks_market(data):
     """取（必要时初始化）data["stocks"]["market"] 活引用。返回 (mkt, created)，
     created=True 表示本次才建市场/迁移过，调用方必须落盘。"""
@@ -168,6 +183,9 @@ def stocks_market(data):
     if (root.get("market") or root.get("ports")) and _is_legacy(root):
         _migrate_legacy(data, root)
     mkt = root.setdefault("market", {})
+    for m in mkt.values():
+        if isinstance(m, dict):
+            _heal_entry(m)
     return mkt, not mkt
 
 

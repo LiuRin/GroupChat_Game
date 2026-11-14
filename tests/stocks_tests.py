@@ -411,6 +411,33 @@ def test_event_channel():
                "bema差=%r" % [round(a - b, 4) for a, b in zip(m["bema"], bema_before)][:6])
 
 
+# ============ 8c. 老格式条目自愈（KeyError: 'rema' 线上回归，2026-11-14） ============
+def test_heal_old_entry():
+    """上一代条目（有 bema 无 rema/evt）不算 legacy、不走迁移——必须逐条自愈补键。"""
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0) as clock:
+        now_b = 100000 // 3600
+        # 手工造一个多信号批之前的条目：没有 rema/evt/evtName
+        persisted.setdefault("stocks", {})["market"] = {
+            "spy": {"price": 10.0, "bucket": now_b, "day": _today(), "open": 10.0,
+                    "hist": [10.0], "bema": [1.0] * 24, "hema": 0.0,
+                    "anchor": 10.0, "act": 0, "base": 1.0}}
+        h = ST.H("/api/stocks/state?pass=p1&sig=" + sign("p1"))   # 注册用户：查看即开户→落盘
+        SK.stocks_state(h)                      # 修复前这里 KeyError: 'rema' → 500
+        m = persisted["stocks"]["market"]["spy"]
+        ST.rec("老格式条目自愈：rema/evt 等后加字段补齐并落盘、不 500",
+               ST.status(h) == 200 and isinstance(m.get("rema"), list)
+               and len(m["rema"]) == 24 and m.get("evt") == 0,
+               "st=%s keys=%r" % (ST.status(h), sorted(m.keys())))
+        # 推进一小时：自愈后的条目全程可用
+        clock.t += 3601
+        h2 = ST.H("/api/stocks/state?pass=p1&sig=" + sign("p1"))
+        SK.stocks_state(h2)
+        m = persisted["stocks"]["market"]["spy"]   # save 是整体替换，必须重新取引用
+        ST.rec("自愈后推进一小时无异常", ST.status(h2) == 200
+               and len(m["hist"]) == 2, "st=%s hist=%r" % (ST.status(h2), m["hist"]))
+
+
 # ============ 9. 真 HTTP 冒烟（独立实例 + 独立端口 + 临时日志库） ============
 def test_http_smoke():
     sv = ST.Srv()
@@ -430,7 +457,8 @@ def main():
     for fn in (test_signal_dedup, test_sat_count, test_init_and_determinism,
                test_heat_driven_and_random, test_buy_sell_accounting, test_sell_over_have,
                test_short_cover, test_short_wipe, test_migration, test_delist_and_ipo,
-               test_anon_403, test_event_channel, test_top_net_pct, test_http_smoke):
+               test_anon_403, test_event_channel, test_top_net_pct, test_heal_old_entry,
+               test_http_smoke):
         try:
             fn()
         except Exception:
