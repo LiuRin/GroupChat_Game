@@ -320,7 +320,7 @@ def shop_phase(sess, jcfg, st):
                           key=sess["handTypeCounts"].get) \
             if sess["handTypeCounts"] else best_type
         money = sess["money"]
-        slots_full = len(sess["jokers"]) >= RC.MAX_JOKERS
+        slots_full = len(sess["jokers"]) >= RC.effective_joker_slots(sess)
         best = None      # (strength, cost, action, arg)
         for j in sv["jokers"]:
             d = jcfg.get(j["id"]) or {}
