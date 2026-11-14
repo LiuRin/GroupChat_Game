@@ -8,13 +8,15 @@ import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
 import { roomStatus } from './room.js';
 import { gjson, apiPost } from './http.js';
+import { rgPreview, rgLevelNum, rgTypeOrder } from './rogue_preview.js';
 
 /* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-PLAN §5）；联调只改这一行 ★★★ */
 const LIVE = true;
 
 /* ---------- 会话内存（权威回包快照；localStorage 只存 token） ---------- */
 var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
-           sort:'rank', bubble:null, upgOpen:false, played:null, hold:null };
+           sort:'rank', bubble:null, upgOpen:false, played:null, hold:null,
+           modal:null, typeOpen:null, dexData:null, dexLoading:false };
 /* 动效队列：gen 计数作废机制（mines MN_FX 同款）——重建/切视图/新回包作废在途动画 */
 var RG_FX = { t:[], gen:0 };
 function rgFxClear(){ RG_FX.t.forEach(clearTimeout); RG_FX.t=[]; RG_FX.gen++; }
@@ -63,23 +65,30 @@ function rgGetState(token, cb){
  * ================================================================== */
 var MOCK_POOL = [
   { id:'rg_jolly',      sticker:'63', cost:3, trigger:'hand_contains', cond:'pair', ops:[['mult',8]],
+    eff:{trigger:'hand_contains', cond:'pair', ops:[['mult',8]]},
     name:'红翼双子',   desc:'手牌含对子 +8 倍率——双子一起上，气氛就到位' },
   { id:'rg_sly',        sticker:'07', cost:3, trigger:'hand_contains', cond:'pair', ops:[['chips',50]],
+    eff:{trigger:'hand_contains', cond:'pair', ops:[['chips',50]]},
     name:'哭哭3',      desc:'手牌含对子 +50 筹码' },
   { id:'rg_zany',       sticker:'19', cost:4, trigger:'hand_contains', cond:'trips', ops:[['mult',12]],
+    eff:{trigger:'hand_contains', cond:'trips', ops:[['mult',12]]},
     name:'三连自信',   desc:'手牌含三条 +12 倍率' },
   { id:'rg_cavendish',  sticker:'42', cost:4, trigger:'static', ops:[['xmult',3]],
+    eff:{trigger:'static', ops:[['xmult',3]]},
     name:'白金天使',   desc:'×3 倍率；每关结束 1/1000 自毁——头顶光环，背地里不知道有没有小号' },
-  { id:'rg_ice_cream',  sticker:'36', cost:5, trigger:'growth', op:['chips',-5], init:100,
+  { id:'rg_ice_cream',  sticker:'36', cost:5, trigger:'static', ops:[['chips',100]],
+    growth:[{on:'hand_played', op:['chips',-5]}],
+    eff:{trigger:'static', ops:[['chips',100]], growth:[{on:'hand_played', op:['chips',-5]}]},
     name:'摸摸',       desc:'+100 筹码；每打一手 -5——安慰额度，用一次少一次' },
-  { id:'rg_banner',     sticker:'24', cost:5, trigger:'scaler', key:'discards_left', per:30,
+  { id:'rg_banner',     sticker:'24', cost:5, trigger:'scaler', key:'discards_left', ops:[['chips',30]],
+    eff:{trigger:'scaler', key:'discards_left', ops:[['chips',30]]},
     name:'下班班',     desc:'每剩 1 次弃牌 +30 筹码——人走了，群还亮着' }
 ];
-/* 牌型基础表（§0 冻结真实值）：高牌 5×1 … 同花顺 100×8 */
-var MOCK_BASE = { high:[5,1], pair:[10,2], two_pair:[20,2], trips:[30,3], straight:[30,4],
+/* 牌型基础表（§0 冻结真实值）：高牌 5×1 … 同花顺 100×8（键与服务端 rogue_core 一致） */
+var MOCK_BASE = { high_card:[5,1], pair:[10,2], two_pair:[20,2], trips:[30,3], straight:[30,4],
                   flush:[35,4], full_house:[40,4], quads:[60,7], straight_flush:[100,8] };
-var MOCK_TYPES = ['high','pair','two_pair','trips','straight','flush','full_house','quads','straight_flush'];
-var TYPE_CN = { high:'高牌', pair:'对子', two_pair:'两对', trips:'三条', straight:'顺子',
+var MOCK_TYPES = ['high_card','pair','two_pair','trips','straight','flush','full_house','quads','straight_flush'];
+var TYPE_CN = { high_card:'高牌', pair:'对子', two_pair:'两对', trips:'三条', straight:'顺子',
                 flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺' };
 var CURVE = [[300,450,600],[800,1200,1600],[2000,3000,4000]];
 var BLIND_CN = ['小盲注','大盲注','Boss 盲注'];
@@ -113,23 +122,32 @@ function mkCashout(st){
 }
 function mkJoker(card){
   var j={uid:'u'+Math.floor(Math.random()*1e6), id:card.id, sticker:card.sticker,
-         name:card.name, desc:card.desc};
-  if(card.trigger==='growth') j.g=[card.init];
+         name:card.name, desc:card.desc, eff:card.eff||null};
+  if(card.growth) j.g=card.growth.map(function(){ return 0; });   /* growth 计数器实例私有，0 起 */
   return j;
+}
+/* deckMx（P6 契约）：4 行 ×13 列，行=花色 s0..3、列=点数 r−2，只聚合牌堆未摸的牌 */
+function mkDeckMx(deck){
+  var mx=[0,1,2,3].map(function(){ return [0,0,0,0,0,0,0,0,0,0,0,0,0]; });
+  deck.forEach(function(c){ mx[c.s][c.r-2]++; });
+  return mx;
 }
 function mockNew(cb){
   var deck=mkDeck();
   var st={ token:'mock-'+Date.now(), phase:'blind', ante:1, endless:false, blindNo:0,
            blindName:BLIND_CN[0], blindReq:mkBlindReq(1,0), roundScore:0, money:4,
            hands:4, discards:3, hand:deck.splice(0,8), jokers:[], handLevels:mkLevels(),
-           deckLeft:deck.length, depth:1 };
-  MS={st:st, shop:null, deck:deck, earned:0};
+           deckLeft:deck.length, depth:1,
+           handTypeCounts:{}, curTarget:{handType:'pair', rank:10},
+           deckMx:mkDeckMx(deck) };
+  MS={st:st, shop:null, deck:deck, earned:0, dexOwned:[]};
   cb(null,{token:st.token, state:st});
 }
 function mockDraw(){
   var st=MS.st;
   while(st.hand.length<8 && MS.deck.length) st.hand.push(MS.deck.shift());
   st.deckLeft=MS.deck.length;
+  st.deckMx=mkDeckMx(MS.deck);
 }
 /* 牌型判定（mock 演示级；权威判定在服务端）：返回 {type, scoring:[卡...]}，scoring 保持打出序 */
 function mockDetect(cards){
@@ -156,7 +174,7 @@ function mockDetect(cards){
   if(sizes[0]===2&&sizes[1]===2) return {type:'two_pair', scoring:group(2)};
   if(sizes[0]===2)    return {type:'pair',          scoring:group(2)};
   var top=cards.slice().sort(function(a,b){ return b.r-a.r; })[0];
-  return {type:'high', scoring:[top]};
+  return {type:'high_card', scoring:[top]};
 }
 /* hand_contains 的包含关系（Balatro 口径：含对子 = 两对/三条/葫芦/四条也算） */
 var MOCK_CONTAIN = { pair:['pair','two_pair','trips','full_house','quads'],
@@ -178,7 +196,7 @@ function mockPlay(cards, cb){
     chips+=face;
     bd.push({kind:'card', ref:cards.indexOf(c), chips:face, after:{chips:chips,mult:mult}});
   });
-  /* 小丑槽左→右（演示级触发；growth 现值 clamp ≥0，见 §5 语义 pin） */
+  /* 小丑槽左→右（演示级触发，按 eff 词表；growth 现值 clamp ≥0，见 §5 语义 pin） */
   st.jokers.forEach(function(j,idx){
     var pool=MOCK_POOL.filter(function(p){ return p.id===j.id; })[0];
     if(!pool) return;
@@ -194,17 +212,24 @@ function mockPlay(cards, cb){
         else if(op[0]==='mult') mult+=op[1];
         else if(op[0]==='xmult') mult*=op[1];
       });
-      ev={kind:'joker', ref:idx, xmult:pool.ops[0][1], after:null};
-    } else if(pool.trigger==='growth'){
-      var g=j.g[0]; if(g>0) chips+=g;
-      j.g[0]=Math.max(0, g+pool.op[1]);
-      if(g>0) ev={kind:'joker', ref:idx, chips:g, after:null};
+      ev={kind:'joker', ref:idx, after:null};
+      ev[pool.ops[0][0]]=pool.ops[0][1];
     } else if(pool.trigger==='scaler'){
       var units=pool.key==='discards_left'?st.discards:0;
-      if(units>0){ chips+=pool.per*units; ev={kind:'joker', ref:idx, chips:pool.per*units, after:null}; }
+      if(units>0){ chips+=pool.ops[0][1]*units;
+        ev={kind:'joker', ref:idx, chips:pool.ops[0][1]*units, after:null}; }
     }
-    if(ev) ev.after={chips:chips,mult:mult};
-    if(ev) bd.push(ev);
+    /* growth 现值贡献（无 trigger 的纯成长卡也吃）：Σg clamp 到 static 同 kind 之和 */
+    if(pool.growth){
+      var gv=(j.g&&j.g[0])||0, base=0;
+      pool.ops.forEach(function(op){ if(op[0]==='chips') base+=op[1]; });
+      var contrib=Math.max(gv, -base);            /* base+g ≥ 0（Ice Cream 衰到 0 为止） */
+      if(contrib){ chips+=contrib;
+        ev=ev||{kind:'joker', ref:idx, after:null};
+        ev.chips=(ev.chips||0)+contrib; }
+      j.g=[gv+pool.growth[0].op[1]];              /* 增长发生在计分之后，下一手才吃到 */
+    }
+    if(ev){ ev.after={chips:chips,mult:mult}; bd.push(ev); }
   });
   var score=chips*mult;                           /* 全整数（§5） */
   st.hands-=1;
@@ -241,6 +266,7 @@ function mockShop(action, arg, cb){
     else{
       st.money-=card.cost;
       st.jokers.push(mkJoker(card));
+      if(MS.dexOwned.indexOf(card.id)<0) MS.dexOwned.push(card.id);   /* 收藏=买过即解锁 */
       sh.jokers=sh.jokers.filter(function(j){ return j.id!==arg; });
     }
   } else if(action==='upgrade'){
@@ -281,7 +307,22 @@ function mockShop(action, arg, cb){
   }
   cb(msg?{error:msg}:null, {state:st, shop:sh});
 }
+/* mock 图鉴目录：6 张真条目 + 45 张占位（联调后由服务端 all 下发 51 张真身） */
+function mkMockDexAll(){
+  var all=MOCK_POOL.map(function(j){
+    return {id:j.id, sticker:j.sticker, name:j.name, desc:j.desc}; });
+  for(var i=all.length;i<51;i++)
+    all.push({id:'rg_mock'+i, sticker:String((i*7)%75+1),
+              name:'占位小丑·'+i, desc:'（本地 mock 占位条目，联调后由服务端下发真名）'});
+  return all;
+}
 function MOCK(path, body, cb){
+  if(path==='dex'){                             /* P6 契约：POST /api/rogue/dex，局外可用 */
+    cb(null,{ dex:MS?MS.dexOwned.slice():[],
+              all:mkMockDexAll(),
+              me:{bestDepth:MS?MS.st.depth:3} });   /* 局外无会话给演示值，验证首屏战绩行 */
+    return;
+  }
   if(path==='new'){ mockNew(cb); return; }
   if(!MS || !body || body.token!==MS.st.token){ cb({error:'会话已过期，重新开一局'}); return; }
   if(path==='play'){
@@ -309,8 +350,10 @@ function MOCK(path, body, cb){
  * 渲染（附录 B.2 三区布局；全中文；触控目标 ≥44px；无 hover 依赖）
  * ================================================================== */
 function rgSuitChar(s){ return ['♠','♥','♣','♦'][s]; }
+var RG_SUIT_CN = ['摸鱼','电动','复读','下班'];   /* P6-0 花色定稿：hover tooltip 用 */
 function rgRed(s){ return s===1||s===3; }
 function rgRankTxt(r){ return r===14?'A':(r===13?'K':(r===12?'Q':(r===11?'J':String(r)))); }
+function rgChipVal(r){ return r<=10?r:(r<=13?10:11); }   /* §0 牌面筹码 */
 function rgCardKey(c){ return c.r*4+c.s; }
 function rgCardHtml(c,cls,extra){
   return '<button type="button" class="'+cls+(rgRed(c.s)?' red':'')+'" '+(extra||'')
@@ -363,9 +406,7 @@ function rgPaint(){
       played+=rgCardHtml(c,'pcard rg-pcard','data-rp="'+pi+'" tabindex="-1" disabled');
     });
   } else if(RG.sel.length){
-    var pv=rgPreview();
-    played='<span class="rg-preview">'+(pv?TYPE_CN[pv.type]+' · '+pv.chips+' × '+pv.mult
-      :'选 1～5 张，凑个牌型')+'</span>';
+    played=rgPvChipHtml();
   } else played='<span class="rg-preview dim">点选手牌出牌，每手 1～5 张</span>';
   var lock=(RG.pending||RG.anim)?' disabled':'';
   h.innerHTML='<div class="tbl rg-tbl" id="rgTable">'
@@ -383,11 +424,17 @@ function rgPaint(){
     +'<div class="rg-played" id="rgPlayed">'+played+'</div>'
     +'<div class="rg-countline" id="rgCount"><b class="rg-chips" id="rgChips" data-v="0">0</b>'
     +'<span class="rg-x">×</span><b class="rg-mult" id="rgMult" data-v="0">0</b></div>'
+    +'<div class="rg-tools">'
+    +'<button type="button" class="btn small" data-rgact="types">牌型 ▼</button>'
+    +'<button type="button" class="btn small" data-rgact="deckmx">查看牌组</button>'
+    +'</div>'
     +'</div>'
     +'<div class="rg-handzone"><div class="rg-hand" id="rgHand">'
     +(RG.hold?RG.hold.hand:rgSortedHand()).map(function(c){
         var sel=RG.sel.indexOf(rgCardKey(c))>=0;
-        return rgCardHtml(c,'rg-card'+(sel?' sel':''),'data-rgk="'+rgCardKey(c)+'" aria-pressed="'+sel+'"');
+        return rgCardHtml(c,'rg-card'+(sel?' sel':''),
+          'data-rgk="'+rgCardKey(c)+'" aria-pressed="'+sel+'"'
+          +' data-tip="筹码 '+rgChipVal(c.r)+' · '+RG_SUIT_CN[c.s]+'"');
       }).join('')
     +'</div><div class="rg-btns">'
     +'<button type="button" class="btn primary" data-rgact="play"'
@@ -397,13 +444,25 @@ function rgPaint(){
     +'<button type="button" class="btn ghost small" data-rgact="sort">排序·'+(RG.sort==='rank'?'点数':'花色')+'</button>'
     +'</div></div></div>';
 }
-/* 简化牌型预览（A18：非权威，仅供出牌前参考） */
-function rgPreview(){
-  var cards=RG.sel.map(function(k){ return {r:Math.floor(k/4),s:k%4}; });
-  if(!cards.length) return null;
-  var det=mockDetect(cards), lv=RG.st.handLevels[det.type];
-  var chips=lv.chips+det.scoring.reduce(function(a,c){ return a+(c.r===14?11:(c.r>10?10:c.r)); },0);
-  return {type:det.type, chips:chips, mult:lv.mult};
+/* P6-1 选牌预览：rgPreview（rogue_preview.js 纯函数，§5 冻结序）非权威，仅供出牌前参考。
+ * 显示「对子 L1 ｜ 42 × 4 ＝ 168」，近似项（chance 期望 / Misprint 区间）走 notes 小字。 */
+function rgSelIdxs(){
+  /* 选中卡键 → 手牌下标（升序即出牌序 = 手牌左→右，与服务端 _resolve_cards 一致） */
+  var out=[], hand=(RG.st&&RG.st.hand)||[];
+  hand.forEach(function(c,i){ if(RG.sel.indexOf(rgCardKey(c))>=0) out.push(i); });
+  return out;
+}
+function rgPvChipHtml(){
+  if(!RG.st||!RG.sel.length) return '<span class="rg-preview dim">点选手牌出牌，每手 1～5 张</span>';
+  var pv=rgPreview(RG.st, rgSelIdxs());
+  if(!pv) return '<span class="rg-preview dim">点选手牌出牌，每手 1～5 张</span>';
+  var t=TYPE_CN[pv.handType]||pv.handType;
+  var txt=t+' L'+rgLevelNum(pv.handType, pv.level&&pv.level.chips)
+    +' ｜ '+pv.chips+' × '+pv.mult+' ＝ '+pv.score;
+  var h='<span class="rg-preview"><b>'+esc(txt)+'</b>';
+  if(pv.notes&&pv.notes.length)
+    h+='<span class="rg-pvnotes">≈ '+esc(pv.notes.join(' · '))+'</span>';
+  return h+'</span>';
 }
 function rgPaintShop(){
   var st=RG.st, sh=RG.shop;
@@ -459,8 +518,208 @@ function rgPaintHome(){
     +'<li>商店里买小丑（最多 5 槽）或升级牌型（+10 筹码 +1 倍率）；三章打穿进无尽层，基数 ×2.5</li>'
     +'<li>花色摸鱼♠/加班♥/整活♣/潜水♦ 只影响个别小丑的触发条件，牌面本身没区别</li>'
     +'</ol></details>'
-    +'<div class="rg-btns rg-newbtn"><button type="button" class="btn primary" data-rgact="new">开局 →</button></div>'
+    +'<div class="rg-btns rg-newbtn"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
+    +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div>'
     +'</div>');
+
+  /* ---------- 局外首屏战绩（P6-5）：bestDepth 由 dex 回包 me 带回 ---------- */
+  if(RG.dexData&&RG.dexData.me&&RG.dexData.me.bestDepth){
+    var ml=document.createElement('p');
+    ml.className='rg-meline';
+    ml.innerHTML='最深抵达 <b>第 '+RG.dexData.me.bestDepth+' 层</b> · 已收藏 '
+      +(RG.dexData.dex||[]).length+' / 51';
+    var tbl0=document.querySelector('#rgHost .rg-home');
+    if(tbl0) tbl0.appendChild(ml);
+  }
+}
+
+/* ==================================================================
+ * 弹层三件套（P6-2 牌型面板 / P6-4 牌组矩阵 B 档 / P6-3 收藏图鉴）
+ * 统一挂 #rgModalHost（rgPaint 重建 rgHost 时不受影响），backdrop 点击关闭；
+ * 手机 390 宽内滚动；触控目标 ≥44px；无 hover 依赖。
+ * ================================================================== */
+function rgModalShell(title,inner){
+  return '<div class="rg-modal" data-rgclose="1"><div class="rg-modal-card" role="dialog" aria-label="'+esc(title)+'">'
+    +'<div class="rg-modal-head"><b>'+esc(title)+'</b>'
+    +'<button type="button" class="rg-modal-x" data-rgact="closemodal" aria-label="关闭">✕</button></div>'
+    +inner+'</div></div>';
+}
+function rgOpenModal(kind){
+  RG.modal=(RG.modal===kind)?null:kind;
+  if(kind==='types') RG.typeOpen=null;
+  rgPaintModal();
+}
+function rgPaintModal(){
+  var host=$('rgModalHost'); if(!host) return;
+  if(!RG.modal){ host.innerHTML=''; return; }
+  if(RG.modal==='types') return rgPaintTypes();
+  if(RG.modal==='deckmx') return rgPaintDeck();
+  if(RG.modal==='dex') return rgPaintDex();
+}
+
+/* P6-2 牌型面板：9 行（等级/名/筹码×倍率/#handTypeCounts）等级降序；行点开说明+示例牌 */
+var TYPE_INFO = {
+  high_card:{ desc:'不成任何牌型时，取最大的一张计分（同点取最左）。',
+    cards:[[9,0],[7,1],[5,2],[3,3],[13,0]], score:[4] },
+  pair:{ desc:'两张同点数。「含对子」类小丑在两对/三条/葫芦/四条里也算触发（Balatro 口径）。',
+    cards:[[6,0],[6,1],[10,2],[3,3],[2,0]], score:[0,1] },
+  two_pair:{ desc:'两个不同点数的对子。只有组成两对的 4 张计分，多出的牌不计面值。',
+    cards:[[6,0],[6,1],[10,2],[10,3],[2,0]], score:[0,1,2,3] },
+  trips:{ desc:'三张同点数。',
+    cards:[[8,0],[8,1],[8,2],[3,3],[2,0]], score:[0,1,2] },
+  straight:{ desc:'5 张点数连张。A 可作 14 或 1：10JQKA 与 A2345 都算顺。',
+    cards:[[5,0],[6,1],[7,2],[8,3],[9,0]], score:[0,1,2,3,4] },
+  flush:{ desc:'5 张同花色。',
+    cards:[[5,1],[7,1],[9,1],[11,1],[13,1]], score:[0,1,2,3,4] },
+  full_house:{ desc:'三条 + 一对，5 张全计分。',
+    cards:[[9,0],[9,1],[9,2],[4,3],[4,0]], score:[0,1,2,3,4] },
+  quads:{ desc:'四张同点数。只有这 4 张计分。',
+    cards:[[11,0],[11,1],[11,2],[11,3],[2,0]], score:[0,1,2,3] },
+  straight_flush:{ desc:'同花又是顺子（含 A2345 低顺同花），全表最大。',
+    cards:[[5,2],[6,2],[7,2],[8,2],[9,2]], score:[0,1,2,3,4] }
+};
+function rgMiniCard(c,scored){
+  return '<span class="rg-mini'+(rgRed(c[1])?' red':'')+(scored?' mscore':'')+'"'
+    +' aria-hidden="true"><b>'+rgRankTxt(c[0])+'</b><i>'+rgSuitChar(c[1])+'</i></span>';
+}
+function rgPaintTypes(){
+  var st=RG.st||{};
+  var lv=st.handLevels||{}, cnt=st.handTypeCounts||{};
+  var rows=rgTypeOrder().map(function(t){
+    var l=lv[t]||{chips:MOCK_BASE[t][0],mult:MOCK_BASE[t][1]};
+    var open=RG.typeOpen===t, info=TYPE_INFO[t];
+    var h='<div class="rg-trow'+(open?' open':'')+'">'
+      +'<button type="button" class="rg-trowbtn" data-rgtype="'+t+'"'
+      +' aria-expanded="'+(open?'true':'false')+'">'
+      +'<span class="rg-tlv">L'+rgLevelNum(t,l.chips)+'</span>'
+      +'<b>'+TYPE_CN[t]+'</b>'
+      +'<span class="rg-tval">'+l.chips+' × '+l.mult+'</span>'
+      +'<span class="rg-tcnt">打过 '+(cnt[t]||0)+' 次</span></button>';
+    if(open)
+      h+='<div class="rg-tdetail"><p>'+esc(info.desc)+'</p>'
+        +'<div class="rg-tcards">'+info.cards.map(function(c,i){
+            return rgMiniCard(c,info.score.indexOf(i)>=0); }).join('')+'</div>'
+        +'<p class="rg-tnote">高亮 = 计分牌（计面值筹码、触发 card_scored 小丑）</p></div>';
+    return h+'</div>';
+  }).join('');
+  var host=$('rgModalHost'); if(!host) return;
+  host.innerHTML=rgModalShell('牌型一览（本局现值）','<div class="rg-tlist">'+rows+'</div>');
+}
+
+/* P6-4 牌组矩阵 B 档：13 列（2..A）×4 行（花色）计数格（st.deckMx）；
+ * 高亮随选中集联动：选同花→主花色整行 / 顺子→可连点数列 / 对子→同点数列；无选中不高亮 */
+function rgDeckHi(){
+  var hi={rows:{},cols:{}};
+  var cards=(RG.st?rgSortedHand():[])
+    .filter(function(c){ return RG.sel.indexOf(rgCardKey(c))>=0; });
+  if(!cards.length||!RG.st) return hi;
+  var allSame=cards.every(function(c){ return c.s===cards[0].s; });
+  if(allSame&&cards.length>=2) hi.rows[cards[0].s]=1;          /* 同花 → 主花色整行 */
+  var rankCnt={};
+  cards.forEach(function(c){ rankCnt[c.r]=(rankCnt[c.r]||0)+1; });
+  Object.keys(rankCnt).forEach(function(r){                    /* 对子 → 同点数列 */
+    if(rankCnt[r]>=2) hi.cols[r]=1;
+  });
+  var ranks=Object.keys(rankCnt).map(Number);
+  if(ranks.length===cards.length){                             /* 无重复点数才可能成顺 */
+    var win={};
+    for(var lo=2;lo<=10;lo++){
+      var w=[]; for(var x=0;x<5;x++) w.push(lo+x);
+      if(ranks.every(function(r){ return w.indexOf(r)>=0; }))
+        w.forEach(function(r){ win[r]=1; });
+    }
+    if(ranks.every(function(r){ return [2,3,4,5,14].indexOf(r)>=0; }))   /* A 低顺窗 */
+      [2,3,4,5,14].forEach(function(r){ win[r]=1; });
+    Object.keys(win).forEach(function(r){ hi.cols[r]=1; });    /* 顺子 → 可连点数列 */
+  }
+  return hi;
+}
+function rgPaintDeck(){
+  var st=RG.st||{}, mx=st.deckMx, hi=rgDeckHi();
+  var ranks=[],r;
+  for(r=2;r<=14;r++) ranks.push(r);
+  var inner;
+  if(mx&&mx.length===4){
+    var head='<div class="rg-mxrow rg-mxhead"><span class="rg-mxlbl"></span>'
+      +ranks.map(function(rr){
+        return '<span class="rg-mxc'+(hi.cols[rr]?' hi':'')+'">'+rgRankTxt(rr)+'</span>';
+      }).join('')+'</div>';
+    var rows=[0,1,2,3].map(function(s){
+      return '<div class="rg-mxrow'+(hi.rows[s]?' hirow':'')+'">'
+        +'<span class="rg-mxlbl'+(rgRed(s)?' red':'')+'">'+rgSuitChar(s)+'</span>'
+        +ranks.map(function(rr){
+          var n=(mx[s]&&mx[s][rr-2])||0;
+          return '<span class="rg-mxc'+(hi.cols[rr]?' hi':'')+(n?'':' zero')+'">'+(n||'·')+'</span>';
+        }).join('')+'</div>';
+    }).join('');
+    inner='<div class="rg-mx">'+head+rows+'</div>'
+      +'<p class="rg-tnote">只数牌堆里还没摸到的牌（手中不进矩阵）。选中手牌时高亮：'
+      +'同花→整行 / 顺子→可连点数列 / 对子→同点数列。</p>';
+  } else {
+    inner='<p class="rg-tnote">牌组矩阵数据未就绪（等服务端 deckMx 字段下发后可用）。</p>';
+  }
+  var host=$('rgModalHost'); if(!host) return;
+  host.innerHTML=rgModalShell('牌组矩阵（未摸 '+((st.deckLeft!=null)?st.deckLeft:'?')+' 张）',inner);
+}
+
+/* P6-3 收藏图鉴：POST /api/rogue/dex（带 pass/sig；匿名 403 静默降级，不弹注册门）。
+ * 回包 {dex:[id...], all:[51 张 {id,sticker,name,desc}], me:{bestDepth}}。 */
+function rgDexFetch(cb){
+  if(!LIVE){ MOCK('dex',{},cb); return; }
+  var b={};
+  if(S.PASS&&S.PASS.id){ b.pass=S.PASS.id; b.sig=S.PASS.sig; }
+  fetch('/api/rogue/dex',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(b)})
+    .then(function(r){ return gjson(r); })
+    .then(function(d){ cb(d&&d.error?String(d.error):null,d); })
+    .catch(function(e){ if(e&&e.message==='gate') return; cb('收藏加载失败，再试一次'); });
+}
+function rgOpenDex(){
+  RG.modal='dex';
+  rgPaintModal();
+  if(RG.dexData) return;
+  RG.dexLoading=true;
+  rgPaintModal();
+  rgDexFetch(function(err,d){
+    RG.dexLoading=false;
+    if(err||!d||!d.all){
+      RG.modal=null; rgPaintModal();
+      if(err) rgMsg(String(err),true);
+      return;
+    }
+    RG.dexData=d; rgPaintModal();
+  });
+}
+function rgPaintDex(){
+  var host=$('rgModalHost'); if(!host) return;
+  if(RG.dexLoading||!RG.dexData){
+    host.innerHTML=rgModalShell('收藏图鉴',
+      '<p class="rg-tnote">'+(RG.dexLoading?'加载中…':'收藏数据不可用')+'</p>');
+    return;
+  }
+  var d=RG.dexData, dex=d.dex||[], owned={};
+  dex.forEach(function(id){ owned[id]=1; });
+  var cells=d.all.map(function(j){
+    if(owned[j.id])
+      return '<div class="rg-dexcell on"><img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
+        +'<b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span></div>';
+    return '<div class="rg-dexcell"><span class="rg-dexq" aria-hidden="true">?</span>'
+      +'<b>??？</b></div>';
+  }).join('');
+  var meLine=(d.me&&d.me.bestDepth)
+    ?'<p class="rg-tnote">最深抵达 第 '+d.me.bestDepth+' 层</p>':'';
+  host.innerHTML=rgModalShell('收藏图鉴 · '+dex.length+' / '+d.all.length,
+    meLine+'<div class="rg-dexgrid">'+cells+'</div>');
+}
+/* 局外首屏战绩（P6-5）：进视图后台拉一次 dex，回包后局部补 bestDepth 行（零轮询） */
+function rgPrefetchDex(){
+  if(RG.dexData) return;
+  if(LIVE&&!(S.PASS&&S.PASS.id)) return;   /* 匿名 403 静默：局外不拉、不弹注册门 */
+  rgDexFetch(function(err,d){
+    if(err||!d||!d.all) return;
+    RG.dexData=d;
+    if(!RG.token&&!RG.modal&&S.view==='rogue') rgPaintHome();
+  });
 }
 
 /* ---------- 动效（B.4）：P0 = A1–A5 全做；P1 做 A6/A7/A8/A10/A11/A12/A13/A14；P2（A15–A20）暂缓 ---------- */
@@ -662,6 +921,7 @@ function rgShopAct(action,arg){
     if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
     RG.st=d.state;
     RG.shop=(action==='cashout')?null:(d.shop||RG.shop);        /* cashout = 离店（B.7.4） */
+    if(action==='buy') RG.dexData=null;                         /* 买过即解锁：下次开图鉴重拉 */
     rgMsg('');
     rgSave(); rgPaint();
     if(action==='cashout'){
@@ -678,6 +938,17 @@ function rgShopAct(action,arg){
 /* ---------- 事件委托（一个监听管全部：手牌 / 小丑气泡 / 按钮 / 升级行） ---------- */
 document.addEventListener('click',function(e){
   if(S.view!=='rogue'||!e.target||!e.target.closest) return;
+  /* 弹层：backdrop 点击关闭（inner 卡不带 data-rgclose，事件不会冒泡到这里误关） */
+  if(e.target.getAttribute&&e.target.getAttribute('data-rgclose')==='1'){
+    RG.modal=null; rgPaintModal(); return;
+  }
+  var trow=e.target.closest('[data-rgtype]');
+  if(trow){                                   /* 牌型行点开说明+示例牌（P6-2） */
+    var tt=trow.getAttribute('data-rgtype');
+    RG.typeOpen=(RG.typeOpen===tt)?null:tt;
+    rgPaintModal();
+    return;
+  }
   var jb=e.target.closest('[data-rgj]');
   if(jb){
     var uid=jb.getAttribute('data-rgj');
@@ -706,6 +977,9 @@ document.addEventListener('click',function(e){
   if(act==='play') rgPlay();
   else if(act==='discard') rgDiscard();
   else if(act==='new') rgNew();
+  else if(act==='types'||act==='deckmx') rgOpenModal(act);   /* P6-2/P6-4 弹层 */
+  else if(act==='dex') rgOpenDex();                          /* P6-3 收藏图鉴 */
+  else if(act==='closemodal'){ RG.modal=null; rgPaintModal(); }
   else if(act==='sort'){
     RG.sort=RG.sort==='rank'?'suit':'rank';     /* 纯前端排序，不影响服务端（B.2） */
     rgPaint();
@@ -719,11 +993,14 @@ document.addEventListener('click',function(e){
 export function renderRogue(){
   rgFxClear();
   RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; RG.upgOpen=false; RG.hold=null;
+  RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
   var panel=$('roguePanel');
   if(!panel) return;
-  panel.innerHTML='<div class="composer-status" id="rgStatus" role="status"></div><div id="rgHost"></div>';
+  panel.innerHTML='<div class="composer-status" id="rgStatus" role="status"></div><div id="rgHost"></div>'
+    +'<div id="rgModalHost"></div>';
   var tok=null;
   try{ tok=(JSON.parse(localStorage.getItem('gq-rogue-live')||'null')||{}).token||null; }catch(e){}
+  rgPrefetchDex();                              /* 局外首屏 bestDepth（P6-5，一次性） */
   if(!tok){ RG.token=null; RG.st=null; RG.shop=null; RG.sel=[]; rgPaintHome(); return; }
   RG.pending=true;
   rgPaintHome();                                /* 恢复期间先给开局页占位，避免白屏 */

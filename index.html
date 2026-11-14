@@ -2284,6 +2284,79 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg-float,.rg-banner{display:none}
   .rg-dead{filter:none}
 }
+/* ── rogue P6 信息批（2026-11-14）：选牌预览 / 牌型面板 / 牌组矩阵 / 收藏图鉴 / hover 增强 ──
+   全部沿用 .rg-tbl 暗色牌桌母题；弹层挂 #rgModalHost（rgPaint 重建 rgHost 不影响）；
+   触控目标 ≥44px；hover 只做 PC 增强（@media(hover:hover)，手机布局零依赖）。 */
+.rg-pvnotes{display:block;font-size:10.5px;color:var(--muted);margin-top:3px;max-width:236px}
+.rg-preview b{color:var(--ink);font-weight:500}
+.rg-tools{display:flex;gap:8px;justify-content:center;margin-top:8px}
+.rg-tools .btn{min-height:44px;flex:1;max-width:170px}
+.rg-headbtn{min-height:44px;flex:none}
+.rg-meline{font-size:12.5px;color:var(--muted);margin:10px 0 0}
+.rg-meline b{color:var(--amber)}
+/* 弹层：固定遮罩 + 居中卡（390 宽内滚动），backdrop 点击关闭 */
+.rg-modal{position:fixed;inset:0;z-index:80;background:rgba(6,12,10,.72);
+  display:flex;align-items:center;justify-content:center;padding:14px}
+.rg-modal-card{width:100%;max-width:370px;max-height:78vh;overflow-y:auto;
+  background:var(--surface);border:1px solid var(--line2);border-radius:12px;
+  box-shadow:var(--tile-shadow);padding:12px}
+.rg-modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.rg-modal-head b{color:var(--ink);font-size:14px}
+.rg-modal-x{flex:none;width:44px;height:44px;background:none;border:1px solid var(--line2);
+  border-radius:9px;color:var(--muted);font-size:15px;cursor:pointer;touch-action:manipulation}
+.rg-tnote{font-size:11px;color:var(--muted);line-height:1.6;margin:6px 0 0}
+/* 牌型面板：9 行（等级/名/筹码×倍率/次数），行点开说明+迷你牌面 */
+.rg-tlist{display:flex;flex-direction:column;gap:4px}
+.rg-trowbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 10px;
+  background:rgba(255,255,255,.04);border:1px solid var(--felt-line);border-radius:9px;
+  color:var(--muted);cursor:pointer;text-align:left;font-size:12.5px;touch-action:manipulation}
+.rg-trowbtn b{color:var(--ink);font-weight:500;width:52px;flex:none}
+.rg-tlv{font-family:var(--mono);color:var(--amber);flex:none;width:34px}
+.rg-tval{font-family:var(--mono);color:var(--sky);flex:1}
+.rg-tcnt{font-size:10.5px;opacity:.75;flex:none}
+.rg-tdetail{padding:8px 10px 4px;background:rgba(255,255,255,.03);
+  border:1px solid var(--felt-line);border-top:0;border-radius:0 0 9px 9px}
+.rg-tdetail p{font-size:12px;color:var(--muted);line-height:1.6;margin:0 0 6px}
+.rg-tcards{display:flex;gap:4px;flex-wrap:wrap}
+/* 纯 CSS 迷你牌面（示例牌用；白卡同 .rg-card 母题，36×50） */
+.rg-mini{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
+  width:36px;height:50px;background:#FDFDFB;border:1px solid #C9D2DC;border-radius:6px;
+  color:#1F2933;line-height:1;opacity:.45}
+.rg-mini.red{color:#C0392B}
+.rg-mini.mscore{opacity:1;box-shadow:0 0 0 1.5px var(--sky)}
+.rg-mini b{font-size:13px}
+.rg-mini i{font-style:normal;font-size:10px;margin-top:2px}
+/* 牌组矩阵：13 列 ×4 行计数格（390 宽下 24px 格），高亮随选中集联动 */
+.rg-mx{display:flex;flex-direction:column;gap:2px;overflow-x:auto}
+.rg-mxrow{display:grid;grid-template-columns:26px repeat(13,24px);gap:2px;min-width:352px}
+.rg-mxrow.hirow{background:rgba(242,181,68,.14);border-radius:6px}
+.rg-mxlbl{display:flex;align-items:center;justify-content:center;font-size:13px;color:#FDFDFB}
+.rg-mxlbl.red{color:#E5736E}
+.rg-mxc{display:flex;align-items:center;justify-content:center;height:26px;
+  font-family:var(--mono);font-size:10.5px;color:var(--muted);
+  background:rgba(255,255,255,.05);border-radius:4px}
+.rg-mxc.zero{color:rgba(255,255,255,.18);background:rgba(255,255,255,.02)}
+.rg-mxhead .rg-mxc{background:none;color:var(--ink);font-size:11px}
+.rg-mxc.hi{background:rgba(88,164,222,.32);color:#FDFDFB;font-weight:700}
+/* 收藏图鉴：网格 51，解锁=贴图+名+desc，未解锁=灰问号 */
+.rg-dexgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px}
+.rg-dexcell{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:96px;
+  padding:8px 6px;background:rgba(255,255,255,.04);border:1px solid var(--felt-line);
+  border-radius:9px;text-align:center}
+.rg-dexcell img{width:44px;height:44px;border-radius:6px;object-fit:cover}
+.rg-dexcell b{font-size:11px;color:var(--ink);line-height:1.3}
+.rg-dexcell span{font-size:10px;color:var(--muted);line-height:1.5}
+.rg-dexcell:not(.on){opacity:.55}
+.rg-dexq{display:flex;align-items:center;justify-content:center;width:44px;height:44px;
+  border:1px dashed var(--felt-line);border-radius:6px;font-size:20px;color:var(--muted)}
+/* PC hover 增强：手牌 tooltip（面值筹码+花色阵营名），只在 (hover:hover) 生效 */
+@media(hover:hover){
+  .rg-card{position:relative}
+  .rg-card:hover::after{content:attr(data-tip);position:absolute;top:50%;left:50%;
+    transform:translate(-50%,-50%);z-index:25;padding:3px 8px;background:var(--surface);
+    border:1px solid var(--line2);border-radius:7px;font-size:11px;color:var(--ink);
+    white-space:nowrap;pointer-events:none;box-shadow:var(--tile-shadow)}
+}
 </style>
 </head>
 <body>
@@ -2599,7 +2672,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 
   <!-- ROGUE -->
   <section id="view-rogue" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">20 / rogue</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><button class="btn small rg-headbtn" data-rgact="dex">收藏</button><span class="view-label">20 / rogue</span></div>
     <div class="panel" id="roguePanel"></div>
   </section>
 </main>
