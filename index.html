@@ -2486,6 +2486,54 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-radius:9px;color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.18s ease}
 .rg2-link:hover{border-color:var(--rg2-blue);color:var(--rg2-ink);background:rgba(78,168,240,.08)}
 
+/* ── P7-1 标签（跳过小盲/大盲换奖励；Balatro 标签小卡母题） ─────────── */
+.rg2-tags{display:flex;flex-direction:column;gap:2px}
+.rg2-tagrow{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.rg2-tagbadge{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:3px 9px 3px 4px;
+  border-radius:999px;border:1px solid rgba(242,181,68,.38);
+  background:linear-gradient(140deg,rgba(242,181,68,.17),rgba(242,181,68,.04));
+  color:var(--rg2-ink);font-size:11.5px;cursor:pointer;transition:.16s ease;touch-action:manipulation}
+.rg2-tagbadge:hover{border-color:var(--rg2-amber);transform:translateY(-1px)}
+.rg2-tagbadge b{font-weight:600;white-space:nowrap}
+.rg2-tagicon{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:24px;height:24px;border-radius:50%;font-family:var(--mono);font-size:11px;font-weight:700;
+  background:radial-gradient(circle at 35% 30%,#FFE3A6,#C98B1E);color:#3B2A08}
+.rg2-tagempty{font-size:11px;color:var(--rg2-dim);opacity:.75;line-height:1.5}
+.rg2-skiprow{margin-top:8px}
+.rg2-skipbtn{width:100%;min-height:38px;border-radius:9px;border:1px dashed rgba(190,222,205,.32);
+  background:rgba(255,255,255,.03);color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.16s ease;
+  touch-action:manipulation}
+.rg2-skipbtn:hover{border-color:var(--rg2-blue);color:var(--rg2-ink)}
+.rg2-skipbtn.confirm{border:1px solid var(--rg2-red);color:#F8A7A3;
+  background:rgba(240,115,111,.14);font-weight:700}
+.rg2-tagactive{margin:0 0 8px;padding:7px 10px;border-radius:9px;
+  border:1px solid rgba(98,214,168,.45);background:rgba(98,214,168,.1);
+  color:#CFF3E3;font-size:11.5px;line-height:1.45}
+/* 标签获取弹层：居中金卡（图标 + 名 + 一句效果），点任意处 / 2.8s 收起 */
+.rg-tagreveal{position:fixed;inset:0;z-index:96;display:flex;align-items:center;justify-content:center;
+  padding:18px;background:rgba(4,10,8,.72)}
+.rg2-tagreveal-inner{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.rg2-tagcards{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.rg2-tagcard{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;width:190px;min-height:232px;padding:18px 14px;border-radius:14px;
+  background:linear-gradient(168deg,#FFF8E2,#E8D9AE);border:1px solid #C9B77A;color:#3B2A08;
+  box-shadow:0 6px 0 #9A854C,0 24px 46px rgba(0,0,0,.62)}
+.rg2-tagcard::before{content:'';position:absolute;left:50%;top:-9px;width:22px;height:16px;
+  transform:translateX(-50%);border-radius:4px 4px 0 0;background:#7E2E3A;
+  box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.rg2-tagcard b{font-size:18px;letter-spacing:.06em}
+.rg2-tagcard span{font-size:12.5px;line-height:1.6;color:#5A4520;text-align:center}
+.rg2-tagcard .rg2-tagicon.big{width:64px;height:64px;font-size:30px;border-radius:16px;
+  background:radial-gradient(circle at 35% 30%,#FFE9B8,#D89A25)}
+.rg2-tagreveal-inner small{font-size:11px;color:var(--rg2-dim)}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes rg2TagIn{0%{opacity:0;transform:translateY(18px) scale(.86) rotate(-3deg)}
+    60%{opacity:1;transform:translateY(-4px) scale(1.02) rotate(1deg)}100%{opacity:1;transform:none}}
+  .rg-tagreveal{animation:rg2TagIn .5s cubic-bezier(.2,.9,.3,1) both}
+  .rg2-tagcard{animation:rg2TagIn .55s cubic-bezier(.2,.9,.3,1) both}
+  .rg2-tagcard:nth-child(2){animation-delay:.08s}
+}
+
 /* ── 中央牌桌 ─────────────────────────────────────────────────────── */
 .rg2-main{display:grid;grid-template-rows:auto minmax(90px,1fr) auto auto;
   gap:var(--rg2-gap);min-width:0;min-height:0}
@@ -2716,7 +2764,10 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-wrap{grid-template-columns:1fr;min-height:0}
   .rg2-rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .rg2-rail>.rg2-blind,.rg2-rail>.rg2-counters,.rg2-rail>.rg2-wallet,
-  .rg2-rail>.rg2-railtools{grid-column:1 / -1}
+  .rg2-rail>.rg2-tags,.rg2-rail>.rg2-railtools{grid-column:1 / -1}
+  .rg2-rail>.rg2-tags{padding:7px 9px}
+  .rg2-tagbadge{min-height:30px;font-size:11px}
+  .rg2-skipbtn{min-height:40px}
   .rg2-rail>.rg2-scorebox{flex-direction:column;align-items:flex-start;gap:2px}
   .rg2-rail>.rg2-calc{padding:7px 8px}
   .rg2-panel{padding:9px 10px}
@@ -2744,7 +2795,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-deckcard{width:40px;height:56px;font-size:15px}
   .rg2-shop{grid-template-columns:1fr;min-height:0}
   .rg2-shopaside{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .rg2-shopaside .rg2-tags{grid-column:span 2}
   .rg2-sign{grid-column:span 2;padding:10px}
+  .rg2-tagcard{width:158px;min-height:198px;padding:14px 10px}
+  .rg2-tagcard b{font-size:16px}
+  .rg2-tagcard span{font-size:11.5px}
   .rg2-sign b{font-size:22px}
   .rg2-shopcard{flex:1 1 140px;min-height:0}
   .rg2-tlist{grid-template-columns:1fr}

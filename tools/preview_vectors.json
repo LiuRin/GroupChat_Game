@@ -1,8 +1,8 @@
 {
  "meta": {
   "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
-  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数",
-  "count": 92
+  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍",
+  "count": 94
  },
  "vectors": [
   {
@@ -4445,6 +4445,191 @@
    ],
    "want": {
     "blocked": false
+   }
+  },
+  {
+   "name": "标签后·轨道把对子升到 L4（40×5）预览",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 52,
+    "mult": 5,
+    "score": 260,
+    "base": 40,
+    "cardChips": 12,
+    "level": {
+     "chips": 40,
+     "mult": 5
+    }
+   },
+   "handLevels": {
+    "high_card": {
+     "chips": 5,
+     "mult": 1
+    },
+    "pair": {
+     "chips": 40,
+     "mult": 5
+    },
+    "two_pair": {
+     "chips": 20,
+     "mult": 2
+    },
+    "trips": {
+     "chips": 30,
+     "mult": 3
+    },
+    "straight": {
+     "chips": 30,
+     "mult": 4
+    },
+    "flush": {
+     "chips": 35,
+     "mult": 4
+    },
+    "full_house": {
+     "chips": 40,
+     "mult": 4
+    },
+    "quads": {
+     "chips": 60,
+     "mult": 7
+    },
+    "straight_flush": {
+     "chips": 100,
+     "mult": 8
+    }
+   },
+   "tagState": {
+    "tag": "orbital",
+    "tags": [
+     "orbital"
+    ],
+    "skipCount": 1
+   }
+  },
+  {
+   "name": "标签后·轨道把同花升到 L4（65×7）预览",
+   "hand": [
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 13,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 106,
+    "mult": 7,
+    "score": 742,
+    "base": 65,
+    "cardChips": 41,
+    "level": {
+     "chips": 65,
+     "mult": 7
+    }
+   },
+   "handLevels": {
+    "high_card": {
+     "chips": 5,
+     "mult": 1
+    },
+    "pair": {
+     "chips": 10,
+     "mult": 2
+    },
+    "two_pair": {
+     "chips": 20,
+     "mult": 2
+    },
+    "trips": {
+     "chips": 30,
+     "mult": 3
+    },
+    "straight": {
+     "chips": 30,
+     "mult": 4
+    },
+    "flush": {
+     "chips": 65,
+     "mult": 7
+    },
+    "full_house": {
+     "chips": 40,
+     "mult": 4
+    },
+    "quads": {
+     "chips": 60,
+     "mult": 7
+    },
+    "straight_flush": {
+     "chips": 100,
+     "mult": 8
+    }
+   },
+   "tagState": {
+    "tag": "orbital",
+    "tags": [
+     "orbital"
+    ],
+    "skipCount": 1
    }
   }
  ]

@@ -53,6 +53,34 @@ SECRET 由调用方掺进 seed。牌 {r:2..14, s:0..3}（s：0♠摸鱼 1♥加�
   freeRerolls       int    本店剩余免费重掷次数（Chaos the Clown）
   depth             int    已达最深盲注序号（与 st_max rogue_best_depth 同口径）
   over              bool   True = 手牌耗尽未击破，终局
+  blindTouched      bool   本关已出过牌/弃过牌（P7-1：跳过只允许在未操作时；
+                           play/discard 置 True，_advance_blind 清零）
+
+P7-1 标签（跳过小盲/大盲换奖励；定义在 data/rogue_tags.json，服务端开局整包
+传入 new_session(tcfg=…)——引擎只认 effect 词表，对具体标签名零知识）：
+  tagDefs           {id:{name,desc,effect,param}}  标签池快照（开局定格；旧存档
+                    无此字段 = 无标签池，跳过会明确报错）
+  tags              [id...]  已获得/生效中的标签（按获得顺序；同 id 可重复）
+  skipCount         int   本局已跳过关数（速度标签按此计价）
+  handBonus         int   本关手牌加值（杂耍标签：进入下一关时 +3，整关有效，
+                    再下一关清零）
+  shopFree          bool  本店小丑全部免费（优惠券标签在 _open_shop 消费后置位，
+                    下次开店重置；只影响 buy，不影响升级/重掷）
+  doubleTag         bool  双倍标签生效中（下一次获得标签时额外再抽 1 个）
+
+标签 effect 词表（引擎全部认得的具体语义就这些）：
+  money_boss    Boss 关 _settle_blind 时 +param.money（持久，不消耗）
+  shop_free     下一次 _open_shop 消费，本店买小丑 cost=0（一次性）
+  hand_size     下一次 _advance_blind 消费，本关 effective_hand_size +param.amount（一次性）
+  reroll_free   下一次 _open_shop 消费，本店 rerollCost 从 0 起（一次性）
+  hand_level    立即：seed 派生随机牌型 +param.chips/+param.mult（默认 +30/+3）
+  money_double  立即：money=min(money×2, param.cap)
+  double_tag    立即：doubleTag=True（下一次获得标签额外抽 1 个）
+  money_speed   立即：+max(param.min, param.per × skipCount)
+跳过动作：仅 phase=='blind' 且 blindNo∈{0,1} 且未出/弃过牌；不跑
+_settle_blind（不结算、不拿过关奖励），抽标签后直接 _advance_blind。抽取用
+rand(seed,'tag',blindIndex,0) 等概率取池（无 exhaustion）；双倍的额外标签用
+同一流序号 1。
 
 Boss 词条（P7-2，数据驱动；定义在 data/rogue_bosses.json，服务端开局整包
 传入 new_session(bcfg=…)——引擎对具体词条名零知识，只认 effect 词表）：
@@ -289,7 +317,103 @@ def _pick_boss(sess):
     return bid
 
 
-# ---------- 牌型判定 ----------
+# ---------- 标签（P7-1：数据驱动，引擎只认 effect 词表与 param 键） ----------
+
+def tag_defs(tcfg):
+    """data/rogue_tags.json 的 {id: def} 整包 → 会话快照 {id:{name,desc,effect,param}}。
+    与 rogue.py 的 _load_tcfg 同纪律：坏行忽略，池空 = 无标签可抽。"""
+    out = {}
+    for d in (tcfg or {}).values():
+        if isinstance(d, dict) and d.get("id") and d.get("effect"):
+            out[str(d["id"])] = {"name": str(d.get("name") or d["id"]),
+                                 "desc": str(d.get("desc") or ""),
+                                 "effect": str(d["effect"]),
+                                 "param": dict(d.get("param") or {})}
+    return out
+
+
+def _tag_def(sess, tid):
+    return (sess.get("tagDefs") or {}).get(tid) or {}
+
+
+def _tags(sess):
+    return sess.get("tags") or []
+
+
+def _tag_effect(sess, tid):
+    return _tag_def(sess, tid).get("effect") or ""
+
+
+def _consume_tag_effect(sess, effect):
+    """消耗第一个该 effect 的标签并返回 (id, def)；没有返回 ("", {})。
+    一次性标签（优惠券/D6/杂耍）在真正生效的时点移出持有列表。"""
+    for i, tid in enumerate(_tags(sess)):
+        if _tag_effect(sess, tid) == effect:
+            sess["tags"].pop(i)
+            return tid, _tag_def(sess, tid)
+    return "", {}
+
+
+def _blind_touched(sess):
+    """本关是否已出/弃过牌。新会话直接读 blindTouched；P7-1 上线前的旧会话
+    没有该字段，用 roundScore / discardsUsed 近似兜底（避免旧局在局中被跳过）。"""
+    v = sess.get("blindTouched")
+    if v is None:
+        v = bool(sess.get("roundScore") or 0) or bool(sess.get("discardsUsed") or 0)
+    return bool(v)
+
+
+def can_skip(sess):
+    """跳过可用性（P7-1 唯一口径）：盲注阶段、小盲/大盲、本关还没出/弃过牌。
+    Boss 关不可跳（Balatro 原版），已操作也不可跳（盲注开始前才给选择）。"""
+    return (sess.get("phase") == "blind"
+            and sess.get("blindNo") in (0, 1)
+            and not _blind_touched(sess))
+
+
+def _tag_param(sess, tid, key, default):
+    p = _tag_def(sess, tid).get("param") or {}
+    try:
+        return int(p.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _draw_tag(sess, salt=0):
+    """seed 派生抽标签：rand(seed,'tag',blindIndex,salt) % 池大小。
+    等概率、不做 exhaustion（Balatro 原版标签同款）；池按 id 排序保证
+    与文件行序无关。汇空返回 ""。"""
+    pool = sorted((sess.get("tagDefs") or {}).keys())
+    if not pool:
+        return ""
+    return pool[rand(sess["seed"], "tag", sess["blindIndex"], salt) % len(pool)]
+
+
+def gain_tag(sess, tid, salt=0):
+    """获得一个标签并立即结算即时效果（不抽签；skip_blind/测试/G7 用）。
+    返回 tid；未知标签 raise ValueError。双倍的「额外再抽一个」由 skip_blind
+    的抽取流程处理，这里不递归。"""
+    if not _tag_def(sess, tid):
+        raise ValueError("未知标签：%s" % tid)
+    sess.setdefault("tags", []).append(tid)
+    eff = _tag_effect(sess, tid)
+    if eff == "hand_level":
+        i = rand(sess["seed"], "tag_level", sess["blindIndex"], salt) % len(TYPE_KEYS)
+        t = TYPE_KEYS[i]
+        lv = sess["handLevels"][t]
+        lv["chips"] += _tag_param(sess, tid, "chips", UPGRADE_CHIPS * 3)
+        lv["mult"] += _tag_param(sess, tid, "mult", UPGRADE_MULT * 3)
+    elif eff == "money_double":
+        sess["money"] = min(sess["money"] * 2, _tag_param(sess, tid, "cap", 40))
+    elif eff == "money_speed":
+        n = _tag_param(sess, tid, "per", 5) * int(sess.get("skipCount") or 0)
+        sess["money"] += max(_tag_param(sess, tid, "min", 5), n)
+    elif eff == "double_tag":
+        sess["doubleTag"] = True
+    # money_boss / shop_free / hand_size / reroll_free 为延迟效果：
+    # 各自在 _settle_blind / _open_shop / _advance_blind 的时点生效。
+    return tid
+
 
 def hand_type(cards):
     """判定出牌牌型。返回 (type, scoring 索引列表)：只有组成牌型的牌计牌面
@@ -391,9 +515,11 @@ def contains(cards, cond):
 # ---------- 会话构造与派生值 ----------
 
 def effective_hand_size(sess, jcfg):
-    n = BASE_HAND_SIZE + sum(
-        (jcfg.get(j["id"], {}).get("mod") or {}).get("hand_size", 0)
-        for j in sess["jokers"])
+    n = (BASE_HAND_SIZE
+         + int(sess.get("handBonus") or 0)
+         + sum(
+             (jcfg.get(j["id"], {}).get("mod") or {}).get("hand_size", 0)
+             for j in sess["jokers"]))
     if _boss_fx(sess).get("effect") == "manacle":
         n -= 1                       # The Manacle：本关手牌 -1
     return max(1, n)
@@ -412,10 +538,11 @@ def _new_joker(jid, jdef, uid):
             "g": [0] * len(jdef.get("growth") or [])}
 
 
-def new_session(seed, token="", jcfg=None, bcfg=None):
+def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None):
     """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
-    {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。"""
+    {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
+    tcfg = data/rogue_tags.json 的 {id: def} 整包（P7-1，可选）：同上定格标签池。"""
     jcfg = jcfg or {}
     bdefs = {}
     for d in (bcfg or {}).values():
@@ -457,6 +584,14 @@ def new_session(seed, token="", jcfg=None, bcfg=None):
         "bossSeen": [],
         "boss": "",
         "blindTypes": [],
+        # P7-1 标签（会话快照 + 持有队列；旧存档无 tagDefs = 无标签池）
+        "tagDefs": tag_defs(tcfg),
+        "tags": [],
+        "skipCount": 0,
+        "blindTouched": False,
+        "handBonus": 0,
+        "shopFree": False,
+        "doubleTag": False,
     }
     _deal(sess, jcfg)
     return sess
@@ -781,6 +916,7 @@ def play_hand(sess, jcfg, cards):
 
     sess["hands"] -= 1                       # 手数先扣（hands_left scaler 口径）
     sess["playCount"] += 1
+    sess["blindTouched"] = True              # P7-1：本关已操作，跳过不可用
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     blind_types.append(htype)
 
@@ -839,6 +975,7 @@ def discard_cards(sess, jcfg, cards):
         raise ValueError("没有剩余弃牌次数")
     idxs = _resolve_cards(sess, cards)
     dropped = [sess["hand"][i] for i in idxs]
+    sess["blindTouched"] = True              # P7-1：本关已操作，跳过不可用
     faces = sum(1 for c in dropped if _is_face(c))
     sess["maxDiscardFaces"] = max(sess["maxDiscardFaces"], faces)
 
@@ -885,22 +1022,35 @@ def _free_rerolls_of(sess, jcfg):
 
 
 def _open_shop(sess, jcfg):
+    # P7-1 一次性商店标签：优惠券（全店小丑免费）/ D6（重掷从 $0 起）。
+    # 每次开店先重置上一店的标记，再消费本店生效的标签（同 effect 多张一次
+    # 只消费一张，剩下的留给之后的店）。
+    sess["shopFree"] = False
+    tid, _ = _consume_tag_effect(sess, "shop_free")
+    if tid:
+        sess["shopFree"] = True
     sess["shopNo"] += 1
     sess["shopJokers"] = _shop_pair(sess, jcfg)
     sess["rerollCost"] = REROLL_BASE
+    tid, _ = _consume_tag_effect(sess, "reroll_free")
+    if tid:
+        sess["rerollCost"] = 0               # D6：首次重掷免费，之后每次 +$1
     sess["freeRerolls"] = _free_rerolls_of(sess, jcfg)
 
 
 def shop_view(sess, jcfg):
     """商店对象（B.1 冻结形状）：jokers 展开 + rerollCost + upgradeCost +
-    cashout（服务端算好一个数）。phase != shop 返回 None。"""
+    cashout（服务端算好一个数）。phase != shop 返回 None。
+    P7-1：带 free（优惠券生效，本店小丑全免费，商品 cost 按 0 下发）。"""
     if sess["phase"] != "shop":
         return None
+    free = bool(sess.get("shopFree"))
     js = []
     for jid in sess["shopJokers"]:
         jdef = jcfg.get(jid, {})
         js.append({"id": jid, "name": jdef.get("name", jid),
-                   "desc": jdef.get("desc", ""), "cost": jdef.get("cost", 0),
+                   "desc": jdef.get("desc", ""),
+                   "cost": 0 if free else jdef.get("cost", 0),
                    "sticker": jdef.get("sticker", "")})
     upgrade = {}
     for t in TYPE_KEYS:
@@ -908,7 +1058,7 @@ def shop_view(sess, jcfg):
         upgrade[t] = UPGRADE_BASE + UPGRADE_STEP * lvl
     gain = sess.get("lastGain") or {"base": 0, "hands": 0, "interest": 0, "total": 0}
     return {"jokers": js, "rerollCost": sess["rerollCost"],
-            "upgradeCost": upgrade, "gain": dict(gain)}
+            "upgradeCost": upgrade, "gain": dict(gain), "free": free}
 
 
 def _payout(sess):
@@ -928,11 +1078,17 @@ def sell_value(jdef):
 
 def _settle_blind(sess, jcfg):
     """过关即结账（2026-11-14 用户拍板「领钱再开商店」）：round_end 钱/计数 +
-    chance held + destroy → 本关入账当场进钱并记 lastGain 明细。进商店时钱已到账。"""
+    chance held + destroy → 本关入账当场进钱并记 lastGain 明细。进商店时钱已到账。
+    P7-1：Boss 关结算时投资标签每张 +param.money（持久标签，不消耗；在入账
+    之后加，不参与本关利息计算）。"""
     _round_end(sess, jcfg)
     gain = _payout(sess)
     sess["money"] += gain["total"]
     sess["lastGain"] = gain
+    if sess.get("blindNo") == 2:
+        for tid in list(_tags(sess)):
+            if _tag_effect(sess, tid) == "money_boss":
+                sess["money"] += _tag_param(sess, tid, "money", 25)
 
 
 def shop_action(sess, jcfg, action, arg=None):
@@ -948,7 +1104,7 @@ def shop_action(sess, jcfg, action, arg=None):
             raise ValueError("未知小丑")
         if len(sess["jokers"]) >= MAX_JOKERS:
             raise ValueError("小丑槽已满")
-        cost = jdef.get("cost", 0)
+        cost = 0 if sess.get("shopFree") else jdef.get("cost", 0)  # 优惠券：全店免费
         if sess["money"] < cost:
             raise ValueError("钱不够")
         sess["money"] -= cost
@@ -1052,8 +1208,48 @@ def _advance_blind(sess, jcfg):
     sess["hands"] = px.get("hands") or HANDS_PER_BLIND   # The Needle：只有 1 手
     sess["discards"] = effective_discards(sess, jcfg)    # The Water 在此清零
     sess["blindTypes"] = []
+    sess["blindTouched"] = False             # P7-1：新关重新可用跳过
+    # P7-1 杂耍标签：进入下一关时消费，整关有效（handBonus 只活这一关）
+    sess["handBonus"] = 0
+    tid, _ = _consume_tag_effect(sess, "hand_size")
+    if tid:
+        sess["handBonus"] = _tag_param(sess, tid, "amount", 3)
     sess["deck"] = shuffle_deck(sess["seed"], bi)
     sess["hand"] = []
     _deal(sess, jcfg)
     sess["depth"] = max(sess["depth"], bi)
     sess["phase"] = "blind"
+
+
+# ---------- 跳过盲注（P7-1：小盲/大盲可跳，换一个标签） ----------
+
+def skip_blind(sess, jcfg, bcfg=None):
+    """跳过当前小盲/大盲：不结算、不打牌、不拿过关奖励，抽一个标签并直接
+    推进到下一关。门禁（can_skip）：phase=='blind'、blindNo∈{0,1}、本关未出/
+    弃过牌；Boss 关拒绝。
+
+    返回 {"tags":[本次获得的标签 id...], "skipped":{ante,blindNo,blindIndex},
+          "state": sess}。bcfg 参数保留与 _advance_blind 同签名（当前不用：
+    Boss 词条池已在会话 bossDefs 快照里）。"""
+    if sess.get("phase") != "blind":
+        raise ValueError("当前不在盲注阶段")
+    if sess.get("blindNo") not in (0, 1):
+        raise ValueError("Boss 盲注不能跳过")
+    if _blind_touched(sess):
+        raise ValueError("本关已经出过牌或弃过牌，不能跳过")
+    tid = _draw_tag(sess, 0)
+    if not tid:
+        raise ValueError("本局没有可用的标签池")
+    skipped = {"ante": sess.get("ante"), "blindNo": sess.get("blindNo"),
+               "blindIndex": sess.get("blindIndex")}
+    sess["skipCount"] = int(sess.get("skipCount") or 0) + 1   # 速度标签按含本次计
+    was_double = bool(sess.get("doubleTag"))
+    if was_double:
+        sess["doubleTag"] = False
+    gained = [gain_tag(sess, tid, 0)]
+    if was_double:
+        extra = _draw_tag(sess, 1)
+        if extra:
+            gained.append(gain_tag(sess, extra, 1))
+    _advance_blind(sess, jcfg)               # 只推进，不跑 _settle_blind
+    return {"tags": gained, "skipped": skipped, "state": sess}

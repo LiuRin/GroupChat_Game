@@ -61,6 +61,24 @@ def _load_jokers():
 FILE = _load_jokers()
 JCFG = FILE if FILE else {}
 
+
+def _load_tags():
+    p = os.path.join(ROOT, "data", "rogue_tags.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["tags"] if isinstance(raw, dict) and "tags" in raw else raw
+    return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+
+
+FILE_T = _load_tags()
+TCFG = FILE_T if FILE_T else {}
+TAG_EFFECTS = {"investment": "money_boss", "coupon": "shop_free",
+               "juggler": "hand_size", "d6": "reroll_free",
+               "orbital": "hand_level", "economy": "money_double",
+               "double": "double_tag", "speed": "money_speed"}
+
 # 合成小丑（只为本套件的顺序/机制位测试；数值虚构，不进商店池）
 SYN = {
     "joker4": {"trigger": "static", "ops": [["mult", 4]]},
@@ -130,6 +148,29 @@ def play(s, cards=None, jcfg=CFG):
     if cards is None:
         cards = list(range(len(s["hand"])))
     return RC.play_hand(s, jcfg, cards)
+
+
+def mk_tag(tags=(), seed=12345, hand=None, jokers=(), jcfg=CFG, **over):
+    """带标签池的受控会话（P7-1）：tagDefs 快照 + 预置持有标签。"""
+    s = mk(hand if hand is not None else [C(7, 0)], jokers=jokers,
+           seed=seed, jcfg=jcfg, **over)
+    s["tagDefs"] = RC.tag_defs(TCFG)
+    s["tags"] = list(tags)
+    return s
+
+
+def tag_seed(tid, blind_index=1, salt=0):
+    """扫一个 seed：rand(seed,'tag',blind_index,salt) % 池大小 恰好抽到 tid。"""
+    pool = sorted(TCFG)
+    want = pool.index(tid)
+    return _scan_seed(lambda sd: RC.rand(sd, "tag", blind_index, salt) % len(pool) == want)
+
+
+def _need_tags(tag):
+    if not TCFG:
+        skip(tag, "data/rogue_tags.json 尚未产出")
+        return True
+    return False
 
 
 def discard(s, cards, jcfg=CFG):
@@ -986,6 +1027,330 @@ def t_bosses_file():
 
 
 # ================================================================
+# 6.6 P7-1 跳关 + 标签（真实 data/rogue_tags.json；全部 seed 派生）
+# ================================================================
+
+def t_skip_gate():
+    """跳过动作门禁 + 不结算不拿钱 + 抽取确定性。"""
+    if _need_tags("skip 门禁"):
+        return
+    sd = tag_seed("investment")
+    a = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    b = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    a["jokers"] = [{"uid": 1, "id": "rg_golden_joker", "g": []}]
+    a["money"] = 10
+    ra = RC.skip_blind(a, CFG)
+    rb = RC.skip_blind(b, CFG)
+    eq(ra["tags"], rb["tags"], "skip 抽取确定性（同 seed 同序列）")
+    eq(a["tags"], ["investment"], "skip 抽到 seed 指定标签")
+    eq((a["money"], a["blindNo"], a["blindIndex"], a["depth"], a["skipCount"],
+        a["roundScore"], a["phase"]), (10, 1, 2, 2, 1, 0, "blind"),
+       "skip 不结算不拿钱（round_end 小丑也不触发）")
+    rec("skip 不写 lastGain", a.get("lastGain") is None)
+    rec("skip 后新关可继续跳过", RC.can_skip(a))
+
+    s = mk_tag(tags=["investment"], blindNo=2)
+    msg = raises_ve(RC.skip_blind, s, CFG)
+    rec("skip Boss 关拒绝", msg is not None and "Boss" in msg, str(msg))
+    eq((s["blindNo"], s["skipCount"]), (2, 0), "skip Boss 拒绝不推进")
+
+    s = mk_tag(phase="shop")
+    msg = raises_ve(RC.skip_blind, s, CFG)
+    rec("skip 非盲注阶段拒绝", msg is not None, str(msg))
+
+    s = mk_tag(hand=H_PAIR7)
+    rec("skip 开局可跳过", RC.can_skip(s))
+    play(s, [0, 1])
+    rec("skip 出过牌不可跳", not RC.can_skip(s))
+    msg = raises_ve(RC.skip_blind, s, CFG)
+    rec("skip 出过牌拒绝", msg is not None, str(msg))
+
+    s = mk_tag(hand=H_PAIR7, discards=3)
+    discard(s, [0])
+    rec("skip 弃过牌不可跳", not RC.can_skip(s))
+    msg = raises_ve(RC.skip_blind, s, CFG)
+    rec("skip 弃过牌拒绝", msg is not None, str(msg))
+
+    s = mk_tag(hand=H_PAIR7)
+    RC.skip_blind(s, CFG)
+    eq(s["blindTouched"], False, "skip 推进后新关 blindTouched 清零")
+    rec("skip 推进后新关可跳过", RC.can_skip(s))
+
+
+def t_tag_investment():
+    """投资：抽到持有；Boss 关结算 +$25；非 Boss 不加；可叠加；持久常驻。"""
+    if _need_tags("tag/investment"):
+        return
+    sd = tag_seed("investment")
+    s = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    RC.skip_blind(s, CFG)
+    eq(s["tags"], ["investment"], "investment 跳过获得")
+    eq(s["skipCount"], 1, "investment skipCount 记 1")
+
+    base = mk_tag(tags=[], blindNo=2, money=0, hands=0)
+    base["phase"] = "shop"
+    RC._settle_blind(base, CFG)
+    eq(base["money"], 5, "investment 无标签 Boss 结算只有奖励 5")
+    s = mk_tag(tags=["investment"], blindNo=2, money=0, hands=0)
+    s["phase"] = "shop"
+    RC._settle_blind(s, CFG)
+    eq(s["money"], 30, "investment Boss 结算 +$25（5+25）")
+    eq(s["tags"], ["investment"], "investment 持久常驻不消耗")
+
+    s = mk_tag(tags=["investment"], blindNo=1, money=0, hands=0)
+    s["phase"] = "shop"
+    RC._settle_blind(s, CFG)
+    eq(s["money"], 4, "investment 非 Boss 关不加钱")
+
+    s = mk_tag(tags=["investment", "investment"], blindNo=2, money=0, hands=0)
+    s["phase"] = "shop"
+    RC._settle_blind(s, CFG)
+    eq(s["money"], 55, "investment 两张各 +$25（5+50）")
+
+
+def t_tag_coupon():
+    """优惠券：下一店小丑免费（buy cost 0）；消费移除；只影响 buy。"""
+    if _need_tags("tag/coupon"):
+        return
+    s = mk_tag(tags=["coupon"], money=0)
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    sv = RC.shop_view(s, CFG)
+    eq((s["shopFree"], s["tags"]), (True, []), "coupon 进店消费移除 + 本店免费")
+    rec("coupon shop.free 下发", sv.get("free") is True)
+    rec("coupon 商品 cost 按 0 下发", all(j["cost"] == 0 for j in sv["jokers"]))
+    jid = s["shopJokers"][0]
+    RC.shop_action(s, CFG, "buy", jid)
+    eq(s["money"], 0, "coupon $0 也能买")
+    eq([j["id"] for j in s["jokers"]], [jid], "coupon 买到进槽")
+
+    # 下一家店恢复收费（消费后不残留）
+    s["money"] = 0
+    RC.shop_action(s, CFG, "next")
+    force_shop(s, CFG)
+    s["money"] = 0
+    eq(s.get("shopFree"), False, "coupon 只作用于下一家店")
+    jid2 = s["shopJokers"][0]
+    msg = raises_ve(RC.shop_action, s, CFG, "buy", jid2)
+    rec("coupon 过期后 $0 买不了", msg is not None, str(msg))
+
+    # 无标签 $0 买不了（对照）
+    s = mk_tag(tags=[], money=0)
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    msg = raises_ve(RC.shop_action, s, CFG, "buy", s["shopJokers"][0])
+    rec("无 coupon $0 买不了", msg is not None, str(msg))
+
+    # 升级/重掷不受优惠券影响
+    s = mk_tag(tags=["coupon"], money=10)
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    RC.shop_action(s, CFG, "reroll")
+    eq((s["money"], s["rerollCost"]), (5, 6), "coupon 不免费重掷")
+    s2 = mk_tag(tags=["coupon"], money=10)
+    s2["phase"] = "shop"
+    RC._open_shop(s2, CFG)
+    RC.shop_action(s2, CFG, "upgrade", "pair")
+    eq(s2["money"], 4, "coupon 不免费升级")
+
+
+def t_tag_juggler():
+    """杂耍：下一关手牌 +3（整关有效），再下一关失效并移出。"""
+    if _need_tags("tag/juggler"):
+        return
+    s = mk_tag(tags=["juggler"], hand=H_PAIR7)
+    RC._advance_blind(s, CFG)
+    eq((s["handBonus"], RC.effective_hand_size(s, CFG), len(s["hand"])),
+       (3, 11, 8 + 3), "juggler 下一关手牌 +3 且起手补到 11")
+    eq(s["tags"], [], "juggler 消费后移除")
+    s["deck"] = [C(2, 0)] * 20
+    discard(s, [0])
+    eq(len(s["hand"]), 11, "juggler 整关补牌保持 11")
+    RC._advance_blind(s, CFG)
+    eq((s["handBonus"], RC.effective_hand_size(s, CFG), len(s["hand"])),
+       (0, 8, 8), "juggler 只活一关，下一关恢复 8")
+
+    s = mk_tag(tags=["juggler"], jokers=["rg_juggler"])
+    RC._advance_blind(s, CFG)
+    eq(RC.effective_hand_size(s, CFG), 12, "juggler 与 Juggler 小丑叠加 8+3+1")
+
+
+def t_tag_d6():
+    """D6：下一店重掷从 $0 起，之后每次 +$1；消费移除。"""
+    if _need_tags("tag/d6"):
+        return
+    s = mk_tag(tags=["d6"], money=0)
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    eq((s["rerollCost"], s["tags"]), (0, []), "d6 进店 rerollCost=0 并消费移除")
+    RC.shop_action(s, CFG, "reroll")
+    eq((s["rerollCost"], s["money"]), (1, 0), "d6 首次重掷免费、下次 $1")
+    msg = raises_ve(RC.shop_action, s, CFG, "reroll")
+    rec("d6 第二次重掷钱不够拒绝", msg is not None, str(msg))
+
+    s = mk_tag(tags=["d6"], money=3)
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    RC.shop_action(s, CFG, "reroll")
+    eq((s["rerollCost"], s["money"]), (1, 3), "d6 免费重掷不扣钱")
+    RC.shop_action(s, CFG, "reroll")
+    eq((s["rerollCost"], s["money"]), (2, 2), "d6 第二次 $1、价格继续 +1")
+
+    # 下一家店恢复 $5 起
+    RC.shop_action(s, CFG, "next")
+    force_shop(s, CFG)
+    eq(s["rerollCost"], 5, "d6 只作用于下一家店")
+
+    # D6 不影响买价
+    s = mk_tag(tags=["d6"], money=0)
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    msg = raises_ve(RC.shop_action, s, CFG, "buy", s["shopJokers"][0])
+    rec("d6 不免费买小丑", msg is not None, str(msg))
+
+
+def t_tag_orbital():
+    """轨道：立即随机牌型升 3 级（+30 筹码 +3 倍率），seed 派生确定性。"""
+    if _need_tags("tag/orbital"):
+        return
+    pool = sorted(TCFG)
+    want_pool, want_type = pool.index("orbital"), RC.TYPE_KEYS.index("pair")
+    sd = _scan_seed(lambda x: RC.rand(x, "tag", 1, 0) % len(pool) == want_pool
+                    and RC.rand(x, "tag_level", 1, 0) % 9 == want_type)
+    a = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    before = {t: dict(v) for t, v in a["handLevels"].items()}
+    RC.skip_blind(a, CFG)
+    eq(a["handLevels"]["pair"], {"chips": 40, "mult": 5},
+       "orbital 随机到对子 +30 筹码 +3 倍率")
+    eq(a["tags"], ["orbital"], "orbital 持有（即时效果不消耗）")
+    unchanged = all(a["handLevels"][t] == before[t]
+                    for t in before if t != "pair")
+    rec("orbital 其他牌型不受影响", unchanged)
+    b = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    RC.skip_blind(b, CFG)
+    eq(a["handLevels"], b["handLevels"], "orbital 同 seed 同牌型确定性")
+
+
+def t_tag_economy():
+    """经济：钱翻倍、上限 $40；跳过获得时立即生效。"""
+    if _need_tags("tag/economy"):
+        return
+    sd = tag_seed("economy")
+    s = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    s["money"] = 25
+    RC.skip_blind(s, CFG)
+    eq(s["money"], 40, "economy $25 翻倍夹到上限 40")
+    eq(s["tags"], ["economy"], "economy 持有（即时效果不消耗）")
+
+    s = mk_tag(tags=[], money=4)
+    RC.gain_tag(s, "economy")
+    eq(s["money"], 8, "economy $4 → $8")
+    s["money"] = 40
+    RC.gain_tag(s, "economy")
+    eq(s["money"], 40, "economy $40 封顶不再涨")
+
+
+def t_tag_double():
+    """双倍：标记下一次获得标签时额外再抽一个；复制用流序号 1。"""
+    if _need_tags("tag/double"):
+        return
+    pool = sorted(TCFG)
+    sd = _scan_seed(
+        lambda x: pool[RC.rand(x, "tag", 1, 0) % len(pool)] == "double"
+        and pool[RC.rand(x, "tag", 2, 0) % len(pool)] != "double"
+        and pool[RC.rand(x, "tag", 2, 1) % len(pool)] != "double")
+    s = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    r1 = RC.skip_blind(s, CFG)
+    eq(r1["tags"], ["double"], "double 跳过获得")
+    eq(s["doubleTag"], True, "double 标记生效")
+    r2 = RC.skip_blind(s, CFG)
+    eq(len(r2["tags"]), 2, "double 下一次获得标签额外再抽 1 个")
+    eq(s["doubleTag"], False, "double 用完清除标记")
+    eq(r2["tags"][0], pool[RC.rand(sd, "tag", 2, 0) % len(pool)],
+       "double 主标签来自流序号 0")
+    eq(r2["tags"][1], pool[RC.rand(sd, "tag", 2, 1) % len(pool)],
+       "double 额外标签来自流序号 1")
+
+    s = RC.new_session(tag_seed("investment"), "t", CFG, tcfg=TCFG)
+    r = RC.skip_blind(s, CFG)
+    eq(len(r["tags"]), 1, "无 double 时一次只给 1 个标签")
+    eq(s["doubleTag"], False, "无 double 不置标记")
+
+
+def t_tag_speed():
+    """速度：按 skipCount 计价，至少 $5。"""
+    if _need_tags("tag/speed"):
+        return
+    sd = tag_seed("speed")
+    s = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    s["money"] = 4
+    RC.skip_blind(s, CFG)
+    eq((s["money"], s["skipCount"]), (9, 1), "speed 首次跳过 +$5（4→9）")
+    eq(s["tags"], ["speed"], "speed 持有（即时效果不消耗）")
+
+    s = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    s["skipCount"] = 2
+    s["money"] = 10
+    RC.skip_blind(s, CFG)
+    eq((s["money"], s["skipCount"]), (25, 3), "speed 第 3 次跳过 +$15（10→25）")
+
+    s = mk_tag(tags=[], money=10)
+    s["skipCount"] = 0
+    RC.gain_tag(s, "speed")
+    eq(s["money"], 15, "speed 保底 +$5（skipCount=0）")
+
+
+def t_tags_file():
+    """data/rogue_tags.json 八标签词表校验 + G7 标签向量存在性。"""
+    if _need_tags("tags.json 校验"):
+        return
+    path = os.path.join(ROOT, "data", "rogue_tags.json")
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["tags"] if isinstance(raw, dict) and "tags" in raw else raw
+    rec("tags.json 是 dict{tags:[...]} 且含 meta", isinstance(raw, dict)
+        and isinstance(rows, list) and isinstance(raw.get("meta"), dict),
+        "n=%d" % (len(rows) if isinstance(rows, list) else -1))
+    ids = [r.get("id") for r in rows if isinstance(r, dict)]
+    rec("tags.json 八标签 id 齐全无重复", sorted(ids) == sorted(TAG_EFFECTS),
+        "n=%d" % len(ids))
+    bad = []
+    for r in rows:
+        tid = r.get("id", "?")
+        if r.get("effect") != TAG_EFFECTS.get(tid):
+            bad.append("%s effect=%r" % (tid, r.get("effect")))
+        for k in ("name", "desc"):
+            if not isinstance(r.get(k), str) or not r[k]:
+                bad.append("%s %s 缺失" % (tid, k))
+        if not isinstance(r.get("param"), dict):
+            bad.append("%s param 非 dict" % tid)
+        if "icon" in r and not isinstance(r["icon"], str):
+            bad.append("%s icon=%r" % (tid, r["icon"]))
+    rec("tags.json effect/字段合法", not bad, "; ".join(bad[:8]))
+    eq((TCFG["investment"].get("param", {}).get("money"),
+        TCFG["juggler"].get("param", {}).get("amount"),
+        TCFG["orbital"].get("param", {}).get("chips"),
+        TCFG["orbital"].get("param", {}).get("mult"),
+        TCFG["economy"].get("param", {}).get("cap"),
+        TCFG["speed"].get("param", {}).get("per"),
+        TCFG["speed"].get("param", {}).get("min")),
+       (25, 3, 30, 3, 40, 5, 5), "tags.json 八标签参数与拍板口径一致")
+    snap = RC.tag_defs(TCFG)
+    rec("tag_defs 快照含 effect/param",
+        all(snap[i].get("effect") == TAG_EFFECTS[i] and isinstance(snap[i].get("param"), dict)
+            for i in TAG_EFFECTS), "n=%d" % len(snap))
+    # G7：gen_vectors 产出 ≥2 条标签后状态向量（轨道升级改 handLevels）
+    pv = os.path.join(ROOT, "tools", "preview_vectors.json")
+    if os.path.exists(pv):
+        with open(pv, encoding="utf-8") as f:
+            vecs = json.load(f)["vectors"]
+        tv = [v for v in vecs if "标签" in str(v.get("name", ""))]
+        rec("G7 向量含标签后状态组（≥2 条）", len(tv) >= 2, "n=%d" % len(tv))
+    else:
+        skip("G7 向量含标签后状态组", "tools/preview_vectors.json 未生成")
+
+
+# ================================================================
 # 6. data/rogue_jokers.json 词表校验 + 51 张逐张冒烟
 # ================================================================
 
@@ -1173,6 +1538,16 @@ def main():
     t_flow()
     t_bosses()
     t_bosses_file()
+    t_skip_gate()
+    t_tag_investment()
+    t_tag_coupon()
+    t_tag_juggler()
+    t_tag_d6()
+    t_tag_orbital()
+    t_tag_economy()
+    t_tag_double()
+    t_tag_speed()
+    t_tags_file()
     t_jokers_file()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)
