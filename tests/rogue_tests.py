@@ -79,6 +79,22 @@ TAG_EFFECTS = {"investment": "money_boss", "coupon": "shop_free",
                "orbital": "hand_level", "economy": "money_double",
                "double": "double_tag", "speed": "money_speed"}
 
+
+def _load_consumables():
+    p = os.path.join(ROOT, "data", "rogue_consumables.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = []
+    if isinstance(raw, dict):
+        rows = list(raw.get("planets") or []) + list(raw.get("tarots") or [])
+    return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+
+
+FILE_C = _load_consumables()
+CCFG = FILE_C if FILE_C else {}
+
 # 合成小丑（只为本套件的顺序/机制位测试；数值虚构，不进商店池）
 SYN = {
     "joker4": {"trigger": "static", "ops": [["mult", 4]]},
@@ -121,10 +137,11 @@ def rehand(s, hand, deck=None):
     s["deck"] = [dict(c) for c in (FILL if deck is None else deck)]
 
 
-def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, **over):
+def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, ccfg=None, **over):
     """造一个手牌/牌堆/小丑完全受控的会话（绕开洗牌，黄金向量要确定性）。
-    jokers 元素为 id（自动建 uid/g）或完整槽位 dict。"""
-    s = RC.new_session(seed, "t", jcfg)
+    jokers 元素为 id（自动建 uid/g）或完整槽位 dict。ccfg = 消耗品池
+    （P7-3 用例传 CCFG；不传 = 旧会话无消耗品，兼容基线）。"""
+    s = RC.new_session(seed, "t", jcfg, ccfg=ccfg)
     s["hand"] = [dict(c) for c in hand]
     s["deck"] = [dict(c) for c in deck]
     js = []
@@ -156,6 +173,16 @@ def mk_tag(tags=(), seed=12345, hand=None, jokers=(), jcfg=CFG, **over):
            seed=seed, jcfg=jcfg, **over)
     s["tagDefs"] = RC.tag_defs(TCFG)
     s["tags"] = list(tags)
+    return s
+
+
+def mk_cons(hand, ids=("mercury",), jokers=(), seed=12345, jcfg=CFG,
+            money=10, **over):
+    """带消耗品槽的受控会话（P7-3）：cdefs 快照 + 指定槽内消耗品（uid 1 起）。"""
+    s = mk(hand, jokers=jokers, seed=seed, jcfg=jcfg, ccfg=CCFG,
+           money=money, **over)
+    s["consumables"] = [{"uid": i + 1, "id": cid} for i, cid in enumerate(ids)]
+    s["consumableSeq"] = len(ids) + 1
     return s
 
 
@@ -1351,8 +1378,402 @@ def t_tags_file():
 
 
 # ================================================================
-# 6. data/rogue_jokers.json 词表校验 + 51 张逐张冒烟
+# 6.8 P7-3 消耗品（星球/塔罗 ×2 槽 + 补充包）
 # ================================================================
+
+PLANET_SPEC = {
+    "pluto": ("high_card", 10, 1), "mercury": ("pair", 15, 1),
+    "uranus": ("two_pair", 20, 1), "venus": ("trips", 20, 2),
+    "saturn": ("straight", 30, 3), "jupiter": ("flush", 15, 2),
+    "earth": ("full_house", 25, 2), "mars": ("quads", 30, 3),
+    "neptune": ("straight_flush", 40, 4),
+}
+TAROT_SPEC = {
+    "the_star": ("suit_convert", {"suit": 3, "max": 3}),
+    "the_moon": ("suit_convert", {"suit": 2, "max": 3}),
+    "the_sun": ("suit_convert", {"suit": 1, "max": 3}),
+    "the_world": ("suit_convert", {"suit": 0, "max": 3}),
+    "strength": ("rank_up", {"max": 2}),
+    "the_hermit": ("money_double", {"cap": 20}),
+    "temperance": ("sell_value", {"cap": 50}),
+    "the_fool": ("copy_last", {}),
+    "the_hanged_man": ("destroy_cards", {"max": 2}),
+}
+
+
+def _need_cons(tag):
+    if FILE_C is None:
+        skip(tag, "data/rogue_consumables.json 尚未产出")
+        return True
+    return False
+
+
+def t_consumables_file():
+    if _need_cons("consumables.json 词表校验"):
+        return
+    path = os.path.join(ROOT, "data", "rogue_consumables.json")
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    rec("consumables.json 是 dict{planets,tarots} 且含 meta",
+        isinstance(raw, dict) and isinstance(raw.get("meta"), dict)
+        and isinstance(raw.get("planets"), list) and isinstance(raw.get("tarots"), list))
+    planets = {r.get("id"): r for r in raw.get("planets") or []}
+    tarots = {r.get("id"): r for r in raw.get("tarots") or []}
+    eq(sorted(planets), sorted(PLANET_SPEC), "consumables 星球 9 张 id 全表")
+    eq(sorted(tarots), sorted(TAROT_SPEC), "consumables 塔罗子集 9 张 id 全表")
+    allowed = {"id", "name", "desc", "kind", "effect", "param", "icon"}
+    bad = []
+    for rows, kind, spec in ((planets, "planet", PLANET_SPEC),
+                             (tarots, "tarot", TAROT_SPEC)):
+        for cid in spec:
+            if kind == "planet":
+                ht, ch, mu = spec[cid]
+                eff = "hand_level"
+                param = {"handType": ht, "chips": ch, "mult": mu}
+            else:
+                eff, param = spec[cid]
+            r = rows.get(cid) or {}
+            if set(r) - allowed:
+                bad.append("%s 超纲字段 %r" % (cid, sorted(set(r) - allowed)))
+            for k in ("id", "name", "desc", "kind", "effect", "param", "icon"):
+                if k not in r:
+                    bad.append("%s 缺 %s" % (cid, k))
+            if r.get("kind") != kind:
+                bad.append("%s kind=%r" % (cid, r.get("kind")))
+            if r.get("effect") != eff or r.get("param") != param:
+                bad.append("%s effect/param=%r/%r" % (cid, r.get("effect"), r.get("param")))
+            if not isinstance(r.get("icon"), str) or not r["icon"]:
+                bad.append("%s icon 空" % cid)
+    rec("consumables.json 字段/effect/param 全表合法", not bad, "; ".join(bad[:8]))
+    vp = os.path.join(ROOT, "tools", "preview_vectors.json")
+    if os.path.exists(vp):
+        with open(vp, encoding="utf-8") as f:
+            vecs = json.load(f).get("vectors") or []
+        cs = [v for v in vecs if isinstance(v, dict) and v.get("consumableState")]
+        pl = [v for v in cs
+              if (CCFG.get(v["consumableState"].get("used")) or {}).get("kind") == "planet"]
+        ta = [v for v in cs
+              if (CCFG.get(v["consumableState"].get("used")) or {}).get("kind") == "tarot"]
+        rec("G7 向量含星球升级后预览（≥2 条）", len(pl) >= 2, "n=%d" % len(pl))
+        rec("G7 向量含塔罗改牌后预览（≥2 条）", len(ta) >= 2, "n=%d" % len(ta))
+
+
+def t_planet_cards():
+    if _need_cons("星球 9 张"):
+        return
+    hand = [C(2, 0), C(3, 1), C(4, 2), C(5, 3), C(6, 0)]
+    for cid, (ht, ch, mu) in sorted(PLANET_SPEC.items()):
+        s = mk_cons(hand, ids=[cid])
+        base = dict(s["handLevels"][ht])
+        res = RC.use_consumable(s, JCFG, 1)
+        eq(s["handLevels"][ht], {"chips": base["chips"] + ch,
+                                 "mult": base["mult"] + mu},
+           "planet/%s %s +%d 筹码 +%d 倍率" % (cid, ht, ch, mu))
+        eq(s["handLevelNums"][ht], 2, "planet/%s 等级号 +1" % cid)
+        eq(len(s["consumables"]), 0, "planet/%s 用后离槽" % cid)
+        eq(res["detail"]["handType"], ht, "planet/%s detail.handType" % cid)
+    # 星球在商店阶段可用（Balatro 同款：随时升级）
+    s = mk_cons(hand, ids=["mercury"])
+    s["phase"] = "shop"
+    RC.use_consumable(s, JCFG, 1)
+    eq(s["handLevels"]["pair"]["chips"], 10 + 15,
+       "planet 商店阶段可用")
+    # 未知 uid / 旧会话无 cdefs 的兼容拒绝
+    if raises_ve(RC.use_consumable, mk_cons(hand, ids=["pluto"]), JCFG, 99) is None:
+        rec("planet 未知 uid 拒绝", False, "未抛错")
+    else:
+        rec("planet 未知 uid 拒绝", True)
+    s = mk(hand)                                  # 不带 ccfg（旧会话）
+    s["consumables"] = [{"uid": 1, "id": "mercury"}]
+    if raises_ve(RC.use_consumable, s, JCFG, 1) is None:
+        rec("planet 旧会话无 cdefs 拒绝", False, "未抛错")
+    else:
+        rec("planet 旧会话无 cdefs 拒绝", True)
+
+
+def t_tarot_suits():
+    if _need_cons("塔罗改花色"):
+        return
+    hand = [C(2, 0), C(3, 1), C(4, 2), C(9, 3)]
+    for cid, (_, param) in sorted(TAROT_SPEC.items()):
+        if param.get("suit") is None:
+            continue
+        s = mk_cons(hand, ids=[cid])
+        RC.use_consumable(s, JCFG, 1, [0, 1, 2])
+        eq([c["s"] for c in s["hand"]], [param["suit"]] * 3 + [3],
+           "tarot/%s 最多 3 张转花色 %d" % (cid, param["suit"]))
+        if raises_ve(RC.use_consumable, mk_cons(hand, ids=[cid]), JCFG, 1,
+                     [0, 1, 2, 3]) is None:
+            rec("tarot/%s 超过 3 张拒绝" % cid, False, "未抛错")
+        else:
+            rec("tarot/%s 超过 3 张拒绝" % cid, True)
+        s = mk_cons(hand, ids=[cid])
+        s["phase"] = "shop"
+        if raises_ve(RC.use_consumable, s, JCFG, 1, [0]) is None:
+            rec("tarot/%s 商店阶段拒绝" % cid, False, "未抛错")
+        else:
+            rec("tarot/%s 商店阶段拒绝" % cid, True)
+
+
+def t_tarot_strength():
+    if _need_cons("塔罗升点"):
+        return
+    s = mk_cons([C(13, 0), C(14, 1), C(7, 2), C(2, 3)], ids=["strength"])
+    RC.use_consumable(s, JCFG, 1, [0, 1])
+    eq([c["r"] for c in s["hand"]], [14, 2, 7, 2], "tarot/strength K→A、A→2 回绕")
+    if raises_ve(RC.use_consumable, mk_cons([C(13, 0), C(14, 1), C(7, 2)],
+                                            ids=["strength"]), JCFG, 1,
+                 [0, 1, 2]) is None:
+        rec("tarot/strength 超过 2 张拒绝", False, "未抛错")
+    else:
+        rec("tarot/strength 超过 2 张拒绝", True)
+    s = mk_cons([C(7, 0)], ids=["strength"])
+    s["phase"] = "shop"
+    if raises_ve(RC.use_consumable, s, JCFG, 1, [0]) is None:
+        rec("tarot/strength 商店阶段拒绝", False, "未抛错")
+    else:
+        rec("tarot/strength 商店阶段拒绝", True)
+
+
+def t_tarot_money():
+    if _need_cons("塔罗钱类"):
+        return
+    for money, want in ((5, 10), (15, 30), (30, 50), (0, 0)):
+        s = mk_cons([C(7, 0)], ids=["the_hermit"], money=money)
+        RC.use_consumable(s, JCFG, 1)
+        eq(s["money"], want, "tarot/hermit $%d→$%d（增量上限 20）" % (money, want))
+    s = mk_cons([C(7, 0)], ids=["the_hermit"], money=7)
+    s["phase"] = "shop"
+    RC.use_consumable(s, JCFG, 1)
+    eq(s["money"], 14, "tarot/hermit 商店阶段可用")
+    # Temperance：卖价总和；用高价假配置验证 $50 上限
+    s = mk_cons([C(7, 0)], ids=["temperance"], jokers=["rg_joker"], money=10)
+    RC.use_consumable(s, JCFG, 1)
+    eq(s["money"], 11, "tarot/temperance 卖价总和 +$1")
+    fake = {"rg_joker": {"id": "rg_joker", "cost": 2},
+            "big": {"id": "big", "cost": 200}}
+    s = mk_cons([C(7, 0)], ids=["temperance"], jokers=["rg_joker"], money=10)
+    s["jokers"].append({"uid": 2, "id": "big", "g": []})
+    RC.use_consumable(s, fake, 1)
+    eq(s["money"], 60, "tarot/temperance 上限 $50（卖价 1+100→50）")
+
+
+def t_tarot_fool():
+    if _need_cons("愚者"):
+        return
+    s = mk_cons([C(7, 0), C(7, 1), C(3, 2)], ids=["mercury", "the_fool"])
+    b = dict(s["handLevels"]["pair"])
+    RC.use_consumable(s, JCFG, 1)                     # 水星 +15/+1
+    RC.use_consumable(s, JCFG, 2)                     # 愚者复制水星
+    eq(s["handLevels"]["pair"], {"chips": b["chips"] + 30, "mult": b["mult"] + 2},
+       "tarot/fool 复制星球效果（对子 +30/+2）")
+    eq(s["handLevelNums"]["pair"], 3, "tarot/fool 复制星球等级 +2")
+    eq(s["lastConsumable"], "mercury", "tarot/fool 不覆盖 lastConsumable")
+    # 愚者复制目标类塔罗：同样走选牌校验
+    s = mk_cons([C(2, 0), C(3, 1), C(4, 2), C(5, 3)], ids=["the_sun", "the_fool"])
+    RC.use_consumable(s, JCFG, 1, [0, 1])
+    RC.use_consumable(s, JCFG, 2, [2, 3])
+    eq([c["s"] for c in s["hand"]], [1, 1, 1, 1], "tarot/fool 复制改花色效果")
+    # 无上一张 / 上一张是愚者 → 拒绝
+    if raises_ve(RC.use_consumable, mk_cons([C(7, 0)], ids=["the_fool"]),
+                 JCFG, 1) is None:
+        rec("tarot/fool 无上一张拒绝", False, "未抛错")
+    else:
+        rec("tarot/fool 无上一张拒绝", True)
+    s = mk_cons([C(2, 0)], ids=["the_fool"])
+    s["lastConsumable"] = "the_fool"
+    if raises_ve(RC.use_consumable, s, JCFG, 1) is None:
+        rec("tarot/fool 不复制自身", False, "未抛错")
+    else:
+        rec("tarot/fool 不复制自身", True)
+    # 愚者复制目标类但没给牌 → 拒绝（同样走目标校验）
+    s = mk_cons([C(2, 0)], ids=["the_sun", "the_fool"])
+    RC.use_consumable(s, JCFG, 1, [0])
+    s2 = mk_cons([C(2, 0)], ids=["the_sun", "the_fool"])
+    s2["lastConsumable"] = "the_sun"
+    if raises_ve(RC.use_consumable, s2, JCFG, 2) is None:
+        rec("tarot/fool 复制目标类需选牌", False, "未抛错")
+    else:
+        rec("tarot/fool 复制目标类需选牌", True)
+
+
+def t_tarot_hanged_man():
+    if _need_cons("倒吊人"):
+        return
+    hand8 = [C(3, 0), C(4, 1), C(7, 2), C(7, 3), C(9, 0), C(10, 1), C(2, 2), C(5, 3)]
+    s = mk_cons(hand8, ids=["the_hanged_man"], deck=[])
+    RC.use_consumable(s, JCFG, 1, [0, 1])
+    eq(len(s["hand"]), 6, "tarot/hanged_man 手牌变少 8→6")
+    eq(s["deck"], [], "tarot/hanged_man 牌堆不回收")
+    r = play(s, [0, 1])                       # 余牌 [7,7,9,10,2,5] 出对子
+    eq(r["score"], (10 + 7 + 7) * 2, "tarot/hanged_man 后续计分正确 48")
+    if raises_ve(RC.use_consumable, mk_cons(hand8, ids=["the_hanged_man"]),
+                 JCFG, 1, [0, 1, 2]) is None:
+        rec("tarot/hanged_man 超过 2 张拒绝", False, "未抛错")
+    else:
+        rec("tarot/hanged_man 超过 2 张拒绝", True)
+    s = mk_cons([C(7, 0)], ids=["the_hanged_man"])
+    s["phase"] = "shop"
+    if raises_ve(RC.use_consumable, s, JCFG, 1, [0]) is None:
+        rec("tarot/hanged_man 商店阶段拒绝", False, "未抛错")
+    else:
+        rec("tarot/hanged_man 商店阶段拒绝", True)
+
+
+def t_consumable_slots():
+    if _need_cons("消耗品槽上限"):
+        return
+    # 槽满：买消耗品 / 买补充包 / 开包 三入口全拒绝
+    s = mk_cons([C(7, 0)], ids=["pluto", "mercury"])
+    force_shop(s, JCFG)
+    s["money"] = 100
+    cid = (RC.shop_view(s, JCFG)["consumables"] or [{}])[0].get("id")
+    if cid and raises_ve(RC.shop_action, s, JCFG, "buy", cid) is None:
+        rec("slots 槽满买消耗品拒绝", False, "未抛错")
+    else:
+        rec("slots 槽满买消耗品拒绝", bool(cid))
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack") is None:
+        rec("slots 槽满买补充包拒绝", False, "未抛错")
+    else:
+        rec("slots 槽满买补充包拒绝", True)
+    s["pendingPack"] = [cid or "pluto"]
+    if raises_ve(RC.open_pack, s, 0) is None:
+        rec("slots 槽满开补充包拒绝", False, "未抛错")
+    else:
+        rec("slots 槽满开补充包拒绝", True)
+    # 正常购买：$3、进槽、货架移除
+    s = mk([C(7, 0)], ccfg=CCFG, money=10)
+    force_shop(s, JCFG)
+    s["money"] = 10
+    c = (RC.shop_view(s, JCFG)["consumables"] or [None])[0]
+    if not c:
+        rec("slots 商店有消耗品在售", False, "无")
+        return
+    rec("slots 商店有消耗品在售", True)
+    eq(c["cost"], 3, "slots 消耗品定价 $3")
+    RC.shop_action(s, JCFG, "buy", c["id"])
+    eq(s["money"], 7, "slots 买消耗品扣 $3")
+    eq([x["id"] for x in s["consumables"]], [c["id"]], "slots 买消耗品进槽")
+    eq(s["shopConsumable"], "", "slots 买后货架移除")
+    if raises_ve(RC.shop_action, s, JCFG, "buy", "nope") is None:
+        rec("slots 未知商品拒绝", False, "未抛错")
+    else:
+        rec("slots 未知商品拒绝", True)
+    # 商店消耗品/补充包 seed 派生：同 seed 同状态同货
+    a = RC.new_session(777, "a", JCFG, ccfg=CCFG)
+    b = RC.new_session(777, "b", JCFG, ccfg=CCFG)
+    force_shop(a, JCFG)
+    force_shop(b, JCFG)
+    eq((a["shopConsumable"], a["shopPack"]), (b["shopConsumable"], b["shopPack"]),
+       "slots 消耗品/补充包同 seed 确定性")
+
+
+def t_pack():
+    if _need_cons("补充包"):
+        return
+    s = mk([C(7, 0)], ccfg=CCFG, money=100)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    sv = RC.shop_view(s, JCFG)
+    eq(set(sv["pack"] or {}), {"cost", "size"}, "pack 未购前只下发价格/张数")
+    eq(sv["pack"]["cost"], 4, "pack 定价 $4")
+    items = list(s["shopPack"])
+    eq(len(items), 3, "pack 内容 3 张")
+    eq(len(set(items)), 3, "pack 内容不重复")
+    res = RC.shop_action(s, JCFG, "buy_pack")
+    eq(res.get("pack"), items, "pack 购买回包带 3 张内容")
+    eq(s["money"], 96, "pack 购买扣 $4")
+    eq(s["pendingPack"], items, "pack 待选暂存")
+    eq(s["shopPack"], [], "pack 买后货架移除")
+    sv = RC.shop_view(s, JCFG)
+    eq(sv["pack"], None, "pack 买后 shop.pack 为空")
+    eq([x["id"] for x in sv["pendingPack"]], items, "pack 待选态下发 3 张（恢复用）")
+    if raises_ve(RC.shop_action, s, JCFG, "next") is None:
+        rec("pack 待选时不许离店", False, "未抛错")
+    else:
+        rec("pack 待选时不许离店", True)
+    picked = RC.open_pack(s, 1)
+    eq(picked["id"], items[1], "pack 3 选 1 选中第 2 张")
+    eq([x["id"] for x in s["consumables"]], [items[1]], "pack 选中进槽")
+    eq(s["pendingPack"], [], "pack 其余弃掉/待选清空")
+    if raises_ve(RC.open_pack, s, 0) is None:
+        rec("pack 重复开包拒绝", False, "未抛错")
+    else:
+        rec("pack 重复开包拒绝", True)
+    if raises_ve(RC.open_pack, s, 9) is None:
+        rec("pack 下标越界拒绝", False, "未抛错")
+    else:
+        rec("pack 下标越界拒绝", True)
+    RC.shop_action(s, JCFG, "next")
+    eq(s["phase"], "blind", "pack 选完后可正常离店")
+    # 同 seed 补充包内容确定
+    a = RC.new_session(888, "a", JCFG, ccfg=CCFG)
+    b = RC.new_session(888, "b", JCFG, ccfg=CCFG)
+    force_shop(a, JCFG)
+    force_shop(b, JCFG)
+    eq(a["shopPack"], b["shopPack"], "pack 同 seed 内容确定性")
+
+
+def t_owned_filter():
+    """任务 A（用户实报）：已拥有小丑不再上架；重掷同样过滤。"""
+    s = mk([C(7, 0)], ccfg=CCFG, money=100000)
+    force_shop(s, JCFG)
+    s["money"] = 100000
+    jid = s["shopJokers"][0]
+    RC.shop_action(s, JCFG, "buy", jid)
+    bad = [i for i in range(20)
+           if (RC.shop_action(s, JCFG, "reroll") or True) and jid in s["shopJokers"]]
+    rec("owned 买了 %s 后重掷 20 次不再上架" % jid, not bad,
+        "出现于第 %r 次" % bad[:3])
+    # 开局已拥有的小丑在开店时直接过滤
+    pre = sorted(JCFG)[:3]
+    s2 = mk([C(7, 0)], jokers=pre, ccfg=CCFG, money=100)
+    force_shop(s2, JCFG)
+    owned = {j["id"] for j in s2["jokers"]}
+    rec("owned 开店池过滤已拥有", not (set(s2["shopJokers"]) & owned),
+        "在售=%r owned=%r" % (s2["shopJokers"], sorted(owned)))
+    rec("owned 在售不重复且 ≤2", len(s2["shopJokers"]) == len(set(s2["shopJokers"]))
+        and len(s2["shopJokers"]) <= 2, repr(s2["shopJokers"]))
+
+
+def t_shop_chrome():
+    """用户实报修复：击破动画/提现屏期间不许露商店专属控件（卖按钮）。"""
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 卖按钮条件走 rgShopChrome(st,anim,played,cashing)",
+        "rgShopChrome(st,RG.anim,RG.played,RG.cashing)" in src)
+    rec("ui 卖按钮不再只看 st.phase==='shop'",
+        "st.phase==='shop'?'<button type=\"button\" class=\"rg2-jsell\""
+        not in src)
+    prev = open(os.path.join(ROOT, "js", "rogue_preview.js"), encoding="utf-8").read()
+    rec("ui rgShopChrome 已导出（G7 状态机可测）",
+        "export function rgShopChrome" in prev)
+
+
+def t_consumable_compat():
+    """旧会话（P7-3 上线前开的局）无 cdefs/consumables 字段：商店/推进/拒绝都干净。"""
+    s = RC.new_session(42, "t", JCFG)
+    for k in ("cdefs", "consumables", "consumableSeq", "lastConsumable",
+              "shopConsumable", "shopPack", "pendingPack", "handLevelNums"):
+        s.pop(k, None)
+    force_shop(s, JCFG)
+    sv = RC.shop_view(s, JCFG)
+    eq((sv["consumables"], sv["pack"], sv["pendingPack"]), ([], None, []),
+       "compat 旧会话商店无消耗品/补充包")
+    eq(len(s["handLevelNums"]), 9, "compat 旧会话按需补等级号表")
+    RC.shop_action(s, JCFG, "next")
+    eq(s["phase"], "blind", "compat 旧会话可正常推进")
+    s["consumables"] = [{"uid": 1, "id": "mercury"}]
+    if raises_ve(RC.use_consumable, s, JCFG, 1) is None:
+        rec("compat 旧会话使用消耗品明确拒绝", False, "未抛错")
+    else:
+        rec("compat 旧会话使用消耗品明确拒绝", True)
+    if raises_ve(RC.open_pack, s, 0) is None:
+        rec("compat 旧会话开包明确拒绝", False, "未抛错")
+    else:
+        rec("compat 旧会话开包明确拒绝", True)
+
+
+
 
 TRIGGERS = {"static", "hand_contains", "card_scored", "held_card", "round_end", "scaler"}
 OP_KEYS = {"chips", "mult", "xmult", "money"}
@@ -1369,6 +1790,10 @@ def _cond_ok(cond):
     return cond in COND_EXACT or (isinstance(cond, str)
                                   and cond.startswith(COND_PREFIX))
 
+
+# ================================================================
+# 6. data/rogue_jokers.json 词表校验 + 51 张逐张冒烟
+# ================================================================
 
 def t_jokers_file():
     if FILE is None:
@@ -1548,6 +1973,18 @@ def main():
     t_tag_double()
     t_tag_speed()
     t_tags_file()
+    t_consumables_file()
+    t_planet_cards()
+    t_tarot_suits()
+    t_tarot_strength()
+    t_tarot_money()
+    t_tarot_fool()
+    t_tarot_hanged_man()
+    t_consumable_slots()
+    t_pack()
+    t_owned_filter()
+    t_shop_chrome()
+    t_consumable_compat()
     t_jokers_file()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)

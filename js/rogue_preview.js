@@ -25,11 +25,12 @@
  *     blindTypes    P7-2 本关已打过的牌型 [type...]（The Eye / The Mouth 判定）
  *   selIdx [int...] 选中的手牌下标（出牌序 = 手牌左→右序，与服务端 _resolve_cards
  *          升序归一一致；重复/越界忽略）
- *   输出   {handType, level:{chips,mult}, base, cardChips, chips, mult, score,
- *           notes:[string...]}
+ *   输出   {handType, level:{chips,mult}, base, cardChips, cardOnly, jokerChips,
+ *           chips, mult, score, notes:[string...]}
  *          score = chips × mult（全整数）；base = 牌型基础筹码（含等级加成），
- *          cardChips = chips − base（预览口径下即计分牌面值合计）；notes = 近似项/
- *          到账说明（空数组 = 全精确）。
+ *          cardChips = chips − base（兼容旧口径），cardOnly = 计分牌面合计
+ *          （含 retrigger），jokerChips = 小丑/持有类筹码合计（P7-3 三段展示；
+ *          base + cardOnly + jokerChips = chips）。
  */
 
 /* ---------- §0 冻结数值表（与 gq/games/rogue_core.py 逐字同步，改动两处一起改） ---------- */
@@ -299,8 +300,11 @@ export function rgPreview(st, selIdx){
                  on: eR.retrigger.on || 'first_scored' });
   }
   var expectMoney = [];          /* chance 类期望进 notes，不进分 */
+  var cardSum = 0;               /* 计分牌面合计（含 retrigger 复跑；P7-3 三段展示用） */
   function scoreOne(ci){
-    cur.chips += rgChipValue(played[ci].r);
+    var cv = rgChipValue(played[ci].r);
+    cur.chips += cv;
+    cardSum += cv;
     for (var s = 0; s < jks.length; s++){
       var ef = effOf(jks[s]);
       if (!ef || ef.trigger !== 'card_scored') continue;
@@ -450,17 +454,19 @@ export function rgPreview(st, selIdx){
            level: { chips: lv.chips, mult: lv.mult },
            base: Math.round(lv.chips),
            cardChips: Math.round(cur.chips) - Math.round(lv.chips),
+           cardOnly: Math.round(cardSum),
+           jokerChips: Math.round(cur.chips) - Math.round(lv.chips) - Math.round(cardSum),
            chips: Math.round(cur.chips), mult: Math.round(cur.mult),
            score: score, notes: notes };
 }
 
-/* ── 选牌预览「不剧透」口径（2026-11-14 用户拍板）────────────────────
- * 只算「牌型等级筹码 + 计分牌面筹码」×「牌型等级倍率」，完全不应用任何
- * 小丑 / 增益。对齐 Balatro：出牌前只知道这手牌本身值多少，小丑与各种
- * 加成在出牌后由服务端 breakdown 逐事件释放（前端 rgStepFx 跟着滚动）。
- * 与 score_play 的 hand 段 + _card_pass 的面值部分一致（不含 card_scored
- * 小丑、不含 joker/held 段）。返回形状与 rgPreview 相同，notes 恒空。
- * score_all（Splash）只放开「哪些牌计面值」，仍然不算小丑效果。 */
+/* ── 旧「不剧透」预览（rgPreviewBase，2026-11-14 早期口径）────────────
+ * P7-3 用户反馈后，rogue.js 的选牌预览已切到上面的 rgPreview 全确定性口径
+ * （含小丑筹码/倍率）；本函数保留为兜底与历史对拍/文档引用，不再由 UI 主路径
+ * 调用。只算「牌型等级筹码 + 计分牌面筹码」×「牌型等级倍率」，不应用任何
+ * 小丑 / 增益。与 score_play 的 hand 段 + _card_pass 的面值部分一致（不含
+ * card_scored 小丑、不含 joker/held 段）。返回形状与 rgPreview 相同，notes
+ * 恒空。score_all（Splash）只放开「哪些牌计面值」，仍然不算小丑效果。 */
 export function rgPreviewBase(st, selIdx){
   st = st || {};
   var hand = st.hand || [];
@@ -512,3 +518,11 @@ export function rgLevelNum(htype, levelChips){
 /* 9 牌型键序（面板降序展示用：大到小） */
 export function rgTypeOrder(){ return ['straight_flush','quads','full_house','flush',
   'straight','trips','two_pair','pair','high_card']; }
+
+/* 商店专属控件（小丑「卖」按钮等）的显示条件（P7-3 用户实报：
+   Boss 关达标瞬间 RG.st 已是 phase='shop'，但画面还冻结在盲注帧，卖按钮漏出）。
+   只有「当前显示的就是商店画面」才允许：phase=shop 且不在出牌/击破动画
+   （anim/played）、不在提现屏（cashing）。纯函数，node 可测。 */
+export function rgShopChrome(st, anim, played, cashing){
+  return !!(st && st.phase === 'shop' && !anim && !played && !cashing);
+}

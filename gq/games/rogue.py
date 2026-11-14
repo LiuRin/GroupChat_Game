@@ -16,7 +16,9 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
-  POST /api/rogue/shop           → {state, shop?, gain?}   action: buy|upgrade|reroll|sell|next(cashout=兼容别名)
+  POST /api/rogue/shop           → {state, shop?, gain?, pack?}   action: buy|buy_pack|upgrade|reroll|sell|next(cashout=兼容别名)
+  POST /api/rogue/use            → {state, shop?, used, detail}    使用消耗品（P7-3）
+  POST /api/rogue/open_pack      → {state, shop?, picked}         补充包 3 选 1（P7-3）
   GET  /api/rogue/state?token=   → {state, shop?}          断线恢复；rogue 无轮询，进视图拉一次
   dex  /api/rogue/dex?pass&sig   → {dex, all, me}          收藏图鉴（P6-3，见下「动词注」）
 
@@ -60,6 +62,19 @@ P7-1 增量（跳关 + 标签，2026-11-14）：
   「phase=='blind' 且 blindNo<2 且本关未出/弃过牌」。shop 对象补 free（优惠券
   生效，本店小丑免费）——商品 cost 已按 0 下发。
   旧会话（无 tagDefs）第一次 skip 时用 _TCFG 补快照，断线旧局也能跳。
+
+P7-3 增量（消耗品 ×2 槽 + 星球/塔罗 + 补充包，2026-11-14）：
+  开局 new_session(ccfg=_CCFG) 把 data/rogue_consumables.json 整包定格进会话
+  cdefs；商店货架改成 2 小丑 + 1 消耗品（$3）+ 1 补充包（$4，3 选 1），
+  **已拥有小丑从小丑池移除**（用户实报修复，Balatro 原版口径；重掷同样过滤）。
+  POST /api/rogue/use {token,uid,cards?}：星球立即升级 handLevels；钱类塔罗随时
+  可用；目标类塔罗（改花色/升点/销毁）仅 blind 阶段、cards=手牌下标（≤max，
+  服务端校验）；愚者复制 lastConsumable。POST /api/rogue/open_pack {token,arg}
+  从已购补充包 3 张里选 1（其余弃掉）。state 补 consumables（槽内展开
+  {uid,id,name,desc,kind,icon,effect,param}）与 handLevelNums（星球逐型步长不同，
+  等级号不能由 chips 反推）；shop 补 consumables / pack / pendingPack（断线恢复
+  后前端据此重开 3 选 1）。买补充包回包带 pack:[3 张展开消耗品]；待选期间
+  next/cashout 拒绝离店。
 
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
@@ -155,6 +170,27 @@ def _load_tcfg():
 _TCFG = _load_tcfg()
 
 
+def _load_ccfg():
+    """读 data/rogue_consumables.json（P7-3，{meta, planets:[...], tarots:[...]}）
+    → {id: def}。与 _load_jcfg/_load_bcfg/_load_tcfg 同纪律：import 期读一次，
+    坏文件回落空表（引擎池空 = 商店不卖消耗品，其余玩法不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_consumables.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = []
+        if isinstance(raw, dict):
+            rows = list(raw.get("planets") or []) + list(raw.get("tarots") or [])
+        elif isinstance(raw, list):
+            rows = raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_CCFG = _load_ccfg()
+
+
 def _seed():
     """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
     牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
@@ -246,6 +282,24 @@ def _tag_pub(s, tid):
             "icon": jd.get("icon") or ""}
 
 
+def _consumable_pub(s, item):
+    """消耗品下发展开（P7-3）：{uid,id,name,desc,kind,icon,effect,param}。
+    uid 只对槽内实例有意义（补充包待选 3 张无 uid）；effect/param 是机器读集
+    （前端据此决定进「选牌模式」），其余是给人看的。名称优先会话快照 cdefs。"""
+    cid = str(item.get("id") or "")
+    d = (s.get("cdefs") or {}).get(cid) or _CCFG.get(cid) or {}
+    out = {"uid": item.get("uid"), "id": cid,
+           "name": d.get("name") or cid,
+           "desc": d.get("desc") or "",
+           "kind": d.get("kind") or "tarot",
+           "icon": d.get("icon") or "",
+           "effect": d.get("effect") or "",
+           "param": dict(d.get("param") or {})}
+    if out["uid"] is None:
+        out.pop("uid")
+    return out
+
+
 def public_state(s):
     """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
     + P7-2 三字段（boss/blindTypes/canSkip）。
@@ -295,6 +349,10 @@ def public_state(s):
         # P7-1 标签持有队列（按获得顺序，同 id 可重复）与跳过计数
         "tags": [_tag_pub(s, tid) for tid in (s.get("tags") or [])],
         "skipCount": int(s.get("skipCount") or 0),
+        # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
+        # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
+        "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
+        "handLevelNums": {t: int(v) for t, v in rogue_core._level_nums(s).items()},
     }
 
 
@@ -353,7 +411,7 @@ def rogue_new(h, payload):
             oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
             del sessions[oldest]
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
-                                   tcfg=_TCFG)
+                                   tcfg=_TCFG, ccfg=_CCFG)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -443,6 +501,61 @@ def rogue_skip(h, payload):
     return
 
 
+def rogue_use(h, payload):
+    """使用消耗品（P7-3）：{token, uid, cards?} → {state, shop?, used, detail}。
+    星球/钱类随时可用；目标类塔罗仅盲注阶段且 cards=手牌下标 1..max（服务端
+    校验）。愚者复制 lastConsumable，同样走目标校验。"""
+    token = str(payload.get("token", ""))
+    uid = payload.get("uid")
+    cards = payload.get("cards")
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        try:
+            res = rogue_core.use_consumable(s, _JCFG, uid, cards)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"state": public_state(s),
+               "used": _consumable_pub(s, {"uid": uid, "id": res["id"]}),
+               "detail": res["detail"]}
+        if s["phase"] == "shop":
+            out["shop"] = _shop_obj(s)
+        save_state(data)
+    h._json(out)
+    return
+
+
+def rogue_open_pack(h, payload):
+    """补充包 3 选 1（P7-3）：{token, arg}（arg = 0..2）→ {state, shop?, picked}。
+    选中的进消耗品槽，其余弃掉；槽满/待选包不存在/下标非法 → 400。"""
+    token = str(payload.get("token", ""))
+    idx = payload.get("arg", payload.get("idx"))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        try:
+            res = rogue_core.open_pack(s, idx)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"state": public_state(s),
+               "picked": _consumable_pub(s, {"id": res["id"]})}
+        if s["phase"] == "shop":
+            out["shop"] = _shop_obj(s)
+        save_state(data)
+    h._json(out)
+    return
+
+
 def rogue_shop(h, payload):
     """商店动作 buy|upgrade|reroll|cashout。cashout 兼任「离店 → 下一关 /
     进无尽层」（B.7.4）：引擎里已推进盲注，这里只负责通关三章 +25 的记账与 gain。"""
@@ -459,14 +572,15 @@ def rogue_shop(h, payload):
         was_endless = bool(s["endless"])          # cashout 前的章号，判通关三章用
         was_ante = int(s["ante"])
         try:
-            rogue_core.shop_action(s, _JCFG, action, arg)
+            res = rogue_core.shop_action(s, _JCFG, action, arg)
         except ValueError as e:
             h._json({"error": str(e)}, 400)
             return
-        if action == "buy" and s.get("pid"):
+        if action == "buy" and isinstance(arg, str) and arg in _JCFG and s.get("pid"):
             # 收藏图鉴（P6-3，拍板口径「买过即解锁」）：买成功才记，去重并集；
             # 挂 data["rogue"]["dex"]（与 sessions 平级，契约形状）；
             # 在本 with LOCK 块内改 + 底部统一 save_state
+            # P7-3：buy 也卖消耗品，只有小丑进图鉴（arg in _JCFG 判定）
             store = data.setdefault("rogue", {})
             if not isinstance(store, dict):     # 脏数据兜底，同 _sessions 口径
                 store = data["rogue"] = {}
@@ -475,6 +589,8 @@ def rogue_shop(h, payload):
             if arg not in lst:
                 lst.append(str(arg))
         out = {"state": public_state(s)}
+        if res.get("pack") is not None:            # buy_pack：展开 3 选 1 内容
+            out["pack"] = [_consumable_pub(s, {"id": cid}) for cid in res["pack"]]
         if s["phase"] == "shop":                  # 离店动作（cashout）后 phase=blind，不带 shop
             out["shop"] = _shop_obj(s)
         if action == "cashout" and not was_endless and was_ante >= 3 and s["endless"]:
@@ -541,7 +657,8 @@ def rogue_dex(h, payload=None):
 
 
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
-           "skip": rogue_skip, "shop": rogue_shop, "dex": rogue_dex}
+           "skip": rogue_skip, "shop": rogue_shop, "dex": rogue_dex,
+           "use": rogue_use, "open_pack": rogue_open_pack}
 
 register("rogue", routes=_routes, state_fn=rogue_state)
 # 不是 room_game（单人局，无房号/大厅概念，gomokuai 同款不进 ROOM_GAMES）

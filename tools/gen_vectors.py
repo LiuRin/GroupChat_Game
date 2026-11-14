@@ -45,6 +45,10 @@ with open(os.path.join(ROOT, "data", "rogue_tags.json"), encoding="utf-8") as f:
 TCFG = {t["id"]: t for t in _TDATA["tags"]}
 TAG_POOL = sorted(TCFG)
 
+with open(os.path.join(ROOT, "data", "rogue_consumables.json"), encoding="utf-8") as f:
+    _CDATA = json.load(f)
+CCFG = {c["id"]: c for c in (_CDATA.get("planets") or []) + (_CDATA.get("tarots") or [])}
+
 
 def C(r, s):
     return {"r": r, "s": s}
@@ -163,6 +167,29 @@ def run_tag_case(name, tid, htype, hand, sel):
     vec = run_case(name, hand, sel, [], levels=levels)
     vec["tagState"] = {"tag": tid, "tags": list(sess["tags"]),
                        "skipCount": sess["skipCount"]}
+    return vec
+
+
+def run_planet_case(name, cid, hand, sel):
+    """P7-3 星球后状态向量：真引擎 use_consumable 升级 handLevels，原样喂预览对拍。"""
+    sess = RC.new_session(99, "g7", JCFG, ccfg=CCFG)
+    sess["consumables"] = [{"uid": 1, "id": cid}]
+    RC.use_consumable(sess, JCFG, 1)
+    levels = {t: dict(v) for t, v in sess["handLevels"].items()}
+    vec = run_case(name, hand, sel, [], levels=levels)
+    vec["consumableState"] = {"used": cid, "handLevels": levels}
+    return vec
+
+
+def run_tarot_case(name, cid, hand, use_cards, sel):
+    """P7-3 塔罗改牌后状态向量：真引擎 use_consumable 改手牌，改后的手牌喂预览。"""
+    sess = RC.new_session(99, "g7", JCFG, ccfg=CCFG)
+    sess["hand"] = [dict(c) for c in hand]
+    sess["consumables"] = [{"uid": 1, "id": cid}]
+    RC.use_consumable(sess, JCFG, 1, use_cards)
+    newhand = [dict(c) for c in sess["hand"]]
+    vec = run_case(name, newhand, sel, [])
+    vec["consumableState"] = {"used": cid, "hand": newhand}
     return vec
 
 
@@ -436,6 +463,31 @@ def main():
     V.append(run_tag_case("标签后·轨道把同花升到 L4（65×7）预览",
                           "orbital", "flush", flush_h, [0, 1, 2, 3, 4]))
 
+    # ---------- 六、P7-3 星球升级后预览（≥2 条；真引擎 use_consumable 生成等级） ----------
+    V.append(run_planet_case("星球后·水星对子 L2（25×3）预览",
+                             "mercury", pair_h, [0, 1]))
+    V.append(run_planet_case("星球后·冥王星高牌 L2（15×2）预览",
+                             "pluto", junk5, [1]))
+    V.append(run_planet_case("星球后·金星三条 L2（50×5）预览",
+                             "venus", trips_h, [0, 1, 2]))
+    V.append(run_planet_case("星球后·海王星同花顺 L2（140×12）预览",
+                             "neptune", sf_h, [0, 1, 2, 3, 4]))
+
+    # ---------- 七、P7-3 塔罗改牌后预览（≥2 条；真引擎改手牌再对拍） ----------
+    V.append(run_tarot_case("塔罗后·太阳把 2 张转 ♥ 凑同花预览", "the_sun",
+                            [C(5, 1), C(7, 1), C(9, 1), C(11, 2), C(13, 3)],
+                            [3, 4], [0, 1, 2, 3, 4]))
+    V.append(run_tarot_case("塔罗后·星星把 2 张转 ♦ 凑同花预览", "the_star",
+                            [C(5, 3), C(7, 3), C(9, 3), C(11, 2), C(13, 1)],
+                            [3, 4], [0, 1, 2, 3, 4]))
+    V.append(run_tarot_case("塔罗后·力量 6→7 成对子预览", "strength",
+                            [C(6, 0), C(6, 1), C(10, 2), C(3, 3), C(2, 0)],
+                            [0, 1], [0, 1]))
+    V.append(run_tarot_case("塔罗后·倒吊人销毁 2 张后对子预览", "the_hanged_man",
+                            [C(3, 0), C(4, 1), C(7, 2), C(7, 3), C(9, 0),
+                             C(10, 1), C(2, 2), C(5, 3)],
+                            [0, 1], [0, 1]))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
@@ -444,7 +496,9 @@ def main():
                         "P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 "
                         "rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；"
                         "P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，"
-                        "handLevels 带 +30/+3 升级值，预览照常对拍",
+                        "handLevels 带 +30/+3 升级值，预览照常对拍；"
+                        "P7-3：consumableState 向量由真引擎 use_consumable 生成——"
+                        "星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 
