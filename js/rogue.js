@@ -180,15 +180,18 @@ var MOCK_CONTAIN = { pair:['pair','two_pair','trips','full_house','quads'],
                      straight:['straight','straight_flush'], flush:['flush','straight_flush'],
                      full_house:['full_house'], quads:['quads'], straight_flush:['straight_flush'] };
 /* mock 出牌结算：产出 §5 形状的 breakdown（hand → card 左→右 → joker 左→右）。
- * T3-A：与服务端 _resolve_cards 同口径——出牌序 = 手牌数组下标升序（ref 语义），
- * 不是显示序；mock 也照此重排，前端 ref 映射才一致。 */
+ * P6.9：与服务端 _resolve_cards 同口径——出牌序 = 发送序（= 理牌显示序，左→右），
+ * ref 即显示下标直用，不再重排。 */
 function mockPlay(cards, cb){
   var st=MS.st;
-  var idxs=cards.map(function(c){
-    return st.hand.findIndex(function(h){ return h.r===c.r&&h.s===c.s; });
-  }).filter(function(i){ return i>=0; }).sort(function(a,b){ return a-b; });
-  var ordered=idxs.map(function(i){ return st.hand[i]; });
-  idxs.slice().reverse().forEach(function(i){ st.hand.splice(i,1); });
+  var ordered=cards.map(function(c){
+    var i=st.hand.findIndex(function(h){ return h.r===c.r&&h.s===c.s; });
+    return i>=0 ? st.hand[i] : c;
+  });
+  ordered.forEach(function(c){
+    var i=st.hand.findIndex(function(h){ return h.r===c.r&&h.s===c.s; });
+    if(i>=0) st.hand.splice(i,1);
+  });
   var det=mockDetect(ordered), lv=st.handLevels[det.type];
   var chips=lv.chips, mult=lv.mult;
   var bd=[{kind:'hand', ref:det.type, chips:lv.chips, mult:lv.mult, after:{chips:chips,mult:mult}}];
@@ -548,7 +551,7 @@ function rgPaintCalc(){
 /* P6-1 选牌预览：rgPreview（rogue_preview.js 纯函数，§5 冻结序）非权威，仅供出牌前参考。
  * 显示「对子 L1 ｜ 42 × 4 ＝ 168」，近似项（chance 期望 / Misprint 区间）走 notes 小字。 */
 function rgSelIdxs(){
-  /* 选中卡键 → 手牌下标（升序即出牌序 = 手牌左→右，与服务端 _resolve_cards 一致） */
+  /* 选中卡键 → 手牌下标（发送序 = 理牌显示序 = 服务端算分序，P6.9） */
   var out=[], hand=(RG.st&&RG.st.hand)||[];
   hand.forEach(function(c,i){ if(RG.sel.indexOf(rgCardKey(c))>=0) out.push(i); });
   return out;
@@ -983,27 +986,6 @@ function rgBurstClear(){
  * ⑦ 击破 → 爆条横幅（A11 保留）
  * 节奏：事件步进 500ms、xmult 顿帧 +500ms、总分停留后血条 600ms 涨到位 + 400ms
  * 停顿再发牌（T5-E；过关/终局维持 1400ms 收尾）；reduce 直跳不变。 */
-/* T3-A（bug 修复）：breakdown card 事件的 ref 是「服务端算分序」下标——服务端
- * _resolve_cards 把出牌归一为手牌数组下标升序（gq/games/rogue_core.py），
- * 与前端发送/舞台展示的显示序（理牌后左→右）不是同一个序；直接拿 ref 当
- * data-rp 下标会亮错牌（用户实测：对子 4 蓝环亮在 7♠/4♣ 上、4♦ 没亮）。
- * 修法：出牌前 RG.st.hand 就是服务端手牌序快照，用它把「服务端 played 序」
- * 映射回「显示序下标」；deck 内 (r,s) 唯一，按 rgCardKey 身份匹配无歧义。 */
-function rgRefMapOf(sent,handBefore){
-  var pos={}, disp={}, his=[], m={}, i;
-  for(i=0;i<handBefore.length;i++) pos[rgCardKey(handBefore[i])]=i;
-  sent.forEach(function(c,d){
-    var hi=pos[rgCardKey(c)];
-    if(hi!=null) disp[hi]=d;                    /* 手牌下标 → 显示下标 */
-  });
-  sent.forEach(function(c){
-    var hi=pos[rgCardKey(c)];
-    if(hi!=null) his.push(hi);
-  });
-  his.sort(function(a,b){ return a-b; });       /* 服务端 played 序 = 手牌下标升序 */
-  his.forEach(function(hi,ref){ m[ref]=disp[hi]; });
-  return m;
-}
 /* breakdown 单事件（A5/A6/A7/A8/A10；播放序 = §5 冻结算分序 = 数组序） */
 function rgStepFx(ev){
   var chips=$('rgChips'), mult=$('rgMult'), line=$('rgCount');
@@ -1019,8 +1001,8 @@ function rgStepFx(ev){
   }
   var target=null;
   if(ev.kind==='card'){
-    var rp=(RG.refMap&&RG.refMap[ev.ref]!=null)?RG.refMap[ev.ref]:ev.ref;
-    target=document.querySelector('[data-rp="'+rp+'"]');
+    /* P6.9：服务端 ref = 理牌显示序（左→右）直出，与舞台 data-rp 一一对应，不再二次映射 */
+    target=document.querySelector('[data-rp="'+ev.ref+'"]');
   }
   else if(ev.kind==='joker') target=document.querySelector('[data-rjslot="'+ev.ref+'"] .rg-joker');
   /* held 的 ref 指向手牌区剩余牌：手牌显示序可能与服务端序不一致，统一退化为计分行脉冲（A10 兜底） */
@@ -1113,7 +1095,7 @@ function rgRunPlayFx(d,playedCards){
   rgFxClear();
   var gen=RG_FX.gen;
   /* ref 映射必须趁 RG.st 还是出牌前快照时算（d.state 的 hand 已换新牌） */
-  RG.refMap=rgRefMapOf(playedCards,(RG.st&&RG.st.hand)||[]);
+
   RG.st=d.state;
   RG.sel=[]; RG.played=playedCards; RG.anim=true; RG.jokerChips=0;
   /* 计分区从「牌型等级」起算：预览只给基础伤害不出小丑，最终分由 breakdown
@@ -1164,7 +1146,7 @@ function rgRunPlayFx(d,playedCards){
   rgPaint();                                    /* 出牌卡落已出牌区（下排仍是旧手牌） */
   var scored={};
   d.breakdown.forEach(function(ev){             /* T3-A：ref 经映射换算成显示下标再标蓝环 */
-    if(ev.kind==='card') scored[(RG.refMap&&RG.refMap[ev.ref]!=null)?RG.refMap[ev.ref]:ev.ref]=1;
+    if(ev.kind==='card') scored[ev.ref]=1;
   });
   var t=120;
   rgFxAt(function(){ if(gen!==RG_FX.gen) return; rgTypePop(d.handType); }, t);  /* ① 牌型大字 */
