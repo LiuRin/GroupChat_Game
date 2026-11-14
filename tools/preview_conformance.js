@@ -47,14 +47,33 @@ async function main() {
       money: v.money,
       deckLeft: v.deckLeft,
       handTypeCounts: v.handTypeCounts || {},
-      curTarget: v.curTarget
+      curTarget: v.curTarget,
+      /* P7-2：Boss 词条与本关已打牌型（预览吃词条修正 + 入口拒绝判定） */
+      boss: v.boss || null,
+      blindTypes: v.blindTypes || []
     };
+    const diff = [];
+    if (v.want && v.want.blocked != null) {
+      /* P7-2 block 向量：不算分，对拍 rgBossBlocked（The Eye/Mouth/Psychic） */
+      if (typeof mod.rgBossBlocked !== 'function') {
+        diff.push('rogue_preview.js 未导出 rgBossBlocked');
+      } else {
+        let blk = null, err = null;
+        try { blk = mod.rgBossBlocked(st, v.sel); }
+        catch (e) { err = e && e.message; }
+        if (err) diff.push('rgBossBlocked 抛错: ' + err);
+        else if (v.want.blocked && !blk) diff.push('应被词条拒绝但未拒绝');
+        else if (!v.want.blocked && blk) diff.push('不应拒绝却报: ' + blk);
+      }
+      if (!diff.length) pass++;
+      else fails.push({ name: v.name, sel: v.sel, diff: diff });
+      continue;
+    }
     let out = null;
     let err = null;
     try { out = rgPreview(st, v.sel); }
     catch (e) { err = e && e.message; }
     const w = v.want;
-    const diff = [];
     if (err) diff.push('抛错: ' + err);
     else if (!out) diff.push('rgPreview 返回空');
     else {

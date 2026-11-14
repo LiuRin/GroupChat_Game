@@ -8,7 +8,7 @@ import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
 import { roomStatus } from './room.js';
 import { gjson, apiPost } from './http.js';
-import { rgPreviewBase, rgLevelNum, rgTypeOrder } from './rogue_preview.js';
+import { rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked } from './rogue_preview.js';
 
 /* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-PLAN §5）；联调只改这一行 ★★★ */
 const LIVE = true;
@@ -93,6 +93,20 @@ var TYPE_CN = { high_card:'高牌', pair:'对子', two_pair:'两对', trips:'三
                 flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺' };
 var CURVE = [[300,450,600],[800,1200,1600],[2000,3000,4000]];
 var BLIND_CN = ['小盲注','大盲注','Boss 盲注'];
+/* P7-2 mock Boss 词条（离线演示的显示数据；权威抽取与生效都在服务端 seed 派生） */
+var MOCK_BOSSES = [
+  {id:'the_eye',     name:'The Eye',     desc:'本关每种牌型只能打一次',           effect:'eye',     param:{}},
+  {id:'the_mouth',   name:'The Mouth',   desc:'本关只许打一种牌型（第一手定死）', effect:'mouth',   param:{}},
+  {id:'the_psychic', name:'The Psychic', desc:'必须打满 5 张牌',                  effect:'psychic', param:{}},
+  {id:'the_arm',     name:'The Arm',     desc:'打出的牌型本手降 1 级计分',        effect:'arm',     param:{}},
+  {id:'the_flint',   name:'The Flint',   desc:'本关基础筹码与倍率减半',           effect:'flint',   param:{}},
+  {id:'the_water',   name:'The Water',   desc:'本关 0 次弃牌',                    effect:'water',   param:{}},
+  {id:'the_manacle', name:'The Manacle', desc:'本关手牌上限 -1',                  effect:'manacle', param:{}},
+  {id:'the_wall',    name:'The Wall',    desc:'血量 4× 基础（Boss 默认 2×）',     effect:'hp',      param:{hp_mult:4}},
+  {id:'the_needle',  name:'The Needle',  desc:'只有 1 次出牌（血量 1× 基础）',    effect:'hp',      param:{hp_mult:1,hands:1}},
+  {id:'the_tooth',   name:'The Tooth',   desc:'每打出 1 张牌 -$1',                effect:'tooth',   param:{}}
+];
+function mkBoss(ante){ return MOCK_BOSSES[(ante-1)%MOCK_BOSSES.length]; }
 
 var MS = null;   /* mock 会话：{st, shop, deck, earned} */
 function mkDeck(){
@@ -137,6 +151,7 @@ function mockNew(cb){
            hands:4, discards:3, hand:deck.splice(0,8), jokers:[], handLevels:mkLevels(),
            deckLeft:deck.length, depth:1,
            handTypeCounts:{}, curTarget:{handType:'pair', rank:10},
+           boss:null, blindTypes:[], canSkip:true,
            deckMx:mkDeckMx(deck) };
   MS={st:st, shop:null, deck:deck, earned:0, dexOwned:[]};
   cb(null,{token:st.token, state:st});
@@ -312,6 +327,8 @@ function mockShop(action, arg, cb){
     st.phase='blind'; st.roundScore=0; st.hands=4; st.discards=3;
     st.blindName=BLIND_CN[st.blindNo];
     st.blindReq=mkBlindReq(st.ante,st.blindNo);
+    st.boss=(st.blindNo===2)?mkBoss(st.ante):null;   /* P7-2：词条只挂 Boss 关 */
+    st.canSkip=st.blindNo!==2; st.blindTypes=[];
     MS.deck=mkDeck(); st.hand=MS.deck.splice(0,8); st.deckLeft=MS.deck.length;
     MS.shop=null;
     MS.earned+=gain;
@@ -388,10 +405,18 @@ function rg2DealKey(st){
     +(st.hand||[]).map(function(c){ return rgCardKey(c); }).join(',');
 }
 /* 选牌预览 = 基础分（不剧透）：牌型等级筹码 + 计分牌面筹码，× 牌型等级倍率。
-   小丑/增益一律不进预览，出牌后由 breakdown 逐事件释放（2026-11-14 用户拍板）。 */
+   小丑/增益一律不进预览，出牌后由 breakdown 逐事件释放（2026-11-14 用户拍板）。
+   P7-2：Boss 词条例外——The Arm/Flint 是「本手计分修正」，预览要吃（rogue_preview
+   内部处理）；The Eye/Mouth/Psychic 只做「当前选中组合是否可出」判定。 */
 function rg2Pv(){
   if(!RG.st||!RG.sel.length||RG.st.phase!=='blind') return null;
   try{ return rgPreviewBase(RG.st,rgSelIdxs()); }catch(e){ return null; }
+}
+/* Boss 词条入口拒绝（P7-2）：选中组合被 The Eye/Mouth/Psychic 压制时返回
+   文案（带词条名），否则 null。权威判定在服务端，这里只挡误操作+给提示。 */
+function rg2Blocked(){
+  if(!RG.st||!RG.sel.length||RG.st.phase!=='blind') return null;
+  try{ return rgBossBlocked(RG.st,rgSelIdxs()); }catch(e){ return null; }
 }
 function rgSticker(j){
   return 'stickers/'+esc(String(j.sticker).length<2?'0'+j.sticker:String(j.sticker))+'.webp';
@@ -448,6 +473,8 @@ function rgPaint(){
   var pct=Math.min(100,Math.round(st.roundScore/st.blindReq*100));
   var boss=st.blindNo===2, gap=Math.max(0,st.blindReq-st.roundScore);
   var danger=gap>0&&st.hands<=1;
+  var bfx=(boss&&st.boss&&st.boss.effect)?st.boss:null;   /* P7-2 Boss 词条 */
+  var blk=rg2Blocked();                                   /* P7-2 入口拒绝 */
   var pv=rg2Pv();
   var t=(pv&&TYPE_CN[pv.handType])||'';
   var lv=(pv&&pv.level)?rgLevelNum(pv.handType,pv.level.chips):0;
@@ -477,8 +504,10 @@ function rgPaint(){
     /* ── 左轨：Balatro 式仪表，全部有效信息一屏读完 ── */
     +'<aside class="rg2-rail">'
     +'<div class="rg2-panel rg2-blind'+(boss?' boss':'')+(danger?' rg2-danger':'')+'">'
-    +'<div class="rg2-kicker">BLIND · '+(st.endless?'ENDLESS':'ANTE '+st.ante)+'</div>'
+    +'<div class="rg2-kicker">'+(boss?'BOSS BLIND':'BLIND')+' · '+(st.endless?'ENDLESS':'ANTE '+st.ante)+'</div>'
     +'<div class="rg2-blind-name">'+(st.endless?'无尽层 · ':'第'+st.ante+'章 · ')+esc(st.blindName)+'</div>'
+    +(bfx?'<div class="rg2-bossfx" role="note"><span class="rg2-bossname">'+esc(bfx.name)
+      +'</span><span class="rg2-bossdesc">'+esc(bfx.desc||'')+'</span></div>':'')
     +'<div class="rg2-req"><small>至少得分</small><b>'+st.blindReq+'</b></div>'
     +'<div class="rg2-reward"><span>击败奖励</span><b>'+reward+'</b></div>'
     +'<div class="rg2-progress rg-bar" id="rgBar"><i style="width:'+pct+'%"></i></div>'
@@ -508,7 +537,8 @@ function rgPaint(){
     +'<div class="rg2-deckcard">✦</div><b>'+st.deckLeft+' / 52</b><span>查看牌组</span></div></div>'
     +'<div class="rg2-actions">'
     +'<button type="button" class="rg2-btn play" data-rgact="play"'
-    +((RG.sel.length&&st.hands>0&&!lock)?'':' disabled')+'>出牌<kbd>↵</kbd></button>'
+    +((RG.sel.length&&st.hands>0&&!lock&&!blk)?'':' disabled')
+    +(blk?(' title="'+esc(blk)+'"'):'')+'>出牌<kbd>↵</kbd></button>'
     +'<button type="button" class="rg2-btn sort" data-rgact="sort"'+lock+'>理牌 · '
     +(RG.sort==='rank'?'点数':'花色')+'</button>'
     +'<button type="button" class="rg2-btn discard" data-rgact="discard"'
@@ -557,6 +587,8 @@ function rgSelIdxs(){
   return out;
 }
 function rgPvChipHtml(){
+  var blk=rg2Blocked();                       /* P7-2：词条拒绝时 chip 换成拒绝文案 */
+  if(blk) return '<span class="rg2-preview rg2-pvblock">'+esc(blk)+'</span>';
   var pv=rg2Pv();
   if(!pv) return '<span class="rg2-preview dim">点选手牌凑牌型 · 每手 1～5 张</span>';
   var t=TYPE_CN[pv.handType]||pv.handType;
@@ -1250,6 +1282,8 @@ function rgNew(){
 function rgPlay(){
   if(RG.pending||RG.anim||!RG.st||RG.st.phase!=='blind') return;
   if(!RG.sel.length||RG.st.hands<=0) return;
+  var blk=rg2Blocked();                       /* P7-2：词条压制，本地先挡（服务端仍权威） */
+  if(blk){ rgMsg(blk,true); return; }
   var cards=rgSortedHand().filter(function(c){ return RG.sel.indexOf(rgCardKey(c))>=0; })
     .map(function(c){ return {r:c.r,s:c.s}; });   /* 按手牌左→右序发送（与服务端算分序一致，B.3.2） */
   var tok=RG.token;
@@ -1560,8 +1594,14 @@ document.addEventListener('click',function(e){
     card.classList.toggle('sel', RG.sel.indexOf(k)>=0);
     card.setAttribute('aria-pressed', RG.sel.indexOf(k)>=0 ? 'true' : 'false');
     rgPaintCalc();
+    /* P7-2：词条拒绝组合（The Eye/Mouth/Psychic）选中即报 rgMsg + 出牌按钮置灰
+       + 预览 chip 原地换成拒绝文案（rgPaint 只在整卡重绘时算 blk，这里补齐） */
+    var blk=rg2Blocked();
+    rgMsg(blk||'', !!blk);
+    var playedEl=$('rgPlayed');
+    if(playedEl&&!RG.anim&&!RG.played) playedEl.innerHTML=rgPvChipHtml();
     var pb=document.querySelector('#view-rogue [data-rgact="play"]');
-    if(pb) pb.disabled=!RG.sel.length||RG.st.hands<=0||RG.pending||RG.anim;
+    if(pb) pb.disabled=!RG.sel.length||RG.st.hands<=0||RG.pending||RG.anim||!!blk;
     var db=document.querySelector('#view-rogue [data-rgact="discard"]');
     if(db) db.disabled=!RG.sel.length||RG.st.discards<=0||RG.pending||RG.anim;
     card.focus({preventScroll:true});

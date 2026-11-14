@@ -36,6 +36,17 @@ P6 增量（ROGUE-PLAN §3 P6「服务端契约」，2026-11-14）：
   {dex:[该 pid 的 id 列表], all:[全部 {id,sticker,name,desc}]（前端自己按
   dex 点亮）, me:{bestDepth: st.rogue_best_depth||0}}。
 
+P7-2 增量（Boss 词条，2026-11-14）：
+  开局 new_session(bcfg=_BCFG) 把 data/rogue_bosses.json 整包传给引擎（引擎
+  快照 {name,effect,param} 进会话）；每 ante 的 Boss 关（blindNo==2）由
+  seed+blindIndex 派生抽 1 个词条，同一词条不重复出现直到池内其他词条都出过
+  （Balatro exhaustion，session.bossSeen）。state 三字段——boss（{id,name,
+  desc,effect,param}，effect+param 给前端预览机器读，非 Boss 关 None）/
+  blindTypes（本关已打牌型，The Eye / The Mouth 前端判定用）/ canSkip（跳过
+  可用性预留，Boss 关恒 false，P7-1 接手做跳过动作）。play/discard 的词条
+  拒绝（The Eye / The Mouth / The Psychic）raise ValueError → 400 error 文案
+  自带词条名（引擎 _boss_msg），前端 rgMsg 原样显示。
+
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
   /api/* 一律 404（app.py:959）——红线不许改 app.py，所以 dex 注册成注册表
@@ -94,6 +105,23 @@ def _load_jcfg():
 
 
 _JCFG = _load_jcfg()
+
+
+def _load_bcfg():
+    """读 data/rogue_bosses.json（P7-2 Boss 词条，{meta, bosses:[...]}）→ {id: def}。
+    与 _load_jcfg 同纪律：import 期读一次，坏文件回落空表（引擎无池 = 无 Boss，
+    游戏可玩只是 Boss 关没有词条压制）。"""
+    path = os.path.join(ROOT, "data", "rogue_bosses.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["bosses"] if isinstance(raw, dict) and "bosses" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_BCFG = _load_bcfg()
 
 
 def _seed():
@@ -157,8 +185,26 @@ def _deck_mx(s):
     return mx
 
 
+def _boss_pub(s):
+    """当前盲注的 Boss 词条下发（P7-2）：{id,name,desc,effect,param}。
+    name 取会话快照（开局定格），desc/effect/param 取现行 _BCFG（改词条文案
+    重启即生效，无需弃局）；非 Boss 关 / 无池 → None。effect+param 是机器读集
+    （前端预览判定用，同 P6 jokers.eff 纪律），name/desc 是给人看的。"""
+    bid = s.get("boss") or ""
+    if not bid:
+        return None
+    jd = _BCFG.get(bid) or {}
+    snap = (s.get("bossDefs") or {}).get(bid) or {}
+    return {"id": bid,
+            "name": snap.get("name") or jd.get("name") or bid,
+            "desc": jd.get("desc", ""),
+            "effect": jd.get("effect") or snap.get("effect") or "",
+            "param": jd.get("param") or snap.get("param") or {}}
+
+
 def public_state(s):
-    """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）。
+    """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
+    + P7-2 三字段（boss/blindTypes/canSkip）。
     jokers 会话内是 [{uid,id,g}]，展开成 {uid,id,sticker,name,desc,eff?,g?}
     （g 有非零项才带：growth 现值，UI 可显示；eff=结构化效果，P6 预览用）。"""
     js = []
@@ -196,6 +242,12 @@ def public_state(s):
         "handTypeCounts": dict(s["handTypeCounts"]),
         "curTarget": _cur_target(s),
         "deckMx": _deck_mx(s),
+        # P7-2 三字段：boss=当前词条（非 Boss 关 None）；blindTypes=本关已打
+        # 牌型（The Eye / The Mouth 前端判定用）；canSkip=跳过可用性预留
+        # （P7-1 用：Boss 关不可跳，先出标记，前端暂不做跳过按钮）
+        "boss": _boss_pub(s),
+        "blindTypes": list(s.get("blindTypes") or []),
+        "canSkip": s["blindNo"] != 2,
     }
 
 
@@ -253,7 +305,7 @@ def rogue_new(h, payload):
         while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的（gomokuai 同款）
             oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
             del sessions[oldest]
-        s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG)
+        s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
