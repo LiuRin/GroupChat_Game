@@ -202,7 +202,21 @@ function skReport(m){
     +'<span class="mono">'+(Math.round(m.base*10)/10)+'</span>'
     +(hot?'<b class="up"> 异动</b>':'')+'</span>';
 }
-function skHoldings(st){
+function skAcct(st){
+  /* 账户条：独立整行（2026-11-14 用户实测反馈），有仓位时加冻结保证金一项 */
+  var me=st.me;
+  if(!me) return '';
+  var retCls=me.realized>0?'up':(me.realized<0?'dn':'');
+  var frozen=(me.shorts||[]).reduce(function(a,s){ return a+s.margin; },0);
+  return '<div class="sk-acct">'
+    +'<div><span class="sk-k">积分余额</span><b class="mono">'+me.pts.toFixed(2)+'</b></div>'
+    +'<div><span class="sk-k">总资产</span><b class="mono">'+me.total.toFixed(2)+'</b></div>'
+    +'<div><span class="sk-k">已实现</span><b class="mono '+retCls+'">'+(me.realized>0?'+':'')+me.realized.toFixed(2)+'</b></div>'
+    +(frozen>0?'<div><span class="sk-k">冻结保证金</span><b class="mono">'+frozen.toFixed(2)+'</b></div>':'')
+    +'<div><span class="sk-k">交易笔数</span><b class="mono">'+me.trades+'</b></div></div>';
+}
+function skHoldTable(st){
+  /* 持仓：固定整行 */
   var me=st.me;
   if(!me) return '<div class="hint" style="display:block;margin:8px 0">绑定通行证后即可用<b>站内积分</b>交易，无需开户费。</div>';
   var rows=me.holdings.map(function(hd){
@@ -211,25 +225,25 @@ function skHoldings(st){
       +'<td class="mono">'+hd.cost.toFixed(2)+'</td><td class="mono">'+hd.price.toFixed(2)+'</td>'
       +'<td class="mono '+cls+'">'+(hd.pl>0?'+':'')+hd.pl.toFixed(2)+'</td></tr>';
   }).join('');
-  var srows=(me.shorts||[]).map(function(sd){
+  return '<div class="sk-tlabel">持仓</div>'
+    +(me.holdings.length
+      ?'<table class="sk-hold"><tr><th>股票</th><th>股数</th><th>成本</th><th>现价</th><th>浮盈亏</th></tr>'+rows+'</table>'
+      :'<div class="hint" style="display:block;margin:0 0 4px">空仓中。选一只股票，用积分练一手。</div>');
+}
+function skShortTable(st){
+  /* 空单：固定整行，无空单整块隐藏 */
+  var me=st.me;
+  if(!me||!me.shorts||!me.shorts.length) return '';
+  var frozen=me.shorts.reduce(function(a,s){ return a+s.margin; },0);
+  var srows=me.shorts.map(function(sd){
     var cls=sd.pl>0?'up':(sd.pl<0?'dn':'');
     return '<tr><td>'+esc(sd.name)+'</td><td class="mono">'+sd.n+'</td>'
       +'<td class="mono">'+sd.p0.toFixed(2)+'</td><td class="mono">'+sd.price.toFixed(2)+'</td>'
       +'<td class="mono '+cls+'">'+(sd.pl>0?'+':'')+sd.pl.toFixed(2)+'</td>'
       +'<td class="mono">'+sd.margin.toFixed(2)+'</td></tr>';
   }).join('');
-  var retCls=me.realized>0?'up':(me.realized<0?'dn':'');
-  return '<div class="sk-acct">'
-    +'<div><span class="sk-k">积分余额</span><b class="mono">'+me.pts.toFixed(2)+'</b></div>'
-    +'<div><span class="sk-k">总资产</span><b class="mono">'+me.total.toFixed(2)+'</b></div>'
-    +'<div><span class="sk-k">已实现</span><b class="mono '+retCls+'">'+(me.realized>0?'+':'')+me.realized.toFixed(2)+'</b></div>'
-    +'<div><span class="sk-k">交易笔数</span><b class="mono">'+me.trades+'</b></div></div>'
-    +(me.holdings.length
-      ?'<table class="sk-hold"><tr><th>持仓</th><th>股数</th><th>成本</th><th>现价</th><th>浮盈亏</th></tr>'+rows+'</table>'
-      :'<div class="hint" style="display:block;margin:8px 0">空仓中。选一只股票，用积分练一手。</div>')
-    +(me.shorts&&me.shorts.length
-      ?'<table class="sk-hold"><tr><th>空单</th><th>股数</th><th>开空价</th><th>现价</th><th>浮盈亏</th><th>冻结保证金</th></tr>'+srows+'</table>'
-      :'');
+  return '<div class="sk-tlabel">空单 <span class="hint">冻结保证金合计 '+frozen.toFixed(2)+'</span></div>'
+    +'<table class="sk-hold"><tr><th>股票</th><th>股数</th><th>开空价</th><th>现价</th><th>浮盈亏</th><th>冻结保证金</th></tr>'+srows+'</table>';
 }
 function skTop(st){
   return '<div class="sk-top"><div class="tbl-log-h">总资产排行（积分直连）</div>'
@@ -288,8 +302,11 @@ function stocksRender(){
         +'<button class="btn" data-skact="cover">平空</button></div>'
       :'<div class="hint" style="display:block;margin-top:8px">当前通行证还没绑定账号——<b>起名字 ≠ 注册</b>。绑定后即可用站内积分交易，积分与图鉴跨设备不丢。<button class="btn small primary" data-skact="auth" style="margin-left:6px">登录 / 注册</button></div>')
     +'</div>'
-    +'<div class="sk-cols">'+skHoldings(st)+skTop(st)+'</div>'
+    +skAcct(st)
+    +skHoldTable(st)
+    +skShortTable(st)
     +skLearn(st)
+    +skTop(st)
     +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-skact="refresh">手动刷新行情</button></div>'
     +'</div></div>';
   host.innerHTML=html;
