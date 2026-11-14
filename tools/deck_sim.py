@@ -59,6 +59,20 @@ def load_jcfg():
     return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
 
 
+def load_bcfg():
+    """读 data/rogue_bosses.json（P7-2 Boss 词条，{meta, bosses:[...]}）→
+    {id: def}。与 rogue.py 同纪律：import 期读一次，坏文件回落空表（引擎
+    无池 = 无 Boss）。--noboss 可关（对照「词条落地前」口径）。"""
+    path = os.path.join(ROOT, "data", "rogue_bosses.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["bosses"] if isinstance(raw, dict) and "bosses" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
 # ---------- 廉价估计分（无 breakdown 近似，只用于组合剪枝排序） ----------
 
 def _splash(sess, jcfg):
@@ -358,7 +372,8 @@ def shop_phase(sess, jcfg, st):
 # ---------- 单局 ----------
 
 def run_one(seed, jcfg):
-    sess = RC.new_session(seed, "sim", jcfg)
+    sess = RC.new_session(seed, "sim", jcfg,
+                          bcfg=None if _NOBOSS else _BCFG)
     st = {
         "buys": Counter(),
         "hands": 0,
@@ -367,6 +382,7 @@ def run_one(seed, jcfg):
         "blinds": 0,
         "score": 0,
         "crisis": False,
+        "m_blind0": sess["money"],   # 过关前 money 快照（income 口径见下）
     }
     last_clear_hands = None
     while not sess["over"] and sess["blindIndex"] <= MAX_BLINDS:
@@ -379,21 +395,47 @@ def run_one(seed, jcfg):
                 if cand:
                     RC.discard_cards(sess, jcfg, cand)
                     continue
-            r = RC.play_hand(sess, jcfg, list(best_ix))
+            # P7-2 Boss 词条（Eye/Mouth/Psychic）会在 play 入口拒绝非法出牌：
+            # 按估计分从高到低逐候选回退，全被拒则弃牌续命，弃牌也没了就判负
+            # （如 Mouth 锁死一个后续凑不出的牌型——避免死循环）。
+            r = None
+            for _, idxs in est:
+                try:
+                    r = RC.play_hand(sess, jcfg, list(idxs))
+                    break
+                except ValueError:
+                    continue
+            if r is None:
+                cand = discard_candidates(sess, est)
+                if cand and sess["discards"] > 0:
+                    RC.discard_cards(sess, jcfg, cand)
+                    continue
+                break
             st["hands"] += 1
             st["score"] += r["score"]
             st["damage"].get(sess["ante"], st["damage"][4]).append(r["score"])
             if r["blindCleared"]:
                 last_clear_hands = sess["hands"]
         elif sess["phase"] == "shop":
-            if (sess["money"] < sess["rerollCost"]
+            # 2026-11-14 经济流重构（P6.5）：过关即入账——_settle_blind 在
+            # play_hand 清关时就把钱进账，shop.cashout 只推进不发钱（兼容
+            # 别名）→ 旧「cashout 前后 money 增量」恒 0（income=$0 的根因）。
+            # 新口径：单关收入 = 进店时 money − 过关前 money 快照（盲注
+            # 开局时记；含本关 chance/target 小丑入账 + round_end + 过关奖
+            # 励 + 剩手 + 利息，与真实玩家每关到手金额同口径）。
+            st["income"] += sess["money"] - st["m_blind0"]
+            st["blinds"] += 1
+            # crisis 判定同步：旧口径测的是「过关前」的钱（重构前 payout 在
+            # cashout 才发，进店时还没到账）→ 新管线减去本次入账 lastGain
+            # 还原同一口径，否则 payout 垫底后该指标恒 0 失效。
+            pre_payout = sess["money"] - \
+                (sess.get("lastGain") or {}).get("total", 0)
+            if (pre_payout < sess["rerollCost"]
                     and last_clear_hands == 0):
                 st["crisis"] = True      # 钱 < 重掷价 + 上一关 0 手余量险胜
             shop_phase(sess, jcfg, st)
-            m0 = sess["money"]
             RC.shop_action(sess, jcfg, "cashout")
-            st["income"] += sess["money"] - m0
-            st["blinds"] += 1
+            st["m_blind0"] = sess["money"]   # 下一关的过关前 money 快照
         else:
             break
     depth = sess["depth"]
@@ -491,6 +533,8 @@ def aggregate(runs, elapsed, mult):
 
 
 _JCFG = load_jcfg()  # 模块级单次加载，aggregate/run_one 共用
+_BCFG = load_bcfg()  # P7-2 Boss 词条池（P7-0 起默认生效；--noboss 关）
+_NOBOSS = False
 
 
 def main():
@@ -502,11 +546,15 @@ def main():
     ap.add_argument("--mult", type=float, default=None,
                     help="临时覆盖 RC.BLIND_MULT（P1-4 标定用）")
     ap.add_argument("--seed0", type=int, default=20261114, help="起始 seed")
+    ap.add_argument("--noboss", action="store_true",
+                    help="不挂 P7-2 Boss 词条（对照「落地前」口径）")
     args = ap.parse_args()
     if args.quick:
         args.runs = 1000
     if args.full:
         args.runs = 10000
+    global _NOBOSS
+    _NOBOSS = args.noboss
     mult = RC.BLIND_MULT
     if args.mult is not None:
         RC.BLIND_MULT = args.mult
