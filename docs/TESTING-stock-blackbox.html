@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模拟炒股黑盒测试报告 · 测试服 8788（2026-11-12）</title>
+<style>
+  body{background:#0B0F17;color:#dbe3ee;font-family:"Microsoft YaHei",system-ui,sans-serif;margin:0;padding:32px 16px;line-height:1.7}
+  .wrap{max-width:960px;margin:0 auto}
+  h1{font-size:22px;border-bottom:2px solid #2b3a52;padding-bottom:10px}
+  h2{font-size:17px;color:#f2b544;margin-top:34px}
+  h3{font-size:14px;color:#9fb3d1}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
+  th,td{padding:7px 10px;border:1px solid #24344d;text-align:left;vertical-align:top}
+  th{background:#16202e;color:#9fb3d1}
+  .pass{color:#3fbf7f;font-weight:700}.fail{color:#f0736f;font-weight:700}.info{color:#94a3b8}.warn{color:#f2b544;font-weight:700}
+  .tag{display:inline-block;padding:1px 8px;border-radius:4px;font-size:11px;font-weight:700;margin-right:6px}
+  .p0{background:#3d1418;color:#f0736f}.p1{background:#3d2e14;color:#f2b544}.p2{background:#14243d;color:#5bb0e6}.p3{background:#1c2b1c;color:#3fbf7f}
+  .meta{background:#121a26;border:1px solid #24344d;border-radius:10px;padding:14px 18px;font-size:13px}
+  code{background:#16202e;padding:1px 6px;border-radius:4px;font-size:12px;color:#9fb3d1}
+  .note{font-size:12px;color:#7b8ca6}
+  ul{margin:6px 0;padding-left:22px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>模拟炒股 · 黑盒测试报告</h1>
+  <div class="meta">
+    <b>测试对象</b>：测试服 <code>http://106.52.115.47:8788/?k=gq-test-9f3a72c1</code> 首页 →「模拟炒股」入口<br>
+    <b>测试账号</b>：tester / test1234（昵称「测试员」，站内积分 50,200）<br>
+    <b>测试方式</b>：黑盒（浏览器 UI + HTTP API 双通道，含并发与边界用例）<br>
+    <b>部署版本指纹</b>：<code>/api/stocks/state</code> 返回 8 只股票、startCash=100000、存在
+    <code>/api/stocks/trade</code>、不存在 order/cancel/kline/book 路由 → 部署的是
+    <b>v1 初始版</b>（独立模拟点 · 即时成交），非完整版（无委托/T+1/K线/五档/龙虎榜/公告/银证转账）<br>
+    <b>测试日期</b>：2026-11-12 · 测试执行：资深测试 + 金融视角双角色
+  </div>
+
+  <h2>一、功能用例（12 项）</h2>
+  <table>
+    <tr><th style="width:52px">#</th><th>用例</th><th style="width:200px">结果</th><th>说明</th></tr>
+    <tr><td>T1</td><td>行情跨刷新延续性（间隔 35s 两次采样）</td><td class="pass">✅ PASS</td><td>摸鱼科技 149.866 → 148.726：服务端 bucket 等值推进，刷新不重置</td></tr>
+    <tr><td>T2</td><td>买入 100 股</td><td class="pass">✅ PASS</td><td>现金正确扣减（费用摊入成本）</td></tr>
+    <tr><td>T3</td><td>持仓与成本</td><td class="info">ℹ️ INFO</td><td>成本 84.016（含佣金摊入）</td></tr>
+    <tr><td>T4</td><td>余额不足拦截</td><td class="pass">✅ PASS</td><td>400「股数得是 1~100000」（先被数量上限拦住，语义可优化）</td></tr>
+    <tr><td>T5</td><td>卖出超持仓拦截</td><td class="pass">✅ PASS</td><td>400「持股只有 300 股，卖不了 99999」</td></tr>
+    <tr><td>T6a</td><td>股数 = 0</td><td class="pass">✅ PASS</td><td>400</td></tr>
+    <tr><td>T6b</td><td>股数 = −5</td><td class="pass">✅ PASS</td><td>400</td></tr>
+    <tr><td class="fail">T6c</td><td><b>股数 = 1.5</b></td><td class="fail">❌ FAIL</td><td><code>int(1.5)=1</code> 被静默接受，买入了 1 股小数委托——非整数股数应拒绝</td></tr>
+    <tr><td>T7</td><td>伪造签名</td><td class="warn">⚠️ 部分</td><td>403 拦截有效，但文案是 needRegister 而非「签名无效」——语义混淆（安全上仍被挡）</td></tr>
+    <tr><td>T8</td><td>未知股票</td><td class="pass">✅ PASS</td><td>400</td></tr>
+    <tr><td>T9</td><td>卖出 50 股</td><td class="pass">✅ PASS</td><td>卖出资金、已实现盈亏入账</td></tr>
+    <tr><td>T11</td><td><b>并发双卖</b>（两线程各卖 50，卖前持仓仅剩 ~50）</td><td class="pass">✅ PASS</td><td>双 200、剩余量正确无卖超——服务端 LOCK 串行化有效</td></tr>
+    <tr><td>T12</td><td>单股买入（无整手限制）</td><td class="info">ℹ️ INFO</td><td>1 股可买（A股一手 100 股未实现）</td></tr>
+  </table>
+
+  <h2>二、发现的问题</h2>
+  <h3><span class="tag p0">P0 · 经济模型失真（用户核心诉求）</span></h3>
+  <ul>
+    <li><b>价格无限漂移</b>：摸鱼科技发行价 33.3 → 实测 <b>167+（+400%）</b>。无内在价值中枢回归、无涨跌停钳制、无大盘/板块联动——「随机波动不符合实际」的直接实证。</li>
+    <li><b>无事件系统</b>：无公告/业绩/政策跳空，「遇到随机事件做出分析后再入股」的玩法不存在。</li>
+  </ul>
+  <h3><span class="tag p1">P1 · 功能缺口（对照完整版需求）</span></h3>
+  <ul>
+    <li>无限价委托/撤单/委托队列（只有即时成交）；无 T+1（当日买当日可卖）、无卖出资金 T+1；</li>
+    <li>无五档盘口、无 K 线/均线（仅 30s 简易折线）、无量比；无涨跌停、无停牌机制；</li>
+    <li>无龙虎榜、无板块热度、无银证转账（模拟点与站内积分完全脱钩）；</li>
+    <li>无整手限制（1 股可买）、数量上限 100000 过宽。</li>
+  </ul>
+  <h3><span class="tag p2">P2 · 交互/语义</span></h3>
+  <ul>
+    <li>T6c 非整数股数静默取整；</li>
+    <li>T7 伪造签名返回 needRegister 文案（应区分「签名无效」）；</li>
+    <li>余额不足与数量上限共用同一错误文案（T4 提示不精准）。</li>
+  </ul>
+  <h3><span class="tag p3">P3 · 规模</span></h3>
+  <ul><li>8 只股票池过小；部分股票名与抽卡池表情包无联想（改名需求已另行处理）。</li></ul>
+
+  <h2>三、修复验证（stock2-dev 分支 · 1a86b5a + 后续调参）</h2>
+  <p>上述 P1 全部缺口与 T6c 等问题，已在 <code>stock2-dev</code> 分支的完整版（多因子行情引擎 + 订单簿撮合 + T+1 + 积分绑定）中实现；
+  并发转出、跨日超卖、部分成交佣金、切账号错户、重启冻结丢失、停牌成交六个专项由
+  <code>stockserver/regression.test.js</code> 12 项回归用例锁定，本地执行 <b>12 pass / 0 fail</b>；
+  行情频率按需求放慢（TICK_MS 300 → 1000ms，一个交易日 = 4 分钟），等值推进方式不变。</p>
+  <p class="note">经济学设计对照（牛熊 regime / 板块联动 / 价值中枢回归 / 大单冲击 / 涨跌停封单 / 事件跳空 / 量比换手）详见
+  <code>stockserver/README-stock2.md</code> 第四节。黑盒原始数据见会话记录；本页为独立报告形态。</p>
+
+  <h2>四、结论</h2>
+  <p>v1 的<b>基础交易闭环质量合格</b>（买卖 / 费用 / 并发 / 边界拦截 / 行情延续），可作为移植基座；
+  但作为「接近现实炒股系统」的完整玩法，缺少撮合与委托体系、T+1 与涨跌停、多因子行情、
+  银证转账积分绑定、龙虎榜等核心能力 —— 全部已在 stock2-dev 分支实现并回归验证。</p>
+
+  <p class="note" style="margin-top:26px">投资有风险，模拟亦需谨慎 —— 本功能为教学模拟，点数不可兑现，不构成任何投资建议。</p>
+</div>
+</body>
+</html>
