@@ -1,0 +1,973 @@
+# -*- coding: utf-8 -*-
+"""rogue_tests.py -- 肉鸽牌局引擎黄金向量回归（P1-2，2026-11-14 红队定稿版）
+
+覆盖：
+  牌型判定全表（9 类型 × 典型牌例，含 A 低顺 / A 高顺 / 四条只计 4 张）；
+  算分顺序专项（加法先于乘法、小丑槽序、card_scored 先于 xmult、retrigger
+  归出牌段且同序复跑、held 类在 joker 段之后、hands_left 先扣后算……）；
+  每个机制位 ≥1 条黄金向量（growth 数组逐项/decay/reset_on、destroy、
+  chance 卡段与关底 held、target、random、score_all、free_rerolls、mod、
+  held_lowest_mult、retrigger、scaler 全家族、双 Ride the Bus 实例独立），
+  期望值全部手算写死，不用实现算期望；
+  data/rogue_jokers.json（51 张）词表合法性校验 + 附录 A 数值抽查（28 张，
+  给定手牌 + 该小丑 → 精确分）+ 逐张触发冒烟；
+  洗牌确定性 / 商店确定性 / 利息上限 / 无尽层曲线 / 经济流。
+
+用法：python tests/rogue_tests.py   全绿退出码 0。
+进程环境先设 GQ_PLAYLOG 指向临时文件，避免污染生产 plays.db。
+"""
+import json
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根
+sys.path.insert(0, ROOT)
+
+# 必须赶在任何 gq.* import 之前把日志库指到临时目录（历史教训见 ISSUES §八）
+os.environ["GQ_PLAYLOG"] = os.path.join(tempfile.mkdtemp(prefix="rogue_test_"), "plays.db")
+
+from gq.games import rogue_core as RC  # noqa: E402
+
+RESULTS = []
+
+
+def rec(name, ok, detail=""):
+    RESULTS.append((name, bool(ok)))
+    print(("PASS " if ok else "FAIL ") + name + (("  :: " + detail) if detail else ""))
+
+
+def eq(got, want, name):
+    rec(name, got == want, "got=%r want=%r" % (got, want))
+
+
+def skip(name, why):
+    RESULTS.append((name, True))
+    print("SKIP " + name + "  :: " + why)
+
+
+# ---------- 真实小丑配置（data/rogue_jokers.json，引擎以此为校验对象） ----------
+
+def _load_jokers():
+    p = os.path.join(ROOT, "data", "rogue_jokers.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["jokers"] if isinstance(raw, dict) and "jokers" in raw else raw
+    return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+
+
+FILE = _load_jokers()
+JCFG = FILE if FILE else {}
+
+# 合成小丑（只为本套件的顺序/机制位测试；数值虚构，不进商店池）
+SYN = {
+    "joker4": {"trigger": "static", "ops": [["mult", 4]]},
+    "joker5": {"trigger": "static", "ops": [["mult", 5]]},
+    "mult10": {"trigger": "static", "ops": [["mult", 10]]},
+    "cav":    {"trigger": "static", "ops": [["xmult", 3]]},
+    "cav2":   {"trigger": "static", "ops": [["xmult", 2]]},
+    "hl":     {"trigger": "scaler", "key": "hands_left", "ops": [["chips", 10]]},
+    "moneys": {"trigger": "scaler", "key": "money", "div": 5, "ops": [["chips", 1]]},
+}
+CFG = dict(JCFG)
+CFG.update(SYN)
+
+
+def C(r, s):
+    return {"r": r, "s": s}      # s: 0♠摸鱼 1♥加班 2♣整活 3♦潜水
+
+
+H_PAIR7 = [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)]
+H_PAIR8 = [C(8, 0), C(8, 1), C(3, 2), C(5, 3), C(9, 0)]
+H_PAIRJ = [C(11, 0), C(11, 1), C(3, 2), C(5, 3), C(9, 0)]
+H_PAIRA = [C(14, 0), C(14, 1), C(3, 2), C(5, 3), C(9, 0)]
+H_PAIR10 = [C(10, 0), C(10, 1), C(3, 2), C(5, 3), C(9, 0)]
+H_HIGH = [C(11, 0), C(9, 1), C(7, 2), C(5, 3), C(2, 0)]
+H_TWOPAIR = [C(7, 0), C(7, 1), C(3, 2), C(3, 3), C(9, 0)]
+H_TRIPS = [C(7, 0), C(7, 1), C(7, 2), C(5, 3), C(9, 0)]
+H_QUADS = [C(7, 0), C(7, 1), C(7, 2), C(7, 3), C(5, 0)]
+H_FULL = [C(7, 0), C(7, 1), C(7, 2), C(5, 3), C(5, 0)]
+H_STRAIGHT = [C(4, 0), C(5, 1), C(6, 2), C(7, 3), C(8, 0)]
+H_FLUSH = [C(4, 1), C(5, 1), C(9, 1), C(11, 1), C(2, 1)]
+H_SF = [C(5, 1), C(6, 1), C(7, 1), C(8, 1), C(9, 1)]
+H_QQ = [C(7, 0), C(7, 1), C(3, 2), C(12, 3), C(12, 0), C(9, 1), C(2, 2), C(5, 3)]
+H_3FACES = [C(11, 0), C(12, 1), C(13, 2), C(7, 3), C(9, 0), C(2, 1), C(4, 2), C(6, 0)]
+FILL = [C(2, 1), C(2, 2), C(2, 3), C(3, 1), C(3, 2), C(3, 3), C(4, 0), C(5, 2), C(6, 1), C(8, 3)]
+
+
+def rehand(s, hand, deck=None):
+    """多手序列测试用：每手前重设手牌/牌堆（growth 等槽位状态保留）。"""
+    s["hand"] = [dict(c) for c in hand]
+    s["deck"] = [dict(c) for c in (FILL if deck is None else deck)]
+
+
+def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, **over):
+    """造一个手牌/牌堆/小丑完全受控的会话（绕开洗牌，黄金向量要确定性）。
+    jokers 元素为 id（自动建 uid/g）或完整槽位 dict。"""
+    s = RC.new_session(seed, "t", jcfg)
+    s["hand"] = [dict(c) for c in hand]
+    s["deck"] = [dict(c) for c in deck]
+    js = []
+    for n, j in enumerate(jokers, 1):
+        if isinstance(j, str):
+            g_n = len((jcfg.get(j) or {}).get("growth") or [])
+            js.append({"uid": n, "id": j, "g": [0] * g_n})
+        else:
+            d = dict(j)
+            d.setdefault("uid", n)
+            js.append(d)
+    s["jokers"] = js
+    s["jokerSeq"] = len(js) + 1
+    over.setdefault("blindReq", 10 ** 9)   # C.2 清单：黄金向量默认隔离开关，免得高分手误击破进商店
+    for k, v in over.items():
+        s[k] = v
+    return s
+
+
+def play(s, cards=None, jcfg=CFG):
+    if cards is None:
+        cards = list(range(len(s["hand"])))
+    return RC.play_hand(s, jcfg, cards)
+
+
+def discard(s, cards, jcfg=CFG):
+    return RC.discard_cards(s, jcfg, cards)
+
+
+def all5():
+    return [0, 1, 2, 3, 4]
+
+
+def kinds(br):
+    return [(e["kind"], e["ref"]) for e in br]
+
+
+def force_shop(s, jcfg=CFG):
+    """直接把会话推到商店阶段（走 _settle_blind：round_end+入账，与真实过关同路径；
+    2026-11-14 经济流重构——进店时钱已含本关入账）。"""
+    s["phase"] = "shop"
+    RC._settle_blind(s, jcfg)
+    RC._open_shop(s, jcfg)
+
+
+def _scan_seed(pred, limit=20000):
+    for sd in range(limit):
+        if pred(sd):
+            return sd
+    raise AssertionError("scan_seed: %d 个 seed 内没找到满足条件的" % limit)
+
+
+# ================================================================
+# 1. 牌型判定全表
+# ================================================================
+
+def t_hand_types():
+    cases = [
+        (H_HIGH, "high_card", [0]),
+        (H_PAIR7, "pair", [0, 1]),
+        (H_TWOPAIR, "two_pair", [0, 1, 2, 3]),
+        (H_TRIPS, "trips", [0, 1, 2]),
+        (H_STRAIGHT, "straight", [0, 1, 2, 3, 4]),
+        (H_FLUSH, "flush", [0, 1, 2, 3, 4]),
+        (H_FULL, "full_house", [0, 1, 2, 3, 4]),
+        (H_QUADS, "quads", [0, 1, 2, 3]),
+        (H_SF, "straight_flush", [0, 1, 2, 3, 4]),
+    ]
+    for i, (cards, want_t, want_idx) in enumerate(cases):
+        t, idx = RC.hand_type(cards)
+        eq((t, idx), (want_t, want_idx), "handtype[%d] %s" % (i, want_t))
+    t, _ = RC.hand_type([C(14, 0), C(2, 1), C(3, 2), C(4, 3), C(5, 0)])
+    eq(t, "straight", "handtype A低顺 A2345")
+    t, _ = RC.hand_type([C(10, 0), C(11, 1), C(12, 2), C(13, 3), C(14, 0)])
+    eq(t, "straight", "handtype A高顺 10JQKA")
+    t, _ = RC.hand_type([C(5, 1), C(6, 1), C(7, 1), C(8, 1), C(9, 1)])
+    eq(t, "straight_flush", "handtype 同花顺优先于顺子/同花")
+    t, _ = RC.hand_type([C(4, 1), C(5, 1), C(6, 1)])
+    eq(t, "high_card", "handtype 3张同花不算同花")
+    # 四条计分：只有 4 张组成牌计牌面筹码
+    s = mk(H_QUADS)
+    eq(play(s)["score"], (60 + 7 * 4) * 7, "handtype 四条只计4张牌面 616")
+
+
+# ================================================================
+# 2. 算分顺序专项（≥10 条；合成小丑控序）
+# ================================================================
+
+def t_order():
+    # O1 加法先于乘法 + 事件序：base → card → joker
+    s = mk(H_PAIR7, jokers=["joker4"])
+    r = play(s)
+    eq(r["score"], 144, "O1 (10+7+7)×(2+4)=144")
+    eq(kinds(r["breakdown"]), [("hand", "pair"), ("card", 0), ("card", 1), ("joker", 0)],
+       "O1 breakdown 事件序 hand→card→joker")
+    eq([e["after"] for e in r["breakdown"]],
+       [{"chips": 10, "mult": 2}, {"chips": 17, "mult": 2},
+        {"chips": 24, "mult": 2}, {"chips": 24, "mult": 6}],
+       "O1 after 快照逐步正确")
+
+    # O2/O3 小丑槽序：xmult 位置决定结果
+    s = mk(H_PAIR7, jokers=["cav", "mult10"])
+    eq(play(s)["score"], 24 * ((2 * 3) + 10), "O2 xmult在前 (2×3+10)×24=384")
+    s = mk(H_PAIR7, jokers=["mult10", "cav"])
+    eq(play(s)["score"], 24 * ((2 + 10) * 3), "O3 xmult在后 (2+10)×3×24=864")
+
+    # O4 card_scored 在小丑槽之前触发（Even Steven 的 +4 被 Cavendish ×3 吃到）
+    s = mk(H_PAIR8, jokers=["rg_even_steven", "cav"])
+    eq(play(s)["score"], 26 * ((2 + 4 + 4) * 3), "O4 card_scored先于xmult 780")
+
+    # O5 retrigger 归出牌段：首张计分牌结算完立即同序复跑（红队定稿）
+    s = mk([C(8, 0), C(8, 1)], jokers=["rg_hanging_chad"])
+    r = play(s, [0, 1])
+    eq(r["score"], 84, "O5 Chad (10+8×3+8)×2=84")
+    eq(kinds(r["breakdown"]),
+       [("hand", "pair"), ("card", 0), ("card", 0), ("card", 0), ("card", 1)],
+       "O5 复跑紧跟首张、事件序 hand→card×3→card")
+    eq(r["breakdown"][-1]["after"], {"chips": 42, "mult": 2}, "O5 after 终值")
+
+    # O6 held 类在 joker 段之后（Raised Fist 的 mult 不被 xmult 放大）
+    s = mk([C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(2, 0), C(12, 3), C(9, 1), C(4, 2)],
+           jokers=["cav", "rg_raised_fist"])
+    eq(play(s, [0, 1])["score"], 24 * (2 * 3 + 4), "O6 held最后 (2×3+4)×24=240")
+
+    # O7 两个加法小丑按槽序进 breakdown
+    s = mk(H_PAIR7, jokers=["joker4", "joker5"])
+    r = play(s)
+    eq(r["score"], 264, "O7 双小丑 24×11=264")
+    eq(kinds(r["breakdown"])[-2:], [("joker", 0), ("joker", 1)], "O7 槽序 0→1")
+
+    # O8 Splash：不满 5 张也计全部牌面筹码（J=10 面值）
+    s = mk(H_HIGH)
+    eq(play(s)["score"], 15, "O8 无Splash 高牌只计J 5+10=15")
+    s = mk(H_HIGH, jokers=["rg_splash"])
+    eq(play(s)["score"], 5 + 10 + 9 + 7 + 5 + 2, "O8 Splash 计全部 38")
+
+    # O9 双乘倍率连乘
+    s = mk(H_PAIR7, jokers=["cav", "cav2"])
+    eq(play(s)["score"], 24 * 2 * 3 * 2, "O9 ×3×2=288")
+
+    # O10 hands_left scaler：手数先扣再算分
+    s = mk(H_PAIR7, jokers=["hl"])
+    eq(play(s)["score"], (10 + 14 + 10 * 3) * 2, "O10 hands先扣 4→3 计30 (108)")
+
+    # O11 money 类 chance 只进钱不动分（Business Card，无 trigger 也能跑）
+    sd = _scan_seed(lambda x: RC.rand(x, "chance", 1, 0) % 2 == 0
+                    and RC.rand(x, "chance", 1, 1) % 2 == 0)
+    s = mk(H_PAIRJ, jokers=["rg_business_card"], seed=sd, money=10)
+    eq(play(s)["score"], 60, "O11 chance不影响分 60")
+    eq(s["money"], 14, "O11 只进钱 +4")
+
+    # O12 face_first 只吃首个计分人头牌（Photograph）
+    s = mk(H_PAIRJ, jokers=["rg_photograph"])
+    eq(play(s)["score"], (10 + 10 + 10) * (2 * 2), "O12 Photograph 只首个×2 120")
+
+
+# ================================================================
+# 3. 机制位黄金向量（真实 jokers.json 为主，期望手算写死）
+# ================================================================
+
+def _need_file(tag):
+    if FILE is None:
+        skip(tag, "data/rogue_jokers.json 尚未产出")
+        return True
+    return False
+
+
+def t_growth():
+    if _need_file("growth 家族"):
+        return
+    # Square Joker（cards_eq:4）：恰好 4 张的手 +4，第二手才吃到
+    s = mk([C(7, 0), C(7, 1), C(3, 2), C(9, 3)], jokers=["rg_square_joker"])
+    eq(play(s, [0, 1, 2, 3])["score"], (10 + 7 + 7) * 2, "growth/square 第1手 48")
+    rehand(s, [C(8, 0), C(8, 1), C(4, 2), C(6, 3)])
+    eq(play(s, [0, 1, 2, 3])["score"], (10 + 8 + 8 + 4) * 2, "growth/square 第2手 60")
+
+    # Runner（on:hand_contains cond:straight）：顺子后永久 +15
+    s = mk(H_STRAIGHT, jokers=["rg_runner"])
+    eq(play(s)["score"], (30 + 30) * 4, "growth/runner 第1手 240")
+    rehand(s, H_PAIR7)
+    eq(play(s)["score"], (10 + 14 + 15) * 2, "growth/runner 第2手 78")
+
+    # Ride the Bus：连续不出人头 +1；出人头清零且当手不贡献
+    s = mk(H_PAIR7, jokers=["rg_ride_the_bus"])
+    eq(play(s)["score"], 24 * 2, "growth/bus 第1手 48")
+    rehand(s, H_PAIR8)
+    eq(play(s)["score"], 26 * 3, "growth/bus 第2手 +1 78")
+    rehand(s, H_PAIRJ)
+    eq(play(s)["score"], (10 + 10 + 10) * 2, "growth/bus 出人头清零当手0 60")
+    eq(s["jokers"][0]["g"], [0], "growth/bus 计数已清零")
+
+    # 双 Ride the Bus：同 id 两张实例计数独立（红队点名黄金向量）
+    s = mk(H_PAIR7, jokers=["rg_ride_the_bus", "rg_ride_the_bus"])
+    eq(play(s)["score"], 24 * 2, "growth/double-bus 第1手 48")
+    rehand(s, H_PAIR8)
+    eq(play(s)["score"], 26 * (2 + 1 + 1), "growth/double-bus 第2手 ×4 104")
+    rehand(s, H_PAIRJ)
+    eq(play(s)["score"], (10 + 10 + 10) * 2, "growth/double-bus 出人头双双清零 60")
+    eq([j["uid"] for j in s["jokers"]], [1, 2], "growth/double-bus uid 独立")
+
+    # Green Joker（growth 数组两项：+1/手 与 -1/弃，逐项计数）
+    s = mk(H_PAIR7, jokers=["rg_green_joker"])
+    eq(play(s)["score"], 24 * 2, "growth/green 第1手 48")
+    eq(s["jokers"][0]["g"], [1, 0], "growth/green 项0 +1")
+    rehand(s, H_PAIR8)
+    eq(play(s)["score"], 26 * 3, "growth/green 第2手 +1 78")
+    discard(s, [0])
+    eq(s["jokers"][0]["g"], [2, -1], "growth/green 项1 -1")
+
+    # Ice Cream（static +100 与 growth op:-5 分离；净值 clamp ≥ 0）
+    s = mk(H_PAIR7, jokers=["rg_ice_cream"])
+    eq(play(s)["score"], (24 + 100) * 2, "growth/decay icecream 第1手 248")
+    rehand(s, H_PAIR8)
+    eq(play(s)["score"], (26 + 95) * 2, "growth/decay icecream 第2手 242")
+
+    # Popcorn（growth on:round_end op:-4；衰减从买入后的下一个关底起算）
+    s = mk(H_PAIR7, jokers=["rg_popcorn"])
+    eq(play(s)["score"], 24 * 22, "growth/decay popcorn 第1手 528")
+    eq(s["jokers"][0]["g"], [0], "growth/decay popcorn 当手不衰减")
+    force_shop(s)
+    RC.shop_action(s, JCFG, "cashout")
+    eq(s["jokers"][0]["g"], [-4], "growth/decay popcorn 关底 -4")
+    # 衰到 0 为止、归零占槽不消失（红队 pin）
+    for _ in range(6):
+        force_shop(s)
+        RC.shop_action(s, JCFG, "cashout")
+    eq(s["jokers"][0]["g"], [-28], "growth/decay popcorn g 继续累减")
+    eq(len(s["jokers"]), 1, "growth/decay 归零占槽不消失")
+
+    # Supernova（scaler hand_type_plays）：当前手也计入
+    s = mk(H_PAIR7, jokers=["rg_supernova"])
+    eq(play(s)["score"], 24 * 3, "growth/supernova 第1次对子 72")
+    rehand(s, H_PAIR8)
+    eq(play(s)["score"], 26 * 4, "growth/supernova 第2次对子 104")
+
+
+def t_destroy():
+    if _need_file("destroy"):
+        return
+    hit = _scan_seed(lambda sd: RC.rand(sd, "destroy", 1, 0) % 6 == 0)
+    miss = _scan_seed(lambda sd: RC.rand(sd, "destroy", 1, 0) % 6 != 0)
+    for sd, want_n, tag in ((hit, 0, "自毁"), (miss, 1, "存活")):
+        s = mk([C(7, 0)], jokers=["rg_gros_michel"], seed=sd)
+        force_shop(s, JCFG)
+        RC.shop_action(s, JCFG, "cashout")
+        eq(len(s["jokers"]), want_n, "destroy Gros Michel 1/6 %s (seed=%d)" % (tag, sd))
+
+
+def t_chance():
+    if _need_file("chance"):
+        return
+    # 复跑不重掷（红队 pin）：Chad + Business Card，roll0 中、roll1 不中、
+    # roll3 中——若复跑重掷了 roll 序会变成 +4
+    sd = _scan_seed(lambda x: RC.rand(x, "chance", 1, 0) % 2 == 0
+                    and RC.rand(x, "chance", 1, 1) % 2 == 1
+                    and RC.rand(x, "chance", 1, 3) % 2 == 0)
+    s = mk([C(11, 0), C(11, 1)], jokers=["rg_hanging_chad", "rg_business_card"],
+           seed=sd, money=10)
+    eq(play(s, [0, 1])["score"], (10 + 10 * 3 + 10) * 2, "chance 复跑不重掷 分100")
+    eq(s["money"], 12, "chance 复跑不重掷 只掷2次 +$2")
+
+    # chance on:"held" 关底一次（红队 pin），出牌阶段不进钱
+    hit = _scan_seed(lambda x: RC.rand(x, "heldchance", 1, 1, 0) % 2 == 0
+                     and RC.rand(x, "heldchance", 1, 1, 1) % 2 == 0)
+    miss = _scan_seed(lambda x: RC.rand(x, "heldchance", 1, 1, 0) % 2 == 1
+                      and RC.rand(x, "heldchance", 1, 1, 1) % 2 == 1)
+    for sd, bonus in ((hit, 2), (miss, 0)):
+        s = mk(H_QQ, jokers=["rg_reserved_parking"], seed=sd, money=10)
+        play(s, [0, 1])
+        eq(s["money"], 10, "chance/held 出牌阶段不进钱 (seed=%d)" % sd)
+        s["hands"] = 0
+        force_shop(s, JCFG)
+        RC.shop_action(s, JCFG, "cashout")
+        # 关底对手中两张 Q 各掷 1/2 → +$2；利息/奖励随后
+        eq(s["money"], 10 + bonus + min((10 + bonus) // 5, 5) + 3,
+           "chance/held 关底一次 +$%d (seed=%d)" % (bonus, sd))
+
+
+def t_target():
+    if _need_file("target"):
+        return
+    # To Do List：目标每关由 seed 换；打中 +$4
+    seed_pair = _scan_seed(lambda sd: RC.rand(sd, "target", 1, 0) % 9 == 1)
+    seed_high = _scan_seed(lambda sd: RC.rand(sd, "target", 1, 0) % 9 == 0)
+    s = mk(H_PAIR7, deck=H_HIGH, jokers=["rg_to_do_list"], seed=seed_pair, money=10)
+    play(s)
+    eq(s["money"], 14, "target/todolist 打中 +$4 (seed=%d)" % seed_pair)
+    s = mk(H_PAIR7, deck=H_HIGH, jokers=["rg_to_do_list"], seed=seed_high, money=10)
+    play(s)
+    eq(s["money"], 10, "target/todolist 未打中不加钱 (seed=%d)" % seed_high)
+    s2 = mk(H_PAIR7, jokers=["rg_to_do_list"], seed=seed_pair)
+    eq(RC.current_target(s2, JCFG["rg_to_do_list"]),
+       RC.current_target(s2, JCFG["rg_to_do_list"]), "target 同关重复取值一致")
+
+    # Mail-In Rebate：弃掉指定点数每张 +$5
+    seed_r5 = _scan_seed(lambda sd: RC.rand(sd, "target", 1, 0) % 13 == 3)
+    s = mk([C(5, 0), C(5, 1), C(7, 2), C(9, 3), C(2, 0)],
+           deck=[C(3, 1), C(4, 2), C(6, 0)], jokers=["rg_mail_in_rebate"],
+           seed=seed_r5, money=10)
+    discard(s, [0, 1])
+    eq(s["money"], 20, "target/mailin 弃两张目标点数 +$10 (seed=%d)" % seed_r5)
+    eq(len(s["hand"]), 8, "target/mailin 弃后补手牌（补到手牌上限 8）")
+    eq(s["discards"], 2, "target/mailin 弃牌次数 -1")
+
+
+def t_random():
+    if _need_file("random"):
+        return
+    seed17 = _scan_seed(lambda sd: RC.rand(sd, "misprint", 1, 0) % 24 == 17)
+    s = mk(H_PAIR7, jokers=["rg_misprint"], seed=seed17)
+    eq(play(s)["score"], 24 * (2 + 17), "random/misprint 闭区间抽中17 456 (seed=%d)" % seed17)
+    seed0 = _scan_seed(lambda sd: RC.rand(sd, "misprint", 1, 0) % 24 == 0)
+    s = mk(H_PAIR7, jokers=["rg_misprint"], seed=seed0)
+    eq(play(s)["score"], 24 * 2, "random/misprint 抽中0 48 (seed=%d)" % seed0)
+
+
+def t_score_all():
+    if _need_file("score_all"):
+        return
+    s = mk(H_HIGH)
+    eq(play(s)["score"], 15, "score_all 关闭 15")
+    s = mk(H_HIGH, jokers=["rg_splash"])
+    eq(play(s)["score"], 38, "score_all Splash 38")
+
+
+def t_free_rerolls():
+    if _need_file("free_rerolls"):
+        return
+    s = mk([C(7, 0)], jokers=["rg_chaos_the_clown"], money=10)
+    force_shop(s, JCFG)
+    s["money"] = 10                       # 结账后固定本金（重掷测试只关心扣钱）
+    eq(s["freeRerolls"], 1, "free_rerolls 进店带 1 次免费")
+    RC.shop_action(s, JCFG, "reroll")
+    eq((s["money"], s["rerollCost"], s["freeRerolls"]), (10, 5, 0),
+       "free_rerolls 免费重掷不推高 rerollCost（红队 pin）")
+    RC.shop_action(s, JCFG, "reroll")
+    eq((s["money"], s["rerollCost"]), (5, 6), "free_rerolls 第2次 $5、价格 +1")
+    s = mk([C(7, 0)], money=10)
+    force_shop(s, JCFG)
+    s["money"] = 10
+    RC.shop_action(s, JCFG, "reroll")
+    eq((s["money"], s["rerollCost"]), (5, 6), "free_rerolls 无卡首掷 $5")
+    s["jokers"] = [{"uid": 9, "id": "rg_chaos_the_clown", "g": []}]
+    force_shop(s, JCFG)
+    eq(s["freeRerolls"], 1, "free_rerolls 换店重置")
+
+
+def t_mod():
+    if _need_file("mod"):
+        return
+    s = mk([C(7, 0)], jokers=["rg_juggler"])
+    eq(RC.effective_hand_size(s, JCFG), 9, "mod/juggler 手牌上限 +1")
+    s = mk([C(7, 0)], jokers=["rg_drunkard"])
+    eq(RC.effective_discards(s, JCFG), 4, "mod/drunkard 弃牌 +1")
+    s = mk([C(7, 0)], jokers=["rg_drunkard"], deck=[C(2, 0)] * 20)
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "cashout")
+    eq(s["discards"], 4, "mod/drunkard 过关后仍是 4")
+    s = mk([C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0), C(2, 1), C(4, 2), C(6, 0)],
+           deck=[C(8, 1), C(10, 2)], jokers=["rg_juggler"])
+    discard(s, [0])
+    eq(len(s["hand"]), 9, "mod/juggler 弃后补到 9 张")
+
+
+def t_held_family():
+    if _need_file("held"):
+        return
+    # Raised Fist：手中最小点数 r ×2（同点取最左；A=14 → +28）
+    s = mk([C(7, 0), C(7, 1), C(2, 3), C(2, 2), C(9, 1), C(5, 2), C(12, 0), C(3, 1)],
+           jokers=["rg_raised_fist"])
+    r = play(s, [0, 1])
+    eq(r["score"], 24 * (2 + 4), "held/raised_fist 最小2 ×2=+4 144")
+    eq(r["breakdown"][-1]["ref"], 2, "held/raised_fist 同点取最左 ref=2")
+    # A 要成为"最小"只能让手持全是 A（A=14 → +28，红队 pin）
+    s = mk([C(7, 0), C(7, 1), C(14, 3), C(14, 1), C(14, 2), C(14, 0), C(14, 1), C(14, 2)],
+           jokers=["rg_raised_fist"])
+    eq(play(s, [0, 1])["score"], 24 * (2 + 28), "held/raised_fist A=14 → +28 720")
+    s = mk([C(7, 0), C(7, 1)], jokers=["rg_raised_fist"])
+    eq(play(s, [0, 1])["score"], 48, "held/raised_fist 无手持牌不触发 48")
+    # Shoot the Moon：手中每张 Q +13
+    s = mk(H_QQ, jokers=["rg_shoot_the_moon"])
+    eq(play(s, [0, 1])["score"], 24 * (2 + 13 + 13), "held/moon 两张Q +26 672")
+
+    # Chad 连带 card_scored 小丑同序复跑（红队定稿：出牌段）
+    s = mk([C(8, 0), C(8, 1)], jokers=["rg_hanging_chad", "rg_even_steven"])
+    r = play(s, [0, 1])
+    eq(r["score"], 42 * 18, "held/retrigger 连带 even_steven 复跑 756")
+    eq(kinds(r["breakdown"]),
+       [("hand", "pair"), ("card", 0), ("joker", 1), ("card", 0), ("joker", 1),
+        ("card", 0), ("joker", 1), ("card", 1), ("joker", 1)],
+       "held/retrigger 复跑序：牌→丑→牌→丑→牌→丑→牌→丑")
+    # Chad + Photograph：face_first 复跑照样吃 ×2
+    s = mk([C(11, 0), C(11, 1)], jokers=["rg_hanging_chad", "rg_photograph"])
+    r = play(s, [0, 1])
+    eq(r["score"], (10 + 10 * 3 + 10) * 16, "held/retrigger photograph ×2×2×2 800")
+
+
+def t_scalers():
+    if _need_file("scaler"):
+        return
+    s = mk(H_PAIR7, jokers=["rg_banner"])
+    eq(play(s)["score"], (10 + 14 + 90) * 2, "scaler/banner 3弃 ×30 228")
+    s = mk(H_PAIR7, jokers=["rg_mystic_summit"], discards=0)
+    eq(play(s)["score"], 24 * 17, "scaler/mystic static discards_zero 408")
+    s = mk(H_PAIR7, jokers=["rg_mystic_summit"], discards=1)
+    eq(play(s)["score"], 48, "scaler/mystic 未弃尽不触发 48")
+    s = mk(H_PAIR7, jokers=["rg_blue_joker"], deck=[C(2, 0)] * 20)
+    eq(play(s)["score"], (10 + 14 + 40) * 2, "scaler/blue 20张每张+2 = +40 128（审计修正：Balatro 原值无 div）")
+    s = mk(H_PAIR7, jokers=["joker4", "joker5", "rg_abstract"])
+    eq(play(s)["score"], 24 * (2 + 4 + 5 + 9), "scaler/abstract 3丑(含自身) ×3 480")
+    s = mk(H_PAIR7, jokers=["moneys"], money=12)
+    eq(play(s)["score"], (10 + 14 + 2) * 2, "scaler/money $12→+2 52")
+
+
+# ================================================================
+# 4. 附录 A 数值抽查（真实 jokers.json，28 张精确分）
+# ================================================================
+
+def t_appendix_a():
+    if _need_file("appendixA 抽查"):
+        return
+    v = [
+        (H_TRIPS, "rg_joker", all5(), {}, (30 + 21) * 7, "Joker +4倍率 357"),
+        ([C(7, 3), C(7, 1), C(3, 3), C(5, 3), C(9, 0)], "rg_greedy", all5(), {},
+         24 * 5, "Greedy ♦+3（仅7♦计分）120"),
+        ([C(7, 3), C(7, 1), C(3, 3), C(5, 3), C(9, 0)], "rg_lusty", all5(), {},
+         24 * 5, "Lusty ♥+3 120"),
+        (H_PAIR7, "rg_wrathful", all5(), {}, 24 * 5, "Wrathful ♠+3 120"),
+        ([C(7, 2), C(7, 1), C(3, 0), C(5, 3), C(9, 2)], "rg_gluttonous", all5(), {},
+         24 * 5, "Gluttonous ♣+3 120"),
+        (H_PAIR7, "rg_jolly", all5(), {}, 24 * 10, "Jolly 对子 +8倍率 240"),
+        (H_TRIPS, "rg_zany", all5(), {}, 51 * 15, "Zany 三条 +12倍率 765"),
+        (H_TWOPAIR, "rg_mad", all5(), {}, 40 * 12, "Mad 两对 +10倍率 480"),
+        (H_STRAIGHT, "rg_crazy", all5(), {}, 60 * 16, "Crazy 顺子 +12倍率 960"),
+        (H_FLUSH, "rg_droll", all5(), {}, 65 * 14, "Droll 同花 +10倍率 910"),
+        (H_PAIR7, "rg_sly", all5(), {}, (24 + 50) * 2, "Sly 对子 +50筹码 148"),
+        (H_TRIPS, "rg_wily", all5(), {}, (51 + 100) * 3, "Wily 三条 +100筹码 453"),
+        (H_TWOPAIR, "rg_clever", all5(), {}, (40 + 80) * 2, "Clever 两对 +80筹码 240"),
+        (H_STRAIGHT, "rg_devious", all5(), {}, (60 + 100) * 4, "Devious 顺子 +100筹码 640"),
+        (H_FLUSH, "rg_crafty", all5(), {}, (65 + 80) * 4, "Crafty 同花 +80筹码 580"),
+        ([C(7, 0), C(7, 1)], "rg_half", [0, 1], {}, 24 * 22, "Half Joker ≤3张 +20倍率 528"),
+        (H_PAIRJ, "rg_scary_face", all5(), {}, (10 + 20 + 60) * 2, "Scary Face 人头 +30筹码 180"),
+        (H_PAIR7, "rg_odd_todd", all5(), {}, (10 + 14 + 62) * 2, "Odd Todd 奇数 +31筹码 172"),
+        (H_PAIRA, "rg_scholar", all5(), {}, (10 + 22 + 40) * 10, "Scholar A +20筹码+4倍率 720"),
+        (H_PAIR10, "rg_walkie_talkie", all5(), {}, 50 * 10, "Walkie Talkie 10 +10筹码+4倍率 500"),
+        (H_PAIRJ, "rg_smiley_face", all5(), {}, 30 * 12, "Smiley Face 人头 +5倍率 360"),
+        (H_PAIR7, "rg_gros_michel", all5(), {}, 24 * 17, "Gros Michel +15倍率 408"),
+        (H_PAIR7, "rg_cavendish", all5(), {}, 24 * 6, "Cavendish ×3 144"),
+        (H_PAIR8, "rg_even_steven", all5(), {}, 26 * 10, "Even Steven 偶数 +4倍率 260"),
+        (H_PAIRJ, "rg_photograph", all5(), {}, 120, "Photograph face_first ×2 120"),
+        ([C(8, 0), C(8, 1)], "rg_hanging_chad", [0, 1], {}, 84, "Hanging Chad 复跑×2 84"),
+        (H_QQ, "rg_shoot_the_moon", [0, 1], {}, 24 * 28, "Shoot the Moon 双Q 672"),
+        ([C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(2, 0)], "rg_raised_fist", [0, 1], {},
+         24 * 6, "Raised Fist 最小2 ×2 240"),
+    ]
+    for hand, j, cards, over, want, tag in v:
+        s = mk(hand, jokers=[j], jcfg=JCFG, **over)
+        eq(play(s, cards, jcfg=JCFG)["score"], want, "appendixA %s" % tag)
+
+
+# ================================================================
+# 5. 洗牌 / 商店 / 经济 / 无尽层 / 流程
+# ================================================================
+
+def t_shuffle():
+    d1 = RC.shuffle_deck(42, 1)
+    d2 = RC.shuffle_deck(42, 1)
+    eq(d1, d2, "shuffle 同 seed 同 extra 同序")
+    eq(len(d1), 52, "shuffle 52 张")
+    eq(sorted((c["r"], c["s"]) for c in d1),
+       [(r, s) for r in range(2, 15) for s in range(4)], "shuffle 全副无重无漏")
+    rec("shuffle 异 extra 异序", RC.shuffle_deck(42, 2) != d1)
+    rec("shuffle 异 seed 异序", RC.shuffle_deck(43, 1) != d1)
+    # 同盲注内出牌/弃牌回牌堆底（同盲注重抽）
+    s = RC.new_session(42, "t", {})
+    c0 = dict(s["hand"][0])
+    RC.discard_cards(s, {}, [0])
+    eq(s["deck"][-1], c0, "shuffle 弃牌压回牌堆底")
+    played = [dict(s["hand"][0]), dict(s["hand"][1])]
+    RC.play_hand(s, {}, [0, 1])
+    eq(s["deck"][-2:], played, "shuffle 出牌压回牌堆底")
+
+
+def t_shop():
+    s1 = RC.new_session(99, "a", CFG)
+    s2 = RC.new_session(99, "b", CFG)
+    for s in (s1, s2):
+        force_shop(s, CFG)
+    eq(s1["shopJokers"], s2["shopJokers"], "shop 同 seed 同商店")
+    p1 = list(s1["shopJokers"])
+    s1["money"] = 20
+    RC.shop_action(s1, CFG, "reroll")
+    rec("shop 重掷换候选", s1["shopJokers"] != p1)
+    s2["shopNo"] += 1
+    s2["shopJokers"] = RC._shop_pair(s2, CFG)
+    eq(s1["shopJokers"], s2["shopJokers"], "shop 重掷后仍确定")
+    eq((s1["rerollCost"], s1["money"]), (6, 15), "shop 重掷 $5 起、+$1")
+    # 升级牌型：$6 起、每级 +$2、+10筹码+1倍率
+    s = mk([C(7, 0)], money=20)
+    force_shop(s, CFG)
+    s["money"] = 20                       # 结账后固定本金（升级扣 $6 → 14）
+    eq(RC.shop_view(s, CFG)["upgradeCost"]["pair"], 6, "shop 升级首级 $6")
+    RC.shop_action(s, CFG, "upgrade", "pair")
+    eq((s["handLevels"]["pair"], s["money"]), ({"chips": 20, "mult": 3}, 14),
+       "shop 升级 pair +10/+1 扣 $6")
+    eq(RC.shop_view(s, CFG)["upgradeCost"]["pair"], 8, "shop 升级次级 $8")
+    s["phase"] = "blind"
+    s["hand"] = [C(7, 0), C(7, 1)]
+    eq(play(s, [0, 1])["score"], (20 + 14) * 3, "shop 升级后打对子用现值 102")
+    # 买小丑：扣钱、进槽（带 uid/g）、在售移除
+    s = mk([C(7, 0)], money=6)
+    force_shop(s, CFG)
+    s["money"] = 6                        # force_shop 走真实结账，测试意图固定本金
+    jid = s["shopJokers"][0]
+    cost = CFG[jid].get("cost", 2)
+    RC.shop_action(s, CFG, "buy", jid)
+    eq([j["id"] for j in s["jokers"]], [jid], "shop buy 进槽")
+    eq(s["jokers"][0]["uid"], 1, "shop buy 分配 uid")
+    eq(s["money"], 6 - cost, "shop buy 扣钱")
+    rec("shop buy 移出在售", jid not in s["shopJokers"])
+    # 非法拒绝
+    for exc_case, kw in (("槽满", dict(jokers=["a", "b", "c", "d", "e"], money=99)),
+                         ("钱不够", dict(money=0))):
+        s2_ = mk([C(7, 0)], **kw)
+        force_shop(s2_, CFG)
+        s2_["money"] = kw.get("money", 0)   # 同上：结账后固定回测试意图本金
+        try:
+            RC.shop_action(s2_, CFG, "buy", s2_["shopJokers"][0])
+            rec("shop buy %s 拒绝" % exc_case, False, "未抛错")
+        except ValueError:
+            rec("shop buy %s 拒绝" % exc_case, True)
+
+
+def t_economy():
+    eq(RC.START_MONEY, 4, "economy 起始 $4")
+    for money, hands, blind_no, want in ((100, 0, 0, 3 + 0 + 5),
+                                         (24, 0, 1, 4 + 0 + 4),
+                                         (4, 2, 2, 5 + 2 + 0)):
+        s = mk([C(7, 0)], money=money, hands=hands, blindNo=blind_no)
+        force_shop(s, CFG)
+        eq(RC.shop_view(s, CFG)["gain"]["total"], want,
+           "economy 入账 m=%d h=%d bn=%d → $%d" % (money, hands, blind_no, want))
+    # 完整兑现流：round_end 钱 → 利息 → 奖励 → 推进
+    s = mk([C(7, 0)], jokers=["rg_golden_joker"], money=10, hands=0)
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "cashout")
+    eq(s["money"], 19, "economy golden 过关 $4 计入后利息 19")
+    eq((s["ante"], s["blindNo"]), (1, 1), "economy 推进到大盲注")
+    eq((s["hands"], s["roundScore"], s["discardsUsed"]), (4, 0, 0), "economy 新关重置")
+    # Delayed Gratification：本关没用过弃牌 → 每剩 1 次弃 +$2（红队定稿 desc）
+    s = mk([C(7, 0)], jokers=["rg_delayed_gratification"], money=10, hands=0,
+           discards=3, discardsUsed=0)
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "cashout")
+    eq(s["money"], 22, "economy delayed 每剩弃 +$2×3 22")
+    s = mk([C(7, 0)], jokers=["rg_delayed_gratification"], money=10, hands=0,
+           discards=2, discardsUsed=1)
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "cashout")
+    eq(s["money"], 10 + 2 + 3, "economy delayed 用过弃牌不发（仅利息+奖励）15")
+    # Faceless：单次弃牌动作内 3 张人头 → 关底 $5（红队 pin：单次口径）
+    s = mk(H_3FACES, jokers=["rg_faceless"], money=10, hands=0)
+    discard(s, [0, 1, 2])
+    eq(s["maxDiscardFaces"], 3, "economy/faceless 单次人头计数")
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "cashout")
+    eq(s["money"], 21, "economy/faceless 一次弃3人头 +$5 21")
+    s = mk(H_3FACES, jokers=["rg_faceless"], money=10, hands=0)
+    discard(s, [0])            # 分三次弃，每次 1 张人头
+    discard(s, [0])
+    discard(s, [0])
+    eq(s["maxDiscardFaces"], 1, "economy/faceless 分次弃不累计")
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "cashout")
+    eq(s["money"], 15, "economy/faceless 非单次不触发 15")
+
+
+def t_shop_settle():
+    """2026-11-14 经济流重构：领钱再开商店 + 商店卖小丑（用户报障两个修复）。"""
+    # 进店钱已到账：利息按结账时手上钱计、明细四件落 shop_view.gain
+    s = mk([C(7, 0)], money=10, hands=2, blindNo=0)
+    force_shop(s, CFG)
+    eq(s["money"], 17, "settle 进店钱已含本关入账（10+3+2+2=17）")
+    eq(RC.shop_view(s, CFG)["gain"], {"base": 3, "hands": 2, "interest": 2, "total": 7},
+       "settle gain 明细四件")
+    # sell：uid 定位、半价向下最低 $1、卖后离槽、重复卖拒绝
+    s = mk([C(7, 0)], money=10)
+    force_shop(s, CFG)
+    s["money"] = 10
+    jid = s["shopJokers"][0]
+    cost = CFG[jid].get("cost", 2)
+    RC.shop_action(s, CFG, "buy", jid)
+    uid = s["jokers"][0]["uid"]
+    m0 = s["money"]
+    RC.shop_action(s, CFG, "sell", uid)
+    eq(len(s["jokers"]), 0, "sell 卖后离槽")
+    eq(s["money"], m0 + max(1, cost // 2), "sell 卖价=买入价半价向下最低1")
+    try:
+        RC.shop_action(s, CFG, "sell", uid)
+        rec("sell 重复卖拒绝", False, "未抛错")
+    except ValueError:
+        rec("sell 重复卖拒绝", True)
+    # next：推进盲注且不再发钱（钱在进店时已结）
+    m1 = s["money"]
+    RC.shop_action(s, CFG, "next")
+    eq((s["phase"], s["blindNo"]), ("blind", 1), "next 推进大盲注")
+    eq(s["money"], m1, "next 不发钱（进店时已结）")
+
+
+def t_endless():
+    eq([RC.blind_req(a, b) for a in (1, 2, 3) for b in (0, 1, 2)],
+       [240, 360, 480, 640, 960, 1280, 1600, 2400, 3200], "endless 三章 9 关（BLIND_MULT=0.8 档，附录 C.2）")
+    eq([RC.blind_req(4, b) for b in (0, 1, 2)], [4000, 6000, 8000],
+       "endless 第4章基数 ×2.5（0.8 档）")
+    eq(RC.blind_req(5, 1), 15000, "endless 第5章再 ×2.5（0.8 档）")
+    s = RC.new_session(7, "t", {})
+    for _ in range(9):
+        s["phase"] = "shop"
+        RC._open_shop(s, {})
+        RC.shop_action(s, {}, "cashout")
+    eq((s["ante"], s["endless"], s["blindIndex"], s["blindReq"]),
+       (4, True, 10, 4000), "endless 9关通关后自动进无尽层（0.8 档）")
+    eq(s["depth"], 10, "endless depth=最深盲注序号")
+
+
+def t_flow():
+    s = RC.new_session(2024, "t", CFG)
+    eq((s["phase"], s["money"], s["hands"], s["discards"]), ("blind", 4, 4, 3),
+       "flow 开局状态")
+    cleared = False
+    r = None
+    for _ in range(4):
+        r = play(s, [0, 1, 2, 3, 4])
+        if r["blindCleared"]:
+            cleared = True
+            break
+    eq(cleared, bool(r and r["blindCleared"]), "flow blindCleared 一致")
+    if cleared:
+        eq(s["phase"], "shop", "flow 击破进商店")
+        out = RC.shop_action(s, CFG, "cashout")
+        rec("flow 兑现回包带 shop 与否合理", ("shop" in out) == (s["phase"] == "shop"))
+        eq(s["phase"], "blind", "flow 兑现后进下一关")
+    for bad_cards, tag in (([], "空出牌"), ([0, 1, 2, 3, 4, 5], "超5张")):
+        try:
+            RC.play_hand(s, CFG, bad_cards)
+            rec("flow %s拒绝" % tag, False, "未抛错")
+        except ValueError:
+            rec("flow %s拒绝" % tag, True)
+    s2 = mk([C(7, 0)])
+    s2["phase"] = "shop"
+    try:
+        RC.play_hand(s2, CFG, [0])
+        rec("flow 商店阶段出牌拒绝", False, "未抛错")
+    except ValueError:
+        rec("flow 商店阶段出牌拒绝", True)
+    s3 = mk(H_PAIR7, hands=1, blindReq=10 ** 9)
+    r = play(s3)
+    eq((s3["phase"], s3["over"], r["over"]), ("over", True, True), "flow 手尽 over")
+    # 会话 JSON 可序列化（P2 要塞 state.json）
+    import json as _json
+    try:
+        _json.dumps(s3)
+        rec("flow 会话可 JSON 化", True)
+    except (TypeError, ValueError) as e:
+        rec("flow 会话可 JSON 化", False, str(e))
+
+
+# ================================================================
+# 6. data/rogue_jokers.json 词表校验 + 51 张逐张冒烟
+# ================================================================
+
+TRIGGERS = {"static", "hand_contains", "card_scored", "held_card", "round_end", "scaler"}
+OP_KEYS = {"chips", "mult", "xmult", "money"}
+SCALER_KEYS = {"hands_left", "discards_left", "money", "joker_count",
+               "deck_left", "hand_type_plays"}
+COND_EXACT = {"pair", "two_pair", "trips", "straight", "flush", "full_house",
+              "quads", "straight_flush", "face", "face_first", "even", "odd",
+              "discards_zero", "no_discards_used", "no_face_scored"}
+COND_PREFIX = ("rank:", "rank_any:", "suit:", "cards_le:", "cards_eq:",
+               "discarded_face_ge:")
+
+
+def _cond_ok(cond):
+    return cond in COND_EXACT or (isinstance(cond, str)
+                                  and cond.startswith(COND_PREFIX))
+
+
+def t_jokers_file():
+    if FILE is None:
+        skip("jokers.json 词表校验", "data/rogue_jokers.json 尚未产出")
+        skip("jokers.json 逐张触发冒烟", "同上")
+        return
+    path = os.path.join(ROOT, "data", "rogue_jokers.json")
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["jokers"] if isinstance(raw, dict) else raw
+    rec("jokers.json 是 dict{jokers:[...]} 且含 meta", isinstance(raw, dict)
+        and isinstance(rows, list) and isinstance(raw.get("meta"), dict),
+        "n=%d" % len(rows))
+    ids = [r.get("id") for r in rows if isinstance(r, dict)]
+    rec("jokers.json id 无重复", len(ids) == len(set(ids)) and all(ids),
+        "n=%d" % len(ids))
+    # 贴图编号必须落在 data/stickers.json（75 张）
+    sticker_ids = None
+    sp = os.path.join(ROOT, "data", "stickers.json")
+    if os.path.exists(sp):
+        with open(sp, encoding="utf-8") as f:
+            sticker_ids = {x["id"] for x in json.load(f)}
+    bad = []
+    for r in rows:
+        jid = r.get("id", "?")
+        if not (r.get("trigger") is None or r.get("trigger") in TRIGGERS):
+            bad.append("%s trigger=%r" % (jid, r.get("trigger")))
+        cost = r.get("cost")
+        if not isinstance(cost, int) or not (2 <= cost <= 6):   # §0 Common $2–6
+            bad.append("%s cost=%r" % (jid, cost))
+        if sticker_ids is not None and r.get("sticker") not in sticker_ids:
+            bad.append("%s sticker=%r 不在 stickers.json" % (jid, r.get("sticker")))
+        for k in ("name", "desc", "note"):
+            if not isinstance(r.get(k), str) or not r[k]:
+                bad.append("%s %s 缺失" % (jid, k))
+        if r.get("cond") is not None and not _cond_ok(r["cond"]):
+            bad.append("%s cond=%r" % (jid, r["cond"]))
+        ops = r.get("ops") or []
+        if not isinstance(ops, list):
+            bad.append("%s ops 非列表" % jid)
+        for op in ops:
+            if not (isinstance(op, list) and len(op) == 2 and op[0] in OP_KEYS
+                    and isinstance(op[1], int)):
+                bad.append("%s op=%r" % (jid, op))
+        if r.get("key") is not None and r["key"] not in SCALER_KEYS:
+            bad.append("%s key=%r" % (jid, r["key"]))
+        if r.get("div") is not None and (not isinstance(r["div"], int) or r["div"] < 1):
+            bad.append("%s div=%r" % (jid, r["div"]))
+        extra = set(r) - {"id", "sticker", "cost", "name", "desc", "note",
+                          "trigger", "cond", "ops", "key", "div", "per",
+                          "growth", "mod", "chance", "target", "random",
+                          "score_all", "free_rerolls", "destroy", "retrigger",
+                          "held_lowest_mult"}
+        if extra:
+            bad.append("%s 超纲字段 %r" % (jid, sorted(extra)))
+        gl = r.get("growth")
+        if gl is not None:
+            if not isinstance(gl, list) or not gl:
+                bad.append("%s growth 应为非空数组" % jid)
+                continue
+            for it in gl:
+                if not isinstance(it, dict) or set(it) - {"on", "cond", "op", "reset_on"}:
+                    bad.append("%s growth item=%r" % (jid, it))
+                    continue
+                if it.get("on") not in ("hand_played", "hand_contains",
+                                        "discard", "round_end"):
+                    bad.append("%s growth on=%r" % (jid, it.get("on")))
+                op = it.get("op")
+                if not (isinstance(op, list) and len(op) == 2
+                        and op[0] in ("chips", "mult") and isinstance(op[1], int)):
+                    bad.append("%s growth op=%r" % (jid, op))
+                if it.get("cond") is not None and not _cond_ok(it["cond"]):
+                    bad.append("%s growth cond=%r" % (jid, it["cond"]))
+                if it.get("reset_on") not in (None, "face_scored"):
+                    bad.append("%s growth reset_on=%r" % (jid, it["reset_on"]))
+        m = r.get("mod")
+        if m is not None and (not isinstance(m, dict)
+                              or set(m) - {"hand_size", "discards"}):
+            bad.append("%s mod=%r" % (jid, m))
+        ch = r.get("chance")
+        if ch is not None and (not isinstance(ch, dict)
+                               or set(ch) - {"denom", "money", "on", "cond"}
+                               or ch.get("on") not in ("card_scored", "held")
+                               or not isinstance(ch.get("denom"), int)
+                               or ch["denom"] < 1):
+            bad.append("%s chance=%r" % (jid, ch))
+        tg = r.get("target")
+        if tg is not None and (not isinstance(tg, dict)
+                               or set(tg) - {"kind", "money", "per"}
+                               or tg.get("kind") not in ("hand_type", "rank")
+                               or tg.get("per") not in (None, "discarded")):
+            bad.append("%s target=%r" % (jid, tg))
+        rd = r.get("random")
+        if rd is not None and (not isinstance(rd, dict)
+                               or set(rd) - {"op", "lo", "hi"}
+                               or rd.get("op") not in ("chips", "mult")
+                               or not isinstance(rd.get("lo"), int)
+                               or not isinstance(rd.get("hi"), int)):
+            bad.append("%s random=%r" % (jid, rd))
+        ds = r.get("destroy")
+        if ds is not None and (not isinstance(ds, dict)
+                               or set(ds) - {"denom", "when"}
+                               or ds.get("when") != "round_end"
+                               or not isinstance(ds.get("denom"), int)
+                               or ds["denom"] < 1):
+            bad.append("%s destroy=%r" % (jid, ds))
+        rt = r.get("retrigger")
+        if rt is not None and (not isinstance(rt, dict)
+                               or set(rt) - {"on", "times"}
+                               or rt.get("on") not in ("first_scored", "face_scored")
+                               or not isinstance(rt.get("times"), int)
+                               or rt["times"] < 1):
+            bad.append("%s retrigger=%r" % (jid, rt))
+        hlm = r.get("held_lowest_mult")
+        if hlm is not None and (not isinstance(hlm, int) or hlm < 1):
+            bad.append("%s held_lowest_mult=%r" % (jid, hlm))
+    rec("jokers.json 全部字段在定稿词表内（%d 张）" % len(rows), not bad,
+        "; ".join(bad[:8]))
+    # 逐张触发冒烟：给定手牌 + 该小丑，出牌 + 弃牌各一次不炸、分为整数
+    smoke_hand = [C(7, 0), C(7, 1), C(11, 2), C(12, 3), C(14, 0), C(4, 1), C(9, 2), C(2, 3)]
+    smoke_deck = [C(6, 0), C(8, 1), C(5, 2), C(10, 3), C(3, 0), C(13, 1)]
+    errs = []
+    for jid in sorted(FILE):
+        try:
+            s = RC.new_session(314159, "smoke", JCFG)
+            s["hand"] = [dict(c) for c in smoke_hand]
+            s["deck"] = [dict(c) for c in smoke_deck]
+            s["jokers"] = [{"uid": 1, "id": jid,
+                            "g": [0] * len(JCFG[jid].get("growth") or [])}]
+            r = RC.play_hand(s, JCFG, [0, 1])
+            if not isinstance(r["score"], int) or r["score"] < 0:
+                errs.append("%s: score=%r" % (jid, r["score"]))
+            if s["phase"] == "blind":      # 高分小丑直接击破进商店，属正常
+                RC.discard_cards(s, JCFG, [0, 1])
+        except Exception as e:  # noqa: BLE001 -- 冒烟收集一切异常
+            errs.append("%s: %r" % (jid, e))
+    rec("jokers.json 每张能被引擎触发一次不炸（%d 张）" % len(FILE), not errs,
+        "; ".join(errs[:8]))
+
+
+def t_engine_purity():
+    src = open(RC.__file__, encoding="utf-8").read()
+    imports = [l.strip() for l in src.splitlines()
+               if l.startswith("import ") or l.startswith("from ")]
+    eq(imports, [], "purity 引擎零 import（纯标准库内建）")
+
+
+def main():
+    t_hand_types()
+    t_order()
+    t_growth()
+    t_destroy()
+    t_chance()
+    t_target()
+    t_random()
+    t_score_all()
+    t_free_rerolls()
+    t_mod()
+    t_held_family()
+    t_scalers()
+    t_appendix_a()
+    t_shuffle()
+    t_shop()
+    t_economy()
+    t_shop_settle()
+    t_endless()
+    t_flow()
+    t_jokers_file()
+    t_engine_purity()
+    n_pass = sum(1 for _, ok in RESULTS if ok)
+    n_fail = len(RESULTS) - n_pass
+    print("\n==== rogue_tests: PASS %d / FAIL %d / total %d ====" % (
+        n_pass, n_fail, len(RESULTS)))
+    sys.exit(1 if n_fail else 0)
+
+
+if __name__ == "__main__":
+    main()

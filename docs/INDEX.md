@@ -97,6 +97,8 @@
 | `tools/build_rapfi_compat.sh` | 在 Linux 上重建 `vendor/rapfi/compat/`（jammy 的 glibc 2.35 + libstdc++ 12 + libgcc_s 12 + ld-linux）与 `run-rapfi.sh` 包装脚本，自动自检能否 `START 15`；产物**不入 git**（`.gitignore` 已挡），换机靠脚本还原 | 服务器重建 / 换机 / 部署侧 compat 丢了（丢了 AI 静默退化成随机落子，详见 DEPLOY「五·补」）；服务器升级到 glibc≥2.34 后则应删掉这层 |
 | `tools/monthly_report.py` | **月度活动报表**（只读 `plays.db` + `state.json`）：总览/按游戏/玩家榜/每日活跃/积分榜，`--csv` 导出 utf-8-sig 表格；`--exclude-bots` 剔 AI 代打与无 pid 记录 | 月底下架前做用户活动统计（OPS 第六节） |
 | `tools/rapfi_ab.py` | **Rapfi 三配置循环赛标定**（引擎对引擎）：D3/D4/D5 三个时限档两两互打、先后手轮换，积分表+每手均时+结论，直接测"这台服务器上哪档配置最强"（2026-11-13 难度梯度倒挂的实锤工具）；`--per-pair/--ms3/--ms4/--ms5/--bin` 可调 | 服务器/本地标定 AI 档位强度、调时限前后对照 |
+| `tools/stock_sim.py` | **游戏股价格算式模拟器**（2026-11-14 游戏股批前置，设计验证用非生产代码）：真实 `plays.db` 回放 + 合成战场，复现红队攻击组合（尖峰散场做空/地板狙击/七股刷手/组织者溢价）算日均超额收益；`--sweep` 参数网格找 PASS 区。结论：默认参数（λ0.02/α0.02/β0.03/v0 0.02/κ2）全网格 PASS | 改 `gq/games/stocks.py` 价格引擎或信号口径前 / 改参数后复验；正式数值仍由经济批 `econ_sim.py` 拍板 |
+| `tools/stock_demo.py` | **游戏股演示数据注入**（本地看效果用，正式盘别跑）：造 72h 假游玩日志（傍晚峰+异动场次）+ 回拨行情桶，下次轮询一次性重放出 K 线/异动/浮盈亏；pid 带 `demo-` 前缀且 score=NULL 不进榜单；`--apply` 跑前自动备份 `_backup/`，`--clean` 清演示记录 | 市场刚开张全是面值 10.00 时看效果；停服务后跑 |
 
 ### 顶层其他
 
@@ -122,6 +124,7 @@
 | `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
 | `stickers/*.webp` | 网页用的 75 张图 | ✅ | 重启（大小写敏感，路径写死） |
 | `data/gacha.json` | 卡池/概率/价格/重复返分（引擎 `gq/gacha.py`） | ✅ | 重启 |
+| `data/stocks.json` | 游戏股池子白名单 + 引擎参数（λ/α/β/κ/面值/佣金；引擎 `gq/games/stocks.py`） | ✅ | 重启；改数值前先跑 `tools/stock_sim.py` 复验 |
 | `data/rogue_jokers.json` | 肉鸽牌局小丑表（`docs/ROGUE-PLAN.md` §5 schema；`rogue-dev` 分支） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
