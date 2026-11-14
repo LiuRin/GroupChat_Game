@@ -2350,13 +2350,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg-dexq{display:flex;align-items:center;justify-content:center;width:44px;height:44px;
   border:1px dashed var(--felt-line);border-radius:6px;font-size:20px;color:var(--muted)}
 /* PC hover 增强：手牌 tooltip（面值筹码+花色阵营名），只在 (hover:hover) 生效 */
-@media(hover:hover){
-  .rg-card{position:relative}
-  .rg-card:hover::after{content:attr(data-tip);position:absolute;top:50%;left:50%;
-    transform:translate(-50%,-50%);z-index:25;padding:3px 8px;background:var(--surface);
-    border:1px solid var(--line2);border-radius:7px;font-size:11px;color:var(--ink);
-    white-space:nowrap;pointer-events:none;box-shadow:var(--tile-shadow)}
-}
+/* P6.7 #1：手牌悬浮提示改由 js/rogue.js 走 body 级固定框（.rg-tip），原 ::after 裁切方案废弃 */
 
 /* ═══════════════════════════════════════════════════════════════════════════
    肉鸽牌局 · v2 「赌场仪表盘」（2026-11-14 用户拍板：跳出老三区重做）
@@ -2419,7 +2413,9 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-progress i{display:block;height:100%;border-radius:4px;
   background:linear-gradient(90deg,var(--rg2-mint),var(--rg2-blue));
   transition:width .45s cubic-bezier(.2,.8,.2,1)}
-.rg2-need{margin-top:7px;font-size:11.5px;color:var(--rg2-dim);display:flex;justify-content:space-between;gap:6px}
+.rg2-need{margin-top:7px;font-size:11.5px;color:var(--rg2-dim);display:flex;
+  justify-content:space-between;gap:6px;flex-wrap:nowrap}
+.rg2-need span{white-space:nowrap}
 .rg2-need b{color:var(--rg2-ink);font-family:var(--mono)}
 .rg2-danger{border-color:rgba(240,115,111,.55)!important;
   box-shadow:0 0 0 1px rgba(240,115,111,.18),0 0 24px rgba(240,115,111,.12)}
@@ -2433,17 +2429,19 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-scorebox small{font-size:11px;color:var(--rg2-dim)}
 
 .rg2-calc{text-align:center;padding:10px 10px 9px;border-color:rgba(78,168,240,.2)}
-.rg2-handtype{font-size:12.5px;color:var(--rg2-dim);min-height:18px;margin-bottom:5px}
+.rg2-handtype{font-size:12.5px;color:var(--rg2-dim);min-height:18px;margin-bottom:5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rg2-handtype b{color:var(--rg2-ink);font-size:14px}
 .rg2-handtype i{font-style:normal;color:var(--rg2-amber);font-family:var(--mono);margin-left:5px}
 .rg2-eq{display:flex;align-items:center;justify-content:center;gap:8px}
-.rg2-eq b{display:flex;align-items:center;justify-content:center;min-width:0;flex:1;
-  height:42px;border-radius:9px;font-family:var(--mono);font-size:23px;font-weight:700;
+.rg2-eq b{display:flex;align-items:center;justify-content:center;min-width:4ch;padding:0 6px;
+  flex:1 1 0;height:42px;border-radius:9px;font-family:var(--mono);font-size:23px;font-weight:700;
   font-variant-numeric:tabular-nums;color:#fff}
 .rg2-eq .rg-chips{background:linear-gradient(160deg,#3D9BE8,#2267A8);box-shadow:0 3px 0 #1B4E80}
 .rg2-eq .rg-mult{background:linear-gradient(160deg,#EE746E,#B23F3C);box-shadow:0 3px 0 #8C302E}
 .rg2-eq i{font-style:normal;font-size:19px;color:var(--rg2-dim);font-weight:700}
-.rg2-eqtotal{font-family:var(--mono);font-size:13px;color:var(--rg2-amber);margin-top:6px;min-height:18px}
+.rg2-eqtotal{font-family:var(--mono);font-size:13px;color:var(--rg2-amber);margin-top:6px;min-height:18px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rg2-dimpulse{animation:rg2Pulse .6s ease}
 
 .rg2-counters{display:grid;grid-template-columns:1fr 1fr;gap:7px}
@@ -2512,7 +2510,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-bottom{display:flex;align-items:flex-end;justify-content:center;gap:16px;min-width:0}
 .rg2-hand{display:flex;align-items:flex-end;justify-content:center;flex:1 1 auto;min-width:0;
   min-height:var(--rg2-cardh);
-  padding-top:28px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+  padding:28px 12px 12px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .rg2-slot{position:relative;flex:0 0 auto;margin-left:calc(var(--rg2-cardw)*-.22);
   transform:translateY(calc(var(--lift,0px))) rotate(var(--rot,0deg));
   transform-origin:50% 130%;z-index:var(--z,1)}

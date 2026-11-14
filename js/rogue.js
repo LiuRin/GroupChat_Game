@@ -472,11 +472,7 @@ function rgPaint(){
     +'<span>剩 '+st.hands+' 手</span></div></div>'
     +'<div class="rg2-panel rg2-scorebox"><small>回合分数 / 第 '+st.depth+' 层</small>'
     +'<b class="rg-score" id="rgScore" data-v="'+st.roundScore+'">'+st.roundScore+'</b></div>'
-    +'<div class="rg2-panel rg2-calc rg-countline" id="rgCount">'
-    +'<div class="rg2-handtype">'+(t?('<b>'+esc(t)+'</b><i>L'+lv+'</i>'):'牌型 · 待选')+'</div>'
-    +'<div class="rg2-eq"><b class="rg-chips rg2-chips" id="rgChips" data-v="'+pc+'">'+pc+'</b>'
-    +'<i>×</i><b class="rg-mult rg2-mult" id="rgMult" data-v="'+pm+'">'+pm+'</b></div>'
-    +'<div class="rg2-eqtotal">'+esc(eq)+'</div></div>'
+    +'<div class="rg2-panel rg2-calc rg-countline" id="rgCount">'+rgCalcInner()+'</div>'
     +'<div class="rg2-counters">'
     +'<div class="rg2-counter'+(st.hands===0?' zero':'')+'"><small>出牌</small><b>'+st.hands+'</b></div>'
     +'<div class="rg2-counter'+(st.discards===0?' zero':'')+'"><small>弃牌</small><b>'+st.discards+'</b></div>'
@@ -506,6 +502,22 @@ function rgPaint(){
     +((RG.sel.length&&st.discards>0&&!lock)?'':' disabled')+'>弃牌<kbd>D</kbd></button>'
     +'</div></section></div></div>';
 }
+/* 计分区内部结构（P6.7 #7：nowrap 防手机端换行跳动；选牌时经 rgPaintCalc 原地刷新） */
+function rgCalcInner(){
+  var pv=rg2Pv();
+  var t=pv?(TYPE_CN[pv.handType]||pv.handType):null;
+  var lv=pv?rgLevelNum(pv.handType,pv.level&&pv.level.chips):'';
+  var pc=pv?pv.chips:0, pm=pv?pv.mult:0;
+  var eq=pv?pv.score:0;
+  return '<div class="rg2-handtype">'+(t?('<b>'+esc(t)+'</b><i>L'+lv+'</i>'):'牌型 · 待选')+'</div>'
+    +'<div class="rg2-eq"><b class="rg-chips rg2-chips" id="rgChips" data-v="'+pc+'">'+pc+'</b>'
+    +'<i>×</i><b class="rg-mult rg2-mult" id="rgMult" data-v="'+pm+'">'+pm+'</b></div>'
+    +'<div class="rg2-eqtotal">'+esc(eq)+'</div>';
+}
+function rgPaintCalc(){
+  var c=$('rgCount'); if(c) c.innerHTML=rgCalcInner();
+}
+
 /* P6-1 选牌预览：rgPreview（rogue_preview.js 纯函数，§5 冻结序）非权威，仅供出牌前参考。
  * 显示「对子 L1 ｜ 42 × 4 ＝ 168」，近似项（chance 期望 / Misprint 区间）走 notes 小字。 */
 function rgSelIdxs(){
@@ -730,8 +742,8 @@ function rgPaintDeck(){
         }).join('')+'</div>';
     }).join('');
     inner='<div class="rg2-mx">'+head+rows+'</div>'
-      +'<p class="rg-tnote">只数牌堆里还没摸到的牌（手中不进矩阵）。选中手牌时高亮：'
-      +'同花→整行 / 顺子→可连点数列 / 对子→同点数列。</p>';
+      +'<p class="rg-tnote"><b>蓝格＝牌堆里还有 · 灰点＝已摸走（含手中）。</b>'
+      +'选中手牌时高亮：同花→整行 / 顺子→可连点数列 / 对子→同点数列。</p>';
   } else {
     inner='<p class="rg-tnote">牌组矩阵数据未就绪（等服务端 deckMx 字段下发后可用）。</p>';
   }
@@ -1031,17 +1043,23 @@ function rgTipContent(uid){
   return '<b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span>';
 }
 function rgTipShow(uid, anchor){
-  var html=rgTipContent(uid);
-  if(!html){ rgTipHide(); return; }
+  var j=null, i;
+  if(RG.st) for(i=0;i<RG.st.jokers.length;i++) if(String(RG.st.jokers[i].uid)===String(uid)){ j=RG.st.jokers[i]; break; }
+  if(!j){ rgTipHide(); return; }
+  rgTipShowHtml('<b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span>', anchor);
+}
+function rgTipShowHtml(html, anchor){
   var tip=rgTipEl();
   tip.innerHTML=html;
   var r=anchor.getBoundingClientRect();
   tip.style.visibility='hidden'; tip.style.display='block';
   var w=tip.offsetWidth, h=tip.offsetHeight;
-  var top=r.top-h-8;
-  if(top<8) top=Math.min(r.bottom+8, window.innerHeight-h-8);
+  /* P6.7 #5：默认弹在锚点下方，下方放不下才翻到上方 */
+  var top=r.bottom+8;
+  if(top+h>window.innerHeight-8) top=r.top-h-8;
+  if(top<8) top=8;
   var left=Math.max(8, Math.min(r.left, window.innerWidth-w-8));
-  tip.style.left=left+'px'; tip.style.top=Math.max(8,top)+'px';
+  tip.style.left=left+'px'; tip.style.top=top+'px';
   tip.style.visibility='visible';
 }
 function rgTipHide(){
@@ -1057,6 +1075,13 @@ document.addEventListener('mouseover',function(e){
   if(S.view!=='rogue'||!_rgHoverDev||!e.target||!e.target.closest) return;
   var jb=e.target.closest('[data-rgj]');
   if(jb){ rgTipShow(jb.getAttribute('data-rgj'), jb); return; }
+  /* P6.7 #1：手牌悬浮提示改走 body 级置顶框（原 ::after 会被手牌滚动容器裁切） */
+  var kc=e.target.closest('[data-rgk]');
+  if(kc&&!kc.disabled&&RG.st&&RG.st.phase==='blind'){
+    var tipAttr=kc.getAttribute('data-tip');
+    if(tipAttr) rgTipShowHtml('<span>'+esc(tipAttr)+'</span>', kc);
+    return;
+  }
   if(RG.bubble) return;                      /* 钉住中的不受悬浮移开影响 */
   rgTipHide();
 });
@@ -1087,9 +1112,16 @@ document.addEventListener('click',function(e){
     else if(RG.sel.length<5) RG.sel.push(k);
     else{ rgMsg('一手最多出 5 张',true); return; }
     RG.bubble=null; rgTipHide();
-    rgPaint();
-    var el=document.querySelector('[data-rgk="'+k+'"]');
-    if(el) el.focus({preventScroll:true});
+    /* P6.7 #4：原地 toggle class（整块重建会丢元素身份，CSS 过渡无从播起）；
+       抬升/压暗/蓝环全由 .rg2-card.sel 与 :has 规则驱动，这里只翻类 + 刷计分区 */
+    card.classList.toggle('sel', RG.sel.indexOf(k)>=0);
+    card.setAttribute('aria-pressed', RG.sel.indexOf(k)>=0 ? 'true' : 'false');
+    rgPaintCalc();
+    var pb=document.querySelector('#view-rogue [data-rgact="play"]');
+    if(pb) pb.disabled=!RG.sel.length||RG.st.hands<=0||RG.pending||RG.anim;
+    var db=document.querySelector('#view-rogue [data-rgact="discard"]');
+    if(db) db.disabled=!RG.sel.length||RG.st.discards<=0||RG.pending||RG.anim;
+    card.focus({preventScroll:true});
     return;
   }
   var up=e.target.closest('[data-rgup]');
@@ -1143,8 +1175,9 @@ export function renderRogue(){
   RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
   var panel=$('roguePanel');
   if(!panel) return;
-  panel.innerHTML='<div class="composer-status" id="rgStatus" role="status"></div><div id="rgHost"></div>'
-    +'<div id="rgModalHost"></div>';
+  /* P6.7 #6：恢复/状态提示挪到面板底部，不再占顶部空间 */
+  panel.innerHTML='<div id="rgHost"></div><div id="rgModalHost"></div>'
+    +'<div class="composer-status" id="rgStatus" role="status"></div>';
   var tok=null;
   try{ tok=(JSON.parse(localStorage.getItem('gq-rogue-live')||'null')||{}).token||null; }catch(e){}
   rgPrefetchDex();                              /* 局外首屏 bestDepth（P6-5，一次性） */
