@@ -1751,7 +1751,9 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 @media(max-width:860px){
   .sk-layout{grid-template-columns:minmax(0,1fr)}
   .sk-side .sk-tabs{flex-direction:row;overflow-x:auto;padding:2px 0 8px;gap:6px;min-width:0}
-  .sk-side .sk-tab{flex:0 0 auto;flex-direction:column;align-items:flex-start;min-width:92px}
+  /* width:auto 必须显式覆盖桌面竖排的 width:100%——否则 17 个 tab 每个占满一行宽,
+     手机上看起来像只有一只股票、要一直横滑（2026-11-14 手机实测） */
+  .sk-side .sk-tab{flex:0 0 auto;flex-direction:column;align-items:flex-start;min-width:92px;width:auto}
   .sk-side .sk-tab .sk-p{margin-left:0}
 }
 .sk-tab b{font-size:12px;font-weight:600}
