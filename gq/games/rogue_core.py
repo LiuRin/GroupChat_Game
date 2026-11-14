@@ -412,7 +412,8 @@ def _resolve_cards(sess, cards):
             raise ValueError("cards 元素非法")
         used.add(i)
         idxs.append(i)
-    idxs.sort()
+    # P6.9（用户拍板）：计分/事件序 = 玩家理牌后的显示序（左→右），不再重排成
+    # 手牌数组序——Balatro 同款（结算跟着摆放顺序走），前端飘字才能从左到右跳。
     return idxs
 
 
