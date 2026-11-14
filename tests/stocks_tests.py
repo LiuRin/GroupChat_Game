@@ -1,0 +1,384 @@
+#!/usr/bin/env python
+"""游戏股批测试（2026-11-14 游戏股批）。
+
+覆盖：信号去重口径（市场完整性红线）/ 价格确定性与热度驱动 / 随机股无信号 /
+买卖与盈利过曲线的积分账目 / 做空-平空-强平账目 / 旧模拟盘迁移留档 / 摘牌清算 /
+IPO 播报 / 匿名 403 / 真 HTTP 冒烟。
+
+隔离红线：**GQ_PLAYLOG**——本文件全程用临时目录日志库（2026-11-13 生产库被测试行
+污染的前科，信号库不隔离 = 市场操纵事件）。不读写真实 state.json / plays.db。
+
+用法：python tests/stocks_tests.py   全绿退出码 0，任何 FAIL 退出码 1。
+"""
+import copy
+import json
+import os
+import sys
+import tempfile
+import time
+import traceback
+from contextlib import contextmanager
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import scenario_tests as ST
+from gq import playlog
+import gq.games.stocks as SK
+from gq.auth import sign
+
+# ---------- 隔离：临时日志库 + 重置惰性连接（必须在任何 log_play/信号查询之前） ----------
+_TMP = tempfile.mkdtemp(prefix="gq_sk_test_")
+playlog.DB = os.path.join(_TMP, "plays.db")
+playlog._conn = None
+
+FACE = SK.E("face")
+FEE_MIN = SK.E("feeMin")
+
+
+def _today():
+    return time.strftime("%Y-%m-%d")
+
+
+class Clock:
+    """只替换 stocks 模块的 time：控制小时桶，日期/时区保持真实（_hour_str 要用）。"""
+
+    def __init__(self, t):
+        self.t = t
+
+    def time(self):
+        return self.t
+
+    def strftime(self, fmt, *args):
+        return time.strftime(fmt, *args)
+
+    def localtime(self, secs):
+        return time.localtime(secs)
+
+
+def _persist(initial=None):
+    """模拟「每次从未落盘的空账本读取」：load 深拷贝快照，save 才更新快照。"""
+    persisted = copy.deepcopy(initial or {})
+    saves = []
+
+    def load():
+        return copy.deepcopy(persisted)
+
+    def save(data):
+        snap = copy.deepcopy(data)
+        saves.append(snap)
+        persisted.clear()
+        persisted.update(snap)
+
+    return persisted, saves, load, save
+
+
+def _use_memory_store(initial=None):
+    persisted, saves, load, save = _persist(initial)
+    ST.patch(SK, persisted)
+    SK.load_state = load
+    SK.save_state = save
+    return persisted, saves
+
+
+def _mk_data():
+    """造一个注册通行证 p1（pts 10 万）+ 匿名环境的最小 state。"""
+    return {"passes": {"p1": {"pts": 100000.0, "day": _today(), "st": {}, "ach": [],
+                              "owned": [], "name": "P1", "cosmetics": {}}},
+            "users": {"u1": {"pass": "p1", "name": "P1"}}}
+
+
+@contextmanager
+def _clock(t0):
+    """整段测试固定在 t0 的小时桶里（交易/推进/强平共用同一时钟实例）。"""
+    clock = Clock(t0)
+    old = SK.time
+    SK.time = clock
+    try:
+        yield clock
+    finally:
+        SK.time = old
+
+
+def _log_at(game, pid, hour_k, result="win", minute=30):
+    """往隔离日志库插一行指定小时的记录（测试信号查询，不是测试 log_play 本身）。"""
+    ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(hour_k * 3600 + minute * 60))
+    with playlog._lock:
+        c = playlog._get()
+        c.execute("INSERT INTO plays (ts, game, pid, name, result, score, extra)"
+                  " VALUES (?,?,?,?,?,?,?)", (ts, game, pid, "T", result, None, None))
+        c.commit()
+
+
+def _trade(pid, sid, n, side, sig=None):
+    h = ST.H("/api/stocks/trade")
+    SK.stocks_trade(h, {"pass": pid, "sig": sig or sign(pid), "stock": sid, "n": n, "side": side})
+    return h
+
+
+# ============ 1. 信号口径（市场完整性红线） ============
+def test_signal_dedup():
+    _log_at("spy", "pa", 100, minute=10)
+    _log_at("spy", "pa", 100, minute=20)          # 同一人同小时第二局 → 去重
+    _log_at("spy", "pb", 100, minute=15)
+    _log_at("spy", "", 100, minute=25)            # AI 补位空 pid → 不入信号
+    _log_at("spy", "pc", 100, minute=30, result="void")   # 故障作废局 → 不入信号
+    n = playlog.plays_hourly_pids(["spy"], SK._hour_str(100), SK._hour_str(101))
+    ST.rec("信号=去重真实玩家数：同人去重/空pid剔除/void剔除",
+           n == 2, "n=%r" % n)
+    _log_at("mj_hand", "pd", 100, minute=40)
+    _log_at("mj", "pa", 100, minute=50)           # pa 在 mj 与 mj_hand 各一行 → 跨 id 仍算 1 人
+    n2 = playlog.plays_hourly_pids(["mj", "mj_hand"], SK._hour_str(100), SK._hour_str(101))
+    ST.rec("信号源合并：mj+mj_hand 跨 id 去重计数", n2 == 2, "n=%r" % n2)
+    n3 = playlog.plays_hourly_pids([], SK._hour_str(100), SK._hour_str(101))
+    ST.rec("空 signal_ids 返回 0 不炸", n3 == 0, "n=%r" % n3)
+
+
+# ============ 2. 初始化/确定性/热度驱动 ============
+def _run_market(t0, hours, rows_for=None):
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(t0) as clock:
+        h = ST.H("/api/stocks/state")
+        SK.stocks_state(h)
+        clock.t += hours * 3600 + 1
+        if rows_for:
+            # 行插在最后 crossed 小时：view 下发的 act 是最后一次推进的口径
+            for game, pids in rows_for.items():
+                k = t0 // 3600 + hours
+                for i, p in enumerate(pids):
+                    _log_at(game, p, k, minute=10 + i)
+        h2 = ST.H("/api/stocks/state")
+        SK.stocks_state(h2)
+        return persisted, saves, ST.body(h2)["state"]
+
+
+def test_init_and_determinism():
+    p1, s1, st1 = _run_market(100000.0, 3)
+    p2, s2, st2 = _run_market(100000.0, 3)
+    v1 = {m["id"]: m for m in st1["market"]}
+    v2 = {m["id"]: m for m in st2["market"]}
+    ST.rec("初始化：16 只全量、面值开盘、首轮推进后历史有内容",
+           len(st1["market"]) == 16 and v1["spy"]["hist"][0] == FACE
+           and len(v1["spy"]["hist"]) == 4,   # 3 小时推进 = 初始点 + 3 步
+           "n=%d hist=%r" % (len(st1["market"]), v1["spy"]["hist"][:2]))
+    same = all(v1[k]["price"] == v2[k]["price"] for k in v1)
+    ST.rec("价格确定性：同 checkpoint 重放同序列（进程重启不改价）", same,
+           "spy %.3f/%.3f" % (v1["spy"]["price"], v2["spy"]["price"]))
+
+
+def test_heat_driven_and_random():
+    rows = {"spy": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"],
+            "lhzg": ["z1", "z2", "z3"]}          # lhzg 是 random 股：日志再多也不该动价
+    pA, _s, stA = _run_market(100000.0, 4, rows_for=None)
+    pB, _s2, stB = _run_market(100000.0, 4, rows_for=rows)
+    a = {m["id"]: m for m in stA["market"]}
+    b = {m["id"]: m for m in stB["market"]}
+    ST.rec("热度驱动：多人异动改变 spy 价格路径（同种子对比无信号 run）",
+           a["spy"]["price"] != b["spy"]["price"], "a=%.3f b=%.3f" % (a["spy"]["price"], b["spy"]["price"]))
+    ST.rec("财报下发：活跃人数与基线进入行情视图",
+           b["spy"]["act"] == 8 and b["spy"]["base"] > 1.0,
+           "act=%r base=%r" % (b["spy"]["act"], b["spy"]["base"]))
+    ST.rec("随机股无信号：注入 lhzg 同名日志不改变其价格路径",
+           a["lhzg"]["price"] == b["lhzg"]["price"],
+           "lhzg %.3f/%.3f" % (a["lhzg"]["price"], b["lhzg"]["price"]))
+
+
+# ============ 3. 买卖账目 + 盈利过曲线 ============
+def _seed_market(persisted, t=100000.0):
+    clock = Clock(t)
+    old = SK.time
+    SK.time = clock
+    try:
+        SK.stocks_tick(persisted)
+    finally:
+        SK.time = old
+
+
+def test_buy_sell_accounting():
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0):
+        _seed_market(persisted)
+        h = _trade("p1", "spy", 10, "buy")
+        rec = persisted["passes"]["p1"]     # 每次 save 都会整体替换 persisted 内容，必须现取
+        ST.rec("买入：pts 扣 股数×价+佣金（最低1分），佣金摊进成本",
+               ST.status(h) == 200 and rec["pts"] == 100000.0 - 101
+               and persisted["stocks"]["ports"]["p1"]["cost"]["spy"] == 10.1,
+               "pts=%r cost=%r" % (rec["pts"], persisted["stocks"]["ports"]["p1"].get("cost")))
+        persisted["stocks"]["market"]["spy"]["price"] = 12.0
+        h2 = _trade("p1", "spy", 10, "sell")
+        rec = persisted["passes"]["p1"]
+        ST.rec("卖出盈利：本金返还不过曲线 + 盈利过曲线（新鲜档案全额到账）",
+               rec["pts"] == 99899.0 + 119 and persisted["stocks"]["ports"]["p1"]["realized"] == 18.0,
+               "pts=%r realized=%r" % (rec["pts"], persisted["stocks"]["ports"]["p1"]["realized"]))
+        # 曲线顶档：盈利被收益递减曲线削到尾档 +1
+        h3 = _trade("p1", "spy", 5, "buy")            # 价 12：61 分
+        rec = persisted["passes"]["p1"]
+        rec["earn_day"] = _today()
+        rec["earn_nominal"] = 750                     # 当日名义已顶格
+        persisted["stocks"]["market"]["spy"]["price"] = 20.0
+        before = rec["pts"]
+        _trade("p1", "spy", 5, "sell")                # 盈利 38 名义 → 尾档 1 分
+        rec = persisted["passes"]["p1"]
+        ST.rec("盈利走全站曲线：顶档后大额盈利只到账尾档 1 分（防股市印钞）",
+               rec["pts"] == before + 62, "pts=%r delta=%r" % (rec["pts"], rec["pts"] - before))
+
+
+def test_sell_over_have():
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0):
+        _seed_market(persisted)
+        h = _trade("p1", "spy", 10, "sell")
+        ST.rec("卖出超持股被拒", ST.status(h) == 400, "st=%r" % ST.status(h))
+
+
+# ============ 4. 做空/平空/强平 ============
+def test_short_cover():
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0):
+        _seed_market(persisted)
+        h = _trade("p1", "spy", 10, "short")      # 冻结 100 + 佣金 1
+        rec = persisted["passes"]["p1"]
+        sh = persisted["stocks"]["ports"]["p1"]["shorts"]["spy"]
+        ST.rec("开空：冻结等额保证金+佣金，均价记录",
+               rec["pts"] == 99899.0 and sh == {"n": 10, "m": 100.0, "p0": 10.0},
+               "pts=%r sh=%r" % (rec["pts"], sh))
+        persisted["stocks"]["market"]["spy"]["price"] = 15.0
+        h2 = _trade("p1", "spy", 10, "cover")
+        rec = persisted["passes"]["p1"]
+        ST.rec("平空亏损：payout=保证金-亏损，钳 ≥0 不欠账",
+               rec["pts"] == 99899.0 + 49 and not persisted["stocks"]["ports"]["p1"]["shorts"]
+               and persisted["stocks"]["ports"]["p1"]["realized"] == -51.0,
+               "pts=%r realized=%r" % (rec["pts"], persisted["stocks"]["ports"]["p1"]["realized"]))
+        # 贴着爆仓线手动平空：payout 也必须 ≥0
+        persisted["stocks"]["market"]["spy"]["price"] = 19.9   # 2×10=20 之下但 pnl≈-99
+        persisted["stocks"]["ports"]["p1"]["shorts"]["spy"] = {"n": 10, "m": 100.0, "p0": 10.0}
+        before = persisted["passes"]["p1"]["pts"]
+        h3 = _trade("p1", "spy", 10, "cover")
+        ST.rec("贴线平空：payout 钳 0，积分不为负",
+               persisted["passes"]["p1"]["pts"] == before and ST.status(h3) == 200,
+               "pts=%r st=%r" % (persisted["passes"]["p1"]["pts"], ST.status(h3)))
+
+
+def test_short_wipe():
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0) as clock:
+        _seed_market(persisted)
+        rec = persisted["passes"]["p1"]
+        _trade("p1", "spy", 10, "short")          # p0=10，保证金 100 已扣
+        persisted["stocks"]["market"]["spy"]["price"] = 40.0
+        clock.t += 3601
+        SK.stocks_tick(persisted)                 # 推进一小时 → 40±8% 仍远超 2×p0
+        ST.rec("强平：涨破 2×开仓价保证金归零、仓位清掉、战报播报",
+               not persisted["stocks"]["ports"]["p1"]["shorts"]
+               and any("强平" in r.get("txt", "") for r in persisted.get("reports", [])),
+               "shorts=%r reports=%r" % (persisted["stocks"]["ports"]["p1"]["shorts"],
+                                         [r.get("txt") for r in persisted.get("reports", [])[-3:]]))
+
+
+# ============ 5. 迁移（旧模拟盘清零留档） ============
+def test_migration():
+    skroot = tempfile.mkdtemp(prefix="gq_sk_root_")
+    old_root = SK.ROOT
+    SK.ROOT = skroot
+    try:
+        legacy = {"stocks": {"market": {"lhzg": {"price": 888.0, "bucket": 3, "hist": [888.0]}},
+                             "ports": {"p_old": {"cash": 99999.0, "shares": {}, "cost": {}}}}}
+        persisted, saves = _use_memory_store({"passes": {}, "users": {}, "stocks": legacy["stocks"]})
+        clock = Clock(100000.0)
+        old = SK.time
+        SK.time = clock
+        try:
+            h = ST.H("/api/stocks/state")
+            SK.stocks_state(h)
+        finally:
+            SK.time = old
+        backups = os.listdir(skroot + "/_backup") if os.path.isdir(skroot + "/_backup") else []
+        mkt = persisted["stocks"]["market"]
+        ST.rec("迁移：旧模拟盘留档 _backup/ + 清零重建（新条目带 bema）+ 战报播报",
+               backups and backups[0].startswith("stocks-legacy-")
+               and "bema" in mkt.get("lhzg", {})
+               and any("退役" in r.get("txt", "") for r in persisted.get("reports", [])),
+               "backup=%r mkt_ids=%d" % (backups, len(mkt)))
+        with open(os.path.join(skroot, "_backup", backups[0]), encoding="utf-8") as f:
+            dump = json.load(f)
+        ST.rec("留档内容完整：旧 ports 的 cash 原样保存", dump["ports"]["p_old"]["cash"] == 99999.0,
+               "ports=%r" % dump["ports"])
+    finally:
+        SK.ROOT = old_root
+
+
+# ============ 6. 摘牌清算 / IPO 播报 ============
+def test_delist_and_ipo():
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0) as clock:
+        _seed_market(persisted)
+        _trade("p1", "spy", 10, "buy")            # 持 10 股 spy，成本 10.1
+        rec = persisted["passes"]["p1"]
+        persisted["stocks"]["market"]["spy"]["price"] = 12.0
+        saved = SK.CFG["stocks"]
+        SK.CFG["stocks"] = [s for s in saved if s["id"] != "spy"]
+        try:
+            clock.t += 3601
+            SK.stocks_tick(persisted)
+        finally:
+            SK.CFG["stocks"] = saved
+        ST.rec("摘牌清算：持仓按最后收盘价结清（本金+盈利过曲线）、条目移除、播报",
+               "spy" not in persisted["stocks"]["market"]
+               and rec["pts"] == 99899.0 + 120.0
+               and any("摘牌" in r.get("txt", "") for r in persisted.get("reports", [])),
+               "pts=%r mkt=%r" % (rec["pts"], list(persisted["stocks"]["market"])[:5]))
+        # IPO：市场已在跑时新增配置条目 → 建条目 + 播报
+        SK.CFG["stocks"] = saved + [{"id": "zztest", "name": "测试新股", "kind": "random"}]
+        try:
+            SK.stocks_tick(persisted)
+        finally:
+            SK.CFG["stocks"] = saved
+        ST.rec("IPO：新增配置即建条目（面值开盘）+ 上市播报",
+               "zztest" in persisted["stocks"]["market"]
+               and persisted["stocks"]["market"]["zztest"]["price"] == FACE
+               and any("上市" in r.get("txt", "") for r in persisted.get("reports", [])),
+               "reports=%r" % [r.get("txt") for r in persisted.get("reports", [])[-3:]])
+
+
+# ============ 7. 匿名 403 ============
+def test_anon_403():
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0):
+        _seed_market(persisted)
+        h = ST.H("/api/stocks/trade")
+        SK.stocks_trade(h, {"stock": "spy", "n": 1, "side": "buy"})
+        ST.rec("匿名交易 403 needRegister", ST.status(h) == 403
+               and (ST.body(h) or {}).get("needRegister") is True, "st=%r" % ST.status(h))
+
+
+# ============ 8. 真 HTTP 冒烟（独立实例 + 独立端口 + 临时日志库） ============
+def test_http_smoke():
+    sv = ST.Srv()
+    try:
+        st, obj = sv.get("/api/stocks/state")
+        mkt = ((obj.get("state") or {}).get("market") or [])
+        st2, obj2 = sv.post("/api/stocks/trade", {"stock": "spy", "n": 1, "side": "buy"})
+        ST.rec("HTTP：GET state 200（16 只、字段齐）+ 匿名 trade 403 needRegister",
+               st == 200 and len(mkt) == 16 and "act" in mkt[0] and "base" in mkt[0]
+               and st2 == 403 and (obj2 or {}).get("needRegister") is True,
+               "st=%s n=%d st2=%s" % (st, len(mkt), st2))
+    finally:
+        sv.close()
+
+
+def main():
+    for fn in (test_signal_dedup, test_init_and_determinism, test_heat_driven_and_random,
+               test_buy_sell_accounting, test_sell_over_have, test_short_cover,
+               test_short_wipe, test_migration, test_delist_and_ipo, test_anon_403,
+               test_http_smoke):
+        try:
+            fn()
+        except Exception:
+            ST.rec(fn.__name__ + " 异常", False, traceback.format_exc())
+    bad = [x for x in ST.RESULTS if not x[1]]
+    print("\n%d/%d PASS" % (len(ST.RESULTS) - len(bad), len(ST.RESULTS)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

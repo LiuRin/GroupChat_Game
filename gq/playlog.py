@@ -105,3 +105,28 @@ def summary(game=None, days=None):
         # 出错不抛：回一个带 error 的骨架，ops.py 直接打印（日志工具不该拖垮调用方）
         out["error"] = str(e)
     return out
+
+
+def plays_hourly_pids(game_ids, ts_from, ts_to):
+    """[ts_from, ts_to) 时间段内去重真实玩家数（游戏股市场信号，2026-11-14）。
+
+    口径是市场完整性红线（红队评审 2026-11-14 钉死，改这里=改市场）：
+      - COUNT(DISTINCT pid)：同一人一小时刷 N 局只算 1——单人游戏热度因此不可
+        零成本自产（红队 P0-1），per-pid 每小时 ≤1 由 DISTINCT 天然成立
+      - pid != ''：AI 补位/空 pid 行不入信号（红队 P0-3，mj bot 落库 pid 为空串）
+      - result NOT LIKE 'void%'：故障作废局不入信号（gomokuai 引擎故障回滚局）
+    查询走 idx_plays_game(game, ts)；库读不到（新实例还没建表）返回 0 不抛。
+    """
+    ids = [g for g in (game_ids or []) if g]
+    if not ids:
+        return 0
+    try:
+        with _lock:
+            c = _get()
+            # 注意别用 % 格式化拼这句：SQL 里的 'void%' 字面量会撞格式化符号
+            q = ("SELECT COUNT(DISTINCT pid) FROM plays WHERE ts >= ? AND ts < ?"
+                 " AND pid != '' AND result NOT LIKE 'void%' AND game IN ("
+                 + ",".join("?" * len(ids)) + ")")
+            return int(c.execute(q, [ts_from, ts_to] + ids).fetchone()[0] or 0)
+    except Exception:
+        return 0

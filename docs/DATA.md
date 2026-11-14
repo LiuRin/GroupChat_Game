@@ -24,7 +24,7 @@
 | `ddz.rooms` | dict `房号 -> 房间` | 斗地主房间（`shared_room_shell` 壳） | 建房时建 |
 | `mj.rooms` | dict | 璃魂麻将房间（同壳；AI 补位局的 bot 座位也在这） | 同上 |
 | `lianli.rooms` | dict | 连连看房间（同骨架，自带 `gameNo` 轮换字段） | 同上 |
-| `stocks` | dict `market` / `ports` | 模拟炒股：`market` 行情状态、`ports` 各通行证持仓（键 = pass_id） | 首次进炒股页初始化 |
+| `stocks` | dict `market` / `ports` | **游戏股**（2026-11-14 重写）：`market` = `{股id: {price, bucket(小时桶), day, open, hist[240], bema[24]同时段基线, hema长期人气, anchor, act, base}}`；`ports` = `{pass_id: {shares, cost, shorts{n,m,p0}, realized, trades, opened}}`——积分直连无现金字段；池子/引擎参数在 `data/stocks.json` 白名单 | 首次进炒股页初始化；旧模拟盘（带 cash 的端口）首触时清零留档 `_backup/` |
 | `gomokuai.sessions` | dict `会话id -> 会话` | 五子棋人机会话（TTL 3h 对齐 gomoku 房；押注局押金创建时已扣） | new 时建 |
 | `hb` | dict `day` / `left` | 当日官方红包池：日期 + 剩余额度（每日按 `POOL_DAILY` 重置） | 启动/换日时建 |
 | `maintenance` | dict `游戏名 -> {on, reason}` | 每游戏维护开关（`ops.py maint <game> on\|off`；on 时该游戏接口返回维护文案） | `ops.py` 设置时建 |
