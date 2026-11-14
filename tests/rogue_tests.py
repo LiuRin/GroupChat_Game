@@ -145,8 +145,10 @@ def kinds(br):
 
 
 def force_shop(s, jcfg=CFG):
-    """直接把会话推到商店阶段（绕开打分，测试经济/商店确定性）。"""
+    """直接把会话推到商店阶段（走 _settle_blind：round_end+入账，与真实过关同路径；
+    2026-11-14 经济流重构——进店时钱已含本关入账）。"""
     s["phase"] = "shop"
+    RC._settle_blind(s, jcfg)
     RC._open_shop(s, jcfg)
 
 
@@ -435,6 +437,7 @@ def t_free_rerolls():
         return
     s = mk([C(7, 0)], jokers=["rg_chaos_the_clown"], money=10)
     force_shop(s, JCFG)
+    s["money"] = 10                       # 结账后固定本金（重掷测试只关心扣钱）
     eq(s["freeRerolls"], 1, "free_rerolls 进店带 1 次免费")
     RC.shop_action(s, JCFG, "reroll")
     eq((s["money"], s["rerollCost"], s["freeRerolls"]), (10, 5, 0),
@@ -443,6 +446,7 @@ def t_free_rerolls():
     eq((s["money"], s["rerollCost"]), (5, 6), "free_rerolls 第2次 $5、价格 +1")
     s = mk([C(7, 0)], money=10)
     force_shop(s, JCFG)
+    s["money"] = 10
     RC.shop_action(s, JCFG, "reroll")
     eq((s["money"], s["rerollCost"]), (5, 6), "free_rerolls 无卡首掷 $5")
     s["jokers"] = [{"uid": 9, "id": "rg_chaos_the_clown", "g": []}]
@@ -603,6 +607,7 @@ def t_shop():
     # 升级牌型：$6 起、每级 +$2、+10筹码+1倍率
     s = mk([C(7, 0)], money=20)
     force_shop(s, CFG)
+    s["money"] = 20                       # 结账后固定本金（升级扣 $6 → 14）
     eq(RC.shop_view(s, CFG)["upgradeCost"]["pair"], 6, "shop 升级首级 $6")
     RC.shop_action(s, CFG, "upgrade", "pair")
     eq((s["handLevels"]["pair"], s["money"]), ({"chips": 20, "mult": 3}, 14),
@@ -614,6 +619,7 @@ def t_shop():
     # 买小丑：扣钱、进槽（带 uid/g）、在售移除
     s = mk([C(7, 0)], money=6)
     force_shop(s, CFG)
+    s["money"] = 6                        # force_shop 走真实结账，测试意图固定本金
     jid = s["shopJokers"][0]
     cost = CFG[jid].get("cost", 2)
     RC.shop_action(s, CFG, "buy", jid)
@@ -626,6 +632,7 @@ def t_shop():
                          ("钱不够", dict(money=0))):
         s2_ = mk([C(7, 0)], **kw)
         force_shop(s2_, CFG)
+        s2_["money"] = kw.get("money", 0)   # 同上：结账后固定回测试意图本金
         try:
             RC.shop_action(s2_, CFG, "buy", s2_["shopJokers"][0])
             rec("shop buy %s 拒绝" % exc_case, False, "未抛错")
@@ -640,8 +647,8 @@ def t_economy():
                                          (4, 2, 2, 5 + 2 + 0)):
         s = mk([C(7, 0)], money=money, hands=hands, blindNo=blind_no)
         force_shop(s, CFG)
-        eq(RC.shop_view(s, CFG)["cashout"], want,
-           "economy cashout m=%d h=%d bn=%d → $%d" % (money, hands, blind_no, want))
+        eq(RC.shop_view(s, CFG)["gain"]["total"], want,
+           "economy 入账 m=%d h=%d bn=%d → $%d" % (money, hands, blind_no, want))
     # 完整兑现流：round_end 钱 → 利息 → 奖励 → 推进
     s = mk([C(7, 0)], jokers=["rg_golden_joker"], money=10, hands=0)
     force_shop(s, JCFG)
@@ -675,6 +682,38 @@ def t_economy():
     force_shop(s, JCFG)
     RC.shop_action(s, JCFG, "cashout")
     eq(s["money"], 15, "economy/faceless 非单次不触发 15")
+
+
+def t_shop_settle():
+    """2026-11-14 经济流重构：领钱再开商店 + 商店卖小丑（用户报障两个修复）。"""
+    # 进店钱已到账：利息按结账时手上钱计、明细四件落 shop_view.gain
+    s = mk([C(7, 0)], money=10, hands=2, blindNo=0)
+    force_shop(s, CFG)
+    eq(s["money"], 17, "settle 进店钱已含本关入账（10+3+2+2=17）")
+    eq(RC.shop_view(s, CFG)["gain"], {"base": 3, "hands": 2, "interest": 2, "total": 7},
+       "settle gain 明细四件")
+    # sell：uid 定位、半价向下最低 $1、卖后离槽、重复卖拒绝
+    s = mk([C(7, 0)], money=10)
+    force_shop(s, CFG)
+    s["money"] = 10
+    jid = s["shopJokers"][0]
+    cost = CFG[jid].get("cost", 2)
+    RC.shop_action(s, CFG, "buy", jid)
+    uid = s["jokers"][0]["uid"]
+    m0 = s["money"]
+    RC.shop_action(s, CFG, "sell", uid)
+    eq(len(s["jokers"]), 0, "sell 卖后离槽")
+    eq(s["money"], m0 + max(1, cost // 2), "sell 卖价=买入价半价向下最低1")
+    try:
+        RC.shop_action(s, CFG, "sell", uid)
+        rec("sell 重复卖拒绝", False, "未抛错")
+    except ValueError:
+        rec("sell 重复卖拒绝", True)
+    # next：推进盲注且不再发钱（钱在进店时已结）
+    m1 = s["money"]
+    RC.shop_action(s, CFG, "next")
+    eq((s["phase"], s["blindNo"]), ("blind", 1), "next 推进大盲注")
+    eq(s["money"], m1, "next 不发钱（进店时已结）")
 
 
 def t_endless():
@@ -918,6 +957,7 @@ def main():
     t_shuffle()
     t_shop()
     t_economy()
+    t_shop_settle()
     t_endless()
     t_flow()
     t_jokers_file()

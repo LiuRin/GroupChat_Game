@@ -135,7 +135,8 @@ BLIND_REWARD = (3, 4, 5)     # 小盲注/大盲注/Boss 过关奖励
 INTEREST_STEP = 5            # 每 $5 得 $1
 INTEREST_CAP = 5             # 单关利息上限 $5
 REROLL_BASE = 5              # 重掷 $5 起
-REROLL_STEP = 1              # 每次 +$1
+REROLL_STEP = 1
+SELL_DIV = 2               # 卖价 = 买入价 ÷ 2（向下取整，最低 $1）              # 每次 +$1
 UPGRADE_BASE = 6             # 升级牌型 $6 起
 UPGRADE_STEP = 2             # 每级 +$2
 UPGRADE_CHIPS = 10           # 每级 +10 筹码
@@ -688,6 +689,7 @@ def play_hand(sess, jcfg, cards):
     over = False
     if cleared:
         sess["phase"] = "shop"
+        _settle_blind(sess, jcfg)          # 领钱再开商店（用户拍板 2026-11-14）
         _open_shop(sess, jcfg)
     elif sess["hands"] <= 0:
         sess["phase"] = "over"
@@ -791,18 +793,37 @@ def shop_view(sess, jcfg):
     for t in TYPE_KEYS:
         lvl = (sess["handLevels"][t]["chips"] - HAND_TABLE[t][0]) // UPGRADE_CHIPS
         upgrade[t] = UPGRADE_BASE + UPGRADE_STEP * lvl
+    gain = sess.get("lastGain") or {"base": 0, "hands": 0, "interest": 0, "total": 0}
     return {"jokers": js, "rerollCost": sess["rerollCost"],
-            "upgradeCost": upgrade, "cashout": cashout_amount(sess, jcfg)}
+            "upgradeCost": upgrade, "gain": dict(gain)}
 
 
-def cashout_amount(sess, jcfg):
-    """兑现总额 = 过关奖励 + 剩余出牌每手 $1 + 利息（每 $5 得 $1、上限 $5）。"""
+def _payout(sess):
+    """本关入账明细：过关奖励 + 剩余出牌每手 $1 + 利息（每 $5 得 $1、上限 $5）。
+    利息按结账当时手上的钱计（含 round_end 小丑刚进的钱，与 Balatro 同序）。"""
+    base = BLIND_REWARD[sess["blindNo"]]
+    hands_pay = sess["hands"]
     interest = min(sess["money"] // INTEREST_STEP, INTEREST_CAP)
-    return BLIND_REWARD[sess["blindNo"]] + sess["hands"] + interest
+    return {"base": base, "hands": hands_pay, "interest": interest,
+            "total": base + hands_pay + interest}
+
+
+def sell_value(jdef):
+    """卖价 = 买入价一半向下取整、最低 $1（Balatro 同款；卖出不影响收藏图鉴——买过即解锁）。"""
+    return max(1, jdef.get("cost", 0) // SELL_DIV)
+
+
+def _settle_blind(sess, jcfg):
+    """过关即结账（2026-11-14 用户拍板「领钱再开商店」）：round_end 钱/计数 +
+    chance held + destroy → 本关入账当场进钱并记 lastGain 明细。进商店时钱已到账。"""
+    _round_end(sess, jcfg)
+    gain = _payout(sess)
+    sess["money"] += gain["total"]
+    sess["lastGain"] = gain
 
 
 def shop_action(sess, jcfg, action, arg=None):
-    """商店动作：buy | upgrade | reroll | cashout。
+    """商店动作：buy | upgrade | reroll | sell | next（cashout=兼容别名，只推进不发钱）。
     返回 {state, shop?}（phase 仍为 shop 时带 shop）。"""
     if sess["phase"] != "shop":
         raise ValueError("当前不在商店阶段")
@@ -841,9 +862,15 @@ def shop_action(sess, jcfg, action, arg=None):
             sess["rerollCost"] += REROLL_STEP
         sess["shopNo"] += 1
         sess["shopJokers"] = _shop_pair(sess, jcfg)
-    elif action == "cashout":
-        _round_end(sess, jcfg)                # round_end 钱/计数 + destroy
-        sess["money"] += cashout_amount(sess, jcfg)
+    elif action == "sell":
+        slot = next((j for j in sess["jokers"] if j.get("uid") == arg), None)
+        if slot is None:
+            raise ValueError("没有这张小丑")
+        sess["money"] += sell_value(jcfg.get(slot["id"], {}))
+        sess["jokers"].remove(slot)
+    elif action in ("next", "cashout"):
+        # next = 旧「兑现」动词（2026-11-14 重构）：钱已在进店时结清，这里只推进。
+        # cashout 保留为兼容别名（不再发钱）。
         _advance_blind(sess, jcfg)
     else:
         raise ValueError("未知商店动作")

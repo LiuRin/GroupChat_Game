@@ -15,7 +15,7 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/new            → {token, state}          匿名 403 needRegister（app.py 门禁）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
-  POST /api/rogue/shop           → {state, shop?, gain?}   action: buy|upgrade|reroll|cashout
+  POST /api/rogue/shop           → {state, shop?, gain?}   action: buy|upgrade|reroll|sell|next(cashout=兼容别名)
   GET  /api/rogue/state?token=   → {state, shop?}          断线恢复；rogue 无轮询，进视图拉一次
   dex  /api/rogue/dex?pass&sig   → {dex, all, me}          收藏图鉴（P6-3，见下「动词注」）
 
@@ -170,6 +170,7 @@ def public_state(s):
                "desc": jd.get("desc", "")}
         if jd:
             out["eff"] = _eff_of(jd)
+            out["sellV"] = rogue_core.sell_value(jd)
         g = jk.get("g") or []
         if any(x for x in g):
             out["g"] = [int(x) for x in g]
