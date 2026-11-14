@@ -1107,7 +1107,7 @@ function rgPaintDeck(){
         }).join('')+'</div>';
     }).join('');
     inner='<div class="rg2-mx">'+head+rows+'</div>'
-      +'<p class="rg-tnote"><b>蓝格＝牌堆里还有 · 灰点＝已摸走（含手中）。</b>'
+      +'<p class="rg-tnote"><b>蓝格＝牌堆里还有 · 灰点＝已摸走（含手中与弃牌堆，牌堆抽空会洗回）。</b>'
       +'选中手牌时高亮：同花→整行 / 顺子→可连点数列 / 对子→同点数列。</p>';
   } else {
     inner='<p class="rg-tnote">牌组矩阵数据未就绪（等服务端 deckMx 字段下发后可用）。</p>';

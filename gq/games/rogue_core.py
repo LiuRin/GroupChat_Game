@@ -678,6 +678,8 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None):
         "maxDiscardFaces": 0,
         "hand": [],
         "deck": shuffle_deck(seed, 1),
+        "discardPile": [],
+        "reshuffleNo": 0,
         "jokers": [],
         "jokerSeq": 1,
         "handLevels": hand_levels_initial(),
@@ -718,13 +720,36 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None):
 
 
 def _deal(sess, jcfg):
+    """补手牌。P7-3.5：牌堆抽空时把弃牌堆按 seed 洗回（Balatro 同款——
+    出牌/弃牌进弃牌堆，不立刻回堆，抽空才洗回）。洗回序号进 RNG 锚点，
+    同 seed 序列可重放。"""
     want = effective_hand_size(sess, jcfg)
-    while len(sess["hand"]) < want and sess["deck"]:
+    while len(sess["hand"]) < want:
+        if not sess["deck"]:
+            pile = sess.get("discardPile") or []
+            if not pile:
+                break                      # 牌堆与弃牌堆都空：不补
+            sess["reshuffleNo"] = sess.get("reshuffleNo", 0) + 1
+            sess["deck"] = shuffle_deck(sess["seed"],
+                                        "reshuffle-%d" % sess["reshuffleNo"])
+            # shuffle_deck 产 52 张全副，按弃牌堆多重集裁剪（弃牌堆是牌堆的子集）
+            want_n = {}
+            for c in pile:
+                want_n[(c["r"], c["s"])] = want_n.get((c["r"], c["s"]), 0) + 1
+            kept = []
+            for c in sess["deck"]:
+                k = (c["r"], c["s"])
+                if want_n.get(k, 0) > 0:
+                    want_n[k] -= 1
+                    kept.append(c)
+            sess["deck"] = kept
+            sess["discardPile"] = []
         sess["hand"].append(sess["deck"].pop(0))
 
 
 def _push_bottom(sess, cards):
-    sess["deck"].extend(cards)      # 牌堆顶在首，底在尾
+    """P7-3.5：出牌/弃牌进弃牌堆（不再立刻回牌堆底；牌堆抽空由 _deal 洗回）。"""
+    sess.setdefault("discardPile", []).extend(cards)
 
 
 def _resolve_cards(sess, cards):
@@ -1556,6 +1581,8 @@ def _advance_blind(sess, jcfg):
     if tid:
         sess["handBonus"] = _tag_param(sess, tid, "amount", 3)
     sess["deck"] = shuffle_deck(sess["seed"], bi)
+    sess["discardPile"] = []          # P7-3.5：弃牌堆随盲注重置
+    sess["reshuffleNo"] = 0
     sess["hand"] = []
     _deal(sess, jcfg)
     sess["depth"] = max(sess["depth"], bi)

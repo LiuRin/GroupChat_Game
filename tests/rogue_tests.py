@@ -648,14 +648,46 @@ def t_shuffle():
        [(r, s) for r in range(2, 15) for s in range(4)], "shuffle 全副无重无漏")
     rec("shuffle 异 extra 异序", RC.shuffle_deck(42, 2) != d1)
     rec("shuffle 异 seed 异序", RC.shuffle_deck(43, 1) != d1)
-    # 同盲注内出牌/弃牌回牌堆底（同盲注重抽）
+    # P7-3.5：出牌/弃牌进弃牌堆（不立刻回堆），牌堆抽空才洗回
     s = RC.new_session(42, "t", {})
     c0 = dict(s["hand"][0])
+    deck_before = len(s["deck"])
     RC.discard_cards(s, {}, [0])
-    eq(s["deck"][-1], c0, "shuffle 弃牌压回牌堆底")
+    eq(s["discardPile"][-1], c0, "shuffle 弃牌进弃牌堆")
+    eq(c0 in s["deck"], False, "shuffle 弃牌不立刻回堆")
+    eq(len(s["deck"]), deck_before - 1, "shuffle 弃牌后牌堆净减 1（补牌从牌堆抽）")
     played = [dict(s["hand"][0]), dict(s["hand"][1])]
     RC.play_hand(s, {}, [0, 1])
-    eq(s["deck"][-2:], played, "shuffle 出牌压回牌堆底")
+    eq(s["discardPile"][-2:], played, "shuffle 出牌进弃牌堆")
+    # 洗回：把牌堆打到不足一手 → 弃牌堆洗回、确定性
+    s2 = RC.new_session(42, "t", {})
+    for _ in range(3):                       # 3 次弃牌用光（不越界）
+        if s2["phase"] != "blind" or s2["discards"] <= 0:
+            break
+        RC.discard_cards(s2, {}, [0])
+    # 直接清空牌堆与手牌模拟抽空（保留弃牌堆 3 张），触发洗回
+    pile_n = len(s2.get("discardPile") or [])
+    s2["deck"] = []
+    s2["hand"] = []
+    RC._deal(s2, {})
+    eq(s2["reshuffleNo"], 1, "shuffle 抽空洗回一次")
+    eq(s2["discardPile"], [], "shuffle 洗回后弃牌堆清空")
+    eq(len(s2["hand"]), pile_n, "shuffle 洗回后把弃牌堆的牌全部摸上来")
+    eq(sorted((c["r"], c["s"]) for c in s2["hand"]),
+       sorted((c["r"], c["s"]) for c in
+              [{"r": 14, "s": 2}, {"r": 7, "s": 0}, {"r": 12, "s": 0}]),
+       "shuffle 洗回后牌集合 = 原弃牌堆多重集")
+    # 洗回确定性：同 seed 同洗回序号同序
+    def _reshuffle_seq(seed):
+        t = RC.new_session(seed, "t", {})
+        t["deck"] = []
+        t["discardPile"] = [{"r": 2, "s": 0}, {"r": 3, "s": 1}, {"r": 4, "s": 2},
+                            {"r": 5, "s": 3}, {"r": 6, "s": 0}, {"r": 7, "s": 1},
+                            {"r": 8, "s": 2}, {"r": 9, "s": 3}]
+        RC._deal(t, {})
+        return [(c["r"], c["s"]) for c in t["hand"]]
+    eq(_reshuffle_seq(7), _reshuffle_seq(7), "shuffle 洗回同 seed 同序")
+    eq(_reshuffle_seq(7) != _reshuffle_seq(8), True, "shuffle 洗回异 seed 异序")
 
 
 def t_shop():
