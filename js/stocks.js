@@ -1,22 +1,22 @@
-/* stocks.js — 模拟炒股前端（模拟盘教学：行情/交易/排行榜/金融学习卡）
- * 依赖：core.js（$/esc）、store.js（S）、http.js（apiPost 的 403 needRegister 自动弹注册框）、room.js（roomStatus/ptsSet 不用——模拟点独立于站内积分）
+/* stocks.js — 游戏股前端（2026-11-14 游戏股批：积分直连 + 热度驱动行情 + 做空）
+ * 依赖：core.js（$/esc）、store.js（S）、http.js（apiPost 的 403 needRegister 自动弹注册框）、room.js（roomStatus）
  * 约定：
- *  ① 模拟点与站内积分完全隔离：顶栏积分药丸不动，本视图自管「现金/持仓/总资产」；
- * ② 价格每 30s 一个 tick（服务端确定性因子演化），本视图 10s 轻轮询拉快照，
+ *  ① **积分直连**：买卖/做空保证金直接走站内积分（顶栏积分药丸同步减少），不再有
+ *     独立模拟点；盈利部分过全站收益曲线（收益降速），亏损/佣金不进曲线。
+ *  ② 价格每小时收盘一次（服务端确定性因子演化），本视图 10s 轻轮询拉快照，
  *    状态指纹跳过无变化重绘（防重绘打断输入，lianli 同款坑）；
- * ③ 涨跌颜色按 A 股习惯：涨红跌绿；
- * ④ 学习卡文案提炼自本地金融教材包（OpenStax 经济学/金融学、Damodaran 估值），
- *  ⑤ 行情图用本地 vendor 的 ECharts 5.5.1，**按需加载**：进本视图才注入 script，首屏零成本；
- *    库缺失/加载失败时降级到静态 SVG K 线，绝不白屏。不引构建链、不连 CDN。
- *    附外链；模拟参数比真实市场躁动，卡里已注明。 */
+ *  ③ 涨跌颜色按 A 股习惯：涨红跌绿；
+ *  ④ 行情图用本地 vendor 的 ECharts 5.5.1，**按需加载**：进本视图才注入 script，
+ *    库缺失/加载失败时降级到静态 SVG K 线。不引构建链、不连 CDN。
+ *  ⑤ 财报行：服务端下发每只股「近1小时活跃人数 vs 14天同时段基线」（公开财报，
+ *    红队评审要求——信息分层靠它才成立）。 */
 import { $, esc } from './core.js';
 import { S } from './store.js';
-import { roomStatus } from './room.js';   // 仅用状态条； stocks 无房号，不用 roomTopHtml
+import { roomStatus } from './room.js';
 import { apiPost } from './http.js';
 
-var SK={view:null,poll:null,key:'',busy:false,sel:'mykj',qty:100,
+var SK={view:null,poll:null,key:'',busy:false,sel:'spy',qty:10,
         chart:null,ech:null,mountToken:0};
-var SK_AUTH='';
 
 function stocksStopPoll(){ if(SK.poll){ clearInterval(SK.poll); SK.poll=null; } }
 function stocksAuth(){
@@ -37,11 +37,10 @@ function stocksStartPoll(){
 }
 function stocksApply(st){
   SK.view=st;
-  /* 指纹只认「真的变了」的东西。serverNow 每次请求都是当前毫秒，放进去会让 10s 轮询
-     永远判定为变化 → 每次都整块重绘，既打断股数输入，又要 dispose/init 一次 ECharts。 */
-  var key=JSON.stringify([st.market.map(function(m){ return [m.id,m.price,m.open,m.hist.length]; }),
+  /* 指纹只认「真的变了」的东西（serverNow 不进指纹，同旧版） */
+  var key=JSON.stringify([st.market.map(function(m){ return [m.id,m.price,m.open,m.hist.length,m.act]; }),
     st.me,st.top]);
-  if(key===SK.key) return;      // 无变化不重绘（不打断数量输入）
+  if(key===SK.key) return;
   SK.key=key;
   stocksRender();
 }
@@ -49,15 +48,13 @@ function stocksApply(st){
 /* ---------- 渲染 ---------- */
 function skChgCls(chg){ return chg>0?' up':(chg<0?' dn':''); }
 function skChgTxt(chg){ return (chg>0?'+':'')+chg.toFixed(2)+'%'; }
-/* 行情图：ECharts candlestick（本地 vendor，按需加载）
- * hist 是每 30s 一个真实报价点，系统没有逐笔成交的最高/最低价，所以按窗口聚合成蜡烛：
- * 开=窗口首价、收=窗口末价、高/低=窗口内真实极值。数据全部取自已有序列，不编造、不改后端。
- * 缩放 / 十字光标 / tooltip 交给 ECharts；手写 SVG 只在库加载失败时兜底，正常路径不执行。 */
-var SK_UP='#F0736F', SK_DN='#3FBF7F';   // A 股习惯：涨红跌绿
+/* 行情图：ECharts candlestick。hist 每小时一个真实报价点，聚合成蜡烛：
+ * 开=窗口首价、收=窗口末价、高/低=窗口内真实极值。数据全部取自已有序列。 */
+var SK_UP='#F0736F', SK_DN='#3FBF7F';
 function skBars(m,st){
   var h=m.hist||[]; if(h.length<2) return null;
   var step=Math.max(2,Math.ceil(h.length/60)), bars=[], times=[];
-  var spanMs=(st.bucketSecs||30)*1000*step;
+  var spanMs=(st.bucketSecs||3600)*1000*step;
   var last=Math.floor((st.serverNow||Date.now())/spanMs)*spanMs;
   for(var s=0;s<h.length;s+=step){
     var w=h.slice(s,Math.min(s+step,h.length));
@@ -99,9 +96,6 @@ function skOption(m,k){
       textStyle:{color:'#E6ECF5',fontSize:12},
       formatter:function(ps){
         var p=ps&&ps[0]; if(!p) return '';
-        /* ECharts 内部会把 candlestick 补成 5 维 [dataIndex,O,C,L,H]，直接读 p.data
-           会把索引当开盘价（实测出现过「开 45.00 / 最高 31.94」的荒唐值）。
-           一律按 dataIndex 回查自己的 bars，维度永远是我们定义的 O,C,L,H。 */
         var b=k.bars[p.dataIndex]; if(!b) return '';
         var v=b, up=v[1]>=v[0], pct=v[0]?((v[1]/v[0]-1)*100):0, col=up?SK_UP:SK_DN;
         return '<b>'+esc(k.times[p.dataIndex]||p.axisValue)+'</b><br/>'
@@ -124,10 +118,7 @@ function skOption(m,k){
       {type:'slider',xAxisIndex:0,start:0,end:100,height:16,bottom:6,
         borderColor:'transparent',backgroundColor:'rgba(255,255,255,.03)',
         fillerColor:'rgba(242,181,68,.14)',
-        dataBackground:{lineStyle:{color:'rgba(255,255,255,.2)'},areaStyle:{color:'rgba(255,255,255,.06)'}},
-        selectedDataBackground:{lineStyle:{color:SK_UP},areaStyle:{color:'rgba(240,115,111,.18)'}},
-        handleStyle:{color:'#F2B544',borderColor:'#F2B544'},
-        textStyle:{color:'#7E93AA',fontSize:10}}
+        dataBackground:{lineStyle:{color:'rgba(255,255,255,.2)'},areaStyle:{color:'rgba(255,255,255,.06)'}}}
     ],
     series:[{
       type:'candlestick',data:k.bars,
@@ -139,7 +130,7 @@ function skOption(m,k){
     }]
   };
 }
-/* 库加载失败时的静态兜底（只在异常情况执行，正常路径不画手写图） */
+/* 库加载失败时的静态兜底（只在异常情况执行） */
 function skFallbackSvg(m,k){
   var W=600,H=190,pad=6, op=(m.open==null?k.bars[0][0]:m.open);
   var lo=Math.min.apply(null,k.bars.map(function(b){return b[2];}).concat([op]));
@@ -160,8 +151,9 @@ function skFallbackSvg(m,k){
 }
 function skChartBox(m,st){
   var k=skBars(m,st); if(!k) return '<div class="hint">行情攒够两点才画图</div>';
-  var mins=Math.round(k.step*(st.bucketSecs||30)/60*10)/10;
-  return '<div class="sk-chart-meta"><span class="hint mono">← 较早 · 每根 '+mins+' 分钟 · 最新 →</span>'
+  var hrs=k.step*(st.bucketSecs||3600)/3600;
+  var span=hrs>=1?('每根 '+(Math.round(hrs*10)/10)+' 小时'):('每根 '+Math.round(k.step*(st.bucketSecs||3600)/60)+' 分钟');
+  return '<div class="sk-chart-meta"><span class="hint mono">← 较早 · '+span+' · 最新 →</span>'
     +'<button class="btn ghost small" type="button" data-skact="latest">回到最新</button></div>'
     +'<div id="skChart" class="sk-chart"></div>'
     +'<div class="sk-range mono">最高 '
@@ -176,7 +168,7 @@ function skMountChart(){
   var k=skBars(m,st); if(!k) return;
   var tok=SK.mountToken;
   skEnsureEcharts().then(function(ok){
-    if(tok!==SK.mountToken || !$('skChart')) return;   // 期间已重绘/切视图，丢弃这次挂载
+    if(tok!==SK.mountToken || !$('skChart')) return;
     var box=$('skChart');
     if(!ok){ box.innerHTML=skFallbackSvg(m,k); return; }
     if(SK.chart){ try{ SK.chart.dispose(); }catch(e){} SK.chart=null; }
@@ -184,70 +176,88 @@ function skMountChart(){
     SK.chart.setOption(skOption(m,k));
   }).catch(function(){});
 }
-/* 容器宽度变了只 resize，不重建实例（保住当前缩放窗口，也不打断股数输入） */
 window.addEventListener('resize',function(){
   if(SK.chart){ try{ SK.chart.resize(); }catch(e){} }
 });
 function skMarketTabs(st){
+  /* 左侧竖排列表：持仓/空单的股挂琥珀点；手机端 CSS 回落为横排滚动 */
+  var held={};
+  ((st.me&&st.me.holdings)||[]).forEach(function(hd){ held[hd.id]=1; });
+  ((st.me&&st.me.shorts)||[]).forEach(function(sd){ held[sd.id]=1; });
   return '<div class="sk-tabs">'+st.market.map(function(m){
     var sel=(SK.sel===m.id)?' sel':'';
-    return '<button type="button" class="sk-tab'+sel+skChgCls(m.chg)+'" data-skstock="'+m.id+'">'
-      +'<b>'+esc(m.name)+'</b><span class="mono">'+m.price.toFixed(2)+'</span>'
-      +'<span class="mono">'+skChgTxt(m.chg)+'</span></button>';
+    return '<button type="button" class="sk-tab'+sel+skChgCls(m.chg)+'" data-skstock="'+m.id+'" title="'
+      +(m.random?'无基本面 · 纯随机波动':'近1小时活跃 '+m.act+' 人 · 基线 '+(Math.round(m.base*10)/10))+'">'
+      +(held[m.id]?'<span class="dot" title="有持仓/空单"></span>':'')
+      +'<b>'+esc(m.name)+'</b>'
+      +'<span class="sk-p"><span class="mono">'+m.price.toFixed(2)+'</span>'
+      +'<span class="mono">'+skChgTxt(m.chg)+'</span></span></button>';
   }).join('')+'</div>';
+}
+/* 财报行（公开财报，红队评审要求）：异动=活跃人数远超同时段基线 */
+function skReport(m){
+  if(m.random) return '<span class="hint">无基本面 · 纯随机波动（练习/对照盘）</span>';
+  var hot=m.act>=Math.max(3,m.base*2);
+  return '<span class="hint">财报：近1小时活跃 <b class="mono">'+m.act+'</b> 人 · 14天基线 '
+    +'<span class="mono">'+(Math.round(m.base*10)/10)+'</span>'
+    +(hot?'<b class="up"> 异动</b>':'')+'</span>';
 }
 function skHoldings(st){
   var me=st.me;
-  if(!me) return '<div class="hint" style="display:block;margin:8px 0">登录通行证后自动开户，送 <b>'+st.startCash+'</b> 模拟点。</div>';
+  if(!me) return '<div class="hint" style="display:block;margin:8px 0">绑定通行证后即可用<b>站内积分</b>交易，无需开户费。</div>';
   var rows=me.holdings.map(function(hd){
     var cls=hd.pl>0?'up':(hd.pl<0?'dn':'');
     return '<tr><td>'+esc(hd.name)+'</td><td class="mono">'+hd.shares+'</td>'
       +'<td class="mono">'+hd.cost.toFixed(2)+'</td><td class="mono">'+hd.price.toFixed(2)+'</td>'
       +'<td class="mono '+cls+'">'+(hd.pl>0?'+':'')+hd.pl.toFixed(2)+'</td></tr>';
   }).join('');
-  var retCls=me.ret>0?'up':(me.ret<0?'dn':'');
+  var srows=(me.shorts||[]).map(function(sd){
+    var cls=sd.pl>0?'up':(sd.pl<0?'dn':'');
+    return '<tr><td>'+esc(sd.name)+'</td><td class="mono">'+sd.n+'</td>'
+      +'<td class="mono">'+sd.p0.toFixed(2)+'</td><td class="mono">'+sd.price.toFixed(2)+'</td>'
+      +'<td class="mono '+cls+'">'+(sd.pl>0?'+':'')+sd.pl.toFixed(2)+'</td>'
+      +'<td class="mono">'+sd.margin.toFixed(2)+'</td></tr>';
+  }).join('');
+  var retCls=me.realized>0?'up':(me.realized<0?'dn':'');
   return '<div class="sk-acct">'
-    +'<div><span class="sk-k">现金</span><b class="mono">'+me.cash.toFixed(2)+'</b></div>'
+    +'<div><span class="sk-k">积分余额</span><b class="mono">'+me.pts.toFixed(2)+'</b></div>'
     +'<div><span class="sk-k">总资产</span><b class="mono">'+me.total.toFixed(2)+'</b></div>'
-    +'<div><span class="sk-k">总收益</span><b class="mono '+retCls+'">'+skChgTxt(me.ret)+'</b></div>'
-    +'<div><span class="sk-k">已实现</span><b class="mono '+(me.realized>0?'up':(me.realized<0?'dn':''))+'">'+(me.realized>0?'+':'')+me.realized.toFixed(2)+'</b></div>'
+    +'<div><span class="sk-k">已实现</span><b class="mono '+retCls+'">'+(me.realized>0?'+':'')+me.realized.toFixed(2)+'</b></div>'
     +'<div><span class="sk-k">交易笔数</span><b class="mono">'+me.trades+'</b></div></div>'
     +(me.holdings.length
       ?'<table class="sk-hold"><tr><th>持仓</th><th>股数</th><th>成本</th><th>现价</th><th>浮盈亏</th></tr>'+rows+'</table>'
-      :'<div class="hint" style="display:block;margin:8px 0">空仓中。选一只股票，练一手。</div>');
+      :'<div class="hint" style="display:block;margin:8px 0">空仓中。选一只股票，用积分练一手。</div>')
+    +(me.shorts&&me.shorts.length
+      ?'<table class="sk-hold"><tr><th>空单</th><th>股数</th><th>开空价</th><th>现价</th><th>浮盈亏</th><th>冻结保证金</th></tr>'+srows+'</table>'
+      :'');
 }
 function skTop(st){
-  return '<div class="sk-top"><div class="tbl-log-h">总资产排行（初始 '+st.startCash+'）</div>'
+  return '<div class="sk-top"><div class="tbl-log-h">总资产排行（积分直连）</div>'
     +(st.top.length?st.top.map(function(r,i){
-      var cls=r.ret>0?'up':(r.ret<0?'dn':'');
+      var cls=r.realized>0?'up':(r.realized<0?'dn':'');
       return '<div class="d-item"><b>'+(i+1)+'. '+esc(r.name)+'</b><span class="mono">'+r.total.toFixed(2)+'</span>'
-        +'<span class="mono '+cls+'">'+skChgTxt(r.ret)+'</span></div>';
-    }).join(''):'<div class="empty">还没有人开户，第一名虚位以待。</div>')+'</div>';
+        +'<span class="mono '+cls+'">'+(r.realized>0?'+':'')+r.realized.toFixed(2)+'</span></div>';
+    }).join(''):'<div class="empty">还没有人上榜，第一名虚位以待。</div>')+'</div>';
 }
-// 金融学习卡：提炼自本地教材包（OpenStax 经济学/金融学、Damodaran 估值讲义）
-function skLearn(){
+/* 金融学习卡：游戏股版——热度基本面/做空/爆仓/收益曲线 */
+function skLearn(st){
   var cards=[
-    ['复利与 72 法则','年化 8% → 72/8 = 9 年翻一倍。反过来，年化 18% 的信用卡债约 4 年翻倍——复利对负债同样凶猛。','别用算术平均看收益：+50% 再 −50% 实际亏 25%（几何 < 算术）。'],
-    ['价格是供需碰出来的','台风减产→蔬菜供给左移→涨价；演唱会门票供给固定→只能靠价格出清。「菜比肉贵」不是黑心，是供需变了。','别混淆「需求量变化」（沿曲线移动）与「需求变化」（整条曲线移动）。'],
-    ['短期涨跌≈随机游走','本模拟器的价格就是几何随机游走（漂移+波动）：短期方向是噪音，长期才看漂移。真实市场同理，且更难。','把模拟器的规律当「预测」是最常见的自欺——它展示的是可能世界的分布。'],
-    ['K 线与均线','一根 K 线记开高低收；MA 上穿称金叉（转强信号），下穿死叉。放量突破更可信。','技术指标是概率暗示不是水晶球：金叉胜率略高于抛硬币就不错，必须配止损纪律。'],
-    ['PE：几年回本','市盈率 = 股价÷每股收益。银行 5 倍 vs 白酒 30 倍可以同时「合理」——PE 必须配增长（g）读，跨行业比 PE 是新手第一坑。','周期股利润顶点时 PE 最低，但盈利马上要崩——「低 PE」可能是最贵的时候。'],
-    ['损失厌恶与处置效应','亏 100 的痛 ≈ 赚 100 的爽的 2 倍（卡尼曼 λ≈2.25）。于是人们砍掉冠军、死扛垃圾（处置效应）。','对策是规则代替感觉：买入前写好「什么情况卖」，少看盘。'],
+    ['你买的是「人气」','每只股=群里一个游戏，股价跟着真实游玩热度走：异常火爆会推高，撞上负面波动就是暴跌。财报行就是公开数据：近1小时活跃人数 vs 14天同时段基线。','异动有滞后（每小时收盘一次）：盯战报、预判牌局的人有优势，看到涨再追就是接盘。'],
+    ['组织一场牌局=内幕消息','你知道今晚八点有麻将局，就等于提前持有下个收盘的利好——这是靠社交赚的信息优势，人人看得懂也追得上。','热度会被基线消化：连着几周周五麻将夜，第五个周五就不涨了。周期性机会只有头几波。'],
+    ['做空：跌了也能赚','开空冻结等额保证金，跌多少赚多少（最多一倍本金）；涨到开仓价 2 倍直接强平、保证金归零——无追债，亏损封顶。','做空不是保险：同样吃波动，暴涨照样爆仓。双向都有戏剧性。'],
+    ['盈利走全站收益曲线','卖出/平空的正盈利与游戏胜场共用同一条每日收益递减曲线——今天游戏打得多，股市盈利就打折。亏损不进曲线。','这是防「股市印钞」的护栏：收益封顶，但永远还有得拿。'],
+    ['短期是赌，长期看人气','异常热度给微弱的顺风+放大的波动；长期人气抬升「锚」，常驻热门的游戏慢牛。单次涨跌依然是抛硬币。','别用算术平均看收益：+50% 再 −50% 实际亏 25%。单次全是赌，优势靠重复博弈兑现。'],
+    ['损失厌恶与处置效应','亏 100 的痛 ≈ 赚 100 的爽的 2 倍（卡尼曼）。于是人们砍掉冠军、死扛垃圾（处置效应）。','对策是规则代替感觉：买入前写好「什么情况卖」，少看盘。'],
   ];
-  return '<details class="sk-learn"><summary>📘 学点金融再下单（9 章 31 讲的浓缩卡）</summary>'
+  return '<details class="sk-learn"><summary>📘 游戏股怎么玩（热度基本面 / 做空 / 收益曲线）</summary>'
     +'<div class="sk-cards">'+cards.map(function(c){
       return '<div class="sk-card"><b>'+c[0]+'</b><p>'+c[1]+'</p><p class="sk-warn">⚠ '+c[2]+'</p></div>';
     }).join('')+'</div>'
-    +'<div class="sk-links">延伸阅读（免费）：'
-    +'<a href="https://openstax.org/details/books/principles-economics-3e" target="_blank" rel="noopener">OpenStax 经济学原理 3e</a> · '
-    +'<a href="https://openstax.org/details/books/principles-finance" target="_blank" rel="noopener">OpenStax 金融学原理</a> · '
-    +'<a href="https://www.investopedia.com" target="_blank" rel="noopener">Investopedia 术语库</a></div>'
-    +'<div class="hint" style="display:block;margin-top:6px">本模拟器价格参数为教学设定（波动高于真实市场），模拟点与站内积分无关、不可兑现，不构成任何投资建议。</div></details>';
+    +'<div class="hint" style="display:block;margin-top:6px">用站内积分直接交易；每小时收盘一次、涨跌停 ±'+(st.cap*100).toFixed(0)+'%/小时；上线首日基线还没长出来，行情偏热属正常（两天后基线追平）。波动画像不是投资建议，积分也不是真钱。</div></details>';
 }
 function stocksRender(){
   var st=SK.view, p=$('stocksPanel');
   if(!st||!p) return;
-  /* host.innerHTML 会换掉图表容器，旧实例必须先 dispose，否则泄漏且 canvas 残留 */
   if(SK.chart){ try{ SK.chart.dispose(); }catch(e){} SK.chart=null; }
   SK.mountToken++;
   var host=$('stocksGame');
@@ -258,25 +268,30 @@ function stocksRender(){
   var qty=Math.max(1,parseInt(SK.qty,10)||1);
   var est=Math.round(qty*m.price*100)/100;
   var fee=Math.max(st.feeMin,Math.round(est*st.feeRate*100)/100);
-  var html='<div class="section-title">模拟炒股 · 群友纸上交易所</div>'
-    +'<div class="sk-sub hint" style="display:block">模拟盘 · 初始 '+st.startCash+' 模拟点 · 佣金 '+st.feeRate*100+'%（最低 '+st.feeMin+'）· 每 '+st.bucketSecs+'s 一跳 · 与站内积分无关</div>'
-    +skMarketTabs(st)
+  var html='<div class="section-title">游戏股 · 群友交易所</div>'
+    +'<div class="sk-sub hint" style="display:block">股价跟着游玩热度走 · 用站内积分直接交易 · 佣金 '+st.feeRate*100+'%（最低 '+st.feeMin+' 分）· 每小时收盘 · 涨跌停 ±'+(st.cap*100).toFixed(0)+'%/小时 · 盈利走全站收益曲线</div>'
+    +'<div class="sk-layout">'
+    +'<aside class="sk-side">'+skMarketTabs(st)+'</aside>'
+    +'<div class="sk-main">'
     +'<div class="sk-panel">'
     +'<div class="sk-head"><b>'+esc(m.name)+'</b><span class="mono sk-price'+skChgCls(m.chg)+'">'+m.price.toFixed(2)+'</span>'
     +'<span class="mono'+skChgCls(m.chg)+'">'+skChgTxt(m.chg)+'</span>'
-    +'<span class="hint">波动 σ '+m.vol.toFixed(2)+'%/跳</span></div>'
+    +skReport(m)+'</div>'
     +skChartBox(m,st)
     +(canTrade
       ?'<div class="sk-trade">'
         +'<label>股数 <input id="skQty" class="g-code-in" inputmode="numeric" value="'+qty+'"></label>'
         +'<span class="hint">估算金额 <b class="mono">'+est.toFixed(2)+'</b> + 佣金 <b class="mono">'+fee.toFixed(2)+'</b></span>'
         +'<button class="btn primary" data-skact="buy">买入</button>'
-        +'<button class="btn" data-skact="sell">卖出</button></div>'
-      :'<div class="hint" style="display:block;margin-top:8px">登录通行证并注册后即可交易（模拟点免费送）。</div>')
+        +'<button class="btn" data-skact="sell">卖出</button>'
+        +'<button class="btn" data-skact="short">开空</button>'
+        +'<button class="btn" data-skact="cover">平空</button></div>'
+      :'<div class="hint" style="display:block;margin-top:8px">当前通行证还没绑定账号——<b>起名字 ≠ 注册</b>。绑定后即可用站内积分交易，积分与图鉴跨设备不丢。<button class="btn small primary" data-skact="auth" style="margin-left:6px">登录 / 注册</button></div>')
     +'</div>'
     +'<div class="sk-cols">'+skHoldings(st)+skTop(st)+'</div>'
-    +skLearn()
-    +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-skact="refresh">手动刷新行情</button></div>';
+    +skLearn(st)
+    +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-skact="refresh">手动刷新行情</button></div>'
+    +'</div></div>';
   host.innerHTML=html;
   stocksBind();
   skMountChart();
@@ -285,7 +300,7 @@ function stocksBind(){
   Array.prototype.forEach.call(document.querySelectorAll('[data-skstock]'),function(b){
     b.onclick=function(){
       SK.sel=b.getAttribute('data-skstock');
-      SK.key=''; stocksRender();      // 立即重绘选中行情（输入态无保留需求）
+      SK.key=''; stocksRender();
     };
   });
   var q=document.getElementById('skQty');
@@ -294,8 +309,15 @@ function stocksBind(){
     var act=b.getAttribute('data-skact');
     b.onclick=function(){
       if(act==='refresh'){ stocksFetch(); return; }
+      if(act==='auth'){
+        /* 复用顶栏的登录/注册弹层（boot.js 的 openPassModal 绑在 #authChip 上，
+           模块内部函数不引——boot.js 是公共冲突面， stocks 不 import 它） */
+        var chip=document.getElementById('authChip');
+        if(chip){ chip.click(); }
+        else { roomStatus('stocksStatus','请点右上角的「游客 · 登录」绑定账号',true); }
+        return;
+      }
       if(act==='latest'){
-        /* 保持当前缩放宽度，把视窗推到时间轴最右（最新一根） */
         if(SK.chart){
           var dz=(SK.chart.getOption().dataZoom||[])[0]||{start:0,end:100};
           var span=Math.max(10,(dz.end==null?100:dz.end)-(dz.start==null?0:dz.start));
@@ -304,14 +326,15 @@ function stocksBind(){
         return;
       }
       if(SK.busy) return;
-      if(!SK.view||!SK.view.me){ roomStatus('stocksStatus','先登录通行证（注册后送模拟点）',true); return; }
+      if(!SK.view||!SK.view.me){ roomStatus('stocksStatus','先登录通行证（注册后用积分交易）',true); return; }
       SK.busy=true;
       apiPost('/api/stocks/trade',{pass:S.PASS.id,sig:S.PASS.sig,stock:SK.sel,n:SK.qty,side:act})
         .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
         .then(function(res){
           SK.busy=false;
           if(!res.ok){ roomStatus('stocksStatus',res.d.error||'交易失败',true); return; }
-          roomStatus('stocksStatus',(act==='buy'?'买入':'卖出')+'成功','ok');
+          var word={buy:'买入',sell:'卖出',short:'开空',cover:'平空'}[act]||act;
+          roomStatus('stocksStatus',word+'成功','ok');
           stocksApply(res.d.state);
         })
         .catch(function(){ SK.busy=false; roomStatus('stocksStatus','连不上了，稍后再试',true); });

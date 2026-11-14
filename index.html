@@ -1735,11 +1735,22 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .ll-bar>i{display:block;height:100%;background:var(--mint);border-radius:3px;transition:width .6s linear}
 .ll-bar.turn>i{background:var(--sky)}
 .ll-bar.turn.mine>i{background:var(--amber)}
-/* stocks 模拟炒股：行情折线（SVG）+ 交易面板 + 排行 + 学习卡，手机单列自适应 */
-.sk-tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px}
+/* stocks 游戏股：左侧竖排股票列表 + 右侧行情/交易（2026-11-14 改版），手机回落横排 */
+.sk-layout{display:grid;grid-template-columns:176px 1fr;gap:14px;align-items:start}
+.sk-side .sk-tabs{display:flex;flex-direction:column;gap:5px;overflow:visible;padding:0}
 .sk-tab{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
   min-width:92px;padding:7px 10px;border:1px solid rgba(255,255,255,.10);border-radius:10px;
   background:var(--panel,#141B28);cursor:pointer;color:var(--ink,#E8EDF6)}
+.sk-side .sk-tab{flex-direction:row;align-items:center;gap:6px;min-width:0;width:100%;padding:6px 9px}
+.sk-side .sk-tab b{flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sk-tab .sk-p{display:inline-flex;gap:6px;margin-left:auto;flex:0 0 auto}
+.sk-side .sk-tab .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--amber)}
+@media(max-width:860px){
+  .sk-layout{grid-template-columns:1fr}
+  .sk-side .sk-tabs{flex-direction:row;overflow-x:auto;padding:2px 0 8px;gap:6px}
+  .sk-side .sk-tab{flex:0 0 auto;flex-direction:column;align-items:flex-start;min-width:92px}
+  .sk-side .sk-tab .sk-p{margin-left:0}
+}
 .sk-tab b{font-size:12px;font-weight:600}
 .sk-tab.sel{outline:2px solid var(--amber);outline-offset:-2px}
 .sk-tab .mono{font-size:11px}
@@ -3255,8 +3266,8 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
         <span class="module-desc">2~4 人限时连线，眼疾手快拿高分</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="stocks" style="--accent:var(--violet)">
-        <span class="module-no">17 / STOCKS</span><span class="module-title">模拟炒股</span>
-        <span class="module-desc">10 万模拟点，边玩边学金融</span><span class="module-arrow">→</span>
+        <span class="module-no">17 / STOCKS</span><span class="module-title">游戏股</span>
+        <span class="module-desc">股价跟着游玩热度走，积分直连</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="liar" style="--accent:var(--amber)">
         <span class="module-no">18 / LIAR’S BAR</span><span class="module-title">骗子酒馆</span>

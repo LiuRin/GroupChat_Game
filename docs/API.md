@@ -131,7 +131,7 @@
 | liar | `gq/games/liar.py` | create join start play challenge | 2–4 人；room_game=True；view+tick；规格样例见下 |
 | lianli | `gq/games/lianli.py` | create join start click | 2–4 人轮流消除计分；room_game=True；state_fn；段位 |
 | gomokuai | `gq/games/gomokuai.py` | new move resign | 单人 vs AI（引擎封装 `gq/games/gomoku_ai.py` = rapfi）；room_game=False 不占房号；押注局仅 D3-5（D4 ×5 / D5 ×25，押金托管） |
-| stocks | `gq/games/stocks.py` | trade | 模拟炒股：虚拟点数独立记账、与站内积分隔离；30 秒 tick 桶、轮询即推进 |
+| stocks | `gq/games/stocks.py` | trade | **游戏股**：股价=游玩热度驱动（每小时收盘、信号=去重真实玩家数）；`side = buy/sell/short/cover` 积分直连、盈利过全站收益曲线、做空全额保证金涨破 2×p0 惰性爆仓；池子白名单 `data/stocks.json`，GET state 匿名可看盘，轮询即推进 |
 
 ### 行为要点（散在源码里的跨请求契约）
 

@@ -1,0 +1,28 @@
+{
+  "_comment": "游戏股配置（2026-11-14 游戏股批）。池子=白名单制：列在这里才上市，新游戏上市=加一行（registry 里出现同 id 即自动 IPO+播报；gate=true 表示还要等该 id 注册才生效）。engine 参数为 tools/stock_sim.py 48 配置全网格 PASS 的推荐值，⚖ 改了要复跑 stock_sim。kind=random=纯随机股（H≡0+零漂移+锚回归）；solo=true=单人游戏（α×0.3/β×0.5/v0×0.7 缩放）。保险丝：把某只股从 stocks 里删掉=按最后收盘价摘牌清算（多头按价结算、空头按价平仓）；把 engine.cap 拨小=整体停市级降温。",
+  "engine": {
+    "lam": 0.02, "alpha": 0.02, "beta": 0.03, "v0": 0.02, "kappa": 2.0,
+    "zeta": 1.0, "cap": 0.08, "floor": 0.5, "face": 10.0,
+    "feeRate": 0.001, "feeMin": 1, "bucketSecs": 3600, "histKeep": 240,
+    "basisDays": 14, "soloA": 0.3, "soloB": 0.5, "soloV0": 0.7
+  },
+  "stocks": [
+    {"id": "spy",      "name": "卧底影业",   "signal_ids": ["spy"]},
+    {"id": "mj",       "name": "麻将馆连锁", "signal_ids": ["mj", "mj_hand"]},
+    {"id": "gomoku",   "name": "五子棋院",   "signal_ids": ["gomoku"]},
+    {"id": "draw",     "name": "画猜传媒",   "signal_ids": ["draw"]},
+    {"id": "duel",     "name": "手速电竞",   "signal_ids": ["duel"]},
+    {"id": "ddz",      "name": "斗地主观光", "signal_ids": ["ddz"]},
+    {"id": "liar",     "name": "酒馆集团",   "signal_ids": ["liar"]},
+    {"id": "lianli",   "name": "连连科技",   "signal_ids": ["lianli"]},
+    {"id": "rx",       "name": "反应堆实验室", "solo": true, "signal_ids": ["rx"]},
+    {"id": "chimp",    "name": "猩记研究所", "solo": true, "signal_ids": ["chimp"]},
+    {"id": "num",      "name": "密码局",     "solo": true, "signal_ids": ["num"]},
+    {"id": "seq",      "name": "顺序灯厂",   "solo": true, "signal_ids": ["seq"]},
+    {"id": "mines",    "name": "扫雷工程",   "solo": true, "signal_ids": ["mines"]},
+    {"id": "gomokuai", "name": "棋院人机部", "solo": true, "signal_ids": ["gomokuai"]},
+    {"id": "rogue",    "name": "肉鸽赌坊",   "solo": true, "gate": true, "signal_ids": ["rogue"]},
+    {"id": "lhzg",     "name": "小凛重工",   "kind": "random", "v0": 0.035},
+    {"id": "bdm",      "name": "绊倒猫宠物", "kind": "random", "v0": 0.045}
+  ]
+}
