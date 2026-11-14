@@ -17,7 +17,7 @@ const LIVE = true;
 var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
            sort:'rank', bubble:null, upgOpen:true, played:null, hold:null,
            modal:null, typeOpen:null, dexData:null, dexLoading:false, lastDealKey:null,
-           playBase:null, burst:false, cashing:false, jokerChips:0 };
+           playBase:null, burst:false, cashing:false, jokerChips:0, refMap:null };
 /* 动效队列：gen 计数作废机制（mines MN_FX 同款）——重建/切视图/新回包作废在途动画 */
 var RG_FX = { t:[], gen:0 };
 function rgFxClear(){ RG_FX.t.forEach(clearTimeout); RG_FX.t=[]; RG_FX.gen++; }
@@ -179,20 +179,23 @@ var MOCK_CONTAIN = { pair:['pair','two_pair','trips','full_house','quads'],
                      two_pair:['two_pair','full_house'], trips:['trips','full_house'],
                      straight:['straight','straight_flush'], flush:['flush','straight_flush'],
                      full_house:['full_house'], quads:['quads'], straight_flush:['straight_flush'] };
-/* mock 出牌结算：产出 §5 形状的 breakdown（hand → card 左→右 → joker 左→右） */
+/* mock 出牌结算：产出 §5 形状的 breakdown（hand → card 左→右 → joker 左→右）。
+ * T3-A：与服务端 _resolve_cards 同口径——出牌序 = 手牌数组下标升序（ref 语义），
+ * 不是显示序；mock 也照此重排，前端 ref 映射才一致。 */
 function mockPlay(cards, cb){
   var st=MS.st;
-  cards.forEach(function(c){
-    var i=st.hand.findIndex(function(h){ return h.r===c.r&&h.s===c.s; });
-    if(i>=0) st.hand.splice(i,1);
-  });
-  var det=mockDetect(cards), lv=st.handLevels[det.type];
+  var idxs=cards.map(function(c){
+    return st.hand.findIndex(function(h){ return h.r===c.r&&h.s===c.s; });
+  }).filter(function(i){ return i>=0; }).sort(function(a,b){ return a-b; });
+  var ordered=idxs.map(function(i){ return st.hand[i]; });
+  idxs.slice().reverse().forEach(function(i){ st.hand.splice(i,1); });
+  var det=mockDetect(ordered), lv=st.handLevels[det.type];
   var chips=lv.chips, mult=lv.mult;
   var bd=[{kind:'hand', ref:det.type, chips:lv.chips, mult:lv.mult, after:{chips:chips,mult:mult}}];
   det.scoring.forEach(function(c){
     var face=c.r===14?11:(c.r>10?10:c.r);
     chips+=face;
-    bd.push({kind:'card', ref:cards.indexOf(c), chips:face, after:{chips:chips,mult:mult}});
+    bd.push({kind:'card', ref:ordered.indexOf(c), chips:face, after:{chips:chips,mult:mult}});
   });
   /* 小丑槽左→右（演示级触发，按 eff 词表；growth 现值 clamp ≥0，见 §5 语义 pin） */
   st.jokers.forEach(function(j,idx){
@@ -852,17 +855,25 @@ function rgCountTo(el,to,ms){
   }
   requestAnimationFrame(step);
 }
-/* 飘字：挂在 .rg-tbl（position:relative）上，按目标元素定位（A4/A6/A7/A8/A12） */
+/* 飘字：挂在 .rg-tbl（position:relative）上，按目标元素定位（A4/A6/A7/A8/A12）。
+ * T3-C：统一改为「目标上方水平居中」（原来 left-30 硬凑 + 贴着牌顶边，字小又看不清）；
+ * rg2-fbig / rg-fscore 大飘字出现后停留 ≥1s 再渐隐（rg2FloatHold + ttl 1750ms），
+ * 其余小飘字照旧 900ms 快闪。放不下（目标贴顶）就落到目标下方。 */
 function rgFloat(target,text,cls){
   var tbl=$('rgTable'); if(!tbl||!target) return;
   var tr=tbl.getBoundingClientRect(), r=target.getBoundingClientRect();
   var f=document.createElement('span');
   f.className='rg-float '+(cls||'');
   f.textContent=text;
-  f.style.left=Math.max(6,Math.round(r.left-tr.left+r.width/2-30))+'px';
-  f.style.top=Math.round(r.top-tr.top-4)+'px';
   tbl.appendChild(f);
-  rgFxAt(function(){ if(f.parentNode) f.parentNode.removeChild(f); }, rgReduce()?200:900);
+  var big=cls&&(cls.indexOf('rg2-fbig')>=0||cls.indexOf('rg-fscore')>=0);
+  var w=f.offsetWidth, h=f.offsetHeight;
+  var left=r.left-tr.left+r.width/2-w/2, top=r.top-tr.top-h-8;
+  if(top<2) top=r.bottom-tr.top+8;              /* 目标贴近牌桌顶：改挂下方 */
+  f.style.left=Math.max(6,Math.round(left))+'px';
+  f.style.top=Math.round(top)+'px';
+  rgFxAt(function(){ if(f.parentNode) f.parentNode.removeChild(f); },
+    big?1750:(rgReduce()?200:900));
 }
 function rgBanner(text,gold){
   var tbl=$('rgTable'); if(!tbl) return;
@@ -948,6 +959,27 @@ function rgBurstClear(){
  * ⑥ 总分结算：rg2-scorebox 大数字 count-up + 手伤害飘字
  * ⑦ 击破 → 爆条横幅（A11 保留）
  * 节奏：事件步进 500ms、xmult 顿帧 +500ms、总分停留 1400ms；reduce 直跳不变。 */
+/* T3-A（bug 修复）：breakdown card 事件的 ref 是「服务端算分序」下标——服务端
+ * _resolve_cards 把出牌归一为手牌数组下标升序（gq/games/rogue_core.py），
+ * 与前端发送/舞台展示的显示序（理牌后左→右）不是同一个序；直接拿 ref 当
+ * data-rp 下标会亮错牌（用户实测：对子 4 蓝环亮在 7♠/4♣ 上、4♦ 没亮）。
+ * 修法：出牌前 RG.st.hand 就是服务端手牌序快照，用它把「服务端 played 序」
+ * 映射回「显示序下标」；deck 内 (r,s) 唯一，按 rgCardKey 身份匹配无歧义。 */
+function rgRefMapOf(sent,handBefore){
+  var pos={}, disp={}, his=[], m={}, i;
+  for(i=0;i<handBefore.length;i++) pos[rgCardKey(handBefore[i])]=i;
+  sent.forEach(function(c,d){
+    var hi=pos[rgCardKey(c)];
+    if(hi!=null) disp[hi]=d;                    /* 手牌下标 → 显示下标 */
+  });
+  sent.forEach(function(c){
+    var hi=pos[rgCardKey(c)];
+    if(hi!=null) his.push(hi);
+  });
+  his.sort(function(a,b){ return a-b; });       /* 服务端 played 序 = 手牌下标升序 */
+  his.forEach(function(hi,ref){ m[ref]=disp[hi]; });
+  return m;
+}
 /* breakdown 单事件（A5/A6/A7/A8/A10；播放序 = §5 冻结算分序 = 数组序） */
 function rgStepFx(ev){
   var chips=$('rgChips'), mult=$('rgMult'), line=$('rgCount');
@@ -962,7 +994,10 @@ function rgStepFx(ev){
     return;
   }
   var target=null;
-  if(ev.kind==='card') target=document.querySelector('[data-rp="'+ev.ref+'"]');
+  if(ev.kind==='card'){
+    var rp=(RG.refMap&&RG.refMap[ev.ref]!=null)?RG.refMap[ev.ref]:ev.ref;
+    target=document.querySelector('[data-rp="'+rp+'"]');
+  }
   else if(ev.kind==='joker') target=document.querySelector('[data-rjslot="'+ev.ref+'"] .rg-joker');
   /* held 的 ref 指向手牌区剩余牌：手牌显示序可能与服务端序不一致，统一退化为计分行脉冲（A10 兜底） */
   if(!target && line){                                        /* A10：ref 定位失败不中断队列 */
@@ -970,14 +1005,19 @@ function rgStepFx(ev){
   }
   if(target){
     target.classList.remove('rg-pop','rg-glow','rg2-jfire'); void target.offsetWidth;
-    target.classList.add(ev.kind==='joker'?'rg-glow rg2-jfire':'rg-pop');
+    /* T3-D（bug 修复）：这里原来是 classList.add('rg-glow rg2-jfire')——一个带空格
+       的字符串；DOMTokenList.add 不切分空格、直接抛 SyntaxError，小丑事件回调
+       当场夭折（定时器错误静默），小丑牌本体永远不动、连「小丑触发」飘字都不出。
+       拆成两个独立 token，弹跳+发光（rg2JFire 300ms）才真正落地。 */
+    if(ev.kind==='joker') target.classList.add('rg-glow','rg2-jfire');
+    else target.classList.add('rg-pop');
   }
   /* P6.9：小丑进场要「看得见」——卡片金边脉冲 + 计分区一跳 + 触发飘字，
      因为选牌阶段不再预告小丑加成，增益全靠出牌后这段动画交代。 */
   if(ev.kind==='joker'){
     if(line){ line.classList.remove('rg2-hot'); void line.offsetWidth; line.classList.add('rg2-hot'); }
     rgFloat(target||line,'小丑触发','rg2-fjoker');
-    if(target) rgFxAt(function(){ target.classList.remove('rg2-jfire'); },760);
+    if(target) rgFxAt(function(){ target.classList.remove('rg2-jfire'); },500);
   }
   if(ev.chips){
     /* ④ 计分牌筹码飘字加大（≥20px + 描边）；小丑/held 筹码飘字照旧 */
@@ -1036,6 +1076,8 @@ function rgDimPlayed(scored){
 function rgRunPlayFx(d,playedCards){
   rgFxClear();
   var gen=RG_FX.gen;
+  /* ref 映射必须趁 RG.st 还是出牌前快照时算（d.state 的 hand 已换新牌） */
+  RG.refMap=rgRefMapOf(playedCards,(RG.st&&RG.st.hand)||[]);
   RG.st=d.state;
   RG.sel=[]; RG.played=playedCards; RG.anim=true; RG.jokerChips=0;
   /* 计分区从「牌型等级」起算：预览只给基础伤害不出小丑，最终分由 breakdown
@@ -1048,7 +1090,7 @@ function rgRunPlayFx(d,playedCards){
     score:first.after.chips*first.after.mult, notes:[]
   }:null;
   function finish(){
-    RG.hold=null; RG.played=null; RG.anim=false; RG.playBase=null; RG.jokerChips=0;
+    RG.hold=null; RG.played=null; RG.anim=false; RG.playBase=null; RG.jokerChips=0; RG.refMap=null;
     if(d.blindCleared){
       /* 击破横幅打在当前（已计完分的）盲注画面上，900ms 后进提现屏 → 商店（T4） */
       var tbl=$('rgTable');
@@ -1077,7 +1119,7 @@ function rgRunPlayFx(d,playedCards){
     rgSave();
   }
   if(rgReduce()){                               /* reduce：数字直跳终值、无位移（含跳过提现屏） */
-    RG.hold=null; RG.playBase=null;
+    RG.hold=null; RG.playBase=null; RG.refMap=null;
     if(d.over){ rgClear(); rgPaint(); }
     else if(d.blindCleared){ rgOpenShop(); if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局'); }
     else { rgPaint(); rgSave(); }
@@ -1085,7 +1127,9 @@ function rgRunPlayFx(d,playedCards){
   }
   rgPaint();                                    /* 出牌卡落已出牌区（下排仍是旧手牌） */
   var scored={};
-  d.breakdown.forEach(function(ev){ if(ev.kind==='card') scored[ev.ref]=1; });
+  d.breakdown.forEach(function(ev){             /* T3-A：ref 经映射换算成显示下标再标蓝环 */
+    if(ev.kind==='card') scored[(RG.refMap&&RG.refMap[ev.ref]!=null)?RG.refMap[ev.ref]:ev.ref]=1;
+  });
   var t=120;
   rgFxAt(function(){ if(gen!==RG_FX.gen) return; rgTypePop(d.handType); }, t);  /* ① 牌型大字 */
   t+=800;
@@ -1140,14 +1184,15 @@ function rgCashGo(){
   var btn=document.querySelector('#rgHost [data-rgact="cashgo"]');
   if(btn) btn.disabled=true;
   if(rgReduce()){ rgOpenShop(); return; }       /* reduce：跳过动画直接进商店 */
+  /* T3-B（bug 修复）：大数字从进屏起就稳定显示 $X，点击后保持 $X 不动
+     ——原来这里 dataset.v=0 + rgMoneyTo(0→X) 会把屏上数字先砸成 $0 再滚回，
+     即用户实测的「扣成 0 再跳回原值」闪跳；count-up 已由进屏时一次性完成，
+     此处不再动数字，只弹一下强调，随后进商店（钱包直接显最终值）。 */
   var el=$('rgCashNum');
-  var total=Number(el&&el.dataset.v||0);
-  if(el){                                       /* 钱数 count-up → 800ms 后进商店 */
-    el.dataset.v=0;
-    rgMoneyTo(el,total,600);
+  if(el){
     el.classList.remove('rg-pop'); void el.offsetWidth; el.classList.add('rg-pop');
   }
-  rgFxAt(function(){ rgOpenShop(); }, 800);
+  rgFxAt(function(){ rgOpenShop(); }, 650);
 }
 /* 过关后进商店：§5 的 play 回包不带 shop，商店数据走一次 GET state（rogue 无轮询，此为一次性拉取） */
 function rgOpenShop(){
@@ -1544,7 +1589,7 @@ export function renderRogue(){
   document.body.classList.add('rg2-live');
   RG.lastDealKey=null;
   RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.hold=null; RG.cashing=false;
-  RG.playBase=null;
+  RG.playBase=null; RG.refMap=null;
   RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
   var panel=$('roguePanel');
   if(!panel) return;
