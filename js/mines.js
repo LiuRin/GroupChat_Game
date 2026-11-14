@@ -473,7 +473,8 @@ function mnTap(el,flagToggle){
       delete MN.flags[x+','+y];
       el.classList.remove('fx-flag');
     }
-    $('mnLeft').textContent=MN.n-Object.keys(MN.flags).length;
+    MN.left=MN.n-Object.keys(MN.flags).length;   // 回写：切舒适/总览重建头部用 MN.left，不回写会闪回开局雷数
+    $('mnLeft').textContent=MN.left;
     mnSave();
     return;
   }
@@ -516,7 +517,8 @@ function mnTap(el,flagToggle){
       MN.opened.push(c);
       delete MN.flags[c.x+','+c.y];   // 旗纯本地显示：格子被服务端翻开就自动撤旗，剩余雷数才对
     });
-    var lf=$('mnLeft'); if(lf) lf.textContent=MN.n-Object.keys(MN.flags).length;
+    MN.left=MN.n-Object.keys(MN.flags).length;
+    var lf=$('mnLeft'); if(lf) lf.textContent=MN.left;
     mnSave();
     var revealMs=mnRevealWave(cells,x,y);
     if(d.over&&d.win){

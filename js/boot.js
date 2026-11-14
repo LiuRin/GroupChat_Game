@@ -16,6 +16,7 @@ import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayC
 import { MJ, mjStopPoll, mjFetch, renderMj, mjSave } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
 import { LIAR, liarStopPoll, liarFetch, renderLiar, liarSave } from './liar.js';
+import { renderRogue } from './rogue.js';
 import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lianli.js';
 import { SK, stocksStopPoll, stocksFetch, renderStocks } from './stocks.js';
 import { MN, renderMines } from './mines.js';
@@ -135,6 +136,7 @@ function showView(v){
   else if(v==='hb') renderHb();
   else if(v==='ddz') renderDdz();
   else if(v==='liar') renderLiar();
+  else if(v==='rogue') renderRogue();
   else if(v==='lianli') renderLianli();
   else if(v==='stocks') renderStocks();
   else if(v==='mj') renderMj();

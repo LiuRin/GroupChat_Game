@@ -1,0 +1,419 @@
+# -*- coding: utf-8 -*-
+"""gq.games.rogue -- 「肉鸽牌局」服务端编排（P2，ROGUE-PLAN §3 P2 / §5 契约）
+
+纯函数引擎在 gq.games.rogue_core（P1-1 交付，零 I/O 零路由）；本文件只做
+HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不改引擎**。
+
+会话存 data["rogue"]["sessions"]（token → session），session 是 rogue_core
+形状（docstring 见 rogue_core 头）+ 四个编排层字段：
+  pid        str   通行证 id（开局人；结算发分对象）
+  activity   float 最后活动 ts（TTL 回收）
+  earned     int   本局累计名义积分（每过一关 +5 / 无尽每层 +10 / 通关三章 +25）
+  settled    bool  终局结算已做过（幂等护栏；重启后靠 state.json 里的标记续存）
+
+路由（注册表分发，app.py 仅 REG_ONLY_POSTS 加一行门禁）：
+  POST /api/rogue/new            → {token, state}          匿名 403 needRegister（app.py 门禁）
+  POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
+  POST /api/rogue/discard        → {state}
+  POST /api/rogue/shop           → {state, shop?, gain?}   action: buy|upgrade|reroll|sell|next(cashout=兼容别名)
+  GET  /api/rogue/state?token=   → {state, shop?}          断线恢复；rogue 无轮询，进视图拉一次
+  dex  /api/rogue/dex?pass&sig   → {dex, all, me}          收藏图鉴（P6-3，见下「动词注」）
+
+P6 增量（ROGUE-PLAN §3 P6「服务端契约」，2026-11-14）：
+  state 三字段——handTypeCounts（本局各牌型已打次数，牌型面板 #N 列）/ 
+  curTarget（{handType, rank}：当前盲注 seed 派生的 To Do List / Mail-In
+  目标，两个 kind 同一 rand 流派生、与 blindIndex 对齐；不做 target 小丑
+  持有判定，恒下发，前端自行决定何时展示）/ deckMx（牌组矩阵 4×13，
+  **行=花色 s 0..3、列=点数 r-2 0..12（2→0 … A=14→12）**，只聚合 session.deck
+  即「牌堆还没摸到的牌」——手牌 UI 本来可见，B 档高亮（同花→行/顺子→列/
+  对子→列）按此口径联动；每关 cashout 重洗后自然刷新）。
+  jokers 展开加 eff：该卡 data/rogue_jokers.json 结构化条目原样（去掉
+  id/sticker/cost/name/desc/note 元字段，trigger/cond/ops/growth/... 全带），
+  供 JS 选牌预览（P6-1）机器读取；desc 是给人看的。shop 商品展开同样补
+  eff（加法不破 B.1 冻结形状，前端不读即忽略）。
+  收藏图鉴 dex：data["rogue"]["dex"] = {pid: [jokerId,...]}（买过即解锁）。
+  shop buy 成功即在 LOCK 内并集去重写入 + save_state。dex 路由验签返回
+  {dex:[该 pid 的 id 列表], all:[全部 {id,sticker,name,desc}]（前端自己按
+  dex 点亮）, me:{bestDepth: st.rogue_best_depth||0}}。
+
+  动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
+  但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
+  /api/* 一律 404（app.py:959）——红线不许改 app.py，所以 dex 注册成注册表
+  action（POST /api/rogue/dex 即通），handler 同时接受 query 与 body 两种
+  pass/sig 传法：将来 app.py 若把 GET 分发补上，直接调 routes["dex"] 零改动
+  兼容；前端现状用 apiPost('{pass,sig}') 即可。
+
+gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
+  play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
+  shop cashout（ante3 Boss 清 → 进无尽层那一刻）→ gain = 25（通关三章一次性）
+  play over（终局）→ gain = grant_solo 实际到账（过曲线 + R2 系数后的真数）
+
+结算（§0 积分口径拍板）：**终局一次性 grant_solo**（名义 = earned 累计，走
+单人曲线与 R2 系数）+ st_max rogue_best_depth + check_ach + add_report（终局
+一条）+ log_play（终局一条，score=depth）。中途弃局不结算——会话靠 TTL 3h
+自然回收（与 gomokuai 同口径），未入账的 earned 随会话消失，这是有意的：
+rogue 局可断线恢复（B.7.1），没有「离开即结算」的锚点。
+"""
+import hashlib
+import json
+import os
+import time
+import uuid
+from urllib.parse import parse_qs, urlparse
+
+from gq.auth import SECRET, pass_id
+from gq.playlog import log_play
+from gq.points import (add_report, check_ach, grant_solo, pass_display,
+                       pass_record, st_max)
+from gq.registry import register
+from gq.store import LOCK, ROOT, load_state, registered_pass, save_state
+from gq.games import rogue_core
+
+ROGUE_TTL = 3 * 3600     # 会话回收（照 gomokuai：turn-based 可续局）
+MAX_SESSIONS = 64        # 单人局没有房号竞争，纯防内存堆积（gomokuai 同款）
+
+BLIND_NAMES = ("小盲注", "大盲注", "Boss 盲注")
+# 积分口径（ROGUE-PLAN §0 冻结，2026-11-13 用户选默认档；数值是拍板常量）
+PTS_PER_BLIND = 5        # 每过一关
+PTS_CLEAR_CH3 = 25       # 通关三章一次性
+PTS_ENDLESS_BLIND = 10   # 无尽层每层
+
+
+def _load_jcfg():
+    """读 data/rogue_jokers.json（{meta, jokers:[...]}）→ {id: def}。
+    import 期读一次（改词库须重启，同 store 的 data 缓存惯例）；坏文件回落空表，
+    引擎 jcfg.get 全部兜底，游戏可开只是商店空转。"""
+    path = os.path.join(ROOT, "data", "rogue_jokers.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["jokers"] if isinstance(raw, dict) and "jokers" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_JCFG = _load_jcfg()
+
+
+def _seed():
+    """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
+    牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
+    h = hashlib.blake2b((SECRET + uuid.uuid4().hex).encode("utf-8"), digest_size=16)
+    return int(h.hexdigest(), 16)
+
+
+def _sessions(data):
+    """取（必要时建）data["rogue"]["sessions"]，返回活引用。调用方必须持 LOCK。"""
+    store = data.setdefault("rogue", {})
+    if not isinstance(store, dict):
+        store = data["rogue"] = {}
+    sessions = store.setdefault("sessions", {})
+    if not isinstance(sessions, dict):
+        sessions = store["sessions"] = {}
+    return sessions
+
+
+def _sweep(sessions):
+    """惰性回收过期会话（只在 new/state 里扫）。未结算的局随会话消失不补结算
+    （本模块头注释「中途弃局不结算」口径）；这里只删，不写盘（写盘由调用方做）。"""
+    now = time.time()
+    for k in [k for k, s in sessions.items() if now - s.get("activity", 0) > ROGUE_TTL]:
+        del sessions[k]
+
+
+# ---------- 回包展开（附录 B.1 读集 + P6 三字段；服务端权威字段不出门） ----------
+
+# eff 摘掉的字段：元信息（前端已有 id/sticker/name/desc 专列），其余结构化
+# 效果字段（trigger/cond/ops/growth/mod/chance/target/random/score_all/
+# free_rerolls/destroy/retrigger/held_lowest_mult 及 key/div/per）全部原样带
+_EFF_META = ("id", "sticker", "cost", "name", "desc", "note")
+
+
+def _eff_of(jdef):
+    """jokers.json 条目 → 机器可读效果包（P6 契约：desc 不够用，预览要词表）。"""
+    return {k: v for k, v in jdef.items() if k not in _EFF_META}
+
+
+def _cur_target(s):
+    """当前盲注的 target 双值 {handType, rank}（To Do List / Mail-In 用）。
+
+    core current_target 的派生只吃 (seed, blindIndex, kind)：两类目标共用同
+    一 rand 流（rogue_core.current_target 里 i 同源），这里拿探针 jdef 各取
+    一值，与引擎对真卡的判定逐字一致（handType ∈ 9 型串 / rank ∈ 2..14）。
+    不判「手里有没有 target 小丑」——恒下发，前端自行决定何时展示。"""
+    return {"handType": rogue_core.current_target(s, {"target": {"kind": "hand_type"}}),
+            "rank": rogue_core.current_target(s, {"target": {"kind": "rank"}})}
+
+
+def _deck_mx(s):
+    """牌组矩阵 4×13：**行 = 花色 s 0..3（♠摸鱼/♥电动/♣复读/♦下班），
+    列 = 点数序 r-2 0..12（2→0 … A=14→12）**，即 deckMx[s][r-2] = 该花色该点
+    在牌堆里的剩余张数。只聚合 session.deck（未摸到的牌）——手牌 UI 可见，
+    不进矩阵；每关重洗后自然等于「本关完整 52 张减去起手 8」。"""
+    mx = [[0] * 13 for _ in range(4)]
+    for c in s["deck"]:
+        mx[c["s"]][c["r"] - 2] += 1
+    return mx
+
+
+def public_state(s):
+    """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）。
+    jokers 会话内是 [{uid,id,g}]，展开成 {uid,id,sticker,name,desc,eff?,g?}
+    （g 有非零项才带：growth 现值，UI 可显示；eff=结构化效果，P6 预览用）。"""
+    js = []
+    for jk in s["jokers"]:
+        jd = _JCFG.get(jk["id"], {})
+        out = {"uid": jk["uid"], "id": jk["id"],
+               "sticker": jd.get("sticker", ""),
+               "name": jd.get("name", jk["id"]),
+               "desc": jd.get("desc", "")}
+        if jd:
+            out["eff"] = _eff_of(jd)
+            out["sellV"] = rogue_core.sell_value(jd)
+        g = jk.get("g") or []
+        if any(x for x in g):
+            out["g"] = [int(x) for x in g]
+        js.append(out)
+    return {
+        "token": s["token"],
+        "phase": s["phase"],
+        "ante": s["ante"],
+        "endless": bool(s["endless"]),
+        "blindNo": s["blindNo"],
+        "blindName": BLIND_NAMES[s["blindNo"]] if 0 <= s["blindNo"] < len(BLIND_NAMES) else "",
+        "blindReq": s["blindReq"],
+        "roundScore": s["roundScore"],
+        "money": s["money"],
+        "hands": s["hands"],
+        "discards": s["discards"],
+        "hand": [dict(c) for c in s["hand"]],
+        "jokers": js,
+        "handLevels": {t: dict(lv) for t, lv in s["handLevels"].items()},
+        "deckLeft": len(s["deck"]),
+        "depth": s["depth"],
+        # P6 三字段（B.1 扩展读集）
+        "handTypeCounts": dict(s["handTypeCounts"]),
+        "curTarget": _cur_target(s),
+        "deckMx": _deck_mx(s),
+    }
+
+
+def _shop_obj(s):
+    """商店对象（B.1 冻结形状，cashout 服务端算好）；非商店阶段 None。
+    商品展开补 eff（P6：加法字段，前端不读即忽略，不破冻结形状）。"""
+    sv = rogue_core.shop_view(s, _JCFG)
+    if sv:
+        for j in sv["jokers"]:
+            jd = _JCFG.get(j["id"])
+            if jd:
+                j["eff"] = _eff_of(jd)
+    return sv
+
+
+# ---------- 终局结算（LOCK 内调用；settled 幂等） ----------
+
+def _settle_over(data, s):
+    """手牌耗尽终局：一次性结算。返回 grant_solo 实际到账（回包 gain 用）。
+    匿名（理论上被门禁挡住，防御式兜底）记 log 不发分。"""
+    if s.get("settled"):
+        return 0
+    s["settled"] = True
+    pid = s.get("pid")
+    name = pass_display(data, pid) if pid else None
+    depth = int(s.get("depth", 1))
+    gain = 0
+    if pid and registered_pass(data, pid):
+        rec = pass_record(data, pid)
+        gain = grant_solo(data, pid, int(s.get("earned", 0)))
+        st_max(rec, "rogue_best_depth", depth)
+        check_ach(data, pid, rec)          # rg_ 成就 P4-4 未定，先挂全量评估位
+        # 战报包 try/except（7aa6585 教训）：播报出错不许连累结算
+        try:
+            add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层".format(name, depth), pid)
+        except Exception:
+            pass
+    log_play("rogue", pid, name, "over", depth,
+             extra={"ante": s.get("ante", 1), "endless": bool(s.get("endless")),
+                    "depth": depth, "earned": int(s.get("earned", 0)),
+                    "clear3": bool(s.get("endless"))})
+    return gain
+
+
+# ---------- 路由 ----------
+
+def rogue_new(h, payload):
+    """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。"""
+    pid = pass_id(payload)
+    token = uuid.uuid4().hex
+    with LOCK:
+        data = load_state()
+        sessions = _sessions(data)
+        _sweep(sessions)
+        while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的（gomokuai 同款）
+            oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
+            del sessions[oldest]
+        s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG)
+        s["pid"] = pid
+        s["activity"] = time.time()
+        s["earned"] = 0
+        s["settled"] = False
+        sessions[token] = s
+        save_state(data)
+    h._json({"token": token, "state": public_state(s)})
+    return
+
+
+def rogue_play(h, payload):
+    """打一手（1–5 张，手牌下标 0 起）。服务端权威结算；过关/终局在此结算 gain。"""
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        try:
+            res = rogue_core.play_hand(s, _JCFG, payload.get("cards"))
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"score": res["score"], "handType": res["handType"],
+               "breakdown": res["breakdown"], "state": public_state(s)}
+        if res["blindCleared"]:
+            # 本关名义入账（§0：每过一关 +5 / 无尽每层 +10）；真发分在终局一次性做
+            pts = PTS_ENDLESS_BLIND if s["endless"] else PTS_PER_BLIND
+            s["earned"] = s.get("earned", 0) + pts
+            out["blindCleared"] = True
+            out["gain"] = pts
+        if res["over"]:
+            out["over"] = True
+            out["gain"] = _settle_over(data, s)   # 终局：实际到账覆盖 gain
+        save_state(data)
+    h._json(out)
+    return
+
+
+def rogue_discard(h, payload):
+    """弃一次牌（1–5 张，消耗 1 次弃牌机会）。回包只有 state（无 breakdown）。"""
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        try:
+            rogue_core.discard_cards(s, _JCFG, payload.get("cards"))
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        save_state(data)
+        h._json({"state": public_state(s)})
+    return
+
+
+def rogue_shop(h, payload):
+    """商店动作 buy|upgrade|reroll|cashout。cashout 兼任「离店 → 下一关 /
+    进无尽层」（B.7.4）：引擎里已推进盲注，这里只负责通关三章 +25 的记账与 gain。"""
+    token = str(payload.get("token", ""))
+    action = str(payload.get("action", ""))
+    arg = payload.get("arg")
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        was_endless = bool(s["endless"])          # cashout 前的章号，判通关三章用
+        was_ante = int(s["ante"])
+        try:
+            rogue_core.shop_action(s, _JCFG, action, arg)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        if action == "buy" and s.get("pid"):
+            # 收藏图鉴（P6-3，拍板口径「买过即解锁」）：买成功才记，去重并集；
+            # 挂 data["rogue"]["dex"]（与 sessions 平级，契约形状）；
+            # 在本 with LOCK 块内改 + 底部统一 save_state
+            store = data.setdefault("rogue", {})
+            if not isinstance(store, dict):     # 脏数据兜底，同 _sessions 口径
+                store = data["rogue"] = {}
+            dex = store.setdefault("dex", {})
+            lst = dex.setdefault(s["pid"], [])
+            if arg not in lst:
+                lst.append(str(arg))
+        out = {"state": public_state(s)}
+        if s["phase"] == "shop":                  # 离店动作（cashout）后 phase=blind，不带 shop
+            out["shop"] = _shop_obj(s)
+        if action == "cashout" and not was_endless and was_ante >= 3 and s["endless"]:
+            # 通关三章一次性 +25（§0）：cashout 把 ante3 Boss 兑成 ante4 无尽层的这一次
+            s["earned"] = s.get("earned", 0) + PTS_CLEAR_CH3
+            out["gain"] = PTS_CLEAR_CH3
+        save_state(data)
+    h._json(out)
+    return
+
+
+def rogue_state(h):
+    """断线恢复（B.3.5）：进视图一次性 GET，按 phase 分支整卡重建；rogue 无轮询。"""
+    qs = parse_qs(urlparse(h.path).query)
+    token = qs.get("token", [""])[0]
+    with LOCK:
+        data = load_state()
+        sessions = _sessions(data)
+        _sweep(sessions)
+        s = sessions.get(token)
+        if s is None:
+            h._json({"error": "这一局不存在，或已经过期"}, 404)
+            return
+        s["activity"] = time.time()
+        save_state(data)
+        out = {"state": public_state(s)}
+        if s["phase"] == "shop":
+            out["shop"] = _shop_obj(s)
+    h._json(out)
+    return
+
+
+def rogue_dex(h, payload=None):
+    """收藏图鉴（P6-3）：验签 pass/sig（query 优先，body 兜底——两种动词传法
+    都接，见模块头「动词注」）→ {dex, all, me}。
+
+      dex  该 pid 买过的 joker id 列表（data["rogue"]["dex"][pid]）
+      all  全量 51 张 {id,sticker,name,desc}——无 dex 也下发，前端自己按 dex
+           点亮（未解锁=灰?），进度 N/51 前端算
+      me   {bestDepth: st.rogue_best_depth||0} 局外战绩（终局 st_max 写入）
+
+    匿名 403（图鉴按 pid 记账，匿名没有身份；进站口令门禁照旧由 app.py 在前）。
+    只读不落盘：不碰 pass_record（它有建档副作用），直接读 passes[pid].st。"""
+    qs = parse_qs(urlparse(h.path).query)
+    creds = {"pass": qs.get("pass", [""])[0], "sig": qs.get("sig", [""])[0]}
+    if not creds["pass"] or not creds["sig"]:
+        p = payload if isinstance(payload, dict) else {}
+        creds = {"pass": str(p.get("pass", "")), "sig": str(p.get("sig", ""))}
+    pid = pass_id(creds)
+    if not pid:
+        h._json({"error": "收藏图鉴要通行证身份，先注册或登录再看"}, 403)
+        return
+    with LOCK:
+        data = load_state()
+        dex = [str(x) for x in (data.get("rogue", {}).get("dex", {}).get(pid) or [])]
+        rec = data.get("passes", {}).get(pid) or {}
+        best = int((rec.get("st") or {}).get("rogue_best_depth") or 0)
+        all_cards = [{"id": jd["id"], "sticker": jd.get("sticker", ""),
+                      "name": jd.get("name", jd["id"]),
+                      "desc": jd.get("desc", "")}
+                     for jd in _JCFG.values()]
+        h._json({"dex": dex, "all": all_cards, "me": {"bestDepth": best}})
+    return
+
+
+_routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
+           "shop": rogue_shop, "dex": rogue_dex}
+
+register("rogue", routes=_routes, state_fn=rogue_state)
+# 不是 room_game（单人局，无房号/大厅概念，gomokuai 同款不进 ROOM_GAMES）

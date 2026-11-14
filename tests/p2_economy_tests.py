@@ -118,7 +118,7 @@ def test_ll_normal_award():
 
 # ============ P2-12 行情落盘 ============
 class Clock:
-    """只替换 stocks 模块的 time：控制 bucket，同时保留真实日期给 _today()。"""
+    """只替换 stocks 模块的 time：控制 bucket，同时保留真实日期/时区给 _today()/_hour_str()。"""
 
     def __init__(self, t):
         self.t = t
@@ -126,8 +126,11 @@ class Clock:
     def time(self):
         return self.t
 
-    def strftime(self, fmt):
-        return time.strftime(fmt)
+    def strftime(self, fmt, *args):
+        return time.strftime(fmt, *args) if args else time.strftime(fmt)
+
+    def localtime(self, secs):
+        return time.localtime(secs)
 
 
 def _persist(initial=None):
@@ -163,60 +166,60 @@ def test_stocks_init_persisted():
     try:
         h = ST.H("/api/stocks/state")
         SK.stocks_state(h)
-        b0 = int(clock.t // SK.BUCKET_SECS)
+        b0 = int(clock.t // SK.BUCKET)
+        live = SK._live()
         mkt = persisted.get("stocks", {}).get("market", {})
-        ST.rec("P2-12 新市场首次初始化即落盘（8 只全量、价格/桶/历史）",
-               ST.status(h) == 200 and len(saves) == 1 and len(mkt) == len(SK.STOCKS)
-               and all(mkt[s["id"]]["price"] == s["base"] and mkt[s["id"]]["bucket"] == b0
-                       and mkt[s["id"]]["hist"] == [s["base"]] for s in SK.STOCKS),
+        ST.rec("P2-12 新市场首次初始化即落盘（全量、面值/桶/历史/基线种子）",
+               ST.status(h) == 200 and len(saves) == 1 and len(mkt) == len(live)
+               and all(mkt[s["id"]]["price"] == SK.E("face") and mkt[s["id"]]["bucket"] == b0
+                       and mkt[s["id"]]["hist"] == [SK.E("face")] and "bema" in mkt[s["id"]]
+                       for s in live),
                "saves=%d mkt=%r" % (len(saves), mkt))
 
-        clock.t += SK.BUCKET_SECS + 1
+        clock.t += SK.BUCKET + 1
         h2 = ST.H("/api/stocks/state")
         SK.stocks_state(h2)
         mkt = persisted["stocks"]["market"]
-        m1 = mkt["lhzg"]
-        b1 = int(clock.t // SK.BUCKET_SECS)
+        m1 = mkt["spy"]
+        b1 = int(clock.t // SK.BUCKET)
         view = {r["id"]: r for r in ST.body(h2)["state"]["market"]}
-        ST.rec("P2-12 未落盘的空账本不会反复初始化：下一 bucket 历史推进并落盘",
+        ST.rec("P2-12 未落盘的空账本不会反复初始化：下一小时推进并落盘",
                len(saves) == 2 and m1["bucket"] == b1 and len(m1["hist"]) == 2
                and m1["hist"][-1] == m1["price"]
-               and any(mkt[s["id"]]["price"] != s["base"] for s in SK.STOCKS)
-               and all(view[s["id"]]["price"] == mkt[s["id"]]["price"] for s in SK.STOCKS),
-               "saves=%d lhzg=%r fysh=%r" % (len(saves), m1, mkt["fysh"]))
+               and all(view[s["id"]]["price"] == mkt[s["id"]]["price"] for s in live),
+               "saves=%d spy=%r" % (len(saves), m1))
     finally:
         SK.time = old_time
 
 
 def test_stocks_peak_saved():
     clock = Clock(200000.0)
-    seed = {"stocks": {}}
     old_time = SK.time
     SK.time = clock
     try:
-        mkt, _ = SK.stocks_market(seed)
-        persisted, saves = _use_memory_store({
-            "passes": {"p_reg": {"pts": 0, "st": {"sk_peak": 90000}}},
-            "users": {"u_reg": {"pass": "p_reg", "name": "P1"}},
-            "stocks": {"market": mkt,
-                       "ports": {"p_reg": {"cash": float(SK.START_CASH), "shares": {}, "cost": {},
-                                           "realized": 0.0, "trades": 0, "created": clock.t}}}})
+        seed = {"passes": {"p_reg": {"pts": 120000.0, "day": _today(), "st": {"sk_peak": 90000},
+                                     "ach": [], "owned": [], "name": "P1", "cosmetics": {}}},
+                "users": {"u_reg": {"pass": "p_reg", "name": "P1"}},
+                "stocks": {}}
+        SK.stocks_market(seed)    # 新格式市场（带 bema，不会误触发迁移）
+        persisted, saves = _use_memory_store(seed)
         sig = sign("p_reg")
         path = "/api/stocks/state?pass=p_reg&sig=" + sig
 
         h = ST.H(path)
         SK.stocks_state(h)
-        ST.rec("P2-12 行情未变、仅最高资产刷新时落盘",
+        ST.rec("P2-12 查看即开户落盘、峰值随总资产刷新（积分直连）",
                ST.status(h) == 200 and len(saves) == 1
-               and persisted["passes"]["p_reg"]["st"]["sk_peak"] == SK.START_CASH
-               and ST.body(h)["state"]["me"]["total"] == SK.START_CASH,
-               "saves=%d rec=%r total=%r" %
+               and persisted["stocks"]["ports"]["p_reg"].get("opened") is True
+               and persisted["passes"]["p_reg"]["st"]["sk_peak"] == 120000
+               and ST.body(h)["state"]["me"]["total"] == 120000.0,
+               "saves=%d rec=%r me=%r" %
                (len(saves), persisted["passes"]["p_reg"]["st"],
                 (ST.body(h).get("state") or {}).get("me")))
 
         h2 = ST.H(path)
         SK.stocks_state(h2)
-        ST.rec("P2-12 行情与最高资产都无变化时不重复落盘",
+        ST.rec("P2-12 行情与峰值都无变化时不重复落盘",
                len(saves) == 1, "saves=%d" % len(saves))
     finally:
         SK.time = old_time

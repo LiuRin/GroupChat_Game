@@ -1,0 +1,343 @@
+# -*- coding: utf-8 -*-
+"""tools/gen_vectors.py — G7 黄金向量生成器（P6-1，ROGUE-PLAN §2 质量门）
+
+import gq.games.rogue_core + data/rogue_jokers.json，生成 tools/preview_vectors.json，
+覆盖：51 张小丑每张 ≥1 条 + 触发顺序专项 ≥10 条 + 牌型判定全表（9 型 + A 低顺）。
+
+期望值全部由 rogue_core.score_play 算出（全整数）。与 js/rogue_preview.js 的近似契约
+对齐的两点（ROGUE-PLAN P6-1：chance→期望、random→区间，均不进分数）：
+  - Misprint 的 random 项：生成时剥掉该字段（预览口径 = 下界精确 + notes 标区间）；
+  - chance / target / round_end 的 money 项不进本手分，天然不影响 want。
+
+向量格式（预览的调用形状）：
+  {"name": str, "hand":[{r,s}...], "sel":[手牌下标...],
+   "jokers":[{"id","g":[...]}], "handLevels"?:{...}, "hands":int, "discards":int,
+   "money":int, "deckLeft":int, "handTypeCounts"?:{...}, "curTarget"?:str|int,
+   "want":{"handType","level"?:{chips,mult},"chips","mult","score"}}
+
+hands 字段 = 出牌前的剩余手数（服务端 play_hand 先扣 1 再算分，生成器内部同步扣）；
+handTypeCounts 不含本手（生成器内部对当前牌型 +1，与 rogue_core.play_hand 同序）。
+
+用法：python tools/gen_vectors.py    （可重复生成，输出写 tools/preview_vectors.json）
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from gq.games import rogue_core as RC  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "tools", "preview_vectors.json")
+
+with open(os.path.join(ROOT, "data", "rogue_jokers.json"), encoding="utf-8") as f:
+    _JDATA = json.load(f)
+JCFG = {j["id"]: j for j in _JDATA["jokers"]}
+
+
+def C(r, s):
+    return {"r": r, "s": s}
+
+
+def mk_jk(jid, g=None):
+    return {"id": jid, "g": list(g or [])}
+
+
+def strip_random(jid):
+    """Misprint 专项：剥掉 random 字段的 jdef 拷贝（预览口径 = 下界）。"""
+    d = dict(JCFG[jid])
+    d.pop("random", None)
+    return d
+
+
+def mk_sess(hand, jokers, hands, discards, money, deckLeft,
+            counts=None, levels=None):
+    return {
+        "seed": 0,
+        "phase": "blind",
+        # 服务端 play_hand 先扣 1 再算分（hands_left scaler 口径）
+        "hands": max(0, hands - 1),
+        "discards": discards,
+        "money": money,
+        "hand": list(hand),
+        "deck": [{"r": 0, "s": 0}] * deckLeft,   # 只取 len（deck_left scaler）
+        "jokers": [{"uid": i + 1, "id": j["id"], "g": list(j.get("g") or [])}
+                   for i, j in enumerate(jokers)],
+        "handLevels": levels or RC.hand_levels_initial(),
+        "handTypeCounts": dict(counts or {}),
+        "playCount": 0,
+        "blindIndex": 1,
+    }
+
+
+def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
+             deckLeft=30, counts=None, levels=None, cur_target=None,
+             no_random=False):
+    jokers = jokers or []
+    played = [hand[i] for i in sel]
+    htype = RC.hand_type(played)[0]
+    sess = mk_sess(hand, jokers, hands, discards, money, deckLeft,
+                   counts=counts, levels=levels)
+    # 服务端先计数再算分：当前牌型 +1（Supernova scaler 口径）
+    sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
+    jcfg = dict(JCFG)
+    if no_random:
+        jcfg = {k: (strip_random(k) if k in (j["id"] for j in jokers) else v)
+                for k, v in jcfg.items()}
+    score, br, htype2, _scoring = RC.score_play(sess, jcfg, played, set(sel))
+    assert htype2 == htype
+    final = br[-1]["after"]
+    # T1 分解式（2026-11-14）：base = 牌型基础筹码（breakdown[0] hand 事件的 chips，
+    # 含等级加成）；cardChips = 终态 chips − base（口径就是差值，小丑 chips 也落这里）。
+    assert br[0]["kind"] == "hand"
+    vec = {
+        "name": name,
+        "hand": hand,
+        "sel": list(sel),
+        "jokers": [{"id": j["id"], "g": list(j.get("g") or [])} for j in jokers],
+        "hands": hands, "discards": discards, "money": money,
+        "deckLeft": deckLeft,
+        "want": {"handType": htype, "chips": final["chips"],
+                 "mult": final["mult"], "score": score,
+                 "base": br[0]["chips"],
+                 "cardChips": final["chips"] - br[0]["chips"]},
+    }
+    if counts:
+        vec["handTypeCounts"] = dict(counts)
+    if levels:
+        vec["handLevels"] = levels
+        vec["want"]["level"] = {"chips": levels[htype]["chips"],
+                                "mult": levels[htype]["mult"]}
+    if cur_target is not None:
+        vec["curTarget"] = cur_target
+    return vec
+
+
+def main():
+    V = []
+
+    # ---------- 一、51 张每张 ≥1 条 ----------
+    junk5 = [C(9, 0), C(7, 1), C(5, 2), C(3, 3), C(2, 0)]      # 无牌型
+    pair_h = [C(6, 0), C(6, 1), C(10, 2), C(3, 3), C(2, 0)]
+    twopair_h = [C(6, 0), C(6, 1), C(10, 2), C(10, 3), C(2, 0)]
+    trips_h = [C(8, 0), C(8, 1), C(8, 2), C(3, 3), C(2, 0)]
+    straight_h = [C(5, 0), C(6, 1), C(7, 2), C(8, 3), C(9, 0)]
+    flush_h = [C(5, 1), C(7, 1), C(9, 1), C(11, 1), C(13, 1)]
+    alow_h = [C(14, 0), C(2, 1), C(3, 2), C(4, 3), C(5, 0)]    # A 低顺
+    fullh_h = [C(9, 0), C(9, 1), C(9, 2), C(4, 3), C(4, 0)]
+    quads_h = [C(11, 0), C(11, 1), C(11, 2), C(11, 3), C(2, 0)]
+    sf_h = [C(5, 2), C(6, 2), C(7, 2), C(8, 2), C(9, 2)]
+
+    # static / 万金油
+    V.append(run_case("rg_joker 基础 +4 倍率", junk5, [0, 2], [mk_jk("rg_joker")]))
+    V.append(run_case("rg_wrathful ♠每张 +3 倍率",
+                      [C(12, 0), C(7, 0), C(5, 1), C(3, 2)], [0, 1, 2],
+                      [mk_jk("rg_wrathful")]))
+    V.append(run_case("rg_lusty ♥每张 +3 倍率",
+                      [C(12, 1), C(7, 1), C(5, 0), C(3, 2)], [0, 1],
+                      [mk_jk("rg_lusty")]))
+    V.append(run_case("rg_gluttonous ♣每张 +3 倍率",
+                      [C(12, 2), C(7, 2), C(5, 0), C(3, 1)], [0, 1],
+                      [mk_jk("rg_gluttonous")]))
+    V.append(run_case("rg_greedy ♦每张 +3 倍率",
+                      [C(12, 3), C(7, 3), C(5, 0), C(3, 1)], [0, 1],
+                      [mk_jk("rg_greedy")]))
+    V.append(run_case("rg_jolly 含对子 +8 倍率", pair_h, [0, 1], [mk_jk("rg_jolly")]))
+    V.append(run_case("rg_mad 含两对 +10 倍率", twopair_h, [0, 1, 2, 3],
+                      [mk_jk("rg_mad")]))
+    V.append(run_case("rg_sly 含对子 +50 筹码", pair_h, [0, 1], [mk_jk("rg_sly")]))
+    V.append(run_case("rg_clever 含两对 +80 筹码", twopair_h, [0, 1, 2, 3],
+                      [mk_jk("rg_clever")]))
+    V.append(run_case("rg_zany 含三条 +12 倍率", trips_h, [0, 1, 2],
+                      [mk_jk("rg_zany")]))
+    V.append(run_case("rg_wily 含三条 +100 筹码", trips_h, [0, 1, 2],
+                      [mk_jk("rg_wily")]))
+    V.append(run_case("rg_crazy 含顺子 +12 倍率", straight_h, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_crazy")]))
+    V.append(run_case("rg_devious 含顺子 +100 筹码", straight_h, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_devious")]))
+    V.append(run_case("rg_droll 含同花 +10 倍率", flush_h, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_droll")]))
+    V.append(run_case("rg_crafty 含同花 +80 筹码", flush_h, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_crafty")]))
+    V.append(run_case("rg_half ≤3 张 +20 倍率（cards_le:3）", junk5, [0, 1, 3],
+                      [mk_jk("rg_half")]))
+    V.append(run_case("rg_half 4 张不触发（cards_le:3 边界）", junk5, [0, 1, 3, 4],
+                      [mk_jk("rg_half")]))
+    V.append(run_case("rg_banner 每剩 1 弃 +30（discards_left=2）", junk5, [0, 1],
+                      [mk_jk("rg_banner")], discards=2))
+    V.append(run_case("rg_mystic_summit 弃牌用完 +15 倍率（discards_zero）",
+                      junk5, [0, 1], [mk_jk("rg_mystic_summit")], discards=0))
+    V.append(run_case("rg_misprint random 剥离后零贡献（下界口径）",
+                      junk5, [0, 1], [mk_jk("rg_misprint")], no_random=True))
+    V.append(run_case("rg_raised_fist held 最小点 ×2（held 5→+10 倍率）",
+                      [C(6, 0), C(6, 1), C(5, 2), C(13, 3), C(2, 0)], [0, 1],
+                      [mk_jk("rg_raised_fist")]))
+    V.append(run_case("rg_chaos_the_clown 免费重掷不进分", junk5, [0, 1],
+                      [mk_jk("rg_chaos_the_clown")]))
+    V.append(run_case("rg_scary_face 人头每张 +30 筹码",
+                      [C(11, 0), C(12, 1), C(5, 2), C(3, 3)], [0, 1, 2],
+                      [mk_jk("rg_scary_face")]))
+    V.append(run_case("rg_abstract 2 张小丑（含自身）+6 倍率", junk5, [0, 1],
+                      [mk_jk("rg_abstract"), mk_jk("rg_joker")]))
+    V.append(run_case("rg_delayed_gratification round_end 钱不进分", junk5, [0, 1],
+                      [mk_jk("rg_delayed_gratification")], discards=3))
+    V.append(run_case("rg_gros_michel +15 倍率", junk5, [0, 1],
+                      [mk_jk("rg_gros_michel")]))
+    V.append(run_case("rg_even_steven 偶数每张 +4 倍率",
+                      [C(10, 0), C(8, 1), C(7, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_even_steven")]))
+    V.append(run_case("rg_odd_todd 奇数每张 +31 筹码（A 记奇）",
+                      [C(14, 0), C(9, 1), C(6, 2), C(4, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_odd_todd")]))
+    V.append(run_case("rg_scholar A 每张 +20 筹码 +4 倍率",
+                      [C(14, 0), C(14, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_scholar")]))
+    V.append(run_case("rg_business_card chance 只进钱不进分",
+                      [C(11, 0), C(12, 1), C(5, 2), C(3, 3)], [0, 1, 2],
+                      [mk_jk("rg_business_card")]))
+    V.append(run_case("rg_supernova 本局第 3 次对子 +3 倍率（含本手）",
+                      pair_h, [0, 1], [mk_jk("rg_supernova")],
+                      counts={"pair": 2}))
+    V.append(run_case("rg_ride_the_bus g=3 无人头 → +3 倍率",
+                      [C(10, 0), C(9, 1), C(2, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_ride_the_bus", [3])]))
+    V.append(run_case("rg_ride_the_bus 本手出人头 → 清零不贡献",
+                      [C(11, 0), C(9, 1), C(2, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_ride_the_bus", [3])]))
+    V.append(run_case("rg_runner g=30 +30 筹码", straight_h, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_runner", [30])]))
+    V.append(run_case("rg_ice_cream 100-5×8=60", junk5, [0, 1],
+                      [mk_jk("rg_ice_cream", [-40])]))
+    V.append(run_case("rg_ice_cream clamp 归零（-105 封底到 -100）", junk5, [0, 1],
+                      [mk_jk("rg_ice_cream", [-105])]))
+    V.append(run_case("rg_splash 不满 5 张也全计分", [C(11, 0), C(11, 1), C(7, 2)],
+                      [0, 1, 2], [mk_jk("rg_splash")]))
+    V.append(run_case("rg_blue_joker deckLeft=31 → 15 档 +30 筹码", junk5, [0, 1],
+                      [mk_jk("rg_blue_joker")], deckLeft=31))
+    V.append(run_case("rg_faceless round_end 门不进分", junk5, [0, 1],
+                      [mk_jk("rg_faceless")]))
+    V.append(run_case("rg_green_joker g=[2,-1] → +1 倍率", junk5, [0, 1],
+                      [mk_jk("rg_green_joker", [2, -1])]))
+    V.append(run_case("rg_green_joker g=[0,-3] clamp 归零", junk5, [0, 1],
+                      [mk_jk("rg_green_joker", [0, -3])]))
+    V.append(run_case("rg_to_do_list target 命中只进钱", pair_h, [0, 1],
+                      [mk_jk("rg_to_do_list")],
+                      cur_target={"handType": "pair", "rank": 6}))
+    V.append(run_case("rg_cavendish ×3 倍率", junk5, [0, 1],
+                      [mk_jk("rg_cavendish")]))
+    V.append(run_case("rg_square_joker g=12（cards_eq:4 只管增长）", junk5, [0, 1],
+                      [mk_jk("rg_square_joker", [12])]))
+    V.append(run_case("rg_photograph 首个计分人头 ×2", flush_h, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_photograph")]))
+    V.append(run_case("rg_photograph 首张非人头不触发",
+                      [C(7, 0), C(12, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_photograph")]))
+    V.append(run_case("rg_reserved_parking chance on held 只进钱",
+                      [C(11, 0), C(7, 1), C(5, 2), C(3, 3)], [0, 1],
+                      [mk_jk("rg_reserved_parking")]))
+    V.append(run_case("rg_mail_in_rebate target rank 弃牌才进钱", pair_h, [0, 1],
+                      [mk_jk("rg_mail_in_rebate")],
+                      cur_target={"handType": "flush", "rank": 6}))
+    V.append(run_case("rg_juggler mod 不进分", junk5, [0, 1], [mk_jk("rg_juggler")]))
+    V.append(run_case("rg_drunkard mod 不进分", junk5, [0, 1], [mk_jk("rg_drunkard")]))
+    V.append(run_case("rg_golden_joker round_end 钱不进分", junk5, [0, 1],
+                      [mk_jk("rg_golden_joker")]))
+    V.append(run_case("rg_popcorn 20-4×2=12 倍率", junk5, [0, 1],
+                      [mk_jk("rg_popcorn", [-8])]))
+    V.append(run_case("rg_walkie_talkie 10/4 每张 +10 筹码 +4 倍率",
+                      [C(10, 0), C(4, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_walkie_talkie")]))
+    V.append(run_case("rg_smiley_face 人头每张 +5 倍率",
+                      [C(11, 0), C(13, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_smiley_face")]))
+    V.append(run_case("rg_hanging_chad 首张复跑 2 次（面值 ×3）",
+                      [C(9, 0), C(7, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_hanging_chad")]))
+    V.append(run_case("rg_shoot_the_moon held 两张 Q +26 倍率",
+                      [C(6, 0), C(6, 1), C(12, 2), C(12, 3)], [0, 1],
+                      [mk_jk("rg_shoot_the_moon")]))
+
+    # ---------- 二、触发顺序专项（≥10） ----------
+    # 1) Hanging Chad × Scary Face：首张人头面值与 +30 各跑 3 遍
+    V.append(run_case("顺序① 复跑含 card_scored 小丑（Chad+ScaryFace ×3）",
+                      [C(11, 0), C(7, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_hanging_chad"), mk_jk("rg_scary_face")]))
+    # 2) Hanging Chad × Photograph：首张人头复跑时 face_first 照常匹配（×2 三次）
+    V.append(run_case("顺序② 复跑 face_first 照常匹配（Chad+Photograph）",
+                      [C(12, 0), C(7, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_hanging_chad"), mk_jk("rg_photograph")]))
+    # 3) Photograph 在 Cavendish 之前（card 段 xmult 先于 joker 段 xmult）
+    V.append(run_case("顺序③ card 段 xmult 先于 joker 段 xmult",
+                      [C(12, 0), C(7, 1), C(5, 2), C(3, 3)], [0, 1, 2, 3],
+                      [mk_jk("rg_photograph"), mk_jk("rg_cavendish")]))
+    # 4) 槽序冻结：joker 段内加法 mult 与 xmult 的先后影响结果（Jolly 先 × Cavendish 后）
+    V.append(run_case("顺序④ joker 段槽序敏感（Jolly 先 Cavendish 后）",
+                      pair_h, [0, 1],
+                      [mk_jk("rg_jolly"), mk_jk("rg_cavendish")]))
+    V.append(run_case("顺序④b 反序（Cavendish 先 Jolly 后，结果不同）",
+                      pair_h, [0, 1],
+                      [mk_jk("rg_cavendish"), mk_jk("rg_jolly")]))
+    # 5) Splash + 三张不成型：全部计面值
+    V.append(run_case("顺序⑤ Splash 全计分（含非牌型牌）",
+                      [C(10, 0), C(10, 1), C(7, 2)], [0, 1, 2],
+                      [mk_jk("rg_splash")]))
+    # 6) 两对只计 4 张（kicker 不计面值不加 card_scored）
+    V.append(run_case("顺序⑥ 两对 kicker 不计分",
+                      [C(6, 0), C(6, 1), C(10, 2), C(10, 3), C(7, 0)], [0, 1, 2, 3, 4],
+                      [mk_jk("rg_even_steven")]))
+    # 7) Supernova：hand_type_plays 含本手（第 1 次打也有 +1）
+    V.append(run_case("顺序⑦ Supernova 含本手第 1 次",
+                      pair_h, [0, 1], [mk_jk("rg_supernova")], counts={}))
+    # 8) growth 加法在 xmult 之前同槽完成（Ice Cream 筹码先于 Cavendish 乘）
+    V.append(run_case("顺序⑧ growth 筹码先于 joker 段 xmult",
+                      junk5, [0, 1],
+                      [mk_jk("rg_ice_cream", [-40]), mk_jk("rg_cavendish")]))
+    # 9) Banner hands_left：出牌先扣手（4 手剩 3 → 只按 2 计？hands 字段=4 → val=3）
+    V.append(run_case("顺序⑨ hands_left 出牌先扣（hands=4 → 3 弃牌当量）",
+                      junk5, [0, 1], [mk_jk("rg_banner")], hands=4))
+    # 10) Raised Fist + Shoot the Moon 同为 held，槽序左→右
+    V.append(run_case("顺序⑩ held 类按小丑槽序（Fist 先 Moon 后）",
+                      [C(5, 0), C(12, 1), C(12, 2), C(9, 3)], [0, 3],
+                      [mk_jk("rg_raised_fist"), mk_jk("rg_shoot_the_moon")]))
+    # 11) A 低顺 + Crazy（A2345 判顺，A 计 11 筹码）
+    V.append(run_case("顺序⑪ A 低顺判顺（Crazy +12 倍率）",
+                      alow_h, [0, 1, 2, 3, 4], [mk_jk("rg_crazy")]))
+    # 12) 多 joker 全家桶：static → hand_contains → card_scored → held 全链
+    V.append(run_case("顺序⑫ 四段全家桶（joker+sly+scholar+moon）",
+                      [C(14, 0), C(14, 1), C(12, 2), C(12, 3), C(2, 0)],
+                      [0, 1, 4],
+                      [mk_jk("rg_joker"), mk_jk("rg_sly"), mk_jk("rg_scholar"),
+                       mk_jk("rg_shoot_the_moon")]))
+
+    # ---------- 三、牌型判定全表（9 型 + 升级等级） ----------
+    V.append(run_case("牌型·高牌（单张）", [C(13, 0), C(7, 1), C(5, 2)], [1],
+                      [mk_jk("rg_joker")]))
+    V.append(run_case("牌型·对子", pair_h, [0, 1]))
+    V.append(run_case("牌型·两对", twopair_h, [0, 1, 2, 3]))
+    V.append(run_case("牌型·三条", trips_h, [0, 1, 2]))
+    V.append(run_case("牌型·顺子", straight_h, [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·顺子 A 低顺", alow_h, [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·同花", flush_h, [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·葫芦", fullh_h, [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·四条", quads_h, [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·同花顺", sf_h, [0, 1, 2, 3, 4]))
+    lv = RC.hand_levels_initial()
+    lv["pair"] = {"chips": 40, "mult": 5}          # 升 3 级 +2 倍率
+    V.append(run_case("牌型·对子升级 L4（40×5）", pair_h, [0, 1],
+                      [mk_jk("rg_joker")], levels=lv))
+    V.append(run_case("牌型·10JQKA 大顺（A 作 14）",
+                      [C(10, 0), C(11, 1), C(12, 2), C(13, 3), C(14, 0)],
+                      [0, 1, 2, 3, 4]))
+
+    with open(OUT, "w", encoding="utf-8") as f:
+        json.dump({"meta": {
+            "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
+            "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；"
+                        "rg_misprint 向量按 no_random 下界口径，预览 notes 标区间",
+            "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
+    print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
+
+
+if __name__ == "__main__":
+    main()

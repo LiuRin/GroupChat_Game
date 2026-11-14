@@ -65,9 +65,9 @@
     { v:'liar', no:'19', en:'LIAR’S BAR', name:'骗子酒馆', hue:38, art:'poker',
       lede:'扣下几张牌，讲一句真话或者谎话。其他存活玩家都能喊「你骗人」。',
       tags:['2～4 人','扣牌质疑','六膛一发'], tier:null, note:'最后活着的人赢', lb:false },
-    { v:'stocks', no:'17', en:'STOCKS', name:'模拟炒股', hue:248, art:'chart',
-      lede:'十万模拟点开局，行情每 30 秒跳一次。涨跌按 A 股配色，边玩边看金融学习卡。',
-      tags:['10 万模拟点','30 秒行情','涨红跌绿'], tier:null, note:'模拟点不抵站内分', lb:false }
+    { v:'stocks', no:'17', en:'STOCKS', name:'游戏股', hue:248, art:'chart',
+      lede:'每只股=一个游戏，股价跟着真实游玩热度走。组织牌局=内幕消息，做空也能赚，撞上负面波动就是暴跌。',
+      tags:['积分直连','每小时收盘','热度即基本面'], tier:null, note:'盈利走全站收益曲线', lb:false }
   ];
 
   /* 封面 CTA 只做「定位」，不做「开局」：

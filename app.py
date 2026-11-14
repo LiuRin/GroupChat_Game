@@ -142,6 +142,7 @@ REG_ONLY_POSTS = frozenset((
     "/api/gacha/draw", "/api/hb/grab", "/api/quiz/done",
     "/api/reaction", "/api/mines/new", "/api/gomokuai/new",
     "/api/chimp/start", "/api/num/start", "/api/seq/start",
+    "/api/rogue/new",
 ))
 NEED_REGISTER_BODY = {"error": "注册后才能开始，注册后会自动回到这里",
                       "needRegister": True}
@@ -905,6 +906,9 @@ class Handler(BaseHTTPRequestHandler):
                         rows.append({"name": nm, "secs": secs, "diff": mdiff, "tier": mn.tier(secs, mdiff),
                                      "n": mn_, "w": mw,
                                      "rate": round(mw * 100.0 / mn_) if mn_ else None})
+                    elif board == "rogue" and st.get("rogue_best_depth") is not None:
+                        # 肉鸽牌局榜：最深层数（st_max rogue_best_depth，§0 积分口径拍板）
+                        rows.append({"name": nm, "depth": st["rogue_best_depth"]})
                     elif board == "luck":
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
@@ -925,6 +929,8 @@ class Handler(BaseHTTPRequestHandler):
                     rows.sort(key=lambda x: -x["guesses"])
                 elif board == "mj":
                     rows.sort(key=lambda x: -x["firsts"])
+                elif board == "rogue":
+                    rows.sort(key=lambda x: -x["depth"])
                 else:
                     rows.sort(key=lambda x: -x["wins"])
             self._json({"rows": rows[:10] if board == "pts" else rows[:8]})

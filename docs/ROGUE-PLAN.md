@@ -11,16 +11,16 @@
 
 | 决定 | 内容 | 依据 |
 |---|---|---|
-| 玩法骨架 | 扑克牌型 roguelike（Balatro 式）：抽 8 出 4 弃 3、每关 4 手出牌、5 个小丑槽、伤害 =（牌型筹码+牌面筹码+加成）×（牌型倍率+加成）×乘倍率 | 对话拍板 2026-11-13 |
+| 玩法骨架 | 扑克牌型 roguelike（Balatro 式）：抽 8、每关 4 手出牌 + 3 次弃牌、**每手出 1–5 张**（红队 2026-11-14 拍板口径，与 Splash「不满 5 张」/Half「≤3 张」自洽）、5 个小丑槽、伤害 =（牌型筹码+牌面筹码+加成）×（牌型倍率+加成）×乘倍率 | 对话拍板 2026-11-13；张数口径红队定稿 |
 | 牌型表 | 高牌 5×1 / 对子 10×2 / 两对 20×2 / 三条 30×3 / 顺子 30×4 / 同花 35×4 / 葫芦 40×4 / 四条 60×7 / 同花顺 100×8；牌面筹码 2–10 面值、JQK=10、A=11 | balatrowiki.org 真实值 |
 | 关卡曲线 | 9 关三章 = Ante1–3 真实值：`300/450/600、800/1200/1600、2000/3000/4000`；通关后无尽层每章基数 ×2.5 | 同上 |
 | 经济 | 起始 $4；过关奖励 $3/$4/$5 + 剩余出牌每手 $1；利息每 $5 得 $1、单关上限 $5；重掷 $5 起每次 +$1 换店重置；小丑定价 Common $2–6 | 同上（弃牌基础不返钱） |
 | 星球卡替身 | **不做塔罗/星球牌面**；商店放一个「升级牌型」按钮：花钱给某牌型 +10 筹码 +1 倍率（价格 $6，每级 +$2）。成长轴全靠它 + 小丑 | 本会话拍板（功能牌后置） |
 | 防伪架构 | **服务端逐手权威判定**：牌堆 seed 在服务端、出牌/弃牌/买牌全部服务端结算，前端纯渲染。**不做前端模拟 + 提交重放**（回合制算分是微秒级，无延迟压力） | 本会话架构拍板 |
-| 内容 | v1 = **52 张小丑**（附录 A 61 张 Common 排除 9 张依赖未实现机制的 ✂ 卡 + Fortune Teller），**数值逐字照抄**、不得自创；75 张群友表情包按梗映射（P0-1 产出）。**75 张全覆盖路线**：SSR（约 12–15 张）= v2 从 wiki 拉 Uncommon/Rare 真实数值补齐 + 信物位 | 用户拍板（2026-11-13 追问后由 20 扩为 52） |
-| 命名 | 注册名 `rogue`，游戏名「肉鸽牌局」（改名 = 全文档替换一次） | — |
+| 内容 | v1 = **51 张小丑**（附录 A 61 张 Common 排除 9 张 ✂ 卡与 Fortune Teller；「52」是早先口算误差，2026-11-14 修正），**数值逐字照抄**、不得自创；75 张群友表情包按梗映射（P0-1 产出）。**75 张全覆盖路线**：SSR（约 12–15 张）= v2 从 wiki 拉 Uncommon/Rare 真实数值补齐 + 信物位 | 用户拍板（2026-11-13 追问后由 20 扩为全量） |
+| 命名 | **定稿（2026-11-14 用户拍板）**：游戏名「肉鸽牌局」，花色 ♠摸鱼 / ♥电动 / ♣复读 / ♦下班（P6-0 已全局落地） | 用户拍板 |
 | 范围红线 | 不动股票、不动现有游戏的行为、不合 main、不部署服务器；`js/boot.js` 只许加 import 行 + showView 分支；`js/store.js` 尽量不碰 | 用户拍板 + ARCHITECTURE 守则 |
-| 积分口径 ⚖ | 默认：每过一关 +5（走 `grant_solo` 共享日预算与曲线）、通关三章一次性 +25、无尽层每层 +10；`st_max rogue_best_depth` 记最深层数；`board=rogue` 榜单按最深层数。上线前可调，数值进代码常量 | 本会话默认值，未正式拍板 |
+| 积分口径 | **已拍（2026-11-13 用户选默认档）**：每过一关 +5（走 `grant_solo` 共享日预算与曲线）、通关三章一次性 +25、无尽层每层 +10；`st_max rogue_best_depth` 记最深层数；`board=rogue` 榜单按最深层数。数值进代码常量 | 用户拍板 |
 
 ## 1. 编排模型（本会话 = 主 agent）
 
@@ -40,6 +40,7 @@
 | G4 | `python tools/deck_sim.py --quick` | 模拟指标达标（P1 起适用） |
 | G5 | `python regress.py --check` | 新增路由会使基线漂移：分支上 `--save --force` 重存并在晨报记录 |
 | G6 | 浏览器冒烟（隔离实例 8899，视口 390×844） | 手机竖屏可玩一整关 |
+| G7 | `node tools/preview_conformance.js` | P6-1 选牌预览 ↔ rogue_core 黄金向量对拍（tools/preview_vectors.json：51 张 + 触发顺序专项 + 牌型全表），全绿 |
 
 测试纪律：一切测试跑 `GQ_PLAYLOG` 临时库（历史上两次生产 plays.db 被测试数据污染的教训，见 ISSUES §八）。
 
@@ -49,46 +50,90 @@
 
 ### P0 设计收敛（≈1h，2 agent 并行）
 
-- [ ] **P0-1 小丑映射表**：附录 A 61 张里**全量落地 52 张**（排除 9 张 ✂：8 Ball、Superposition、Hallucination、Red Card、Credit Card、Egg、Swashbuckler、Golden Ticket、Riff-Raff，外加 Fortune Teller）。每张绑定一个表情包编号（`data/stickers.json`，75 张），梗名与描述用群内语境，尽量把非 SSR 表情包用满。**数值与触发条件逐字照抄附录 A，只换名字和牌面**。
+- [x] **P0-1 小丑映射表**：附录 A 61 张里**全量落地 51 张**（排除 9 张 ✂：8 Ball、Superposition、Hallucination、Red Card、Credit Card、Egg、Swashbuckler、Golden Ticket、Riff-Raff，外加 Fortune Teller）。每张绑定一个表情包编号（`data/stickers.json`，75 张），梗名与描述用群内语境。**数值与触发条件逐字照抄附录 A，只换名字和牌面**。~~子 agent 产出~~ **2026-11-13 改由主 agent 亲自产出**（两次重派均 15 分钟零活动卡死，坑记 ISSUES §八）。产出 `data/rogue_jokers.json`，映射理由在 `note` 字段，命名 3 套候选在晨报。
       产出：`data/rogue_jokers.json`（schema 见 §5 扩展词表）+ 映射理由写进文件 `note` 字段。验收：逐条与附录 A 对得上 + 效果能被 §5 词表表达，表达不了就在报告里列出来给替换建议，**不许硬造机制**。
-- [ ] **P0-2 红队审查**（Explore，只读）：拿 P0-1 产物找——无限叠乘 combo、触发顺序歧义、经济失控（钱小丑 + 利息）、依赖未实现机制。裁决规则 = **砍数值或换卡，不加新机制**。修改后回写 jokers.json。
+- [x] **P0-2 红队审查**（Explore，只读）：2026-11-14 完成。结论：**无指数失控 combo**（乘区封顶 ×24，与 Balatro 原版同级）、**经济无滚雪球通道**（全开理论上限 ≈$50/关，务实 $20–30，留 sim 观察）、**51/51 全部可表达零超纲**。必修 5 条（出牌张数口径 P0 + retrigger 挂点/card_scored 交错序/growth 实例状态/Reserved Parking held 时机 4×P1）已全部落进 §0/§5/附录 B.1；P2 六条打包 pin 同批落。
 - [ ] **P0-3 UI/交互规格**：竖屏三区（上：关卡血条与分数；中：小丑槽与已出牌；下：手牌 + 出牌/弃牌大按钮）、点选/再点取消、无 hover 依赖、动效清单（伤害飘字、倍率滚动、震屏、顿帧、商店入场）。回填本文 **附录 B**。
 
 ### P1 引擎与数值（≈2.5h；core 先行，sim 随后；同时 P3 脚手架并行开工）
 
 - [ ] **P1-1 `gq/games/rogue_core.py`**：纯函数模块，**零 I/O 零路由**（白名单只许标准库）。内容：seed 洗牌（服务端 SECRET 参与派生，玩家不可预测）、发牌、牌型判定、算分（**全整数**）、小丑触发（固定顺序见 §5）、商店生成（2 小丑 + 重掷价，seed 派生）、无尽层基数推进。
-- [ ] **P1-2 `tests/rogue_tests.py`**：黄金向量——**52 张小丑每张至少 1 条** + 触发顺序专项 ≥10 条 + 牌型判定全表 + 洗牌确定性（同 seed 同序）+ jokers.json 词表合法性校验。开头 `sys.path.insert(0, 项目根)`，跑临时 `GQ_PLAYLOG`。
-- [ ] **P1-3 `tools/deck_sim.py`**：离线 Monte Carlo（复用 rogue_core），贪心策略玩家（出当前最高分手、弃牌拉向高分手、钱够才重掷、买强度提升最大的件）。`--quick`（1000 局）/ `--full`（10000 局）。输出：三章通过率、小丑选取率、单关伤害分布、平均时长、破产率。
-- [ ] **P1-4 数值标定**：调血量乘数（唯一精调旋钮）使三章通过率 ≈ 85%/55%/30%，选取率最高/均值 <2。结果回填 **附录 C**。**6h 时仍未收敛 → 触发 §6 降级**。
+- [ ] **P1-2 `tests/rogue_tests.py`**：黄金向量——**51 张小丑每张至少 1 条** + 触发顺序专项 ≥10 条 + 牌型判定全表 + 洗牌确定性（同 seed 同序）+ jokers.json 词表合法性校验。开头 `sys.path.insert(0, 项目根)`，跑临时 `GQ_PLAYLOG`。
+- [x] **P1-3 `tools/deck_sim.py`**：离线 Monte Carlo（复用 rogue_core），贪心策略玩家（出当前最高分手、弃牌拉向高分手、钱够才重掷、买强度提升最大的件）。`--quick`（1000 局）/ `--full`（10000 局）。输出：三章通过率、小丑选取率、单关伤害分布、平均时长、破产率。
+- [x] **P1-4 数值标定**（拍板 0.8，C.2 三条测试同步已做，178 全绿）：调血量乘数（唯一精调旋钮）使三章通过率 ≈ 85%/55%/30%，选取率最高/均值 <2。结果回填 **附录 C**。**6h 时仍未收敛 → 触发 §6 降级**。
 
 ### P2 服务端（≈1.5h）
 
-- [ ] **P2-1 `gq/games/rogue.py`**：会话存 `data["rogue"]["sessions"]`（TTL 3h、MAX_SESSIONS 上限最久淘汰，照 `gomokuai` 惯例；**不塞大日志进 state.json**，state 只存紧凑局面）。路由按 §5 API 契约实现，模块底部 `register("rogue", routes=…, state_fn=…)`（单人游戏，不进 ROOM_GAMES）。
-- [ ] **P2-2 结算接入**：`grant_solo`（`rogue` 渠道）、`st_max rogue_best_depth`、`check_ach`、`add_report`、`log_play`；门禁：匿名只读看榜、开局/操作需注册（对齐 `REG_ONLY_POSTS` 口径，在 app.py 加一行）。
-- [ ] **P2-3 榜单**：`app.py` leaderboard 链加 `board=rogue` 分支（最深层数）；`/api/rooms` caps 表**不加**（非房间游戏）。
-- [ ] **P2-4 `regress.py`**：`COPY_FILES` 补 `data/rogue_jokers.json`；分支上重存基线。
+- [x] **P2-1 `gq/games/rogue.py`**：会话存 `data["rogue"]["sessions"]`（TTL 3h、MAX_SESSIONS 上限最久淘汰，照 `gomokuai` 惯例；**不塞大日志进 state.json**，state 只存紧凑局面）。路由按 §5 API 契约实现，模块底部 `register("rogue", routes=…, state_fn=…)`（单人游戏，不进 ROOM_GAMES）。
+- [x] **P2-2 结算接入**：`grant_solo`（`rogue` 渠道）、`st_max rogue_best_depth`、`check_ach`、`add_report`、`log_play`；门禁：匿名只读看榜、开局/操作需注册（对齐 `REG_ONLY_POSTS` 口径，在 app.py 加一行）。
+- [x] **P2-3 榜单**：`app.py` leaderboard 链加 `board=rogue` 分支（最深层数）；`/api/rooms` caps 表**不加**（非房间游戏）。
+- [x] **P2-4 `regress.py`**：`COPY_FILES` 补 `data/rogue_jokers.json`；分支上重存基线。
 
 ### P3 前端（≈3h，最大不确定性；保可玩再保好看）
 
-- [ ] **P3-1 `js/rogue.js`** + `index.html` 加 `<section id="view-rogue">`：手牌点选/出牌/弃牌、小丑槽、商店（买/升级/重掷）、战况数字。对 §5 API 契约开发，P0 期间用内嵌 mock 数据先行。
-- [ ] **P3-2 卡面**：小丑 = `stickers/NN.webp` + 名字 + 效果一句话；扑克牌 = 纯 CSS 卡片（花色用文字/符号，**不用 canvas**）。
-- [ ] **P3-3 `js/boot.js` 接线**：只加一行 import + showView 一个分支；**首页入口卡按 INDEX「首页配色 v3」注释块的推导光谱规程补 nth-child 梯子**（加卡必读，卡色是推导的不是手挑的）。
-- [ ] **P3-4 动效** ⏳：伤害飘字、分数滚动（rAF 计数器）、暴击顿帧、震屏、死亡/通关过场。全部 CSS transform + JS 计数，不引库。服务端 `play` 回包带 `breakdown`（逐张加成明细）供动画驱动。
-- [ ] **P3-5 手机**：390 宽竖屏实测；局内**不轮询** `/api/state`（回合制，每次操作回包即最新状态）；音效 ⏳ 复用 `core.js` AudioContext 振荡器（出牌/暴击/爆杀三档）。
+- [x] **P3-1 `js/rogue.js`** + `index.html` 加 `<section id="view-rogue">`：手牌点选/出牌/弃牌、小丑槽、商店（买/升级/重掷）、战况数字。对 §5 API 契约开发，P0 期间用内嵌 mock 数据先行。
+- [x] **P3-2 卡面**：小丑 = `stickers/NN.webp` + 名字 + 效果一句话；扑克牌 = 纯 CSS 卡片（花色用文字/符号，**不用 canvas**）。
+- [x] **P3-3 `js/boot.js` 接线**：只加一行 import + showView 一个分支；**首页入口卡今晚就上（已拍板）**——按 INDEX「首页配色 v3」注释块的推导光谱规程补 nth-child 梯子（加卡必读，卡色是推导的不是手挑的）。
+- [x] **P3-4 动效**（P0 全做 + P1 做 8/9；⏳ P2 级：完整顿帧/补牌翻入/商店 stagger/封面 未做）：伤害飘字、分数滚动（rAF 计数器）、暴击顿帧、震屏、死亡/通关过场。全部 CSS transform + JS 计数，不引库。服务端 `play` 回包带 `breakdown`（逐张加成明细）供动画驱动。
+- [x] **P3-5 手机**（⏳ 音效未做）：390 宽竖屏实测；局内**不轮询** `/api/state`（回合制，每次操作回包即最新状态）；音效 ⏳ 复用 `core.js` AudioContext 振荡器（出牌/暴击/爆杀三档）。
 
 ### P4 测试与验收（≈1.5h）
 
-- [ ] **P4-1 HTTP E2E**（隔离实例 + 临时日志库）：注册 → 开局 → 打两手 → 弃牌 → 进商店买小丑 → 升级牌型 → 打完一关 → 通关三章 → 结算积分入账逐分核对 → 匿名开局 403。
-- [ ] **P4-2 浏览器实测**（G6）：手机视口真渲染一整关；信任级点击被拦截时用合成事件/`el.click()`（麻将批教训）。
-- [ ] **P4-3 质量门 G1–G6 全绿**；`validate.py` 架构卫生确认 rogue 层 import 合法。
-- [ ] **P4-4 成就** ⚖：3 枚（首胜 / 无尽 5 层 / 单手伤害 ≥5000），id 前缀 `rg_`。
+- [x] **P4-1 HTTP E2E**（隔离实例 + 临时日志库）：注册 → 开局 → 打两手 → 弃牌 → 进商店买小丑 → 升级牌型 → 打完一关 → 通关三章 → 结算积分入账逐分核对 → 匿名开局 403。
+- [x] **P4-2 浏览器实测**（G6）：手机视口真渲染一整关；信任级点击被拦截时用合成事件/`el.click()`（麻将批教训）。
+- [x] **P4-3 质量门 G1–G6 全绿**；`validate.py` 架构卫生确认 rogue 层 import 合法。
+- [ ] **P4-4 成就** ⚖（**延后**：check_ach 挂点已留，rg_ 三枚成就下批做，晨报登记）：3 枚（首胜 / 无尽 5 层 / 单手伤害 ≥5000），id 前缀 `rg_`。
 - [ ] **P4-5 段位** ⏳：`tier_fn` 可延后，不留半成品（要么做完要么不注册）。
 
 ### P5 交付（≈0.5h）
 
-- [ ] **P5-1 分阶段 commit**（P1/P2/P3/P4 各至少一个，信息 `rogue: …` 前缀），推 `rogue-dev` 到 origin。
-- [ ] **P5-2 晨报**：按 §7 模板回填 `docs/ISSUES.md` 本批次条目下（完成项/降级项/模拟器指标/复现命令/遗留清单）。
-- [ ] **P5-3 不合并 main、不部署**。等用户验收后再议。
+- [x] **P5-1 分阶段 commit**（P1/P2/P3/P4 各至少一个，信息 `rogue: …` 前缀），推 `rogue-dev` 到 origin。
+- [x] **P5-2 晨报**：按 §7 模板回填 `docs/ISSUES.md` 本批次条目下（完成项/降级项/模拟器指标/复现命令/遗留清单）。
+- [x] **P5-3 不合并 main、不部署**（已遵守）。等用户验收后再议。
+
+### P6 信息与收藏批（2026-11-14 用户拍板，拍板三口：收藏=买过即解锁 / 牌组矩阵=B 档联动高亮 / 选牌预览=前端本地算零接口）
+
+- [x] **P6-0 命名落地**：花色定稿 ♠摸鱼 / ♥电动 / ♣复读 / ♦下班（游戏名「肉鸽牌局」不变），全局替换 data/rogue_jokers.json（meta.suits/desc/note）+ rogue_core docstring + ROGUE-PLAN §5 + 前端涉花色文案；**数值零改动**。
+- [x] **P6-1 JS 选牌预览 + G7 对拍**（81/81 亲自复跑）：js/rogue.js 增 rgPreview(选中集)——牌型判定 + handLevels + 牌面筹码 + 确定性小丑（static/hand_contains/card_scored/held_card/scaler/growth 现值/target）全精确；chance→期望、random→区间（UI 标注）；**零网络请求**，权威仍是出牌回包。G7：tools/gen_vectors.py（core 生成黄金向量 JSON）+ tools/preview_conformance.js（node 对拍 rgPreview，51 张 + 顺序专项）→ 进 §2 质量门。
+- [x] **P6-2 牌型面板**（9 行实测）：计分区下「牌型 ▼」弹层，9 行（等级/名/筹码×倍率/#handTypeCounts）；行点开说明+示例牌（JS 静态常量）。
+- [x] **P6-3 收藏图鉴**（0/51 灰问号实测）：`data["rogue"]["dex"]={pid:[jokerId...]}`，buy 成功写入；GET /api/rogue/dex → {dex, me:{bestDepth}}；前端网格 51（解锁=贴图+名+desc，未解锁=灰?），进度 N/51。
+- [x] **P6-4 牌组矩阵 B 档**（44 张矩阵+高亮说明实测）：state 下发 deckMx（13×4 计数）；「查看牌组」弹层；高亮随选中集联动（同花→主花色行 / 顺子→可连点数列 / 对子→同点列），纯前端。
+- [x] **P6-5 hover 增强 + 局外战绩**：hover 全包 @media(hover:hover)；局外首屏显示 bestDepth。
+
+**P6 服务端契约**（P2 层增量， rogue.py 一个人认领）：state 补 `handTypeCounts` / `curTarget` / `deckMx`；jokers 展开加 `eff`（该卡 data/rogue_jokers.json 结构化条目原样，供 JS 预览机器读取——desc 是给人看的，机器读不了）；新 GET /api/rogue/dex。
+
+
+## P7 深化批（2026-11-14 立项，用户拍板「全做」；**等 HY4 美化 + 算分审计 agent 回来后开工，暂不排期**）
+
+> 背景：用户实玩到 12~14 层反馈「变数不多，全看商店刷出什么小丑」。调研自 balatrowiki.org（塔罗 22 / 星球 9+3 / 幻灵 18 / 标签 24 / Boss 词条 23+5 / 增强·版本·蜡封全表已拉，2026-11-14）。数值全部照抄 wiki 原表，与 P6 同纪律。
+
+| 批 | 内容 | wiki 依据 | 量 |
+|---|---|---|---|
+| P7-1 | **跳关 + 标签**：小盲/大盲可跳（Boss 不可跳，照原版），跳过=放弃该关入账、换随机标签。v1 池 8 个：投资（Boss 击破 +$25）/ 优惠券（下一店免单）/ 杂耍（下一关手牌 +3）/ D6（重掷从 $0）/ 轨道（随机牌型升 3 级）/ 经济（钱翻倍 ≤$40）/ 双倍（复制下个标签）/ 速度（每跳过 +$5） | Tags 页 | 1 天 |
+| P7-2 | **Boss 词条**：每章 Boss 随机抽词条、轮完才重复。v1 池 10 个（**定向反制对子流**）：The Eye 禁重复牌型 / The Mouth 只许一种牌型 / The Psychic 必须打满 5 张 / The Arm 打出牌型降 1 级 / The Flint 基础筹码倍率减半 / The Water 0 弃牌 / The Manacle 手牌 -1 / The Wall 血量 4× / The Needle 只有 1 手 / The Tooth 每张牌 -$1 | Boss_Blinds 页 | 1–1.5 天 |
+| P7-3 | **消耗品槽 ×2 ⚖（默认 2，用户未异议）**：商店「升级牌型」按钮改造为随机星球卡（Pluto 高牌 +1/+10 … Neptune 同花顺 +4/+40，原表）；塔罗子集 8~10 张（星/月/日/世界改花色、女皇/教皇牌面增强、力量升点、隐士钱×2≤$20、节欲卖小丑≤$20、愚者复制）；商店补充包 3 选 2 | Tarot/Planet 页 | 2–3 天 |
+| P7-4 | **增强/版本/蜡封**（牌卡结构 {r,s,enh,seal,ed}）：增强 Bonus +30/Mult +4/玻璃 ×2 自毁1/4/金 held $3；版本 箔 +50/全息 +10/多彩 ×1.5/**负片 +1 小丑槽**；蜡封 金=计分得$3/红=重触发/紫=弃牌生成塔罗 | Enhancements 页 | 2 天 |
+| P7-5 | **幻灵 4 张**（高风险高回报）：Immolate 毁5张+$20 / Sigil 全手牌同花色 / Cryptid 复制2张 / Black Hole 全牌型+1级 | Spectral 页 | 0.5 天 |
+
+**P7-0 前置任务：数学解算定关卡数（用户拍板要求）**
+- 用户口径：小丑牌 16 关、顶配 8.6e20——我们也要「从数学上解出最高值与概率，反推关卡与 Boss 数量，打穿后进无尽」。
+- 做法（deck_sim 扩展，econ_sim 同定位）：
+  1. **闭式上限**：当前 51 小丑 + 满级牌型 + 满配加成的单手理论最高分逐项推演；
+  2. **无尽生存曲线**：模拟到破产/击破失败，输出「深度 N 的通过概率」分布；
+  3. **反推主局关卡数**：主局最后一关的 blindReq 应落在「优秀构筑稳定可过、普通构筑大概率不过」的区间（通过率 30~50%），关数与 Boss 词条池规模同步定；
+  4. **P7 内容落地后重跑**（塔罗/星球/增强会抬高上限，数字以落定后的 sim 为准）——**关卡数在 P7 全部内容就绪后拍板**。
+- 现状参考（0.8 档）：bot 无尽最深 19 层、最高单手 25,650、最高总分 33.9 万 → 当前天花板约 ante 5~6；P7 内容会显著抬高，**不提前拍数字**。
+
+### P7-6 抽卡联动（2026-11-14 用户追加拍板；进场门槛与池子过滤 ⚖ X=40 为默认可调）
+
+- **进场门槛**：拥有表情包 ≥ **40 张**才能开肉鸽局（不足 403 带「还差 N 张」引导去抽卡）。数学依据：75 张 = 非 SSR 33 + SSR 42；按 12k 积分 ≈ 660 抽、UP 池 SSR 10% 概率估算，非 SSR 33 张**必得**、SSR 期望集齐 ~33 张 → 期望拥有 ≈ 66/75（88%）；用户实测口径 60~70%（45–52）——X=40 让绝大多数老玩家直接过线、新玩家有明确抽卡目标。过线者的小丑池 ≥ 51∩拥有 ≈ 30+ 张（51 张 v1 映射中 30 张落在非 SSR 贴纸上，必得）。
+- **局内池 = 玩家已拥有的表情包 ∩ 51 张映射表**：没抽到的贴纸对应小丑本局不出现（图鉴/收藏页天然显示缺哪些）。后续新增表情包 → 映射到 v2 未做的小丑（SSR 档），收集即扩池，管线自然。
+- **商店池规则（wiki 查证）**：Balatro 原版是**有放回**——没买的/卖掉的小丑同局还会出现，只是 150 张池大所以少见（Showman 才强制 duplicates）。我们池子小（~30），有放回会频繁撞脸 → **偏差拍板：我们做无放回**（每张每局至多出现一次，卖出也不回收进池）——单局变数更大，与「变数不多」的抱怨直接对应；偏离原版已在此记录原因。
+- 前置：dex（P6-3 已有 owned 数据）+ gacha owned 集合打通；无放回 = core `_shop_pair` 加 per-run seen 集合。
+
+**痛点对应**：变数不多 → 标签（每关新决策）+ 消耗品（局内资源）+ Boss 词条（每章随机压制）三个新随机源；对子垄断 → Eye/Mouth/Psychic 词条定向反制 + 星球卡给追其他牌型的理由；跳关奖励 → P7-1。
+
+**流程**：与 P6 同——主 agent 只发任务/校验/验证，子 agent 施工；每批 sim 复跑收敛（用户拍板要求）+ G7 对拍扩展；开工前置条件 = HY4 美化合入 + 算分审计报告消化完。
 
 ## 4. 并发与排程（一夜 ≈10h 的依据）
 
@@ -103,7 +148,7 @@
 
 ## 5. 冻结的 API 契约与数据 schema
 
-**牌**：`{r: 2..14, s: 0..3}`（r=14 是 A；s：0♠摸鱼 1♥加班 2♣整活 3♦潜水——花色只影响触发条件，v1 无同花加成差异）。
+**牌**：`{r: 2..14, s: 0..3}`（r=14 是 A；s：0♠摸鱼 1♥电动 2♣复读 3♦下班——花色只影响触发条件，v1 无同花加成差异）。
 
 **路由**（注册表分发，app.py 仅 REG_ONLY_POSTS 加一行）：
 
@@ -124,20 +169,31 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
  "trigger":"hand_contains","cond":"pair","ops":[["mult",8]],"note":"…映射理由…"}
 ```
 
-- `trigger` 词表：`static` / `hand_contains`（cond: pair|two_pair|trips|straight|flush|full_house|quads|straight_flush）/ `card_scored`（cond: rank:N | face | even | odd | suit:k）/ `held_card`（同 card_scored）/ `round_end` / `scaler`（key: hands_left | discards_left | money | joker_count | deck_left；可带 cond 如 `discards_zero`）
+- `trigger` 词表：`static`（可带 cond：`cards_le:3`、`discards_zero`）/ `hand_contains`（cond: pair|two_pair|trips|straight|flush|full_house|quads|straight_flush）/ `card_scored`（cond: rank:N | `rank_any:10,4` | face | `face_first` | even | odd | suit:k）/ `held_card`（同 card_scored）/ `round_end`（可带 cond：`no_discards_used`、`discarded_face_ge:3`；可带 `per`，如 `per:"discards"` = money 按单位计）/ `scaler`（key: hands_left | discards_left | money | joker_count | hand_type_plays | deck_left；可带 `div` = 每 div 个单位计一次）
 - `ops` 词表：`["chips",n]` / `["mult",n]` / `["xmult",n]` / `["money",n]`（仅 round_end）
-- **扩展机制位**（可选字段，52 张全量覆盖所需）：
-  - `growth: {on: "hand_played"|"hand_contains"|"round_end", cond?, op:["chips"|"mult",n], decay?: n}` —— 小丑自带计数器（Runner / Square Joker / Ride the Bus / Green Joker / Supernova / Popcorn / Ice Cream）
+- **扩展机制位**（可选字段，51 张全量覆盖所需；2026-11-14 随主 agent 落数据定稿）：
+  - `growth`：**数组**，每项 `{on: "hand_played"|"discard"|"round_end"|"hand_contains", cond?, op:["chips"|"mult",n], reset_on?: "face"}`，n 可为负（衰减）——Runner / Square Joker（cond `cards_eq:4`）/ Ride the Bus（`reset_on:"face"`）/ Green Joker / Popcorn / Ice Cream；Supernova 走 scaler `hand_type_plays`
   - `mod: {hand_size?: 1, discards?: 1}`（Juggler / Drunkard）
-  - `chance: {denom: 2, money: 2, on: "card_scored"|"held", cond?}`（Business Card / Reserved Parking）
-  - `target: {kind: "hand_type"|"rank", money: 4}`（To Do List / Mail-In Rebate，目标每关由 seed 换）
+  - `chance: {denom, money, on: "card_scored"|"held", cond?}`（Business Card / Reserved Parking）
+  - `target: {kind: "hand_type"|"rank", money, per?: "discarded"}`（To Do List / Mail-In Rebate，目标每关由 seed 换）
   - `random: {op: "mult", lo: 0, hi: 23}`（Misprint，每手由 seed 派生）
   - `score_all: true`（Splash：出牌不满 5 张也计全部牌面筹码）
   - `free_rerolls: 1`（Chaos the Clown）
-  - `destroy: {denom: 6, when: "round_end"}`（Gros Michel / Cavendish：1/denom 概率自毁）
-  - `retrigger: {on: "first_scored"|"face_scored", times: 2}`（Hanging Chad）
-  - held 特例：`held_lowest_mult: 2`（Raised Fist：手中最小点数 ×2 计入倍率）；Shoot the Moon 用 held_card cond rank:12
-- 算分顺序（冻结）：牌型基础 → 出牌牌面左→右（+chips 与 card_scored 触发）→ 小丑槽左→右（含各自 growth 现值）→ 手牌持有类（held_card / held_lowest_mult / retrigger）→ round_end（钱与计数）。**全整数**；概率类全部用局内 seed 派生，不读系统随机。
+  - `destroy: {denom: 6|1000, when: "round_end"}`（Gros Michel / Cavendish）
+  - `retrigger: {on: "first_scored", times: 2}`（Hanging Chad）
+  - `held_lowest_mult: 2`（Raised Fist：手中最小点数 ×2 计入倍率）；Shoot the Moon 用 held_card cond rank:12
+- 算分顺序（冻结；**红队 2026-11-14 定稿**，retrigger 归入出牌段）：牌型基础 → **出牌牌面左→右：每张先加面值筹码，再按小丑槽左→右触发满足条件的 card_scored 小丑；首张计分牌结算完立即按 retrigger 次数同序复跑（含其 card_scored 小丑）** → 小丑槽左→右（含各自 growth 现值）→ 手牌持有类（held_card / held_lowest_mult，每手结算）→ round_end（钱与计数）。**全整数**；概率类全部用局内 seed 派生，不读系统随机。
+- **语义 pin（红队 2026-11-14，实现不得另解）**：
+  - `even` = {2,4,6,8,10}；`odd` = {3,5,7,9,14}（A 算奇数，与 Scholar rank:14 并存）
+  - growth 现值 **clamp ≥0**，归零后卡仍占槽位（Ice Cream / Popcorn / Green Joker 不产生负加成）
+  - `reset_on` 枚举统一 `face_scored`，对应 cond `no_face_scored`，按「**计分**」判定（不是打出）
+  - `joker_count` **含自身**（Abstract：5 槽 = +15）
+  - `held_lowest_mult` 指牌面点数 r（2..14，A=14→+28），同点取最左
+  - `discarded_face_ge:3` = **单次弃牌动作内** ≥3 张人头（不是全关累计）
+  - `chance.on:"held"` = **关底结算时对手牌判定一次**（Reserved Parking ≈$1–2/关，不得复用 held_card 的每手路径）
+  - 免费重掷（Chaos）**不推高** rerollCost；Misprint 随机 0..23 **闭区间**均匀
+  - growth 计数器是**小丑实例私有**：会话内小丑槽存 `[{uid,id,g:[各growth项现值]}...]`，同 id 两张计数独立（附录 B.1 的 `[id...]` 仅为 UI 展开层）；`popcorn` 衰减从**买入关**起算
+  - 停损预案（P1-4 用）：若 sim 显示 Ante2/3 通过率 >95% 且单手伤害中位 > blindReq×3，先砍 rg_hanging_chad `times:2→1`（乘区 ×24→×12），不动 Cavendish/Photograph，晨报登记
 
 ## 6. 停损与降级（预授权，无需再问）
 
@@ -203,7 +259,7 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
 | Runner | $5 | 含顺子的手打完后 +15 筹码（永久成长） |
 | Ice Cream | $5 | +100 筹码；每打一手 -5 |
 | Splash | $3 | 所有出牌都计分（不满 5 张也算全部牌面筹码） |
-| Blue Joker | $5 | 牌堆每剩 2 张 +2 筹码 |
+| Blue Joker | $5 | 牌堆每剩 1 张 +2 筹码（2026-11-14 审计修正：初版误抄成每 2 张，见 ISSUES 审计条） |
 | Faceless Joker | $4 | 一次弃 3+ 张人头牌 → $5 |
 | Green Joker | $4 | 每打一手 +1 倍率；每弃一次 -1 |
 | Superposition ✂ | $4 | A+顺子生成塔罗牌 |
@@ -228,12 +284,201 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
 | Hanging Chad | $4 | 首个计分牌额外触发 2 次 |
 | Shoot the Moon | $5 | 手中每张 Q +13 倍率 |
 
-> ✂ 9 张 + Fortune Teller 不入 v1，其余 **52 张全量入池**（§5 词表已含 growth / destroy / retrigger / chance / target / random 等机制位）。SSR 档（约 12–15 张）v2 从 wiki 拉 Uncommon/Rare 真实数值补齐，达成 75 张全覆盖。
+> ✂ 9 张 + Fortune Teller 不入 v1，其余 **51 张全量入池**（§5 词表已含 growth / destroy / retrigger / chance / target / random 等机制位）。SSR 档（约 12–15 张）v2 从 wiki 拉 Uncommon/Rare 真实数值补齐，达成 75 张全覆盖。
 
-## 附录 B · UI/交互规格（P0-3 产出后回填）
+## 附录 B · UI/交互规格（P0-3 回填，2026-11-13）
 
-（待回填）
+> 口径：**390×844 手机竖屏首要**（G6 冒烟视口），桌面共用同一 DOM（`.tbl` 定宽居中，不做分端布局）。前端纯渲染 + 动画编排，一切结算以服务端回包为准。改本附录 = 先改 §5/§0 相关冻结项并复跑 `tools/deck_sim.py`，不许临场加机制。
 
-## 附录 C · 数值标定记录（P1-4 回填）
+### B.1 数据读集（UI 对回包的最小依赖）
 
-（待回填：血量乘数、三章通过率、选取率极值、时长中位、每轮迭代记录）
+§5 已冻结路由与 breakdown 形状。本附录再冻结两件事（P2-1 按此下发；命名冲突就地改 UI 并同步本表）：
+
+**state 读集**（`state` 只存紧凑局面，UI 只读以下字段）：
+
+| 字段 | 形状 | 用途 |
+|---|---|---|
+| `token` | str | 会话句柄；localStorage 快照 `gq-rogue-live` 只存它 |
+| `phase` | `"blind"\|"shop"\|"over"` | 三种界面分支 |
+| `ante` / `endless` / `blindNo` | int / bool / 0..2 | 「第 N 章 · 小盲注/大盲注/Boss 盲注」；`endless:true` 且 ante≥4 = 无尽层 |
+| `blindName` | str | 上区盲注名（v1 Boss 无词条，只显示「Boss 盲注」） |
+| `blindReq` | int | 血条满值（本关目标分） |
+| `roundScore` | int | 本关已累计分（「当前分数」） |
+| `money` | int | 现金 $ |
+| `hands` / `discards` | int | 剩余出牌手数 / 弃牌次数（本关） |
+| `hand` | `[{r,s}...]` 8 张起 | 手牌（Juggler 类 mod 可 >8） |
+| `jokers` | 槽 ≤5：**会话内 `[{uid,id,g:[growth现值]}]`，回包展开为 `{id,sticker,name,desc,growth显示?}`** | 小丑槽；growth 计数器实例私有（红队定稿），UI 可显示「先不说 ×7」 |
+| `handLevels` | `{<type>:{chips,mult}}` 全 9 型（含 high_card；P1-1 实测 9 型，2026-11-14 修正） | 牌型面板现值（含升级加成，服务端算好） |
+| `deckLeft` | int | 牌堆剩余张数（显示用） |
+| `depth` | int | 已达最深层数（与 `st_max rogue_best_depth` 同口径，终局显示） |
+
+**shop 对象**（与 state 平级，§5 已有 `{state, shop?}` 形状）：`{jokers:[展开≤2], rerollCost, upgradeCost:{<type>:n}, cashout}`——`cashout` = 兑现总额（过关奖励 + 剩手×$1 + 利息，服务端算好一个数），UI 不拆不复算。
+
+**回包唯一增补**：`play`（`blindCleared:true` 时）与 `shop`（cashout 时）回包加可选 `gain`（本次积分入账数，供 toastGrant；mines `d.gain` 同语义）。除此之外不碰 §5 已冻结形状。
+
+**小丑牌面图** = `stickers/<sticker 两位补零>.webp`（`data/rogue_jokers.json` 的 `sticker` 字段即编号；`stickers/` 已在 app.py `STATIC_DIRS` 白名单，P2-4 的 `COPY_FILES` 照 §3 补 jokers.json）。
+
+### B.2 竖屏三区布局（390×844 预算）
+
+骨架：`<section id="view-rogue" class="view" hidden>` → view-head（`← 返回首页` + `view-label`）→ `<div class="panel" id="roguePanel">` → 开局页 / 一块 `.tbl.rg-tbl`（暗色牌桌母题，三区纵排；白牌落台面，全站唯一强对比白）。
+
+```
+┌──────────────────────────────────┐ view-head ≈50px
+│ ← 返回首页           20 / rogue │
+├──────────────────────────────────┤
+│ 第2章 · 大盲注              $12  │ 上区 ≈150px
+│ ▰▰▰▰▰▰▰▰▱▱▱   当前分数 1450     │  血条 6px + 目标分/大数字
+│ 手 ●●●○  弃 ●●○  堆 31          │  meta 行
+├──────────────────────────────────┤
+│ [J][J][J][·][·]  小丑槽 5×56×72  │ 中区 ≈250px
+│   已出牌（结算期）5×44×60        │  空闲时=牌型预览 chip
+│   筹码 220    ×    倍率 4        │  计分 mono 22px
+├──────────────────────────────────┤
+│ [8][8][K][A][5][9][2][7]  44×62  │ 手牌区 ≈110px
+│ [   出牌   ]  [  弃牌  ]  [排序] │ 按钮行 52px
+└──────────────────────────────────┘
+```
+
+各区元素与尺寸（可用宽 390−24=366px）：
+
+| 区 | 元素 | 尺寸/规格 |
+|---|---|---|
+| 上 | 盲注名 + 章号（13.5px） | 一行；Boss 关加 amber 描边 |
+| 上 | 血条（roundScore/blindReq） | 高 6px 圆角，进度 <50% mint / <80% amber / 其余 red（语义同首页 days-strip 三档）；右端目标分 mono 12px |
+| 上 | 当前分数 | mono 28px，rAF 滚动（B.4 A3/A4） |
+| 上 | meta 行 | `$金钱`（amber）· `手 ●●●○` · `弃 ●●○` · `堆 N`；符号 12px、数字 mono |
+| 中 | 小丑槽 | 5 槽横排，槽 56×72（sticker 44×44 + 名字 10px 单行省略），空槽虚线框；点卡弹效果气泡（name+desc 12.5px，点空白关闭） |
+| 中 | 已出牌区 | 5 槽 44×60（.pcard 同款白卡），按手牌左→右序排列（与服务端算分序一致）；空闲+有选中 → 显示牌型预览 chip（牌型名 + 现值 chips×mult，⏳P2 客户端简化判定，结算以回包 `handType` 为准） |
+| 中 | 计分行 | 「筹码 N × 倍率 M」mono 22px；筹码 sky 蓝、倍率 amber（xmult 触发后短暂转 red） |
+| 下 | 手牌 | 8 张 = 8×44 + 7×2 = 366px 恰满一行；>8 张走横向滚动（R-23：禁 `justify-content:center`，两端 auto margin + 细暗滚动条惯例） |
+| 下 | 出牌/弃牌大按钮 | `.btn.primary` / `.btn`，flex:1、min-height 52px；排序切换 `.btn.ghost small`（点数/花色，纯前端排序，不影响服务端） |
+
+纵向预算 ≈ 50+150+250+110+52 + 边距 ≈ 700px < 844（手机地址栏收展余量充足）。桌面 ≥1024：`.tbl` 定宽 560px 居中、卡尺寸不变，零额外适配。终局/商店是同一 `.tbl` 内的面板替换，不开新视图。
+
+### B.3 交互流程
+
+1. **点选/再点取消**：tap 手牌卡 toggle `.sel`（`aria-pressed` + translateY(-12px) + sky 边框，照 `.mtile.hand.sel`）；上限 5 张，超限消息条提示（`composer-status` + roomStatus 惯例）。选牌纯前端零请求；再点已选卡即取消。出牌与弃牌共用同一选中集，按所点按钮分流。
+2. **出牌确认**：`出牌`（未选或 hands=0 → disabled 灰面灰字，R-02）→ `RG.pending` 全按钮锁（liar 惯例）→ `POST /api/rogue/play {token,cards}` → 回包**权威先全量落 RG 内存**，显示按 B.4 队列释放：出牌卡落已出牌区 → 逐事件动画（after 值滚动）→ 手伤害 `score` 并入 `roundScore` → `state.hand` 换新牌、`hands`-1。`blindCleared:true` → 击破动效 → 900ms 后自动切商店面板（reduced-motion 直接切）；`over:true` → 终局结算卡。
+3. **弃牌确认**：`弃牌`（未选或 discards=0 → disabled）→ `POST /api/rogue/discard` → 回包仅 state（无 breakdown）→ 弃牌卡淡出 ⏳P2 → 新手牌；一次可弃 1–5 张，消耗 1 次弃牌机会。
+4. **商店**（`phase:"shop"`，面板替换 `.tbl` 主区）：
+   - 顶部「兑现 $N →」（primary，`action:"cashout"`）= 领奖 + 离店进下一关；ante3 通关后的同一次点击触发无尽层。其下小字「含过关奖励 · 剩手 · 利息」。**cashout 是离开商店的唯一出口，不设独立「下一关」按钮**（§5 动作表只有 buy|upgrade|reroll|cashout）。
+   - 商品 2 张小丑卡（64×88：sticker 48×48 + 名字 + `$cost`），卡上「买」≥44px（`action:"buy", arg:<joker id>`）；钱不够 / 槽满 5 → disabled + 提示「钱不够」/「小丑槽已满」（**v1 无卖卡**，词表无 sell 动作，不做卖价显示）。
+   - 「升级牌型 $N」→ 展开 8 牌型行（牌型名 + 现值 chips×mult + 「每级 +10 筹码 +1 倍率」+ 价格），点行 `action:"upgrade", arg:<type>` → 回包刷新 handLevels / upgradeCost；$6 起每级 +$2（§0 冻结，服务端算好下发）。
+   - 「重掷 $N」（`action:"reroll"`）→ shop.jokers 重生成；$5 起每次 +$1、换店重置（§0），按钮文案随回包 rerollCost 更新。
+5. **断线恢复**：进视图 `renderRogue()` → localStorage `gq-rogue-live` 有 token → `GET /api/rogue/state?token=…` **一次性**拉取 → 按 phase 分支整卡重建（数字直接终值，不播动画）；失败/过期 → 清快照回开局页。局中每次回包后重写快照。切走视图/切后台不发任何请求（见 B.7 第 1 条）。
+6. **开局页**（无局）：标题 + 一句话玩法 + `<details>` 折叠规则（牌型表 / 抽 8 出 4 弃 3 / 经济与利息 / 无尽层，liar-rules 惯例）+「开局 →」`POST /api/rogue/new`。匿名请求按 REG_ONLY_POSTS 口径 403 → 消息条提示先注册。
+7. **终局与无尽层**：`over:true` → `.solo-result` 结算卡（GAME OVER + 最深抵达 `depth` + 本局积分提示 + 「再来一局」（POST new）+ 回首页），清快照。三章通关：ante3 Boss 清后的商店点 cashout → 回包 `endless:true, ante:4` + `gain`（+25 一次性）→ 「三章通关 · 无尽层基数 ×2.5」横幅 → 第 4 章盲注（UI 与正篇同构，仅章号 ≥4 + 无尽标记）。
+
+### B.4 动效清单（逐条绑 breakdown）
+
+纪律：全部 CSS transform/keyframes + JS rAF 计数，零库；一律包 `prefers-reduced-motion:no-preference`（reduce 时数字直跳终值、无位移，照 `mnReduce()` 惯例）；队列用 mines `MN_FX` 同款「gen 计数作废」机制（重建/切视图/新回包作废在途动画）。播放顺序 = §5 冻结算分顺序（breakdown 数组即序）：hand → card 左→右 → joker 左→右 → held。
+
+| # | 触发 | 动效 | 实现手段 | 级 |
+|---|---|---|---|---|
+| A1 | play/discard 请求中 | 全按钮 pending 锁 | `RG.pending` + disabled | **P0** |
+| A2 | breakdown 队列 | 事件按序步进 ≈220ms，期间锁输入 | JS 定时队列（gen 作废） | **P0** |
+| A3 | 每事件 `after:{chips,mult}` | 筹码/倍率数字 rAF 滚动到 after 值 | rAF 计数器（≈200ms） | **P0** |
+| A4 | 手伤害 `score` | 已出牌区「+N」大飘字 → roundScore 滚动 | CSS 飘字 + rAF | **P0** |
+| A5 | `kind:"hand"` | 牌型名 chip 点亮（amber 脉冲 600ms） | CSS keyframes | **P0** |
+| A6 | `kind:"card"`（chips） | ref 定位出牌区卡：卡面 pop（scale 1→1.12→1，150ms）+ 蓝「+N」飘字上浮消散 | CSS transform + 飘字元素 | P1 |
+| A7 | `kind:"joker"` chips/mult | ref 定位小丑槽格：glow 亮起 + 红「+N 倍」飘字 + 倍率数字弹跳变色 | CSS transform + rAF | P1 |
+| A8 | `kind:"joker"` xmult | 倍率数字大弹跳（scale→1.5）amber→red + 金「×N」飘字 | CSS transform + rAF | P1 |
+| A9 | `kind:"held"` | ref 定位手牌区牌：亮起 + 飘字（**2026-11-14 修订：retrigger 复跑事件归 `kind:"card"` ref=出牌下标，见 §5 定稿；A9 现仅指 Shoot the Moon / Raised Fist 类 held 直接触发**） | 同 A6 | P1 |
+| A10 | `ref` 定位失败兜底 | 退化为计分行整体脉冲，不中断队列 | CSS | P1 |
+| A11 | `blindCleared:true`（回包级） | 血条满格闪白 → 牌桌震屏（复用 `mnShake`）+「盲注击破」横幅 + `gain` toastGrant | CSS keyframes | P1 |
+| A12 | `state.money` 变化 | $ 数字滚动 + 「+$N」飘字 | rAF + 飘字 | P1 |
+| A13 | `over:true` | 牌桌降饱和（filter grayscale）+ 结算卡 fadeUp（复用 solo-result） | CSS filter | P1 |
+| A14 | 三章通关 cashout | 金色「三章通关」横幅 +「无尽层 基数 ×2.5」提示条 | CSS 横幅 | P1 |
+| A15 | 顿帧 hitstop | xmult ≥2 或倍率单跳 ≥×10：该事件步进 220→450ms + 桌面 1px 抖动 | 队列插延迟 + transform | P2 |
+| A16 | 补牌 | `state.hand` 新牌依次翻入（stagger 40ms fadeUp） | CSS | P2 |
+| A17 | 商店入场 | 面板 fadeUp + 商品卡 stagger 60ms | CSS | P2 |
+| A18 | 牌型预览 chip | 选中 ≥1 张显示「疑似牌型 + 现值」 | 客户端简化判定（非权威） | P2 |
+| A19 | 音效 | 出牌 / 暴击（xmult）/ 爆杀（击破）三档 | core.js AudioContext 振荡器 | P2 |
+| A20 | 封面 | view-rogue 页首 `.cv`（cover.js C 表加一条，hue ≈160 对齐新卡） | cover.js 纯展示 | P2 |
+
+P0 集合 = A1–A5：缺了它们「在算什么、算到多少」不可读；§6 停损第 2 条砍动效时砍 A6–A20，A1–A5 保留。
+
+`ref` 语义（UI 侧解释，P1-1 出包时对齐）：`card/held` = 出牌序列 0 起下标（held 指向手牌区剩余牌）；`joker` = 小丑槽槽位下标；`hand` = 牌型 type 串。取不到元素走 A10。
+
+### B.5 手机特例（390 宽）
+
+- **无 hover**：一切态走 class（`.sel/.on/:disabled`）+ `:active` 轻反馈；小丑说明 = 点按气泡，不是 hover tooltip；不做任何只有 hover 才能触达的功能。
+- **触控目标 ≥44px**：手牌卡 44px 宽、主按钮 52px、小丑槽卡 56px、商店卡 64px、牌型升级行 44px——全表无一低于 44；不引入长按手势（rogue 无插旗类次操作，别抄扫雷的长按）。
+- **局内零轮询**：不轮询 `/api/state`，每次 POST 回包即最新（P3-5 冻结口径）；唯一 GET = 进视图恢复时一次。切后台回来不自动拉，下一次操作回包自会纠偏；回包 token 与本地不符时整包丢弃（liar 守卫惯例）。
+- **牌面可读性**：rank 16px / 花色符号 11px（44px 卡实测下限）；小丑名槽内 10px → 气泡/商店 12.5px；计分数字 mono 22–28px。花色只显示 ♠♥♣♦ 符号（♥♦ 红、♠♣ 黑），「摸鱼/电动/复读/下班」梗名只在开局规则说明里提（s 仅影响触发，无界面语义）。
+- **单手可达**：主行动（出牌/弃牌/兑现）全部落在屏幕下 1/3；血条与分数在上区但无需点击。
+
+### B.6 首页入口卡（按 BRIEF 2026-11-12 v3.1 四步规程）
+
+- **位置**：`#grp-solo`（单人刷榜）末位、扫雷之后——单人组第 6 张 / 全页第 10 张。
+- **HTML**：`<button class="module" data-go="rogue"><span class="module-no">19 / ROGUE</span><span class="module-title">肉鸽牌局</span><span class="module-desc">抽 8 出 4，攒小丑打出爆炸分</span><span class="module-arrow">→</span></button>`（不写内联 `--accent`，v3 光谱接管）。文案备选：「扑克牌型肉鸽，打穿三章再进无尽」。
+- **先数清现状**：全页 18 张 = 日常 4 / 单人 5 / 联机 9；梯子 `.mod-grid > .module:nth-child(2..9)` 已覆盖 `--i:1..8`，即最大组（联机 9 张）。
+- **结论：nth-child 梯子无需延长**——新卡在单人组第 6 位，`nth-child(6)` 已存在（`--i:5`）；加卡后最大组仍是联机 9 张，梯子保持到第 9 格即可（将来任何组超 9 张才续补）。真正要做的是规程第②步：
+  1. N=19 → step = 360/19 ≈ **18.947°**：CSS 两处 20 替换——`--hue` 公式的 `var(--i) * 20` 与 `::before` 渐变的 `+ 20deg`，统一改 18.947；
+  2. 三组 `--h0` 链式重推（下一组 = 上一组 h0 + 组卡数 × step）：`#grp-daily` 350（锚点不动）→ `#grp-solo` **65.8** → `#grp-room` **179.5**；末张（联机第 9）179.5 + 8×18.947 ≈ 331.1，+step ≈ 350 绕回首张闭合。新卡色相 ≈ **160°**（青绿带尾部，cover.js 若做封面取同值）。
+  3. 规程第④步：headless 验证 19 色互异 + 步长恒定 + 末张闭合；顺手把 index.html 光谱注释块的「18 张」记述更新为 19。
+- **boot.js 接线**（P3-3，红线内）：`import { renderRogue } from './rogue.js'` 一行 + showView 一分支；**另需 `js/store.js` 的 `S.VIEWS` 白名单加 `'rogue'` 一行**（否则 showView 的 `S.VIEWS.forEach` 不会 unhid panel——红线「store.js 尽量不碰」的必要例外，见 B.7）。rogue 无轮询，showView 第③步**不需要**加 Stop 行。`modCount` 由 boot.js 自动计数（querySelectorAll('.module')），无需手改。view-label 用 `20 / rogue`（19 已被 liar 占用）。
+
+### B.7 与现有惯例的显式偏离（P2/P3 施工前必读）
+
+1. **soloAbandon 不加 rogue**：chimp/num/seq 离开视图即收工结算、mines 让 TTL 自清；rogue 局是可持续恢复的（服务端 TTL 3h），离开视图**不发任何请求**，token 留 localStorage 靠 `GET /api/rogue/state` 接回。boot.js 接线时别顺手加进 soloAbandon。
+2. **store.js 必须加一行**：`S.VIEWS` 白名单加 `'rogue'`，否则视图切换失灵；红线「尽量不碰」在此例外，一行即止。
+3. **`gain` 字段为本附录新增**：play（`blindCleared:true` 时）/ shop（cashout 时）回包可选 `gain`，供积分 toast；除此之外不碰 §5 已冻结形状。
+4. **cashout 兼任「离店 → 下一关 / 进无尽层」**：§5 动作表没有独立 next-round 动作，cashout 是商店唯一出口；P2-1 实现时把「发奖 + 推进盲注（含 ante3 → 无尽层切换 + 通关 +25）」都挂在 cashout 之后。
+5. **无卖卡**：Balatro 可卖小丑，v1 词表无 sell 动作；UI 槽满只禁用购买并提示，不做卖价（附录 A 依赖卖价的卡已 ✂，自洽）。
+6. **手牌尺寸不复用 ddz 的 `--ddzw/ddzh` fit**：8×44px 是 rogue 自己的紧凑规格（`.rg-card` 或 `.pcard` 尺寸覆盖），390 宽恰好一行；>8 张走 R-23 横滚。
+
+## 附录 C · 数值标定记录（P1-4 回填，2026-11-14）
+
+> 工具：`tools/deck_sim.py`（P1-3）。玩家为贪心 bot：出牌全 1–5 张组合廉价估计剪 top10 后引擎精确分；弃牌在「最佳手分 < ⌈剩余需求÷剩余手数⌉」时弃非最佳组合的低权重牌；商店「钱 > 2×件价格才买、买快速强度评估最大者、钱充裕才重掷」。bot 弱于真人（尤其 ante1 钓鱼），通过率按**下界**参考。
+> 口径：**通关** = 打完该章 3 关（depth≥4/7/10）；**到达** = 至少打到该章关尾 Boss（depth≥3/6/9，含败北）。任务目标 85/55/30 两口径都算账。
+
+### C.1 迭代记录
+
+粗扫（300 局，仅通关口径；reach 列当时未记录）：
+
+| 乘数 | 通关 % | 备注 |
+|---|---|---|
+| 1.0 | 47.0/34.0/28.7 | 真实值口径，ch1 卡死 |
+| 0.8 | 70.3/56.7/51.0 | |
+| 0.7 | 77.3/63.7/58.7 | |
+| 0.6 | 86.0/76.0/72.0 | ch1 命中但 ch2/ch3 全超 |
+| 0.5 | 94.0/90.3/86.7 | 全难度失效 |
+
+细扫（1000 局/档，seed0=20261114；列：通关 / 到达 / 选取率最高÷均值 / 伤害中位 A1·A2·A3 / 单关收入 / 局时长 / 破产率）：
+
+| 乘数 | 通关 % | 到达 % | 选取率 | 伤害中位 | 收入 | 分钟 | 破产 |
+|---|---|---|---|---|---|---|---|
+| 1.00 | 47.5/32.2/28.3 | 73.4/33.1/30.4 | 2.42 | 116/440/1580 | $7.6 | 5.3 | 18.7% |
+| 0.90 | 57.7/42.9/38.3 | 80.5/43.8/40.1 | 2.44 | 116/420/1558 | $8.0 | 6.1 | 13.7% |
+| 0.85 | 64.2/49.3/45.2 | 84.4/50.8/47.2 | 2.40 | 112/414/1548 | $8.2 | 6.6 | 12.4% |
+| **0.80** | **69.4/54.0/49.4** | **87.4/56.0/52.3** | 2.35 | 112/378/1476 | $8.3 | 7.0 | 13.1% |
+| 0.75 | 73.1/58.5/54.2 | 89.2/60.4/56.1 | 2.43 | 112/368/1476 | $8.5 | 7.3 | 11.0% |
+| 0.70 | 76.9/63.2/58.0 | 92.0/65.2/60.2 | 2.29 | 108/372/1380 | $8.7 | 7.6 | 10.2% |
+
+终验（10000 局 @0.8，645s）：通关 69.2/53.3/48.8，到达 86.4/55.2/51.1，平均深度 8.19 关，选取率 2.42（零买入 0/51），收入 $8.29，时长 7.0 分钟（20.9 手/局），破产率 13.8%。
+
+### C.2 最终结论
+
+**推荐乘数 BLIND_MULT = 0.8**（0.8 乘 9 关全为整洁整数：240/360/480、640/960/1280、1600/2400/3200，无尽层 4000/6000/8000）。两口径对照目标：
+
+- 到达口径 87/56/52：ch1/ch2 与 85/55 几乎重合（偏差 +2/+1）；
+- 通关口径 69/54/49：ch2 命中 55，ch1 差 16；
+- **ch3 两口径都压不到 30**（49～52）：结构性偏差，见 C.3。
+
+**已落地（2026-11-14 主 agent 拍板）：`BLIND_MULT = 0.8`，测试按下列清单同批同步，178 全绿 + sim 300 局复现 reach 87.7/58.7/55.3。** 落地 0.8 除改一行常量外**必须同批同步 tests/rogue_tests.py**（子 agent 红线不碰测试，清单如下，已实测验证）：
+
+1. `mk()` 默认补 `blindReq=10**9` 隔离——否则 ante1 目标分变 240，黄金向量高分手（如 runner 第 1 手 240 分）会误击破进商店，套件在 `growth/runner 第2手` 抛「当前不在盲注阶段」**中止**（不是个位 FAIL，是 ~140 条跑不到）；
+2. `t_endless` 三处黄金值：9 关 → `[240,360,480,640,960,1280,1600,2400,3200]`；ante4 → `[4000,6000,8000]`；`blind_req(5,1)` → `15000`；
+3. `t_endless` 尾部流程断言 `(4, True, 10, 5000)` → `(4, True, 10, 4000)`。
+
+若主 agent 决定不落地、维持 1.0：按 §6 第 1 条预授权，下一步是裁池/降级讨论；sim 数据（ch1 通关仅 47%、伤害中位 116 vs 目标 300）说明 1.0 对真实玩家也偏难，**不建议**。
+
+### C.3 数值异常与遗留
+
+1. **第三章条件通过率结构性偏高**：0.8 档 ch3|前置 ≈ 91%。bot 单手伤害每章 ×3.5（升级+小丑滚雪球），盲注曲线每章只 ×2.5，越往后越富余。单一全局乘数数学上无法同时命中 85/55/30（ch1=85 时 ch3 必在 65+；ch3=30 时 ch1 掉到 ~35）。要压 ch3 只能：按章乘数（动引擎，超本轮红线）、或砍后期乘区卡、或接受 ch3 偏松。§5 停损预案的砍 `rg_hanging_chad` 不触发（前提「Ante2/3 通过率 >95%」不满足）。
+2. **选取率最高/均值 2.35～2.49 > 目标 2**：头部是 `rg_joker`（$2 万金油，4.7%）、`rg_cavendish`（×3）、`rg_jolly`（$3 对子件）——bot 按强度/价格贪心必买便宜强卡，属策略特征而非池子失衡（10000 局 51 张零买入仅 0 张）。要压 <2 得动商店权重/定价，超出本轮范围，建议接受并持续观测。
+3. **经济无预警**：单关收入 $7.6–8.7，远低于 $25 红队预警线；重掷/买卡后余款利息封顶 $5，滚雪球通道关闭（P0-2 预判成立且实际比「务实 $20–30」更紧）。
+4. **无尽层乘区**：Ante4+ 单手伤害 max 21.0 万–25.6 万（双 Cavendish ×3×3 + Hanging Chad 复跑连乘），与红队「乘区封顶 ×24 与原版同级」结论一致，未见指数失控。
+5. 破产率（商店时钱<重掷价且上关 0 手余量险胜）13–20%，随难度降低而降，1.0 档偏危。
+6. 复现：`python tools/deck_sim.py --quick`（1000 局 ≈65s）/ `--full`（10000 局 ≈11min）/ `--mult X`（临时覆盖乘数，不改引擎）；末行 `CALIB` 即迭代记录行。

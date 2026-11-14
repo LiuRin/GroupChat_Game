@@ -1,0 +1,92 @@
+/* tools/preview_conformance.js — G7 质量门：js/rogue_preview.js ↔ rogue_core 黄金向量对拍
+ * （P6-1，ROGUE-PLAN §2 质量门表 G7 行；期望值由 tools/gen_vectors.py 用
+ *   gq.games.rogue_core.score_play 预先生成于 tools/preview_vectors.json）
+ *
+ * 用法：node tools/preview_conformance.js    全对拍通过 exit 0；任何不一致 exit 1 并打印差异。
+ *
+ * 实现：以 data/rogue_jokers.json 的结构化条目作 eff，按向量拼 rgPreview 的 state
+ * 片段，逐条对拍 handType/chips/mult/score（含升级 level 向量）。本文件本体走
+ * CommonJS（require + 动态 import），js/rogue_preview.js 是 ESM——由 node 的
+ * module 语法检测按文件区分，保证「node 直接 import 预览模块」这一 G7 前提。
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+
+function loadJson(rel) {
+  return JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+}
+
+async function main() {
+  const mod = await import(
+    'file:///' + path.join(ROOT, 'js', 'rogue_preview.js').replace(/\\/g, '/')
+      + '?v=' + Date.now());
+  const rgPreview = mod.rgPreview;
+  if (typeof rgPreview !== 'function')
+    throw new Error('js/rogue_preview.js 未导出 rgPreview');
+
+  const jdata = loadJson('data/rogue_jokers.json');
+  const CFG = {};
+  for (const j of jdata.jokers) CFG[j.id] = j;
+  const vecs = loadJson('tools/preview_vectors.json').vectors;
+
+  let pass = 0;
+  const fails = [];
+  for (const v of vecs) {
+    const st = {
+      hand: v.hand,
+      jokers: (v.jokers || []).map(function (j) {
+        const def = CFG[j.id] || {};
+        return { id: j.id, g: j.g || [], eff: def, name: def.name, sticker: def.sticker };
+      }),
+      handLevels: v.handLevels,
+      hands: v.hands,
+      discards: v.discards,
+      money: v.money,
+      deckLeft: v.deckLeft,
+      handTypeCounts: v.handTypeCounts || {},
+      curTarget: v.curTarget
+    };
+    let out = null;
+    let err = null;
+    try { out = rgPreview(st, v.sel); }
+    catch (e) { err = e && e.message; }
+    const w = v.want;
+    const diff = [];
+    if (err) diff.push('抛错: ' + err);
+    else if (!out) diff.push('rgPreview 返回空');
+    else {
+      if (out.handType !== w.handType)
+        diff.push('handType: 出 ' + out.handType + ' / 期望 ' + w.handType);
+      if (out.chips !== w.chips)
+        diff.push('chips: 出 ' + out.chips + ' / 期望 ' + w.chips);
+      if (out.mult !== w.mult)
+        diff.push('mult: 出 ' + out.mult + ' / 期望 ' + w.mult);
+      if (out.score !== w.score)
+        diff.push('score: 出 ' + out.score + ' / 期望 ' + w.score);
+      /* T1 分解式（2026-11-14）：base/cardChips 与 chips/mult/score 一起照拍 */
+      if (out.base !== w.base)
+        diff.push('base: 出 ' + out.base + ' / 期望 ' + w.base);
+      if (out.cardChips !== w.cardChips)
+        diff.push('cardChips: 出 ' + out.cardChips + ' / 期望 ' + w.cardChips);
+      if (w.level && (!out.level || out.level.chips !== w.level.chips
+        || out.level.mult !== w.level.mult))
+        diff.push('level: 出 ' + JSON.stringify(out.level)
+          + ' / 期望 ' + JSON.stringify(w.level));
+    }
+    if (diff.length) fails.push({ name: v.name, sel: v.sel, diff: diff });
+    else pass++;
+  }
+
+  for (const f of fails) {
+    console.log('FAIL  ' + f.name + '  sel=' + JSON.stringify(f.sel));
+    for (const d of f.diff) console.log('      ' + d);
+  }
+  console.log('G7 preview 对拍: ' + pass + '/' + vecs.length + ' 通过'
+    + (fails.length ? '，' + fails.length + ' 条不一致' : '，全绿'));
+  if (fails.length) process.exit(1);
+}
+
+main().catch(function (e) { console.error('对拍器异常: ' + e.message); process.exit(1); });
