@@ -15,6 +15,7 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/new            → {token, state}          匿名 403 needRegister（app.py 门禁）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
+  POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
   POST /api/rogue/shop           → {state, shop?, gain?}   action: buy|upgrade|reroll|sell|next(cashout=兼容别名)
   GET  /api/rogue/state?token=   → {state, shop?}          断线恢复；rogue 无轮询，进视图拉一次
   dex  /api/rogue/dex?pass&sig   → {dex, all, me}          收藏图鉴（P6-3，见下「动词注」）
@@ -43,9 +44,22 @@ P7-2 增量（Boss 词条，2026-11-14）：
   （Balatro exhaustion，session.bossSeen）。state 三字段——boss（{id,name,
   desc,effect,param}，effect+param 给前端预览机器读，非 Boss 关 None）/
   blindTypes（本关已打牌型，The Eye / The Mouth 前端判定用）/ canSkip（跳过
-  可用性预留，Boss 关恒 false，P7-1 接手做跳过动作）。play/discard 的词条
-  拒绝（The Eye / The Mouth / The Psychic）raise ValueError → 400 error 文案
-  自带词条名（引擎 _boss_msg），前端 rgMsg 原样显示。
+  可用性，Boss 关恒 false）。play/discard 的词条拒绝（The Eye / The Mouth /
+  The Psychic）raise ValueError → 400 error 文案自带词条名（引擎 _boss_msg），
+  前端 rgMsg 原样显示。
+
+P7-1 增量（跳关 + 标签，2026-11-14）：
+  开局 new_session(tcfg=_TCFG) 把 data/rogue_tags.json 整包传给引擎（标签池
+  {name,desc,effect,param} 开局定格进 session.tagDefs）。POST /api/rogue/skip
+  {token} → 跳过当前小盲/大盲（Boss 不可跳、本关出/弃过牌不可跳，门禁在引擎
+  rogue_core.can_skip/skip_blind），抽 1 个标签（seed 派生，双倍标签额外
+  再抽 1 个）并直接推进盲注；**不结算、不拿过关奖励、不加 earned**。回包
+  {state, gained:[标签...], skipped:{ante,blindNo,blindIndex}}。
+  state 补 tags（持有中，[{id,name,desc,effect,icon}]——id/name/desc 是契约
+  字段，effect/icon 供前端图标与提示机器读）与 skipCount；canSkip 改为
+  「phase=='blind' 且 blindNo<2 且本关未出/弃过牌」。shop 对象补 free（优惠券
+  生效，本店小丑免费）——商品 cost 已按 0 下发。
+  旧会话（无 tagDefs）第一次 skip 时用 _TCFG 补快照，断线旧局也能跳。
 
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
@@ -122,6 +136,23 @@ def _load_bcfg():
 
 
 _BCFG = _load_bcfg()
+
+
+def _load_tcfg():
+    """读 data/rogue_tags.json（P7-1，{meta, tags:[...]}）→ {id: def}。
+    与 _load_jcfg/_load_bcfg 同纪律：import 期读一次，坏文件回落空表
+    （引擎池空 = 跳过明确报错，其余玩法不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_tags.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["tags"] if isinstance(raw, dict) and "tags" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_TCFG = _load_tcfg()
 
 
 def _seed():
@@ -202,6 +233,19 @@ def _boss_pub(s):
             "param": jd.get("param") or snap.get("param") or {}}
 
 
+def _tag_pub(s, tid):
+    """一个标签的下发展开（P7-1）：{id,name,desc,effect,icon}。
+    name/desc 优先会话快照（开局定格，旧局文案不随文件改），effect 同；
+    icon 只存在现行 _TCFG（纯展示字段，改了重启即生效）。"""
+    snap = (s.get("tagDefs") or {}).get(tid) or {}
+    jd = _TCFG.get(tid) or {}
+    return {"id": tid,
+            "name": snap.get("name") or jd.get("name") or tid,
+            "desc": snap.get("desc") or jd.get("desc") or "",
+            "effect": snap.get("effect") or jd.get("effect") or "",
+            "icon": jd.get("icon") or ""}
+
+
 def public_state(s):
     """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
     + P7-2 三字段（boss/blindTypes/canSkip）。
@@ -243,11 +287,14 @@ def public_state(s):
         "curTarget": _cur_target(s),
         "deckMx": _deck_mx(s),
         # P7-2 三字段：boss=当前词条（非 Boss 关 None）；blindTypes=本关已打
-        # 牌型（The Eye / The Mouth 前端判定用）；canSkip=跳过可用性预留
-        # （P7-1 用：Boss 关不可跳，先出标记，前端暂不做跳过按钮）
+        # 牌型（The Eye / The Mouth 前端判定用）；canSkip=P7-1 跳过可用性
+        # （blind 阶段 + 小盲/大盲 + 本关未出/弃过牌，引擎 can_skip 唯一口径）
         "boss": _boss_pub(s),
         "blindTypes": list(s.get("blindTypes") or []),
-        "canSkip": s["blindNo"] != 2,
+        "canSkip": rogue_core.can_skip(s),
+        # P7-1 标签持有队列（按获得顺序，同 id 可重复）与跳过计数
+        "tags": [_tag_pub(s, tid) for tid in (s.get("tags") or [])],
+        "skipCount": int(s.get("skipCount") or 0),
     }
 
 
@@ -305,7 +352,8 @@ def rogue_new(h, payload):
         while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的（gomokuai 同款）
             oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
             del sessions[oldest]
-        s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG)
+        s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
+                                   tcfg=_TCFG)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -364,6 +412,34 @@ def rogue_discard(h, payload):
             return
         save_state(data)
         h._json({"state": public_state(s)})
+    return
+
+
+def rogue_skip(h, payload):
+    """跳过当前小盲/大盲换一个标签（P7-1）。门禁全在引擎 can_skip/skip_blind：
+    Boss 关、已出/弃过牌、非盲注阶段一律 ValueError → 400。跳过不结算、不拿
+    过关奖励（不碰 earned / money 入账），只推进盲注与发标签。"""
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        if not isinstance(s.get("tagDefs"), dict) or not s.get("tagDefs"):
+            # 旧会话（P7-1 上线前开的局）补一次池快照，断线旧局也能跳
+            s["tagDefs"] = rogue_core.tag_defs(_TCFG)
+        try:
+            res = rogue_core.skip_blind(s, _JCFG, _BCFG)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"state": public_state(s),
+               "gained": [_tag_pub(s, tid) for tid in res.get("tags") or []],
+               "skipped": dict(res.get("skipped") or {})}
+        save_state(data)
+    h._json(out)
     return
 
 
@@ -465,7 +541,7 @@ def rogue_dex(h, payload=None):
 
 
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
-           "shop": rogue_shop, "dex": rogue_dex}
+           "skip": rogue_skip, "shop": rogue_shop, "dex": rogue_dex}
 
 register("rogue", routes=_routes, state_fn=rogue_state)
 # 不是 room_game（单人局，无房号/大厅概念，gomokuai 同款不进 ROOM_GAMES）

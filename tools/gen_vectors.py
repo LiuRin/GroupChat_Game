@@ -40,6 +40,11 @@ with open(os.path.join(ROOT, "data", "rogue_jokers.json"), encoding="utf-8") as 
     _JDATA = json.load(f)
 JCFG = {j["id"]: j for j in _JDATA["jokers"]}
 
+with open(os.path.join(ROOT, "data", "rogue_tags.json"), encoding="utf-8") as f:
+    _TDATA = json.load(f)
+TCFG = {t["id"]: t for t in _TDATA["tags"]}
+TAG_POOL = sorted(TCFG)
+
 
 def C(r, s):
     return {"r": r, "s": s}
@@ -136,6 +141,29 @@ def run_block_case(name, hand, sel, boss, blind_types, blocked):
             "hands": 4, "discards": 3, "money": 10, "deckLeft": 30,
             "boss": dict(boss), "blindTypes": list(blind_types),
             "want": {"blocked": bool(blocked)}}
+
+
+def tag_seed(tid, htype, limit=500000):
+    """扫 seed：跳过时抽到 tid，且轨道随机到 htype（全部走引擎同一 rand 流）。"""
+    want_pool = TAG_POOL.index(tid)
+    want_type = RC.TYPE_KEYS.index(htype)
+    for sd in range(limit):
+        if (RC.rand(sd, "tag", 1, 0) % len(TAG_POOL) == want_pool
+                and RC.rand(sd, "tag_level", 1, 0) % 9 == want_type):
+            return sd
+    raise AssertionError("tag_seed: %d 个 seed 内没找到 %s/%s" % (limit, tid, htype))
+
+
+def run_tag_case(name, tid, htype, hand, sel):
+    """P7-1 标签后状态向量：真引擎 skip_blind 抽到 tid（轨道 +3 级），
+    把生成后的 handLevels 原样喂给预览对拍——证明标签改的牌型等级影响预览。"""
+    sess = RC.new_session(tag_seed(tid, htype), "g7", JCFG, tcfg=TCFG)
+    RC.skip_blind(sess, JCFG)
+    levels = {t: dict(v) for t, v in sess["handLevels"].items()}
+    vec = run_case(name, hand, sel, [], levels=levels)
+    vec["tagState"] = {"tag": tid, "tags": list(sess["tags"]),
+                       "skipCount": sess["skipCount"]}
+    return vec
 
 
 def main():
@@ -402,13 +430,21 @@ def main():
     V.append(run_block_case("Boss·Mouth 同型可出",
                             pair_h, [0, 1], boss_mouth, ["pair"], False))
 
+    # ---------- 五、P7-1 标签后状态向量（≥2 条；轨道 +3 级改 handLevels） ----------
+    V.append(run_tag_case("标签后·轨道把对子升到 L4（40×5）预览",
+                          "orbital", "pair", pair_h, [0, 1]))
+    V.append(run_tag_case("标签后·轨道把同花升到 L4（65×7）预览",
+                          "orbital", "flush", flush_h, [0, 1, 2, 3, 4]))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
             "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；"
                         "rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；"
                         "P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 "
-                        "rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数",
+                        "rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；"
+                        "P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，"
+                        "handLevels 带 +30/+3 升级值，预览照常对拍",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 
