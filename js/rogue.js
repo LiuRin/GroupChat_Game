@@ -8,7 +8,7 @@ import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
 import { roomStatus } from './room.js';
 import { gjson, apiPost } from './http.js';
-import { rgPreview, rgLevelNum, rgTypeOrder } from './rogue_preview.js';
+import { rgPreviewBase, rgLevelNum, rgTypeOrder } from './rogue_preview.js';
 
 /* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-PLAN §5）；联调只改这一行 ★★★ */
 const LIVE = true;
@@ -16,7 +16,8 @@ const LIVE = true;
 /* ---------- 会话内存（权威回包快照；localStorage 只存 token） ---------- */
 var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
            sort:'rank', bubble:null, upgOpen:true, played:null, hold:null,
-           modal:null, typeOpen:null, dexData:null, dexLoading:false, lastDealKey:null };
+           modal:null, typeOpen:null, dexData:null, dexLoading:false, lastDealKey:null,
+           playBase:null, burst:false };
 /* 动效队列：gen 计数作废机制（mines MN_FX 同款）——重建/切视图/新回包作废在途动画 */
 var RG_FX = { t:[], gen:0 };
 function rgFxClear(){ RG_FX.t.forEach(clearTimeout); RG_FX.t=[]; RG_FX.gen++; }
@@ -380,9 +381,11 @@ function rg2DealKey(st){
   return (st.phase||'')+'|'+(st.depth||0)+'|'+(st.hands||0)+'|'+(st.discards||0)+'|'
     +(st.hand||[]).map(function(c){ return rgCardKey(c); }).join(',');
 }
+/* 选牌预览 = 基础分（不剧透）：牌型等级筹码 + 计分牌面筹码，× 牌型等级倍率。
+   小丑/增益一律不进预览，出牌后由 breakdown 逐事件释放（2026-11-14 用户拍板）。 */
 function rg2Pv(){
   if(!RG.st||!RG.sel.length||RG.st.phase!=='blind') return null;
-  try{ return rgPreview(RG.st,rgSelIdxs()); }catch(e){ return null; }
+  try{ return rgPreviewBase(RG.st,rgSelIdxs()); }catch(e){ return null; }
 }
 function rgSticker(j){
   return 'stickers/'+esc(String(j.sticker).length<2?'0'+j.sticker:String(j.sticker))+'.webp';
@@ -406,8 +409,9 @@ function rgJrowHtml(st){
         +'<button type="button" class="rg-joker rg2-joker" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name)+'">'
         +'<img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
         +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
-        +(st.phase==='shop'?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgarg="'
-          +esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
+        +(st.phase==='shop'?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgsell="'
+          +esc(j.uid)+'" data-rgarg="'+esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
+        +'<span class="rg2-jdesc"><b>'+esc(j.name)+'</b>'+esc(j.desc||'')+'</span>'
         +'</div>';
     } else jrow+='<div class="rg2-jslot"><span class="rg2-jph" aria-hidden="true"></span></div>';
   }
@@ -481,8 +485,7 @@ function rgPaint(){
     +'<div class="rg2-wallet"><small>钱包</small><b class="rg-money" id="rgMoney">$'+st.money+'</b></div>'
     +'<div class="rg2-railtools">'
     +'<button type="button" class="rg2-link" data-rgact="types">牌型一览</button>'
-    +'<button type="button" class="rg2-link" data-rgact="deckmx">查看牌组</button>'
-    +'<button type="button" class="rg2-link" data-rgact="dex">图鉴</button></div>'
+    +'<button type="button" class="rg2-link" data-rgact="dex">收藏图鉴</button></div>'
     +'</aside>'
     /* ── 中央：小丑 → 舞台 → 扇形手牌 + 牌堆 → 操作 ── */
     +'<section class="rg2-main">'
@@ -504,15 +507,19 @@ function rgPaint(){
 }
 /* 计分区内部结构（P6.7 #7：nowrap 防手机端换行跳动；选牌时经 rgPaintCalc 原地刷新） */
 function rgCalcInner(){
-  var pv=rg2Pv();
+  /* 出牌动画期间：计分区定格在「牌型等级」基础值，后续 breakdown 逐事件把
+     牌面筹码 / 小丑 / 持有增益加进来（Balatro 口径，选牌阶段绝不剧透最终分）。 */
+  var scoring=!!(RG.played&&RG.played.length&&RG.playBase);
+  var pv=scoring?RG.playBase:rg2Pv();
   var t=pv?(TYPE_CN[pv.handType]||pv.handType):null;
   var lv=pv?rgLevelNum(pv.handType,pv.level&&pv.level.chips):'';
   var pc=pv?pv.chips:0, pm=pv?pv.mult:0;
-  var eq=pv?pv.score:0;
+  var note=scoring?'结算中 · 逐张加成':(pv?'基础伤害 · 出牌后结算小丑':'选牌后显示基础伤害');
   return '<div class="rg2-handtype">'+(t?('<b>'+esc(t)+'</b><i>L'+lv+'</i>'):'牌型 · 待选')+'</div>'
     +'<div class="rg2-eq"><b class="rg-chips rg2-chips" id="rgChips" data-v="'+pc+'">'+pc+'</b>'
     +'<i>×</i><b class="rg-mult rg2-mult" id="rgMult" data-v="'+pm+'">'+pm+'</b></div>'
-    +'<div class="rg2-eqtotal">'+esc(eq)+'</div>';
+    +'<div class="rg2-eqtotal'+(scoring?' scoring':'')+'">'
+    +(pv?'<b>'+pv.chips*pv.mult+'</b>':'')+'<i>'+note+'</i></div>';
 }
 function rgPaintCalc(){
   var c=$('rgCount'); if(c) c.innerHTML=rgCalcInner();
@@ -531,19 +538,17 @@ function rgPvChipHtml(){
   if(!pv) return '<span class="rg2-preview dim">点选手牌凑牌型 · 每手 1～5 张</span>';
   var t=TYPE_CN[pv.handType]||pv.handType;
   var txt=esc(t)+' <b>L'+rgLevelNum(pv.handType,pv.level&&pv.level.chips)+'</b> · '
-    +pv.chips+' × '+pv.mult+' ＝ <b>'+pv.score+'</b>';
-  var h='<span class="rg2-preview">'+txt;
-  if(pv.notes&&pv.notes.length)
-    h+='<span class="rg-pvnotes">≈ '+esc(pv.notes.join(' · '))+'</span>';
-  return h+'</span>';
+    +pv.chips+' × '+pv.mult+' ＝ <b>'+pv.score+'</b>'
+    +'<span class="rg2-pvbase">基础伤害 · 小丑与增益出牌后结算</span>';
+  return '<span class="rg2-preview">'+txt+'</span>';
 }
 function rgPaintShop(){
   var st=RG.st, sh=RG.shop;
   if(!sh){ rgOpenShop(); return; }
   var lock=RG.pending?' disabled':'';
-  var cards=sh.jokers.map(function(j){
+  var cards=sh.jokers.map(function(j,i){
     var poor=st.money<j.cost, full=st.jokers.length>=5;
-    return '<div class="rg2-shopcard"><span class="rg2-price">$'+j.cost+'</span>'
+    return '<div class="rg2-shopcard" data-rgid="'+esc(j.id)+'" style="--rg2-i:'+i+'"><span class="rg2-price">$'+j.cost+'</span>'
       +'<img src="'+rgSticker(j)+'" alt="" width="48" height="48">'
       +'<b>'+esc(j.name)+'</b><span class="rg2-shopdesc">'+esc(j.desc)+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(j.id)+'"'
@@ -557,22 +562,28 @@ function rgPaintShop(){
         +'<span class="rg2-upnote">+10 筹码 +1 倍率</span><span class="rg2-upprice">$'+c+'</span></button>';
     }).join(''):'';
   var gain=sh.gain||{total:0,base:0,hands:0,interest:0};
+  /* 商店信息架构（2026-11-14 用户拍板，对齐 Balatro 流程）：
+     左栏 = 招牌 / 通关兑现（本关入账 + 下一关合一条）/ 可用余额；
+     右栏 = OWNED 小丑槽放顶部 / 货架 / 升级重掷。
+     原来「本关入账 $9」与「钱包 $2」并排容易误读成两笔可用的钱，现改成
+     「已入账 +$9」挂在与下一关按钮同一张兑现卡里，钱包明确写「可用余额」。 */
   h_set('<div class="tbl rg-tbl rg2-tbl" id="rgTable"><div class="rg2-shop">'
     +'<aside class="rg2-shopaside">'
     +'<div class="rg2-sign"><div class="rg2-kicker">'+(st.endless?'ENDLESS':'ANTE '+st.ante)+'</div>'
     +'<b>SHOP</b><small>来变强吧！</small></div>'
-    +'<div class="rg2-panel"><div class="rg2-kicker">OWNED · '+st.jokers.length+' / 5</div>'
-    +'<div class="rg2-jrow rg-jrow" id="rgJrow" style="flex-wrap:wrap;margin-top:8px">'
-    +rgJrowHtml(st)+'</div></div>'
-    +'<div class="rg2-panel rg2-cashout"><div class="rg2-kicker">本关入账</div>'
-    +'<div style="font-size:22px;margin:5px 0">'+''+'<b>$'+gain.total+'</b></div>'
+    +'<div class="rg2-panel rg2-cashout"><div class="rg2-kicker">CLEARED · 通关兑现</div>'
+    +'<div class="rg2-gain"><b>+$'+gain.total+'</b><small>本关已入账</small></div>'
     +'<div class="rg2-shopfoot">过关 $'+gain.base+' · 剩手 $'+gain.hands+' · 利息 $'+gain.interest+'</div>'
-    +'<button type="button" class="btn primary" data-rgact="next"'+lock
-    +' style="width:100%;min-height:46px;margin-top:10px">下一关 →</button></div>'
-    +'<div class="rg2-wallet"><small>钱包</small><b class="rg-money" id="rgMoney">$'+st.money+'</b></div>'
+    +'<button type="button" class="btn primary rg2-next" data-rgact="next"'+lock
+    +'>下一关 →</button></div>'
+    +'<div class="rg2-wallet"><small>可用余额</small><b class="rg-money" id="rgMoney" data-v="'
+    +st.money+'">$'+st.money+'</b></div>'
     +'</aside>'
     +'<section class="rg2-shopgoods">'
-    +'<div class="rg2-panel" style="flex:1"><div class="rg2-kicker" style="margin-bottom:9px">货架 · 小丑牌</div>'
+    +'<div class="rg2-panel rg2-owned"><div class="rg2-kicker">OWNED · '+st.jokers.length
+    +' / 5 <span class="rg2-ownedhint">点「卖」可以换钱</span></div>'
+    +'<div class="rg2-jrow rg-jrow" id="rgJrow">'+rgJrowHtml(st)+'</div></div>'
+    +'<div class="rg2-panel rg2-shelfbox"><div class="rg2-kicker" style="margin-bottom:9px">货架 · 小丑牌</div>'
     +'<div class="rg2-shelf">'+cards+'</div>'
     +'<div class="rg2-shopbar" style="margin-top:14px">'
     +'<button type="button" class="btn" data-rgact="upgtoggle"'+lock+'>升级牌型'
@@ -639,9 +650,13 @@ function rgOpenModal(kind){
 function rgPaintModal(){
   var host=$('rgModalHost'); if(!host) return;
   if(!RG.modal){ host.innerHTML=''; return; }
-  if(RG.modal==='types') return rgPaintTypes();
-  if(RG.modal==='deckmx') return rgPaintDeck();
-  if(RG.modal==='dex') return rgPaintDex();
+  if(RG.modal==='types') rgPaintTypes();
+  else if(RG.modal==='deckmx') rgPaintDeck();
+  else if(RG.modal==='dex') rgPaintDex();
+  /* P6.9：数据回包重绘会保留卡片内部 scrollTop，导致「点开就看不到顶部」。
+     每次重绘归零 + CSS 把 .rg-modal-head 做 sticky，标题与关闭按钮永远可见。 */
+  var card=host.querySelector('.rg-modal-card');
+  if(card) card.scrollTop=0;
 }
 
 /* P6-2 牌型面板：9 行（等级/名/筹码×倍率/#handTypeCounts）等级降序；行点开说明+示例牌 */
@@ -852,6 +867,68 @@ function rgShake(){
   var tbl=$('rgTable'); if(!tbl||rgReduce()) return;
   tbl.classList.remove('rg-shake'); void tbl.offsetWidth; tbl.classList.add('rg-shake');
 }
+/* ── P6.9 视觉反馈层（无音效，全靠动效说清「哪里变了」） ────────────── */
+function rgMoneyTo(el,to,ms){
+  if(!el) return;
+  var from=Number(el.dataset.v||0);
+  el.dataset.v=to;
+  if(rgReduce()||from===to){ el.textContent='$'+to; return; }
+  var t0=null;
+  function step(ts){
+    if(!t0) t0=ts;
+    var p=Math.min(1,(ts-t0)/ms), v=Math.round(from+(to-from)*(1-Math.pow(1-p,3)));
+    el.textContent='$'+v;
+    if(p<1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+/* 幽灵卡：从点击处飞到目标处（买入→槽位 / 卖出→钱包），一张卡去了哪儿看得见 */
+function rgGhostFly(rect,html,dest,cls){
+  if(!rect||rgReduce()) return;
+  var g=document.createElement('div');
+  g.className='rg2-ghost '+(cls||'');
+  g.innerHTML=html||'';
+  g.style.left=rect.left+'px'; g.style.top=rect.top+'px';
+  g.style.width=rect.width+'px'; g.style.height=rect.height+'px';
+  document.body.appendChild(g);
+  var d=dest?dest.getBoundingClientRect():{left:rect.left,top:rect.top-70,
+    width:rect.width,height:rect.height};
+  var dx=d.left-rect.left+(d.width-rect.width)/2;
+  var dy=d.top-rect.top+(d.height-rect.height)/2;
+  function drop(){ if(g.parentNode) g.parentNode.removeChild(g); }
+  if(typeof g.animate!=='function'){ rgFxAt(drop,300); return; }
+  var a=g.animate([
+    {transform:'translate(0,0) scale(1) rotate(0deg)',opacity:.96},
+    {transform:'translate('+(dx*.55)+'px,'+(dy*.55-26)+'px) scale(.92) rotate(-5deg)',
+      opacity:.92,offset:.55},
+    {transform:'translate('+dx+'px,'+dy+'px) scale(.3) rotate(9deg)',opacity:0}
+  ],{duration:520,easing:'cubic-bezier(.25,.9,.3,1)'});
+  a.onfinish=drop;
+  rgFxAt(drop,900);
+}
+/* 达标爆表：分数滚动到终值的同一拍触发——血条冲满+爆光、目标盖章、
+   分数盒金光、全桌一闪、CLEAR 飘字。原来只有一行横幅，玩家根本没察觉已达标。 */
+function rgBurstClear(){
+  var tbl=$('rgTable'); if(!tbl||rgReduce()) return;
+  var bar=$('rgBar');
+  if(bar){
+    var fill=bar.querySelector('i');
+    if(fill) fill.style.width='100%';
+    bar.classList.remove('rg-full','rg2-burst'); void bar.offsetWidth;
+    bar.classList.add('rg-full','rg2-burst');
+  }
+  var req=tbl.querySelector('.rg2-req b');
+  if(req){ req.classList.remove('rg2-cleared'); void req.offsetWidth; req.classList.add('rg2-cleared'); }
+  var sb=tbl.querySelector('.rg2-scorebox');
+  if(sb){ sb.classList.remove('rg2-gold'); void sb.offsetWidth; sb.classList.add('rg2-gold'); }
+  var need=tbl.querySelector('.rg2-need');
+  if(need) need.innerHTML='<span><b>✓ 已达标</b></span><span>盲注击破</span>';
+  var flash=document.createElement('div');
+  flash.className='rg2-clearflash';
+  tbl.appendChild(flash);
+  rgFxAt(function(){ if(flash.parentNode) flash.parentNode.removeChild(flash); },900);
+  rgFloat($('rgScore'),'CLEAR!','rg2-fclear');
+}
 /* breakdown 单事件（A5/A6/A7/A8/A10；播放序 = §5 冻结算分序 = 数组序） */
 function rgStepFx(ev){
   var chips=$('rgChips'), mult=$('rgMult'), line=$('rgCount');
@@ -870,8 +947,15 @@ function rgStepFx(ev){
     line.classList.remove('rg-lit'); void line.offsetWidth; line.classList.add('rg-lit');
   }
   if(target){
-    target.classList.remove('rg-pop','rg-glow'); void target.offsetWidth;
-    target.classList.add(ev.kind==='joker'?'rg-glow':'rg-pop');
+    target.classList.remove('rg-pop','rg-glow','rg2-jfire'); void target.offsetWidth;
+    target.classList.add(ev.kind==='joker'?'rg-glow rg2-jfire':'rg-pop');
+  }
+  /* P6.9：小丑进场要「看得见」——卡片金边脉冲 + 计分区一跳 + 触发飘字，
+     因为选牌阶段不再预告小丑加成，增益全靠出牌后这段动画交代。 */
+  if(ev.kind==='joker'){
+    if(line){ line.classList.remove('rg2-hot'); void line.offsetWidth; line.classList.add('rg2-hot'); }
+    rgFloat(target||line,'小丑触发','rg2-fjoker');
+    if(target) rgFxAt(function(){ target.classList.remove('rg2-jfire'); },760);
   }
   if(ev.chips){ rgFloat(target||line,'+'+ev.chips,'rg-fchips'); }
   if(ev.mult){ rgFloat(target||line,'+'+ev.mult+' 倍','rg-fmult'); }
@@ -882,6 +966,9 @@ function rgStepFx(ev){
   if(ev.after){
     if(chips) rgCountTo(chips, ev.after.chips, 200);
     if(mult) rgCountTo(mult, ev.after.mult, 200);
+    /* 总分随 breakdown 逐段揭晓（预览只给基础分，最终分在这里才出现） */
+    var tot=line?line.querySelector('.rg2-eqtotal b'):null;
+    if(tot) rgCountTo(tot, ev.after.chips*ev.after.mult, 200);
   }
 }
 /* play 回包显示队列（B.3.2）：出牌卡落已出牌区 → 逐事件步进 → 手伤害飘字 → roundScore 滚动
@@ -891,8 +978,16 @@ function rgRunPlayFx(d,playedCards){
   var gen=RG_FX.gen;
   RG.st=d.state;
   RG.sel=[]; RG.played=playedCards; RG.anim=true;
+  /* 计分区从「牌型等级」起算：预览只给基础伤害不出小丑，最终分由 breakdown
+     逐事件滚动揭晓。第一个 hand 事件的 after 就是等级 chips/mult。 */
+  var first=(d.breakdown&&d.breakdown[0])||null;
+  RG.playBase=(first&&first.after)?{
+    handType:d.handType, level:{chips:first.after.chips,mult:first.after.mult},
+    chips:first.after.chips, mult:first.after.mult,
+    score:first.after.chips*first.after.mult, notes:[]
+  }:null;
   function finish(){
-    RG.hold=null; RG.played=null; RG.anim=false;
+    RG.hold=null; RG.played=null; RG.anim=false; RG.playBase=null;
     if(d.blindCleared){
       /* 击破横幅打在当前（已计完分的）盲注画面上，900ms 后切商店面板 */
       var tbl=$('rgTable');
@@ -901,12 +996,12 @@ function rgRunPlayFx(d,playedCards){
         rgShake();
         var bar=$('rgBar');                     /* 血条满格闪白（A11） */
         if(bar){ bar.classList.remove('rg-full'); void bar.offsetWidth; bar.classList.add('rg-full'); }
-        rgBanner('盲注击破！');
+        rgBanner('✓ 达标 · 盲注击破！',true);
         if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局');
         rgFxAt(function(){ if(gen!==RG_FX.gen) return; rgOpenShop(); }, 900);
         return;
       }
-      rgBanner('盲注击破！');
+      rgBanner('✓ 达标 · 盲注击破！',true);
       if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局');
       rgOpenShop();
       return;
@@ -921,7 +1016,7 @@ function rgRunPlayFx(d,playedCards){
     rgSave();
   }
   if(rgReduce()){                               /* reduce：数字直跳终值、无位移 */
-    RG.hold=null;
+    RG.hold=null; RG.playBase=null;
     if(d.over){ rgClear(); rgPaint(); }
     else if(d.blindCleared){ rgOpenShop(); if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局'); }
     else { rgPaint(); rgSave(); }
@@ -938,6 +1033,7 @@ function rgRunPlayFx(d,playedCards){
   rgFxAt(function(){ if(gen!==RG_FX.gen) return;
     rgFloat($('rgPlayed'), '+'+d.score, 'rg-fscore');                     /* A4 手伤害飘字 */
     rgCountTo($('rgScore'), d.state.roundScore, 800);                    /* roundScore 滚动 */
+    if(d.blindCleared) rgBurstClear();                                    /* P6.9 达标爆表 */
   }, t);
   t+=1100;
   rgFxAt(function(){ if(gen!==RG_FX.gen) return; finish(); }, t);
@@ -1001,10 +1097,86 @@ function rgDiscard(){
     rgSave(); rgPaint();
   });
 }
-function rgShopAct(action,arg){
+/* 商店交易快照：点击瞬间记下锚点/卡面/金额，回包重建后把「变化」演出来 */
+var RG_SHOPFX={action:null,arg:null,prevMoney:0,prevUids:[],ghost:'',ghostRect:null};
+function rgShelfStagger(){
+  var cards=document.querySelectorAll('#rgHost .rg2-shopcard');
+  Array.prototype.forEach.call(cards,function(c,i){
+    if(typeof c.animate!=='function') return;
+    c.animate([{opacity:0,transform:'translateY(10px) scale(.96)'},
+               {opacity:1,transform:'none'}],
+      {duration:280,delay:i*55,easing:'cubic-bezier(.2,.8,.2,1)'});
+  });
+}
+function rgShopFxPlay(action,arg){
+  if(rgReduce()) return;
+  var fx=RG_SHOPFX, money=$('rgMoney');
+  var now=RG.st?RG.st.money:fx.prevMoney, delta=now-fx.prevMoney;
+  /* ① 钱：数字滚动 + 高亮 + 明确飘 +$N / −$N（买了什么、卖了多少钱一眼可见） */
+  if(money){
+    rgMoneyTo(money,now,420);
+    money.classList.remove('rg-pop','rg2-money-hit'); void money.offsetWidth;
+    money.classList.add('rg2-money-hit');
+    if(delta) rgFloat(money,(delta>0?'+':'−')+'$'+Math.abs(delta),
+      delta>0?'rg2-fplus':'rg2-fminus');
+  }
+  if(action==='buy'){
+    /* ② 卡从货架飞进 OWNED 槽 + 落位金光 + 货架 stagger 补位 */
+    var added=(RG.st.jokers||[]).filter(function(j){
+      return fx.prevUids.indexOf(String(j.uid))<0; });
+    var slot=null;
+    if(added.length){
+      var all=document.querySelectorAll('#rgHost [data-rgj]');
+      for(var i=0;i<all.length;i++)
+        if(String(all[i].getAttribute('data-rgj'))===String(added[0].uid)){
+          slot=all[i].closest('.rg2-jslot')||all[i]; break; }
+    }
+    if(fx.ghostRect) rgGhostFly(fx.ghostRect,fx.ghost,slot||money,'rg2-ghost-buy');
+    if(slot){
+      slot.classList.remove('rg2-landed'); void slot.offsetWidth;
+      slot.classList.add('rg2-landed');
+      rgFloat(slot,'+ '+added[0].name,'rg2-fplus');
+    }
+    rgShelfStagger();
+  } else if(action==='sell'){
+    /* ③ 卡飞向钱包 + 空槽收拢 */
+    if(fx.ghostRect) rgGhostFly(fx.ghostRect,fx.ghost,money,'rg2-ghost-sell');
+    var empty=document.querySelector('#rgHost .rg2-jph');
+    if(empty){ empty.classList.remove('rg2-vacate'); void empty.offsetWidth; empty.classList.add('rg2-vacate'); }
+  } else if(action==='reroll'){
+    rgShelfStagger();
+  } else if(action==='upgrade'){
+    var ups=document.querySelectorAll('#rgHost [data-rgup]'), up=null;
+    for(var k=0;k<ups.length;k++)
+      if(ups[k].getAttribute('data-rgup')===String(arg)){ up=ups[k]; break; }
+    if(up){
+      up.classList.remove('rg2-upgraded'); void up.offsetWidth; up.classList.add('rg2-upgraded');
+      rgFloat(up,'+10 筹码 · +1 倍率','rg2-fplus');
+    }
+  }
+}
+function rgShopAct(action,arg,anchor){
   if(RG.pending||!RG.st||RG.st.phase!=='shop') return;
   if(action==='upgtoggle'){ RG.upgOpen=!RG.upgOpen; rgPaint(); return; }
-  RG.pending=true; rgPaint();
+  var fx=RG_SHOPFX;
+  fx.action=action; fx.arg=arg;
+  fx.prevMoney=RG.st.money;
+  fx.prevUids=(RG.st.jokers||[]).map(function(j){ return String(j.uid); });
+  /* 幽灵卡内容：买入取整张商品卡，卖出取被卖的小丑卡 */
+  var src=anchor||null;
+  if(action==='buy'&&anchor) src=anchor.closest('.rg2-shopcard')||anchor;
+  if(action==='sell'&&anchor){
+    var sl=anchor.closest('[data-rjslot]');
+    src=(sl&&sl.querySelector('.rg-joker'))||anchor;
+  }
+  fx.ghost=src?src.innerHTML:'';
+  fx.ghostRect=src?src.getBoundingClientRect():null;
+  /* pending 不整块重建：保留点击元素身份，按钮按下态与幽灵起点都不丢 */
+  RG.pending=true;
+  if(anchor){ anchor.classList.add('rg2-act-pulse'); }
+  Array.prototype.forEach.call(
+    document.querySelectorAll('#rgHost [data-rgact],#rgHost [data-rgup]'),
+    function(b){ b.disabled=true; });
   var prev=RG.st;
   rgPost('shop',{token:RG.token,action:action,arg:arg||null},function(err,d){
     RG.pending=false;
@@ -1014,6 +1186,7 @@ function rgShopAct(action,arg){
     if(action==='buy') RG.dexData=null;                         /* 买过即解锁：下次开图鉴重拉 */
     rgMsg('');
     rgSave(); rgPaint();
+    rgShopFxPlay(action,arg);
     if(action==='next'){
       if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局');
       /* 三章通关 → 无尽层金色横幅（A14） */
@@ -1045,8 +1218,14 @@ function rgTipContent(uid){
 function rgTipShow(uid, anchor){
   var j=null, i;
   if(RG.st) for(i=0;i<RG.st.jokers.length;i++) if(String(RG.st.jokers[i].uid)===String(uid)){ j=RG.st.jokers[i]; break; }
+  /* P6.9 兜底：uid 形状不一致（数字/字符串/转义）时按槽位下标取，
+     避免「明明有卡却什么都不弹」。PC 悬浮另有纯 CSS 气泡，这里管点击钉住。 */
+  if(!j&&anchor){
+    var slot=anchor.closest?anchor.closest('[data-rjslot]'):null;
+    if(slot&&RG.st) j=RG.st.jokers[Number(slot.getAttribute('data-rjslot'))]||null;
+  }
   if(!j){ rgTipHide(); return; }
-  rgTipShowHtml('<b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span>', anchor);
+  rgTipShowHtml('<b>'+esc(j.name)+'</b><span>'+esc(j.desc||'')+'</span>', anchor);
 }
 var _rgTipAnchor=null;
 function rgTipRepos(){
@@ -1090,10 +1269,13 @@ function rgTipToggle(uid, anchor){
 }
 var _rgHoverDev=(window.matchMedia&&window.matchMedia('(hover:hover)').matches);
 document.addEventListener('mouseover',function(e){
-  if(S.view!=='rogue'||!_rgHoverDev||!e.target||!e.target.closest) return;
-  var jb=e.target.closest('[data-rgj]');
-  if(jb){ rgTipShow(jb.getAttribute('data-rgj'), jb); return; }
-  /* P6.7 #1：手牌悬浮提示改走 body 级置顶框（原 ::after 会被手牌滚动容器裁切） */
+  if(S.view!=='rogue'||!e.target||!e.target.closest) return;
+  /* 小丑的介绍文字改由纯 CSS 气泡负责（.rg2-jdesc，@media(hover:hover)）——
+     不依赖模块级 hover 探测/uid 匹配，PC 悬浮必出；点击/点按仍走下面的
+     rgTipToggle 钉住框，手机也能看。两者不再互相抢。 */
+  if(e.target.closest('[data-rgj]')) return;
+  /* P6.7 #1：手牌悬浮提示走 body 级置顶框（原 ::after 会被手牌滚动容器裁切） */
+  if(!_rgHoverDev) return;
   var kc=e.target.closest('[data-rgk]');
   if(kc&&!kc.disabled&&RG.st&&RG.st.phase==='blind'){
     var tipAttr=kc.getAttribute('data-tip');
@@ -1143,7 +1325,7 @@ document.addEventListener('click',function(e){
     return;
   }
   var up=e.target.closest('[data-rgup]');
-  if(up&&!up.disabled){ rgShopAct('upgrade',up.getAttribute('data-rgup')); return; }
+  if(up&&!up.disabled){ rgShopAct('upgrade',up.getAttribute('data-rgup'),up); return; }
   var b=e.target.closest('[data-rgact]');
   if(!b||b.disabled||RG.pending||RG.anim) return;
   var act=b.getAttribute('data-rgact');
@@ -1157,7 +1339,7 @@ document.addEventListener('click',function(e){
     RG.sort=RG.sort==='rank'?'suit':'rank';     /* 纯前端排序，不影响服务端（B.2） */
     rgPaint();
   }
-  else rgShopAct(act,b.getAttribute('data-rgarg'));
+  else rgShopAct(act,b.getAttribute('data-rgarg'),b);
 });
 
 
@@ -1190,6 +1372,7 @@ export function renderRogue(){
   document.body.classList.add('rg2-live');
   RG.lastDealKey=null;
   RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.hold=null;
+  RG.playBase=null;
   RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
   var panel=$('roguePanel');
   if(!panel) return;
