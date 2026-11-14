@@ -54,6 +54,30 @@ SECRET 由调用方掺进 seed。牌 {r:2..14, s:0..3}（s：0♠摸鱼 1♥加�
   depth             int    已达最深盲注序号（与 st_max rogue_best_depth 同口径）
   over              bool   True = 手牌耗尽未击破，终局
 
+Boss 词条（P7-2，数据驱动；定义在 data/rogue_bosses.json，服务端开局整包
+传入 new_session(bcfg=…)——引擎对具体词条名零知识，只认 effect 词表）：
+  bossDefs          {id:{name,effect,param}}  词条池快照（开局定格，旧存档无此
+                    字段 = 无 Boss，兼容）；抽取/生效全程只读会话，断线可复现
+  bossSeen          [id...]  本局已出词条（exhaustion 规则：同一词条不重复出现
+                    直到池内其他词条都出过，池轮完清空重抽，Balatro 同款）
+  boss              str     当前盲注挂的词条 id；小盲/大盲/无池 = ""
+  blindTypes        [type...]  本关已打过的牌型（The Eye / The Mouth 判定，
+                    每关推进时清零）
+
+Boss effect 词表（引擎全部认得的具体语义就这些，同小丑 trigger 纪律）：
+  eye      本关每种牌型只许打一次（play 入口拒绝，文案带词条名）
+  mouth    本关只许打一种牌型（首手登记后异型拒绝）
+  psychic  必须打满 5 张（play 入口拒绝）
+  arm      打出的牌型本手降 1 级计分（score_play 临时降档，不落盘；已在
+           基础档则不变）
+  flint    本关基础筹码与倍率减半（hand 基础事件 ×0.5 向下取整，不落盘）
+  water    本关 0 弃牌（effective_discards 直接清零）
+  manacle  本关手牌上限 -1（effective_hand_size -1）
+  tooth    每打出 1 张牌 -$1（夹到 0，不可为负）
+  param.hp_mult  血量系数（默认 Boss=2× 已烘进曲线值；The Wall=4、
+                 The Needle=1 整体替换后再乘 BLIND_MULT）
+  param.hands    本关出牌手数（The Needle=1）
+
 jokers schema（定稿词表，超纲字段忽略）：
   id/sticker/cost/name/desc/note           元信息（引擎只用 id/cost）
   trigger  static|hand_contains|card_scored|held_card|round_end|scaler
@@ -156,13 +180,20 @@ def chip_value(r):
     return 11
 
 
-def blind_req(ante, blind_no):
+def blind_req(ante, blind_no, boss_x=None):
     """本关目标分：三章真实值；ante>3 无尽层 = ante3 同位基数 ×2.5^(ante-3)。
-    全部结果再乘 BLIND_MULT（P1-4 血量标定旋钮，1.0=真实值）。"""
-    if ante <= 3:
-        return int(_BASE_BLINDS[ante - 1][blind_no] * BLIND_MULT)
-    mult = _ENDLESS_RATIO ** (ante - 3)
-    return int(_BASE_BLINDS[2][blind_no] * mult * BLIND_MULT)
+    全部结果再乘 BLIND_MULT（P1-4 血量标定旋钮，1.0=真实值）。
+    boss_x = Boss 词条血量系数（P7-2）：给定则以本章基础值（小盲=1×）整体
+    替换 Boss 段系数——默认 Boss 是 2×（已烘进曲线值 600/1600/4000…），
+    The Wall=4、The Needle=1；None（小盲/大盲/无词条 Boss）走原曲线。"""
+    if boss_x is None:
+        if ante <= 3:
+            return int(_BASE_BLINDS[ante - 1][blind_no] * BLIND_MULT)
+        mult = _ENDLESS_RATIO ** (ante - 3)
+        return int(_BASE_BLINDS[2][blind_no] * mult * BLIND_MULT)
+    base = (_BASE_BLINDS[ante - 1][0] if ante <= 3
+            else _BASE_BLINDS[2][0] * _ENDLESS_RATIO ** (ante - 3))
+    return int(base * boss_x * BLIND_MULT)
 
 
 def hand_levels_initial():
@@ -218,6 +249,44 @@ def shuffle_deck(seed, extra):
         j = rng.draw() % (i + 1)
         deck[i], deck[j] = deck[j], deck[i]
     return deck
+
+
+# ---------- Boss 词条（P7-2：数据驱动，引擎只认 effect 词表与 param 键） ----------
+
+_TYPE_CN = {"high_card": "高牌", "pair": "对子", "two_pair": "两对",
+            "trips": "三条", "straight": "顺子", "flush": "同花",
+            "full_house": "葫芦", "quads": "四条", "straight_flush": "同花顺"}
+
+
+def _boss_fx(sess):
+    """当前盲注的 Boss 词条定义（非 Boss 关 / 池空 / 旧会话返回 {}）。"""
+    bid = sess.get("boss") or ""
+    if not bid:
+        return {}
+    d = (sess.get("bossDefs") or {}).get(bid) or {}
+    return d if d.get("effect") else {}
+
+
+def _boss_msg(fx, text):
+    """词条拒绝文案：带词条名（服务端原样回给前端，玩家要看得懂）。"""
+    return "%s：%s" % (fx.get("name") or "Boss 词条", text)
+
+
+def _pick_boss(sess):
+    """抽本 ante 的 Boss 词条：seed + blindIndex 派生（不读系统随机）；
+    同一词条不重复出现直到池内其他词条都出过（exhaustion，bossSeen 记已出
+    列表，池轮完清空重抽）。无池（bcfg 未传 / 旧会话）返回 ""。"""
+    pool = sorted((sess.get("bossDefs") or {}).keys())
+    if not pool:
+        return ""
+    seen = [b for b in (sess.get("bossSeen") or []) if b in pool]
+    avail = [b for b in pool if b not in seen]
+    if not avail:
+        seen = []
+        avail = list(pool)
+    bid = avail[rand(sess["seed"], "boss", sess["blindIndex"], 0) % len(avail)]
+    sess["bossSeen"] = seen + [bid]
+    return bid
 
 
 # ---------- 牌型判定 ----------
@@ -322,12 +391,17 @@ def contains(cards, cond):
 # ---------- 会话构造与派生值 ----------
 
 def effective_hand_size(sess, jcfg):
-    return BASE_HAND_SIZE + sum(
+    n = BASE_HAND_SIZE + sum(
         (jcfg.get(j["id"], {}).get("mod") or {}).get("hand_size", 0)
         for j in sess["jokers"])
+    if _boss_fx(sess).get("effect") == "manacle":
+        n -= 1                       # The Manacle：本关手牌 -1
+    return max(1, n)
 
 
 def effective_discards(sess, jcfg):
+    if _boss_fx(sess).get("effect") == "water":
+        return 0                     # The Water：本关 0 弃牌（mod 加成一并无效）
     return BASE_DISCARDS + sum(
         (jcfg.get(j["id"], {}).get("mod") or {}).get("discards", 0)
         for j in sess["jokers"])
@@ -338,9 +412,17 @@ def _new_joker(jid, jdef, uid):
             "g": [0] * len(jdef.get("growth") or [])}
 
 
-def new_session(seed, token="", jcfg=None):
-    """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌。"""
+def new_session(seed, token="", jcfg=None, bcfg=None):
+    """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌。
+    bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
+    {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。"""
     jcfg = jcfg or {}
+    bdefs = {}
+    for d in (bcfg or {}).values():
+        if isinstance(d, dict) and d.get("id") and d.get("effect"):
+            bdefs[str(d["id"])] = {"name": str(d.get("name") or d["id"]),
+                                   "effect": str(d["effect"]),
+                                   "param": dict(d.get("param") or {})}
     sess = {
         "v": 1,
         "token": token,
@@ -370,6 +452,11 @@ def new_session(seed, token="", jcfg=None):
         "freeRerolls": 0,
         "depth": 1,
         "over": False,
+        # P7-2 Boss 词条（会话快照；旧客户端/存档不读即忽略）
+        "bossDefs": bdefs,
+        "bossSeen": [],
+        "boss": "",
+        "blindTypes": [],
     }
     _deal(sess, jcfg)
     return sess
@@ -631,7 +718,17 @@ def score_play(sess, jcfg, played, played_hand_idx):
     st = {"chips": 0, "mult": 0}
     br = []
     htype, scoring_idx = hand_type(played)
-    lvl = sess["handLevels"][htype]
+    lvl = dict(sess["handLevels"][htype])
+    eff = _boss_fx(sess).get("effect")
+    if eff == "arm":
+        # The Arm：本手降 1 级计分（临时降档不落盘；已在本型基础档则不再降）
+        base = HAND_TABLE[htype]
+        lvl["chips"] = max(base[0], lvl["chips"] - UPGRADE_CHIPS)
+        lvl["mult"] = max(base[1], lvl["mult"] - UPGRADE_MULT)
+    elif eff == "flint":
+        # The Flint：基础筹码与倍率减半（整数向下取整，不落盘）
+        lvl["chips"] //= 2
+        lvl["mult"] //= 2
     st["chips"] += lvl["chips"]
     st["mult"] += lvl["mult"]
     _emit(br, st, "hand", htype, chips=lvl["chips"], mult=lvl["mult"])
@@ -660,25 +757,40 @@ def current_target(sess, jdef):
 
 def play_hand(sess, jcfg, cards):
     """打一手（服务端权威结算，1–5 张）。返回 {score, handType, breakdown,
-    state, blindCleared, over}；非法操作 raise ValueError。"""
+    state, blindCleared, over}；非法操作 raise ValueError（Boss 词条拒绝的
+    文案带词条名，服务端原样回给前端）。"""
     if sess["phase"] != "blind":
         raise ValueError("当前不在盲注阶段")
     if sess["hands"] <= 0:
         raise ValueError("没有剩余出牌手数")
+    fx = _boss_fx(sess)
+    eff = fx.get("effect")
+    if eff == "psychic" and len(cards) != 5:      # The Psychic：必须打满 5 张
+        raise ValueError(_boss_msg(fx, "必须打满 5 张牌"))
     idxs = _resolve_cards(sess, cards)
     played_hand_idx = set(idxs)
     played = [sess["hand"][i] for i in idxs]
+    htype, _ = hand_type(played)
+    blind_types = sess.setdefault("blindTypes", [])
+    if eff == "eye" and htype in blind_types:     # The Eye：每种牌型只许一次
+        raise ValueError(_boss_msg(fx, "本关每种牌型只能打一次（%s 已打过）"
+                                   % _TYPE_CN.get(htype, htype)))
+    if eff == "mouth" and blind_types and htype != blind_types[0]:
+        raise ValueError(_boss_msg(fx, "本关只许打一种牌型（已定 %s）"
+                                   % _TYPE_CN.get(blind_types[0], blind_types[0])))
 
     sess["hands"] -= 1                       # 手数先扣（hands_left scaler 口径）
     sess["playCount"] += 1
-    htype, _ = hand_type(played)
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
+    blind_types.append(htype)
 
     score, br, htype, scoring = score_play(sess, jcfg, played, played_hand_idx)
     sess["roundScore"] += score
 
     # 出牌后的成长与目标（不影响本手得分，影响下一手与钱）
     _after_play(sess, jcfg, played, scoring, htype)
+    if eff == "tooth":                       # The Tooth：每打出 1 张牌 -$1（夹 0）
+        sess["money"] = max(0, sess["money"] - len(played))
 
     # 牌回牌堆底，补手牌
     for i in sorted(played_hand_idx, reverse=True):
@@ -923,18 +1035,23 @@ def _round_end(sess, jcfg):
 
 
 def _advance_blind(sess, jcfg):
-    """兑现后推进：盲注序号 +1；blindIndex 10 起自动进无尽层（基数 ×2.5）。"""
+    """兑现后推进：盲注序号 +1；blindIndex 10 起自动进无尽层（基数 ×2.5）。
+    Boss 关（blindNo==2）在此时抽词条（P7-2）：词条只挂 Boss 关，小盲/大盲
+    无词条；param.hp_mult / param.hands 在开盲注瞬间生效。"""
     sess["blindIndex"] += 1
     bi = sess["blindIndex"]
     sess["ante"] = (bi - 1) // 3 + 1
     sess["blindNo"] = (bi - 1) % 3
     sess["endless"] = sess["ante"] >= 4
-    sess["blindReq"] = blind_req(sess["ante"], sess["blindNo"])
+    sess["boss"] = _pick_boss(sess) if sess["blindNo"] == 2 else ""
+    px = _boss_fx(sess).get("param") or {}
+    sess["blindReq"] = blind_req(sess["ante"], sess["blindNo"], px.get("hp_mult"))
     sess["roundScore"] = 0
     sess["discardsUsed"] = 0
     sess["maxDiscardFaces"] = 0
-    sess["hands"] = HANDS_PER_BLIND
-    sess["discards"] = effective_discards(sess, jcfg)
+    sess["hands"] = px.get("hands") or HANDS_PER_BLIND   # The Needle：只有 1 手
+    sess["discards"] = effective_discards(sess, jcfg)    # The Water 在此清零
+    sess["blindTypes"] = []
     sess["deck"] = shuffle_deck(sess["seed"], bi)
     sess["hand"] = []
     _deal(sess, jcfg)

@@ -13,10 +13,16 @@ import gq.games.rogue_core + data/rogue_jokers.json，生成 tools/preview_vecto
   {"name": str, "hand":[{r,s}...], "sel":[手牌下标...],
    "jokers":[{"id","g":[...]}], "handLevels"?:{...}, "hands":int, "discards":int,
    "money":int, "deckLeft":int, "handTypeCounts"?:{...}, "curTarget"?:str|int,
-   "want":{"handType","level"?:{chips,mult},"chips","mult","score"}}
+   "boss"?:{id,name,desc,effect,param}, "blindTypes"?:[type...],
+   "want":{"handType","level"?:{chips,mult},"chips","mult","score"} | {"blocked":bool}}
 
 hands 字段 = 出牌前的剩余手数（服务端 play_hand 先扣 1 再算分，生成器内部同步扣）；
 handTypeCounts 不含本手（生成器内部对当前牌型 +1，与 rogue_core.play_hand 同序）。
+P7-2：带 boss 的 score 向量——预览（rgPreview/rgPreviewBase）要吃词条修正
+（The Arm 降 1 级 / The Flint 减半），want 由 rogue_core.score_play 的同款
+分支算出；blocked 向量不算分，对拍 rgBossBlocked（The Eye/Mouth/Psychic
+入口拒绝；Wall/Needle/Tooth/Water/Manacle 不碰本手分，只出 score 向量证明
+分数不受词条污染）。
 
 用法：python tools/gen_vectors.py    （可重复生成，输出写 tools/preview_vectors.json）
 """
@@ -51,8 +57,8 @@ def strip_random(jid):
 
 
 def mk_sess(hand, jokers, hands, discards, money, deckLeft,
-            counts=None, levels=None):
-    return {
+            counts=None, levels=None, boss=None, blind_types=None):
+    sess = {
         "seed": 0,
         "phase": "blind",
         # 服务端 play_hand 先扣 1 再算分（hands_left scaler 口径）
@@ -67,17 +73,23 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         "handTypeCounts": dict(counts or {}),
         "playCount": 0,
         "blindIndex": 1,
+        # P7-2 Boss 词条：score_play 只认 boss/bossDefs（arm/flint 修正）
+        "boss": boss["id"] if boss else "",
+        "bossDefs": {boss["id"]: boss} if boss else {},
+        "blindTypes": list(blind_types or []),
     }
+    return sess
 
 
 def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
              deckLeft=30, counts=None, levels=None, cur_target=None,
-             no_random=False):
+             no_random=False, boss=None, blind_types=None):
     jokers = jokers or []
     played = [hand[i] for i in sel]
     htype = RC.hand_type(played)[0]
     sess = mk_sess(hand, jokers, hands, discards, money, deckLeft,
-                   counts=counts, levels=levels)
+                   counts=counts, levels=levels, boss=boss,
+                   blind_types=blind_types)
     # 服务端先计数再算分：当前牌型 +1（Supernova scaler 口径）
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     jcfg = dict(JCFG)
@@ -106,11 +118,24 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
         vec["handTypeCounts"] = dict(counts)
     if levels:
         vec["handLevels"] = levels
-        vec["want"]["level"] = {"chips": levels[htype]["chips"],
-                                "mult": levels[htype]["mult"]}
+        # level = 预览/引擎实际用的本手等级（P7-2：The Arm/Flint 修正后的值，
+        # 与 breakdown[0] hand 事件一致；无词条时即 levels 原值）
+        vec["want"]["level"] = {"chips": br[0]["chips"], "mult": br[0]["mult"]}
     if cur_target is not None:
         vec["curTarget"] = cur_target
+    if boss:
+        vec["boss"] = dict(boss)                  # P7-2：预览要吃词条修正
+        vec["blindTypes"] = list(blind_types or [])
     return vec
+
+
+def run_block_case(name, hand, sel, boss, blind_types, blocked):
+    """P7-2 入口拒绝向量：词条 eye/mouth/psychic 的「当前选中组合是否可出」，
+    走 rgBossBlocked 判定（score_play 不做入口校验，这里不算分）。"""
+    return {"name": name, "hand": hand, "sel": list(sel), "jokers": [],
+            "hands": 4, "discards": 3, "money": 10, "deckLeft": 30,
+            "boss": dict(boss), "blindTypes": list(blind_types),
+            "want": {"blocked": bool(blocked)}}
 
 
 def main():
@@ -330,11 +355,60 @@ def main():
                       [C(10, 0), C(11, 1), C(12, 2), C(13, 3), C(14, 0)],
                       [0, 1, 2, 3, 4]))
 
+    # ---------- 四、P7-2 Boss 词条修正组（≥6 条，task 拍板口径） ----------
+    # 生效组（score 向量：预览吃词条修正，want 与服务端 score_play 一致）
+    V.append(run_case("Boss·Flint 基础筹码倍率减半（10×2→5×1）",
+                      pair_h, [0, 1], None,
+                      boss={"id": "the_flint", "name": "The Flint",
+                            "desc": "", "effect": "flint", "param": {}}))
+    lv3 = RC.hand_levels_initial()
+    lv3["pair"] = {"chips": 30, "mult": 4}         # L3
+    V.append(run_case("Boss·Arm 升级牌型本手降 1 级（30×4→20×3）",
+                      pair_h, [0, 1], None, levels=lv3,
+                      boss={"id": "the_arm", "name": "The Arm",
+                            "desc": "", "effect": "arm", "param": {}}))
+    V.append(run_case("Boss·Arm L1 不再降（基础档地板）",
+                      pair_h, [0, 1], None,
+                      boss={"id": "the_arm", "name": "The Arm",
+                            "desc": "", "effect": "arm", "param": {}}))
+    V.append(run_case("Boss·Wall 血量 4× 不碰本手分（与无词条同分）",
+                      junk5, [0, 1], None,
+                      boss={"id": "the_wall", "name": "The Wall",
+                            "desc": "", "effect": "hp",
+                            "param": {"hp_mult": 4}}))
+    V.append(run_case("Boss·Tooth 扣钱不进本手分（钱在 play 结算，分不变）",
+                      junk5, [0, 1], None,
+                      boss={"id": "the_tooth", "name": "The Tooth",
+                            "desc": "", "effect": "tooth", "param": {}}))
+    V.append(run_case("Boss·Psychic 满 5 张可出（分照算）",
+                      pair_h + [C(7, 0)], [0, 1, 2, 3, 4], None,
+                      boss={"id": "the_psychic", "name": "The Psychic",
+                            "desc": "", "effect": "psychic", "param": {}}))
+    # 拒绝组（block 向量：rgBossBlocked 判定，want.blocked）
+    boss_eye = {"id": "the_eye", "name": "The Eye", "desc": "",
+                "effect": "eye", "param": {}}
+    boss_mouth = {"id": "the_mouth", "name": "The Mouth", "desc": "",
+                  "effect": "mouth", "param": {}}
+    boss_psy = {"id": "the_psychic", "name": "The Psychic", "desc": "",
+                "effect": "psychic", "param": {}}
+    V.append(run_block_case("Boss·Eye 拒绝（对子本关已打过）",
+                            pair_h, [0, 1], boss_eye, ["pair", "high_card"], True))
+    V.append(run_block_case("Boss·Eye 异型可出（两对未打过）",
+                            twopair_h, [0, 1, 2, 3], boss_eye, ["pair"], False))
+    V.append(run_block_case("Boss·Psychic 拒绝（只选 2 张）",
+                            pair_h, [0, 1], boss_psy, [], True))
+    V.append(run_block_case("Boss·Mouth 拒绝（首手已定对子，出三条）",
+                            trips_h, [0, 1, 2], boss_mouth, ["pair"], True))
+    V.append(run_block_case("Boss·Mouth 同型可出",
+                            pair_h, [0, 1], boss_mouth, ["pair"], False))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
             "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；"
-                        "rg_misprint 向量按 no_random 下界口径，预览 notes 标区间",
+                        "rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；"
+                        "P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 "
+                        "rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 

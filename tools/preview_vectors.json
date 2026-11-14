@@ -1,8 +1,8 @@
 {
  "meta": {
   "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
-  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间",
-  "count": 81
+  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数",
+  "count": 92
  },
  "vectors": [
   {
@@ -3857,6 +3857,594 @@
     "score": 324,
     "base": 30,
     "cardChips": 51
+   }
+  },
+  {
+   "name": "Boss·Flint 基础筹码倍率减半（10×2→5×1）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 17,
+    "mult": 1,
+    "score": 17,
+    "base": 5,
+    "cardChips": 12
+   },
+   "boss": {
+    "id": "the_flint",
+    "name": "The Flint",
+    "desc": "",
+    "effect": "flint",
+    "param": {}
+   },
+   "blindTypes": []
+  },
+  {
+   "name": "Boss·Arm 升级牌型本手降 1 级（30×4→20×3）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 32,
+    "mult": 3,
+    "score": 96,
+    "base": 20,
+    "cardChips": 12,
+    "level": {
+     "chips": 20,
+     "mult": 3
+    }
+   },
+   "handLevels": {
+    "high_card": {
+     "chips": 5,
+     "mult": 1
+    },
+    "pair": {
+     "chips": 30,
+     "mult": 4
+    },
+    "two_pair": {
+     "chips": 20,
+     "mult": 2
+    },
+    "trips": {
+     "chips": 30,
+     "mult": 3
+    },
+    "straight": {
+     "chips": 30,
+     "mult": 4
+    },
+    "flush": {
+     "chips": 35,
+     "mult": 4
+    },
+    "full_house": {
+     "chips": 40,
+     "mult": 4
+    },
+    "quads": {
+     "chips": 60,
+     "mult": 7
+    },
+    "straight_flush": {
+     "chips": 100,
+     "mult": 8
+    }
+   },
+   "boss": {
+    "id": "the_arm",
+    "name": "The Arm",
+    "desc": "",
+    "effect": "arm",
+    "param": {}
+   },
+   "blindTypes": []
+  },
+  {
+   "name": "Boss·Arm L1 不再降（基础档地板）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   },
+   "boss": {
+    "id": "the_arm",
+    "name": "The Arm",
+    "desc": "",
+    "effect": "arm",
+    "param": {}
+   },
+   "blindTypes": []
+  },
+  {
+   "name": "Boss·Wall 血量 4× 不碰本手分（与无词条同分）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
+   },
+   "boss": {
+    "id": "the_wall",
+    "name": "The Wall",
+    "desc": "",
+    "effect": "hp",
+    "param": {
+     "hp_mult": 4
+    }
+   },
+   "blindTypes": []
+  },
+  {
+   "name": "Boss·Tooth 扣钱不进本手分（钱在 play 结算，分不变）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14,
+    "base": 5,
+    "cardChips": 9
+   },
+   "boss": {
+    "id": "the_tooth",
+    "name": "The Tooth",
+    "desc": "",
+    "effect": "tooth",
+    "param": {}
+   },
+   "blindTypes": []
+  },
+  {
+   "name": "Boss·Psychic 满 5 张可出（分照算）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   },
+   "boss": {
+    "id": "the_psychic",
+    "name": "The Psychic",
+    "desc": "",
+    "effect": "psychic",
+    "param": {}
+   },
+   "blindTypes": []
+  },
+  {
+   "name": "Boss·Eye 拒绝（对子本关已打过）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "boss": {
+    "id": "the_eye",
+    "name": "The Eye",
+    "desc": "",
+    "effect": "eye",
+    "param": {}
+   },
+   "blindTypes": [
+    "pair",
+    "high_card"
+   ],
+   "want": {
+    "blocked": true
+   }
+  },
+  {
+   "name": "Boss·Eye 异型可出（两对未打过）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 10,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "boss": {
+    "id": "the_eye",
+    "name": "The Eye",
+    "desc": "",
+    "effect": "eye",
+    "param": {}
+   },
+   "blindTypes": [
+    "pair"
+   ],
+   "want": {
+    "blocked": false
+   }
+  },
+  {
+   "name": "Boss·Psychic 拒绝（只选 2 张）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "boss": {
+    "id": "the_psychic",
+    "name": "The Psychic",
+    "desc": "",
+    "effect": "psychic",
+    "param": {}
+   },
+   "blindTypes": [],
+   "want": {
+    "blocked": true
+   }
+  },
+  {
+   "name": "Boss·Mouth 拒绝（首手已定对子，出三条）",
+   "hand": [
+    {
+     "r": 8,
+     "s": 0
+    },
+    {
+     "r": 8,
+     "s": 1
+    },
+    {
+     "r": 8,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "boss": {
+    "id": "the_mouth",
+    "name": "The Mouth",
+    "desc": "",
+    "effect": "mouth",
+    "param": {}
+   },
+   "blindTypes": [
+    "pair"
+   ],
+   "want": {
+    "blocked": true
+   }
+  },
+  {
+   "name": "Boss·Mouth 同型可出",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "boss": {
+    "id": "the_mouth",
+    "name": "The Mouth",
+    "desc": "",
+    "effect": "mouth",
+    "param": {}
+   },
+   "blindTypes": [
+    "pair"
+   ],
+   "want": {
+    "blocked": false
    }
   }
  ]

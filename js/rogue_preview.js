@@ -19,6 +19,10 @@
  *     deckLeft      牌堆剩余张数（deck_left scaler）
  *     handTypeCounts {<type>:n} 本局各牌型已打次数（不含本手；本手 +1 与服务端同序）
  *     curTarget     当前关目标（target 类卡用：hand_type 为型串 / rank 为点数 int）
+ *     boss          P7-2 当前 Boss 词条 {id,name,desc,effect,param}（非 Boss 关
+ *                   null/缺省）：effect=arm/flint 修正本手计分的等级筹码与倍率；
+ *                   eye/mouth/psychic 只做可出判定（rgBossBlocked），不改分
+ *     blindTypes    P7-2 本关已打过的牌型 [type...]（The Eye / The Mouth 判定）
  *   selIdx [int...] 选中的手牌下标（出牌序 = 手牌左→右序，与服务端 _resolve_cards
  *          升序归一一致；重复/越界忽略）
  *   输出   {handType, level:{chips,mult}, base, cardChips, chips, mult, score,
@@ -46,6 +50,58 @@ var RG_FACE = [11, 12, 13];
 var RG_EVEN = [10, 8, 6, 4, 2];   /* 语义 pin：even={2,4,6,8,10} */
 var RG_ODD = [14, 9, 7, 5, 3];    /* 语义 pin：odd={3,5,7,9,14}（A 记奇数） */
 var RG_UPGRADE_CHIPS = 10;        /* 升级牌型每级 +10 筹码（等级号推算用） */
+var RG_TYPE_CN = { high_card:'高牌', pair:'对子', two_pair:'两对', trips:'三条',
+  straight:'顺子', flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺' };
+
+/* ---------- P7-2 Boss 词条（与 rogue_core._boss_fx / score_play 逐字同义） ----------
+ * effect 词表引擎侧只认 arm / flint（本手计分修正）与 eye / mouth / psychic
+ * （入口拒绝，rgBossBlocked）；water/manacle/wall/needle/tooth 不碰本手分。
+ * 定义在 data/rogue_bosses.json，state.boss 由服务端下发。 */
+function rgBossEff(st){
+  var b = st && st.boss;
+  return (b && b.effect) ? b : null;
+}
+/* 本手计分修正：The Arm 打出的牌型降 1 级计分（不低于基础表，即 L1 不再降）、
+ * The Flint 基础筹码与倍率减半（向下取整）。临时降档不落盘，只算这一手，
+ * 与 rogue_core.score_play 的 arm/flint 分支逐字同义。 */
+function rgBossLevel(boss, htype, lv){
+  if (!boss) return lv;
+  var base = RG_BASE[htype] || [lv.chips, lv.mult];
+  if (boss.effect === 'arm')
+    return { chips: Math.max(base[0], lv.chips - RG_UPGRADE_CHIPS),
+             mult: Math.max(base[1], lv.mult - 1) };
+  if (boss.effect === 'flint')
+    return { chips: Math.floor(lv.chips / 2), mult: Math.floor(lv.mult / 2) };
+  return lv;
+}
+/* 入口拒绝判定（P7-2）：返回 null = 可出；否则返回带词条名的拒绝文案（与
+ * rogue_core._boss_msg 逐字同义，服务端 play 回包是权威，这里只做提示）。 */
+export function rgBossBlocked(st, selIdx){
+  var boss = rgBossEff(st);
+  if (!boss) return null;
+  var hand = (st && st.hand) || [];
+  var n = (selIdx || []).length;
+  if (boss.effect === 'psychic')
+    return n === 0 ? null : (n === 5 ? null : (boss.name + '：必须打满 5 张牌'));
+  if (!n || n > 5 || !hand.length) return null;
+  var seen = {}, order = [], i;
+  var idxs = selIdx.slice().sort(function(a,b){ return a - b; });
+  for (i = 0; i < idxs.length; i++){
+    var k = idxs[i];
+    if (typeof k === 'number' && k >= 0 && k < hand.length && !(k in seen)){
+      seen[k] = 1; order.push(k);
+    }
+  }
+  if (!order.length) return null;
+  var played = order.map(function(x){ return hand[x]; });
+  var htype = rgHandType(played)[0];
+  var bt = (st && st.blindTypes) || [];
+  if (boss.effect === 'eye' && bt.indexOf(htype) >= 0)
+    return boss.name + '：本关每种牌型只能打一次（' + (RG_TYPE_CN[htype] || htype) + ' 已打过）';
+  if (boss.effect === 'mouth' && bt.length && htype !== bt[0])
+    return boss.name + '：本关只许打一种牌型（已定 ' + (RG_TYPE_CN[bt[0]] || bt[0]) + '）';
+  return null;
+}
 
 function rgChipValue(r){ return r <= 10 ? r : (r <= 13 ? 10 : 11); }
 
@@ -207,8 +263,9 @@ export function rgPreview(st, selIdx){
   var det = rgHandType(played);
   var htype = det[0];
   var base = RG_BASE[htype];
-  var lv = (st.handLevels && st.handLevels[htype]) ||
-           { chips: base[0], mult: base[1] };
+  var bossEff = rgBossEff(st);
+  var lv = rgBossLevel(bossEff, htype,
+    (st.handLevels && st.handLevels[htype]) || { chips: base[0], mult: base[1] });
   var cur = { chips: lv.chips, mult: lv.mult };
   var notes = [];
   var jks = st.jokers || [];
@@ -419,8 +476,8 @@ export function rgPreviewBase(st, selIdx){
   var played = order.map(function(x){ return hand[x]; });
   var det = rgHandType(played), htype = det[0];
   var base = RG_BASE[htype];
-  var lv = (st.handLevels && st.handLevels[htype]) ||
-           { chips: base[0], mult: base[1] };
+  var lv = rgBossLevel(rgBossEff(st), htype,
+    (st.handLevels && st.handLevels[htype]) || { chips: base[0], mult: base[1] });
   var chips = lv.chips, mult = lv.mult;
   var scoring = {};
   (det[1] || []).forEach(function(x){ scoring[x] = 1; });

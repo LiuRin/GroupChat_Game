@@ -775,6 +775,217 @@ def t_flow():
 
 
 # ================================================================
+# 6.5 P7-2 Boss 词条（合成池不受 data 文件影响；真实文件在 6.7 校验）
+# ================================================================
+
+BOSS_EFF = {"the_eye": "eye", "the_mouth": "mouth", "the_psychic": "psychic",
+            "the_arm": "arm", "the_flint": "flint", "the_water": "water",
+            "the_manacle": "manacle", "the_wall": "hp", "the_needle": "hp",
+            "the_tooth": "tooth"}
+BOSS_PARAM = {"the_wall": {"hp_mult": 4}, "the_needle": {"hp_mult": 1, "hands": 1}}
+BOS = {k: {"id": k, "name": k, "effect": v, "param": dict(BOSS_PARAM.get(k, {}))}
+       for k, v in BOSS_EFF.items()}
+
+
+def raises_ve(fn, *a, **kw):
+    """调用并捕获 ValueError：返回错误文案（未抛错返回 None）。"""
+    try:
+        fn(*a, **kw)
+        return None
+    except ValueError as e:
+        return str(e)
+
+
+def t_bosses():
+    pool = sorted(BOS)
+    # 抽取：seed 派生确定性 + exhaustion（同一词条不重复直到池轮完）
+    a = RC.new_session(99, "t", {}, bcfg=BOS)
+    a["blindIndex"] = 3
+    b = RC.new_session(99, "t", {}, bcfg=BOS)
+    b["blindIndex"] = 3
+    eq(RC._pick_boss(a), RC._pick_boss(b), "boss 抽取确定性（同 seed 同状态同结果）")
+    s = RC.new_session(7, "t", {}, bcfg=BOS)
+    picks = []
+    for k in range(11):
+        s["blindIndex"] = 3 + k
+        picks.append(RC._pick_boss(s))
+    eq(len(set(picks[:10])), 10, "boss exhaustion 前 10 抽全异（池 10 个）")
+    eq(len(s["bossSeen"]), 1, "boss exhaustion 池轮完清空重抽")
+    rec("boss exhaustion 第 11 抽开新一轮", picks[10] in picks[:10])
+    eq(RC.new_session(7, "t", {}).get("bossDefs"), {}, "boss 无 bcfg 池空（旧调用兼容）")
+
+    # 只挂 Boss 关：开局与推进到小盲/大盲都无词条
+    s = RC.new_session(7, "t", {}, bcfg=BOS)
+    eq(s["boss"], "", "boss 开局小盲无词条")
+    s["phase"] = "shop"
+    RC._open_shop(s, {})
+    RC.shop_action(s, {}, "cashout")
+    eq((s["blindNo"], s["boss"]), (1, ""), "boss 推进到大盲仍无词条")
+    eq(s["blindTypes"], [], "boss blindTypes 大盲清零")
+
+    # The Wall / The Needle：血量系数经真实推进生效（blindIndex3 首个 Boss 关）
+    sd_wall = _scan_seed(lambda x: pool[RC.rand(x, "boss", 3, 0) % 10] == "the_wall")
+    s = RC.new_session(sd_wall, "t", {}, bcfg=BOS)
+    for _ in range(2):
+        s["phase"] = "shop"
+        RC._open_shop(s, {})
+        RC.shop_action(s, {}, "cashout")
+    eq((s["boss"], s["blindReq"], s["hands"]), ("the_wall", 960, 4),
+       "boss/wall 推进后 4×（300×4×0.8=960）手数不变")
+    sd_needle = _scan_seed(lambda x: pool[RC.rand(x, "boss", 3, 0) % 10] == "the_needle")
+    s = RC.new_session(sd_needle, "t", {}, bcfg=BOS)
+    for _ in range(2):
+        s["phase"] = "shop"
+        RC._open_shop(s, {})
+        RC.shop_action(s, {}, "cashout")
+    eq((s["boss"], s["blindReq"], s["hands"]), ("the_needle", 240, 1),
+       "boss/needle 推进后 1 手 + 血量 1×（300×1×0.8=240）")
+    # 血量系数纯函数：默认曲线不变（2× 已烘进 480/1280/3200），词条整体替换
+    eq(RC.blind_req(1, 2), 480, "boss 默认曲线不变（0.8 档 480）")
+    eq(RC.blind_req(2, 2, 4), 2560, "boss/wall 第2章 4×（800×4×0.8）")
+    eq(RC.blind_req(4, 2, 4), 16000, "boss/wall 无尽层 4×（5000×4×0.8）")
+    eq(RC.blind_req(4, 2, 1), 4000, "boss/needle 无尽层 1×（5000×1×0.8）")
+
+    # The Eye：同型拒绝（文案带词条名、不计手数）、异型可打、无词条可重复
+    s = mk(H_PAIR7, boss="the_eye", bossDefs=BOS)
+    play(s, [0, 1])
+    eq(s["blindTypes"], ["pair"], "boss/eye 首手登记 blindTypes")
+    rehand(s, H_PAIR7)
+    msg = raises_ve(play, s, [0, 1])
+    rec("boss/eye 同型拒绝带词条名", msg is not None and "the_eye" in msg, str(msg))
+    eq(s["hands"], 3, "boss/eye 拒绝不计手数")
+    eq(s["blindTypes"], ["pair"], "boss/eye 拒绝不重复登记")
+    rehand(s, H_TWOPAIR)
+    play(s, [0, 1, 2, 3])
+    eq(s["blindTypes"], ["pair", "two_pair"], "boss/eye 异型可打")
+    s = mk(H_PAIR7)
+    play(s, [0, 1])
+    rehand(s, H_PAIR8)
+    play(s, [0, 1])
+    eq(s["handTypeCounts"]["pair"], 2, "boss/eye 无词条同型可重复")
+
+    # The Mouth：首手登记后异型拒绝、同型可打、无词条异型随便打
+    s = mk(H_PAIR7, boss="the_mouth", bossDefs=BOS)
+    play(s, [0, 1])
+    rehand(s, H_TRIPS)
+    msg = raises_ve(play, s, [0, 1, 2])
+    rec("boss/mouth 异型拒绝带词条名", msg is not None and "the_mouth" in msg, str(msg))
+    rehand(s, H_PAIR8)
+    play(s, [0, 1])
+    eq(s["blindTypes"], ["pair", "pair"], "boss/mouth 同型可打")
+    s = mk(H_PAIR7)
+    play(s, [0, 1])
+    rehand(s, H_TRIPS)
+    play(s, [0, 1, 2])
+    eq(s["handTypeCounts"]["trips"], 1, "boss/mouth 无词条异型可打")
+
+    # The Psychic：非 5 张拒绝（不计手数）、满 5 张可打、无词条 2 张可打
+    s = mk(H_PAIR7, boss="the_psychic", bossDefs=BOS)
+    msg = raises_ve(play, s, [0, 1])
+    rec("boss/psychic 非 5 张拒绝带词条名", msg is not None and "the_psychic" in msg,
+        str(msg))
+    eq(s["hands"], 4, "boss/psychic 拒绝不计手数")
+    s = mk([C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)],
+           boss="the_psychic", bossDefs=BOS)
+    eq(play(s, [0, 1, 2, 3, 4])["handType"], "pair", "boss/psychic 满 5 张可打")
+    s = mk(H_PAIR7)
+    eq(play(s, [0, 1])["handType"], "pair", "boss/psychic 无词条 2 张可打")
+
+    # The Arm：升级过的牌型降 1 级计分、不落盘、L1 不再降、非词条不修正
+    s = mk(H_PAIR7, boss="the_arm", bossDefs=BOS)
+    s["handLevels"]["pair"] = {"chips": 30, "mult": 4}       # L3
+    eq(play(s, [0, 1])["score"], (20 + 14) * 3, "boss/arm L3 降 1 级计分 102")
+    eq(s["handLevels"]["pair"], {"chips": 30, "mult": 4}, "boss/arm 不落盘")
+    s = mk(H_PAIR7, boss="the_arm", bossDefs=BOS)            # L1：无更低压
+    eq(play(s, [0, 1])["score"], (10 + 14) * 2, "boss/arm L1 不再降 48")
+    eq(s["handLevels"]["pair"], {"chips": 10, "mult": 2}, "boss/arm L1 不落盘")
+    s = mk(H_PAIR7, boss="the_eye", bossDefs=BOS)
+    s["handLevels"]["pair"] = {"chips": 30, "mult": 4}
+    eq(play(s, [0, 1])["score"], (30 + 14) * 4, "boss/arm 非词条不修正 176")
+
+    # The Flint：基础筹码倍率减半（向下取整）、不落盘、无词条原值
+    s = mk(H_PAIR7, boss="the_flint", bossDefs=BOS)
+    eq(play(s, [0, 1])["score"], (5 + 14) * 1, "boss/flint 基础减半 (5+14)×1 19")
+    eq(s["handLevels"]["pair"], {"chips": 10, "mult": 2}, "boss/flint 不落盘")
+    s = mk(H_PAIR7, boss="the_flint", bossDefs=BOS)
+    s["handLevels"]["pair"] = {"chips": 20, "mult": 3}       # 奇数倍率 3//2=1
+    eq(play(s, [0, 1])["score"], (10 + 14) * 1, "boss/flint 奇数向下取整 24")
+    s = mk(H_PAIR7)
+    eq(play(s, [0, 1])["score"], 48, "boss/flint 无词条原值 48")
+
+    # The Water / The Manacle：有效值口径 + 与小丑 mod 叠加 + 非词条不减
+    s = mk(H_PAIR7, boss="the_water", bossDefs=BOS)
+    eq(RC.effective_discards(s, JCFG), 0, "boss/water 有效弃牌 0")
+    s = mk(H_PAIR7, boss="the_manacle", bossDefs=BOS)
+    eq(RC.effective_hand_size(s, JCFG), 7, "boss/manacle 手牌上限 -1")
+    s = mk(H_PAIR7, boss="the_manacle", bossDefs=BOS, jokers=["rg_juggler"])
+    eq(RC.effective_hand_size(s, JCFG), 8, "boss/manacle 与 mod 叠加（9-1）")
+    s = mk(H_PAIR7, boss="the_eye", bossDefs=BOS)
+    eq(RC.effective_discards(s, JCFG), 3, "boss/water 非词条不减")
+    eq(RC.effective_hand_size(s, JCFG), 8, "boss/manacle 非词条不减")
+    sd_water = _scan_seed(lambda x: pool[RC.rand(x, "boss", 3, 0) % 10] == "the_water")
+    s = RC.new_session(sd_water, "t", {}, bcfg=BOS)
+    for _ in range(2):
+        s["phase"] = "shop"
+        RC._open_shop(s, {})
+        RC.shop_action(s, {}, "cashout")
+    eq((s["boss"], s["discards"]), ("the_water", 0), "boss/water 真实推进后弃牌 0")
+
+    # The Tooth：每打出 1 张 -$1、夹 0、非词条不扣
+    s = mk(H_PAIR7, boss="the_tooth", bossDefs=BOS, money=10)
+    play(s, [0, 1])
+    eq(s["money"], 8, "boss/tooth 2 张 -$2")
+    s = mk(H_PAIR7, boss="the_tooth", bossDefs=BOS, money=1)
+    play(s, [0, 1, 2, 3, 4])
+    eq(s["money"], 0, "boss/tooth 夹 0（$1 扣 5 张 → 0 不可为负）")
+    s = mk(H_PAIR7, boss="the_eye", bossDefs=BOS, money=10)
+    play(s, [0, 1])
+    eq(s["money"], 10, "boss/tooth 非词条不扣钱")
+
+    # blindTypes 每关清零 + 过关进小盲词条卸下
+    s = mk(H_PAIR7, boss="the_eye", bossDefs=BOS)
+    play(s, [0, 1])
+    s["phase"] = "shop"
+    RC._open_shop(s, {})
+    RC.shop_action(s, {}, "cashout")
+    eq((s["blindTypes"], s["boss"]), ([], ""), "boss 过关词条卸下 + blindTypes 清零")
+
+
+def t_bosses_file():
+    path = os.path.join(ROOT, "data", "rogue_bosses.json")
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["bosses"] if isinstance(raw, dict) and "bosses" in raw else raw
+    rec("bosses.json 是 dict{bosses:[...]} 且含 meta", isinstance(raw, dict)
+        and isinstance(rows, list) and isinstance(raw.get("meta"), dict),
+        "n=%d" % (len(rows) if isinstance(rows, list) else -1))
+    ids = [r.get("id") for r in rows if isinstance(r, dict)]
+    rec("bosses.json 十词条 id 齐全无重复", sorted(ids) == sorted(BOSS_EFF),
+        "n=%d" % len(ids))
+    bad = []
+    for r in rows:
+        jid = r.get("id", "?")
+        if r.get("effect") != BOSS_EFF.get(jid):
+            bad.append("%s effect=%r" % (jid, r.get("effect")))
+        if r.get("param") != BOSS_PARAM.get(jid, {}):
+            bad.append("%s param=%r" % (jid, r.get("param")))
+        for k in ("name", "desc"):
+            if not isinstance(r.get(k), str) or not r[k]:
+                bad.append("%s %s 缺失" % (jid, k))
+    rec("bosses.json effect/param 与 wiki 口径一致（Wall 4×/Needle 1×1手）",
+        not bad, "; ".join(bad[:8]))
+    # G7 预览含 Boss 修正组（gen_vectors 生成，preview_conformance 对拍）
+    pv = os.path.join(ROOT, "tools", "preview_vectors.json")
+    if os.path.exists(pv):
+        with open(pv, encoding="utf-8") as f:
+            vecs = json.load(f)["vectors"]
+        bv = [v for v in vecs if v.get("boss")]
+        rec("G7 向量含 Boss 修正组（≥6 条）", len(bv) >= 6, "n=%d" % len(bv))
+    else:
+        skip("G7 向量含 Boss 修正组", "tools/preview_vectors.json 未生成")
+
+
+# ================================================================
 # 6. data/rogue_jokers.json 词表校验 + 51 张逐张冒烟
 # ================================================================
 
@@ -960,6 +1171,8 @@ def main():
     t_shop_settle()
     t_endless()
     t_flow()
+    t_bosses()
+    t_bosses_file()
     t_jokers_file()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)
