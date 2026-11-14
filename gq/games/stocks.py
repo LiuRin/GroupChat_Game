@@ -279,8 +279,14 @@ def stocks_port(data, pid):
     port = ports.get(pid)
     if not port:
         port = {"shares": {}, "cost": {}, "shorts": {}, "realized": 0.0,
-                "trades": 0, "created": time.time()}
+                "invested": 0.0, "trades": 0, "created": time.time()}
         ports[pid] = port
+    if "invested" not in port:
+        # 老账户补种：invested = 累计投入本金（买入含佣金的成本累计 + 开空保证金）。
+        # 已有仓位按当前成本口径补记，之后增量累计——收益率分母从这里来。
+        port["invested"] = round(sum(port.get("cost", {}).get(s, 0.0) * n
+                                     for s, n in port.get("shares", {}).items())
+                                 + sum(sh.get("m", 0.0) for sh in port.get("shorts", {}).values()), 2)
     return port
 
 
@@ -345,17 +351,21 @@ def stocks_view(data, pid):
             me = {"pts": round(rec.get("pts", 0), 2), "holdings": holdings, "shorts": shorts,
                   "total": total, "realized": round(port.get("realized", 0.0), 2),
                   "trades": port.get("trades", 0), "np": nameplate_of(data, pid)}
+    # 排行榜 = 股市净盈亏（2026-11-14 用户拍板：与积分余额脱钩——其他渠道加减分
+    # 不污染股市榜）。净盈亏 = 已实现 + 浮动盈亏；百分比 = 净盈亏 / 累计投入本金。
     rows = []
     for p, port in (data["stocks"].get("ports") or {}).items():
-        rec = (data.get("passes") or {}).get(p) or {}
-        mv = sum(mkt[sid]["price"] * n for sid, n in port.get("shares", {}).items() if sid in mkt)
-        mg = sum(sh["m"] for sid, sh in port.get("shorts", {}).items() if sid in mkt)
-        rows.append({"pid": p, "name": pass_display(data, p),
-                     "total": round(rec.get("pts", 0) + mv + mg, 2),
-                     "realized": round(port.get("realized", 0.0), 2)})
-    rows.sort(key=lambda r: -r["total"])
+        unh = sum((mkt[sid]["price"] - port.get("cost", {}).get(sid, 0.0)) * n
+                  for sid, n in port.get("shares", {}).items() if sid in mkt) \
+            + sum((sh["p0"] - mkt[sid]["price"]) * sh["n"]
+                  for sid, sh in port.get("shorts", {}).items() if sid in mkt)
+        net = round(port.get("realized", 0.0) + unh, 2)
+        invested = port.get("invested", 0.0)
+        rows.append({"pid": p, "name": pass_display(data, p), "net": net,
+                     "pct": round(net / invested * 100, 2) if invested > 0 else None})
+    rows.sort(key=lambda r: -r["net"])
     top = [{"name": r["name"], "np": nameplate_of(data, r["pid"]),
-            "total": r["total"], "realized": r["realized"]} for r in rows[:10]]
+            "net": r["net"], "pct": r["pct"]} for r in rows[:10]]
     return {"market": market, "me": me, "top": top,
             "feeRate": E("feeRate"), "feeMin": E("feeMin"),
             "bucketSecs": BUCKET, "face": E("face"), "cap": E("cap"),
@@ -414,6 +424,7 @@ def stocks_trade(h, payload):
             # 买入佣金摊进成本（与真实口径一致）
             port["cost"][sid] = round((avg * old + price * n + fee) / (old + n), 3)
             port["shares"][sid] = old + n
+            port["invested"] = round(port.get("invested", 0.0) + cost, 2)   # 累计投入本金（收益率分母）
         elif side == "sell":
             have = port["shares"].get(sid, 0)
             if have < n:
@@ -446,6 +457,7 @@ def stocks_trade(h, payload):
             sh["n"] += n
             sh["m"] = round(sh["m"] + margin, 2)
             port["shorts"][sid] = sh
+            port["invested"] = round(port.get("invested", 0.0) + margin + fee, 2)
             fee_paid = fee
         else:   # cover
             sh = port["shorts"].get(sid)

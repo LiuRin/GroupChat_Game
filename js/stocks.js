@@ -246,11 +246,15 @@ function skShortTable(st){
     +'<table class="sk-hold"><tr><th>股票</th><th>股数</th><th>开空价</th><th>现价</th><th>浮盈亏</th><th>冻结保证金</th></tr>'+srows+'</table>';
 }
 function skTop(st){
-  return '<div class="sk-top"><div class="tbl-log-h">总资产排行（积分直连）</div>'
+  /* 排行=股市净盈亏（已实现+浮动），与积分余额脱钩；百分比=净盈亏/累计投入本金 */
+  return '<div class="sk-top"><div class="tbl-log-h">股市净盈亏排行（已实现+浮动）</div>'
     +(st.top.length?st.top.map(function(r,i){
-      var cls=r.realized>0?'up':(r.realized<0?'dn':'');
-      return '<div class="d-item"><b>'+(i+1)+'. '+esc(r.name)+'</b><span class="mono">'+r.total.toFixed(2)+'</span>'
-        +'<span class="mono '+cls+'">'+(r.realized>0?'+':'')+r.realized.toFixed(2)+'</span></div>';
+      var cls=r.net>0?'up':(r.net<0?'dn':'');
+      var pct=(r.pct==null)?'—':((r.pct>0?'+':'')+r.pct.toFixed(2)+'%');
+      var pcls=(r.pct==null)?'':(r.pct>0?'up':(r.pct<0?'dn':''));
+      return '<div class="d-item"><b>'+(i+1)+'. '+esc(r.name)+'</b>'
+        +'<span class="mono '+cls+'">'+(r.net>0?'+':'')+r.net.toFixed(2)+'</span>'
+        +'<span class="mono '+pcls+'">'+pct+'</span></div>';
     }).join(''):'<div class="empty">还没有人上榜，第一名虚位以待。</div>')+'</div>';
 }
 /* 金融学习卡：游戏股版——热度基本面/做空/爆仓/收益曲线 */

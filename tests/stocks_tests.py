@@ -354,7 +354,28 @@ def test_anon_403():
                and (ST.body(h) or {}).get("needRegister") is True, "st=%r" % ST.status(h))
 
 
-# ============ 8. 真 HTTP 冒烟（独立实例 + 独立端口 + 临时日志库） ============
+# ============ 8. 排行口径：股市净盈亏（2026-11-14 用户拍板，与积分余额脱钩） ============
+def test_top_net_pct():
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0):
+        _seed_market(persisted)
+        _trade("p1", "spy", 10, "buy")            # invested 101（含佣金）
+        persisted["stocks"]["market"]["spy"]["price"] = 12.0
+        view = SK.stocks_view(persisted, "p1")
+        row = view["top"][0]
+        ST.rec("排行=股市净盈亏：浮动盈亏进榜、pct=净盈亏/累计投入",
+               row["name"] == "P1" and abs(row["net"] - 19.0) < 0.01
+               and abs(row["pct"] - 18.81) < 0.1,
+               "row=%r" % row)
+        _trade("p1", "mj", 5, "short")            # 保证金 50 + 佣金 1 → invested 152
+        view2 = SK.stocks_view(persisted, "p1")
+        row2 = view2["top"][0]
+        ST.rec("开空的保证金计入投入本金（pct 分母）",
+               abs(row2["net"] - 19.0) < 0.01 and abs(row2["pct"] - 19.0 / 152.0 * 100) < 0.2,
+               "row=%r" % row2)
+
+
+# ============ 9. 真 HTTP 冒烟（独立实例 + 独立端口 + 临时日志库） ============
 def test_http_smoke():
     sv = ST.Srv()
     try:
@@ -373,7 +394,7 @@ def main():
     for fn in (test_signal_dedup, test_init_and_determinism, test_heat_driven_and_random,
                test_buy_sell_accounting, test_sell_over_have, test_short_cover,
                test_short_wipe, test_migration, test_delist_and_ipo, test_anon_403,
-               test_http_smoke):
+               test_top_net_pct, test_http_smoke):
         try:
             fn()
         except Exception:
