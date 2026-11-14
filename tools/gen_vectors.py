@@ -47,7 +47,9 @@ TAG_POOL = sorted(TCFG)
 
 with open(os.path.join(ROOT, "data", "rogue_consumables.json"), encoding="utf-8") as f:
     _CDATA = json.load(f)
-CCFG = {c["id"]: c for c in (_CDATA.get("planets") or []) + (_CDATA.get("tarots") or [])}
+CCFG = {c["id"]: c for c in ((_CDATA.get("planets") or [])
+                             + (_CDATA.get("tarots") or [])
+                             + (_CDATA.get("spectrals") or []))}
 
 with open(os.path.join(ROOT, "data", "rogue_enhancements.json"), encoding="utf-8") as f:
     _EDATA = json.load(f)
@@ -209,6 +211,27 @@ def run_tarot_case(name, cid, hand, use_cards, sel):
     newhand = [dict(c) for c in sess["hand"]]
     vec = run_case(name, newhand, sel, [])
     vec["consumableState"] = {"used": cid, "hand": newhand}
+    return vec
+
+
+def run_spectral_case(name, cid, hand, use_cards=None, sel=None):
+    """P7-5 幻灵后状态向量：真引擎 use_consumable 改手牌/牌型等级，结果喂预览。
+    Immolate 随机毁牌与 Sigil 随机花色同样由引擎 seed 派生，向量可重放。"""
+    sess = RC.new_session(99, "g7", JCFG, ccfg=CCFG)
+    sess["hand"] = [dict(c) for c in hand]
+    sess["consumables"] = [{"uid": 1, "id": cid}]
+    RC.use_consumable(sess, JCFG, 1, use_cards)
+    newhand = [dict(c) for c in sess["hand"]]
+    if sel is None:
+        sel = [0] if newhand else []
+    if cid == "black_hole":
+        levels = {t: dict(v) for t, v in sess["handLevels"].items()}
+        vec = run_case(name, newhand, sel, levels=levels)
+        vec["consumableState"] = {"used": cid, "handLevels": levels,
+                                  "handLevelNums": dict(sess["handLevelNums"])}
+    else:
+        vec = run_case(name, newhand, sel, [])
+        vec["consumableState"] = {"used": cid, "hand": newhand}
     return vec
 
 
@@ -548,6 +571,20 @@ def main():
     V.append(run_case("强化·牌版本 Foil +50 筹码",
                       [C(6, 0, ed="foil"), C(6, 1), C(10, 2), C(3, 3)], [0, 1]))
 
+    # ---------- 九、P7-5 幻灵后状态向量（4 张各 ≥1 条；真引擎 use_consumable） ----------
+    V.append(run_spectral_case("幻灵后·献祭余牌高牌预览", "immolate",
+                               [C(9, 0), C(7, 1), C(5, 2), C(3, 3), C(2, 0),
+                                C(10, 1), C(6, 2), C(4, 3)], sel=[0]))
+    V.append(run_spectral_case("幻灵后·印记全手同花（同花 L1）预览", "sigil",
+                               [C(2, 0), C(4, 1), C(6, 2), C(8, 3), C(10, 0)],
+                               sel=[0, 1, 2, 3, 4]))
+    V.append(run_spectral_case("幻灵后·隐生四张 7 四条预览", "cryptid",
+                               [C(7, 0), C(7, 1), C(3, 2)], use_cards=[0],
+                               sel=[0, 1, 3, 4]))
+    V.append(run_spectral_case("幻灵后·黑洞对子 L2（25×3）预览", "black_hole",
+                               [C(6, 0), C(6, 1), C(10, 2), C(3, 3), C(2, 0)],
+                               sel=[0, 1]))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
@@ -558,7 +595,9 @@ def main():
                         "P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，"
                         "handLevels 带 +30/+3 升级值，预览照常对拍；"
                         "P7-3：consumableState 向量由真引擎 use_consumable 生成——"
-                        "星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览",
+                        "星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；"
+                        "P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / "
+                        "黑洞全牌型 L2），预览照常对拍",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 

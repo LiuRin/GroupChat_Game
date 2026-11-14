@@ -1,8 +1,8 @@
 {
  "meta": {
   "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
-  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览",
-  "count": 118
+  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / 黑洞全牌型 L2），预览照常对拍",
+  "count": 122
  },
  "vectors": [
   {
@@ -6082,6 +6082,331 @@
     "score": 144,
     "base": 10,
     "cardChips": 62
+   }
+  },
+  {
+   "name": "幻灵后·献祭余牌高牌预览",
+   "hand": [
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 8,
+    "mult": 1,
+    "score": 8,
+    "base": 5,
+    "cardChips": 3
+   },
+   "consumableState": {
+    "used": "immolate",
+    "hand": [
+     {
+      "r": 3,
+      "s": 3
+     },
+     {
+      "r": 2,
+      "s": 0
+     },
+     {
+      "r": 6,
+      "s": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "幻灵后·印记全手同花（同花 L1）预览",
+   "hand": [
+    {
+     "r": 2,
+     "s": 2
+    },
+    {
+     "r": 4,
+     "s": 2
+    },
+    {
+     "r": 6,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 2
+    },
+    {
+     "r": 10,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 65,
+    "mult": 4,
+    "score": 260,
+    "base": 35,
+    "cardChips": 30
+   },
+   "consumableState": {
+    "used": "sigil",
+    "hand": [
+     {
+      "r": 2,
+      "s": 2
+     },
+     {
+      "r": 4,
+      "s": 2
+     },
+     {
+      "r": 6,
+      "s": 2
+     },
+     {
+      "r": 8,
+      "s": 2
+     },
+     {
+      "r": 10,
+      "s": 2
+     }
+    ]
+   }
+  },
+  {
+   "name": "幻灵后·隐生四张 7 四条预览",
+   "hand": [
+    {
+     "r": 7,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 3,
+     "s": 2
+    },
+    {
+     "r": 7,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "quads",
+    "chips": 88,
+    "mult": 7,
+    "score": 616,
+    "base": 60,
+    "cardChips": 28
+   },
+   "consumableState": {
+    "used": "cryptid",
+    "hand": [
+     {
+      "r": 7,
+      "s": 0
+     },
+     {
+      "r": 7,
+      "s": 1
+     },
+     {
+      "r": 3,
+      "s": 2
+     },
+     {
+      "r": 7,
+      "s": 0
+     },
+     {
+      "r": 7,
+      "s": 0
+     }
+    ]
+   }
+  },
+  {
+   "name": "幻灵后·黑洞对子 L2（25×3）预览",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 37,
+    "mult": 3,
+    "score": 111,
+    "base": 25,
+    "cardChips": 12,
+    "level": {
+     "chips": 25,
+     "mult": 3
+    }
+   },
+   "handLevels": {
+    "high_card": {
+     "chips": 15,
+     "mult": 2
+    },
+    "pair": {
+     "chips": 25,
+     "mult": 3
+    },
+    "two_pair": {
+     "chips": 40,
+     "mult": 3
+    },
+    "trips": {
+     "chips": 50,
+     "mult": 5
+    },
+    "straight": {
+     "chips": 60,
+     "mult": 7
+    },
+    "flush": {
+     "chips": 50,
+     "mult": 6
+    },
+    "full_house": {
+     "chips": 65,
+     "mult": 6
+    },
+    "quads": {
+     "chips": 90,
+     "mult": 10
+    },
+    "straight_flush": {
+     "chips": 140,
+     "mult": 12
+    }
+   },
+   "consumableState": {
+    "used": "black_hole",
+    "handLevels": {
+     "high_card": {
+      "chips": 15,
+      "mult": 2
+     },
+     "pair": {
+      "chips": 25,
+      "mult": 3
+     },
+     "two_pair": {
+      "chips": 40,
+      "mult": 3
+     },
+     "trips": {
+      "chips": 50,
+      "mult": 5
+     },
+     "straight": {
+      "chips": 60,
+      "mult": 7
+     },
+     "flush": {
+      "chips": 50,
+      "mult": 6
+     },
+     "full_house": {
+      "chips": 65,
+      "mult": 6
+     },
+     "quads": {
+      "chips": 90,
+      "mult": 10
+     },
+     "straight_flush": {
+      "chips": 140,
+      "mult": 12
+     }
+    },
+    "handLevelNums": {
+     "high_card": 2,
+     "pair": 2,
+     "two_pair": 2,
+     "trips": 2,
+     "straight": 2,
+     "flush": 2,
+     "full_house": 2,
+     "quads": 2,
+     "straight_flush": 2
+    }
    }
   }
  ]

@@ -87,6 +87,31 @@ P7-4 增量（牌面增强 / 版本 / 蜡封，2026-11-14）：
   apply_seal / wheel_edition；补充包池自动纳入。state 增量：jokerCap /
   deckTotal / edefs，jokers 展开带 ed，hand 原样带 enh/seal/ed（前端角标）。
 
+P7-5 增量（幻灵 4 张 + 补充包三类型，2026-11-15）：
+  data/rogue_consumables.json 增 spectrals 段（Immolate 献祭 / Sigil 印记 /
+  Cryptid 隐生 / Black Hole 黑洞，kind='spectral'），consumable_defs 快照一并
+  纳入 cdefs；effect 词表扩 destroy_random / suit_random / copy_card /
+  hand_level_all。商店 $3 单张货架只出星球/塔罗；$4 补充包改为三类型随机
+  （奥术包=塔罗 / 天界包=星球 / 幻灵包=幻灵，seed+shopNo 派生，3 选 1），
+  **幻灵只从幻灵包出**。shop 下发 pack.{kind,name,key} 与 pendingPackKind/
+  pendingPackName；state.deckTotal 允许 >52（隐生副本跨关并回牌组）。
+
+P7-6 增量（抽卡联动，2026-11-15；用户拍板 X=40 / 池=已拥有 / 无放回）：
+  **进场门槛**：/api/rogue/new 先读通行证档案 passes[pid].owned（gacha 的
+  拥有贴纸集合），不足 ROGUE_MIN_OWNED=40 张回 403「肉鸽牌局需要至少 40 张
+  表情包，你已有 N 张，还差 M 张——去图鉴抽卡」。环境变量 GQ_ROGUE_GATE=0
+  可关门槛（仅测试/开发用，生产默认开）。门槛判定在 rogue_new 里，app.py 的
+  匿名门禁不变。
+  **局内池 = 已拥有贴纸 ∩ 51 张 joker 映射**：按 data/rogue_jokers.json 每张
+  小丑的 sticker 字段与 owned 求交，开局算好后 new_session(pool=…) 定格进
+  session.jokerPool；_shop_pair 只从池内取（未拥有的贴纸对应小丑本局不出现）。
+  补充包/消耗品不受此限（只限小丑货架）。
+  **无放回**：session.jokerSeen 记录本局商店上架过的小丑（买没买、含重掷都
+  算；卖出不回收），_shop_pair 先取池内未见且未持有的；池耗尽回退「池内未
+  持有」允许重复（避免空货架）。state 补 poolLeft（池内未见且未持有数）；
+  开局页 rgPaintHome 从 dex 回包的 me.owned/need/gate 显示拥有数/门槛提示
+  （选轻量扩展 dex 回包，不新增接口）。
+
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
   /api/* 一律 404（app.py:959）——红线不许改 app.py，所以 dex 注册成注册表
@@ -128,6 +153,34 @@ BLIND_NAMES = ("小盲注", "大盲注", "Boss 盲注")
 PTS_PER_BLIND = 5        # 每过一关
 PTS_CLEAR_CH3 = 25       # 通关三章一次性
 PTS_ENDLESS_BLIND = 10   # 无尽层每层
+# P7-6 进场门槛（用户拍板 X=40，可调）：拥有表情包 <40 不开局。
+ROGUE_MIN_OWNED = 40
+
+
+def _gate_enabled():
+    """门槛开关：GQ_ROGUE_GATE=0 关闭（仅测试/开发；生产默认开）。
+    读环境变量发生在请求时，测试可在进程内切换、不必重启。"""
+    return os.environ.get("GQ_ROGUE_GATE", "1") != "0"
+
+
+def _owned_stickers(data, pid):
+    """该通行证拥有的表情包 id 集合（gacha 的 passes[pid].owned，字符串去重）。"""
+    rec = (data.get("passes") or {}).get(pid) or {}
+    return sorted({str(x) for x in (rec.get("owned") or [])})
+
+
+def _joker_pool_for(owned):
+    """拥有贴纸 ∩ 51 张 joker 映射（data/rogue_jokers.json 的 sticker 字段）。"""
+    ids = {str(x) for x in (owned or [])}
+    return sorted(jid for jid, jd in _JCFG.items()
+                  if str(jd.get("sticker") or "") in ids)
+
+
+def _gate_error(owned_n):
+    """门槛拒绝文案（用户拍板口径，含「还差 N 张」引导去图鉴抽卡）。"""
+    gap = max(0, ROGUE_MIN_OWNED - owned_n)
+    return ("肉鸽牌局需要至少 %d 张表情包，你已有 %d 张，还差 %d 张——去图鉴抽卡"
+            % (ROGUE_MIN_OWNED, owned_n, gap))
 
 
 def _load_jcfg():
@@ -182,16 +235,18 @@ _TCFG = _load_tcfg()
 
 
 def _load_ccfg():
-    """读 data/rogue_consumables.json（P7-3，{meta, planets:[...], tarots:[...]}）
-    → {id: def}。与 _load_jcfg/_load_bcfg/_load_tcfg 同纪律：import 期读一次，
-    坏文件回落空表（引擎池空 = 商店不卖消耗品，其余玩法不受影响）。"""
+    """读 data/rogue_consumables.json（P7-3/P7-5，{meta, planets:[...],
+    tarots:[...], spectrals:[...]}）→ {id: def}。与 _load_jcfg/_load_bcfg/
+    _load_tcfg 同纪律：import 期读一次，坏文件回落空表（引擎池空 = 商店不卖
+    消耗品，其余玩法不受影响）。"""
     path = os.path.join(ROOT, "data", "rogue_consumables.json")
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
         rows = []
         if isinstance(raw, dict):
-            rows = list(raw.get("planets") or []) + list(raw.get("tarots") or [])
+            rows = (list(raw.get("planets") or []) + list(raw.get("tarots") or [])
+                    + list(raw.get("spectrals") or []))
         elif isinstance(raw, list):
             rows = raw
         return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
@@ -365,7 +420,8 @@ def public_state(s):
         "jokerCap": rogue_core.effective_joker_slots(s),   # P7-4 负片槽位
         "handLevels": {t: dict(lv) for t, lv in s["handLevels"].items()},
         "deckLeft": len(s["deck"]),
-        "deckTotal": rogue_core.deck_total(s),   # P7-4 永久移除后牌组总数（≤52）
+        "deckTotal": rogue_core.deck_total(s),   # P7-4 永久移除后牌组总数（≤52）；P7-5 隐生副本可 >52
+        "poolLeft": rogue_core.joker_pool_left(s, _JCFG),   # P7-6 池内未见且未持有
         "depth": s["depth"],
         # P6 三字段（B.1 扩展读集）
         "handTypeCounts": dict(s["handTypeCounts"]),
@@ -434,18 +490,27 @@ def _settle_over(data, s):
 # ---------- 路由 ----------
 
 def rogue_new(h, payload):
-    """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。"""
+    """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
+    P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
+    「拥有贴纸 ∩ joker 映射」定格本局小丑池。GQ_ROGUE_GATE=0 仅测试/开发关门槛
+    （池过滤仍按 owned 生效）。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
     with LOCK:
         data = load_state()
+        owned = _owned_stickers(data, pid)
+        if _gate_enabled() and len(owned) < ROGUE_MIN_OWNED:
+            h._json({"error": _gate_error(len(owned)),
+                     "owned": len(owned), "need": ROGUE_MIN_OWNED}, 403)
+            return
         sessions = _sessions(data)
         _sweep(sessions)
         while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的（gomokuai 同款）
             oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
             del sessions[oldest]
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
-                                   tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG)
+                                   tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
+                                   pool=_joker_pool_for(owned))
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -719,11 +784,16 @@ def rogue_dex(h, payload=None):
         dex = [str(x) for x in (data.get("rogue", {}).get("dex", {}).get(pid) or [])]
         rec = data.get("passes", {}).get(pid) or {}
         best = int((rec.get("st") or {}).get("rogue_best_depth") or 0)
+        owned = sorted({str(x) for x in (rec.get("owned") or [])})
         all_cards = [{"id": jd["id"], "sticker": jd.get("sticker", ""),
                       "name": jd.get("name", jd["id"]),
                       "desc": jd.get("desc", "")}
                      for jd in _JCFG.values()]
-        h._json({"dex": dex, "all": all_cards, "me": {"bestDepth": best}})
+        # P7-6：入口页门槛提示走本回包（owned/need/gate/poolN），不新增轻量接口
+        me = {"bestDepth": best, "owned": len(owned),
+              "need": ROGUE_MIN_OWNED, "gate": _gate_enabled(),
+              "poolN": len(_joker_pool_for(owned))}
+        h._json({"dex": dex, "all": all_cards, "me": me})
     return
 
 

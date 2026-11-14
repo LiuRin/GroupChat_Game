@@ -625,11 +625,18 @@ function rgJrowHtml(st){
 }
 
 /* P7-3 消耗品槽 ×2（小丑槽下方；图标 + 名，点开详情/使用）。
-   effect/param 由 state 下发（机器读集），目标类塔罗（改花色/升点/销毁）走
-   「选牌模式」，其余（星球/钱类）点使用即结算。 */
-var RG_TARGET_FX = ['suit_convert','rank_up','destroy_cards'];
+   effect/param 由 state 下发（机器读集），目标类塔罗/隐生走「选牌模式」，
+   其余（星球/钱类/黑洞）点使用即结算；献祭/印记仅盲注阶段可用。 */
+var RG_TARGET_FX = ['suit_convert','rank_up','destroy_cards','copy_card'];
+var RG_BLIND_FX = ['destroy_random','suit_random'];
+var RG_KIND_CN = {planet:'星球卡',tarot:'塔罗牌',spectral:'幻灵卡'};
+var RG_KIND_SUB = {planet:'星球 ｜ 升级牌型',tarot:'塔罗 ｜ 一次性',spectral:'幻灵 ｜ 高风险高回报'};
+var RG_PACK_CN = {tarot:'奥术包',planet:'天界包',spectral:'幻灵包'};
+function rgKindCn(kind){ return RG_KIND_CN[kind]||'消耗品'; }
+function rgKindNoun(kind){ return kind==='planet'?'星球':(kind==='spectral'?'幻灵':'塔罗'); }
+function rgPackName(kind){ return RG_PACK_CN[kind]||'补充包'; }
 function rgConsList(st){ return (st&&st.consumables)||[]; }
-function rgConsIcon(c){ return (c&&c.icon)||(c&&c.kind==='planet'?'✦':'✧'); }
+function rgConsIcon(c){ return (c&&c.icon)||(c&&c.kind==='planet'?'✦':(c&&c.kind==='spectral'?'✶':'✧')); }
 function rgConsByUid(uid){
   var arr=rgConsList(RG.st);
   for(var i=0;i<arr.length;i++) if(String(arr[i].uid)===String(uid)) return arr[i];
@@ -658,18 +665,21 @@ function rgPaintCons(){
   var c=rgConsByUid(RG.consUid);
   if(!c){ host.innerHTML=''; RG.modal=null; return; }
   var target=rgConsIsTarget(c);
+  var blindOnly=RG_BLIND_FX.indexOf(c.effect)>=0;
   var max=(c.param&&c.param.max)||3;
   var block=RG.pending||RG.anim||!RG.st;
   var inBlind=RG.st&&RG.st.phase==='blind';
-  var cannot=target&&!inBlind;
+  var cannot=(target||blindOnly)&&!inBlind;
   var hint=target
-    ?(inBlind?('使用后进入选牌模式：选 1–'+max+' 张手牌'):'目标类塔罗只能在盲注阶段使用')
-    :'随时可用（星球立即升级 / 钱类立即到账）';
-  host.innerHTML=rgModalShell((c.kind==='planet'?'星球卡':'塔罗牌')+' · '+c.name,
+    ?(inBlind?('使用后进入选牌模式：选 1–'+max+' 张手牌'):'目标类消耗品只能在盲注阶段使用')
+    :(blindOnly
+      ?(inBlind?'点「使用」立即结算（随机目标由本局 seed 定）':'这张幻灵只能在盲注阶段使用')
+      :'随时可用（星球/黑洞立即升级 / 钱类立即到账）');
+  host.innerHTML=rgModalShell(rgKindCn(c.kind)+' · '+c.name,
     '<div class="rg2-consdetail '+(c.kind==='planet'?'planet':'tarot')+'">'
     +'<div class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c))+'</div>'
     +'<b>'+esc(c.name)+'</b><p>'+esc(c.desc||'')+'</p>'
-    +'<div class="rg2-consmeta">'+esc(c.kind==='planet'?'星球 ｜ 升级牌型':'塔罗 ｜ 一次性')+'</div>'
+    +'<div class="rg2-consmeta">'+esc(RG_KIND_SUB[c.kind]||'消耗品 ｜ 一次性')+'</div>'
     +'<div class="rg2-tagactive rg2-conshint">'+esc(hint)+'</div>'
     +'<button type="button" class="btn primary rg2-usebtn" data-rgact="usecons"'
     +' data-rgarg="'+esc(c.uid)+'"'+((block||cannot)?' disabled':'')+'>'
@@ -892,21 +902,24 @@ function rgPaintShop(){
       +'<b>'+esc(c0.name)+'</b><span class="rg2-shopdesc">'+esc(c0.desc)+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(c0.id)+'"'
       +((poorC||fullC||RG.pending)?' disabled':'')+'>'
-      +(poorC?'钱不够':(fullC?'消耗品槽已满':(c0.kind==='planet'?'买入 · 升级牌型':'买入 · 一张塔罗')))+'</button>'
+      +(poorC?'钱不够':(fullC?'消耗品槽已满':(c0.kind==='planet'?'买入 · 升级牌型':(c0.kind==='spectral'?'买入 · 一张幻灵':'买入 · 一张塔罗'))))+'</button>'
       +'</div>';
   }
   var packCard='';
   if(pending.length){
+    var pkind=sh.pendingPackKind||((pending[0]||{}).kind)||'';
+    var pn=(sh.pendingPackName||rgPackName(pkind));
     packCard='<div class="rg2-shopcard rg2-pack-shop" data-rgid="packpending" style="--rg2-i:3">'
       +'<span class="rg2-price">已购</span><div class="rg2-cicon big" aria-hidden="true">🎁</div>'
-      +'<b>补充包待选</b><span class="rg2-shopdesc">'+pending.length+' 张消耗品里选 1 张带走（其余弃掉）</span>'
+      +'<b>'+esc(pn)+'待选</b><span class="rg2-shopdesc">'+pending.length+' 张'+esc(rgKindNoun(pkind))+'里选 1 张带走（其余弃掉）</span>'
       +'<button type="button" class="rg2-buy" data-rgact="openpack"'
       +((RG.pending||fullC)?' disabled':'')+'>'+(fullC?'消耗品槽已满':'继续选包 →')+'</button></div>';
   } else if(sh.pack){
     var poorP=st.money<sh.pack.cost;
+    var pkName=sh.pack.name||rgPackName(sh.pack.kind);
     packCard='<div class="rg2-shopcard rg2-pack-shop" data-rgid="pack" style="--rg2-i:3">'
       +'<span class="rg2-price">$'+sh.pack.cost+'</span><div class="rg2-cicon big" aria-hidden="true">🎁</div>'
-      +'<b>补充包</b><span class="rg2-shopdesc">开启后从 '+sh.pack.size+' 张消耗品里选 1 张（内容由本局 seed 定）</span>'
+      +'<b>'+esc(pkName)+'</b><span class="rg2-shopdesc">开启后从 '+sh.pack.size+' 张'+esc(rgKindNoun(sh.pack.kind))+'里选 1 张（内容由本局 seed 定）</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy_pack" data-rgarg="pack"'
       +((poorP||fullC||RG.pending)?' disabled':'')+'>'
       +(poorP?'钱不够':(fullC?'消耗品槽已满':'购买 · 3 选 1'))+'</button></div>';
@@ -944,7 +957,8 @@ function rgPaintShop(){
     +'</div>'
     +'<p class="rg2-shopfoot">小丑槽 '+st.jokers.length+' / '+(Number(st.jokerCap)||5)
     +' · 消耗品槽 '
-    +(st.consumables||[]).length+' / 2 · 重掷 $5 起每次 +$1</p>'
+    +(st.consumables||[]).length+' / 2 · 重掷 $5 起每次 +$1'
+    +(st.poolLeft!=null?' · 未出小丑 '+st.poolLeft:'')+'</p>'
     +'</section></div></div>');
 }
 function rgPaintOver(){
@@ -958,6 +972,24 @@ function rgPaintOver(){
     +'<button type="button" class="btn" data-go="home">回首页</button></div></div></div>');
 }
 /* 开局页（B.3.6）：标题 + 一句话玩法 + 折叠规则 + 开局按钮 */
+/* P7-6 开局页门槛提示：均来自 dex 回包 me（owned/need/gate/poolN），
+   不新增接口；不足 40 张时给「去图鉴抽卡」入口（data-go=gacha 全局接管）。 */
+function rgGateHtml(me){
+  if(!me||typeof me.owned!=='number') return '';
+  var need=Number(me.need)||0;
+  if(!need) return '';
+  var gap=Math.max(0,need-me.owned);
+  var s='表情包收藏 <b>'+me.owned+' / '+need+'</b>';
+  if(gap>0){
+    s+=' · 还差 '+gap+' 张';
+    if(me.gate) s+=' <button type="button" class="rg2-link" data-go="gacha">去图鉴抽卡</button>';
+    else s+='（测试环境门槛已关）';
+  } else {
+    s+=' · 已达标';
+    if(me.poolN!=null) s+=' · 小丑池 '+me.poolN+' 张';
+  }
+  return '<p class="rg-meline rg2-meline">'+s+'</p>';
+}
 function rgPaintHome(){
   h_set('<div class="tbl rg-tbl rg2-tbl rg-home rg2-home"><div class="rg2-poster">ROGUE RUN · 20</div>'
     +'<h3>肉鸽牌局</h3>'
@@ -967,19 +999,25 @@ function rgPaintHome(){
     +'<li>牌面筹码按点数算：2–10 面值，J/Q/K 记 10，A 记 11；伤害 =（牌型筹码 + 牌面筹码）× 倍率</li>'
     +'<li>每关 4 手出牌 + 3 次弃牌，弃牌一次扔 1～5 张换新牌</li>'
     +'<li>过关奖励 $3/$4/$5 + 剩手每手 $1，利息每 $5 得 $1（单关上限 $5）；重掷 $5 起每次 +$1</li>'
-    +'<li>商店里买小丑（最多 5 槽）或消耗品（星球升牌型 / 塔罗改手牌，最多 2 槽）；$4 补充包开 3 选 1；三章打穿进无尽层，基数 ×2.5</li>'
+    +'<li>商店里买小丑（最多 5 槽）或消耗品（星球升牌型 / 塔罗改手牌 / 幻灵赌一把，最多 2 槽）；$4 补充包开 3 选 1；三章打穿进无尽层，基数 ×2.5</li>'
     +'<li>花色摸鱼♠/加班♥/整活♣/潜水♦ 只影响个别小丑的触发条件，牌面本身没区别</li>'
     +'</ol></details>'
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div>'
     +'</div>');
-  if(RG.dexData&&RG.dexData.me&&RG.dexData.me.bestDepth){
-    var ml=document.createElement('p');
-    ml.className='rg-meline rg2-meline';
-    ml.innerHTML='最深抵达 <b>第 '+RG.dexData.me.bestDepth+' 层</b> · 已收藏 '
-      +(RG.dexData.dex||[]).length+' / '+(RG.dexData.all||[]).length;
+  if(RG.dexData&&RG.dexData.me){
     var host=document.querySelector('#rgHost .rg-home');
-    if(host) host.appendChild(ml);
+    if(host){
+      if(RG.dexData.me.bestDepth){
+        var ml=document.createElement('p');
+        ml.className='rg-meline rg2-meline';
+        ml.innerHTML='最深抵达 <b>第 '+RG.dexData.me.bestDepth+' 层</b> · 已收藏 '
+          +(RG.dexData.dex||[]).length+' / '+(RG.dexData.all||[]).length;
+        host.appendChild(ml);
+      }
+      var gh=rgGateHtml(RG.dexData.me);
+      if(gh) host.insertAdjacentHTML('beforeend',gh);
+    }
   }
 }
 
@@ -1025,6 +1063,7 @@ function rgPaintModal(){
 function rgPaintPack(){
   var host=$('rgModalHost'); if(!host) return;
   var items=RG.pack||[];
+  var pkName=rgPackName(((items[0]||{}).kind)||'');
   var cards=items.map(function(c,i){
     return '<button type="button" class="rg2-packcard '+(c.kind==='planet'?'planet':'tarot')
       +'" data-rgpack="'+i+'" aria-label="选择 '+esc(c.name)+'">'
@@ -1032,7 +1071,7 @@ function rgPaintPack(){
       +'<b>'+esc(c.name)+'</b><span>'+esc(c.desc||'')+'</span>'
       +'<i>选这张</i></button>';
   }).join('');
-  host.innerHTML=rgModalShell('补充包 · 3 选 1',
+  host.innerHTML=rgModalShell(pkName+' · 3 选 1',
     '<p class="rg-tnote" style="margin:0 0 14px">买下的补充包已扣钱：从下面 3 张里选 1 张进消耗品槽，其余弃掉。</p>'
     +'<div class="rg2-packgrid">'+cards+'</div>');
 }
@@ -1802,7 +1841,7 @@ function rgStartUse(uid){
   if(!c||RG.pending||RG.anim) return;
   if(rgConsIsTarget(c)){
     if(!RG.st||RG.st.phase!=='blind'){
-      rgMsg('目标类塔罗只能在盲注阶段使用',true); return;
+      rgMsg('目标类消耗品只能在盲注阶段使用',true); return;
     }
     var max=(c.param&&c.param.max)||3;
     RG.modal=null; RG.consUid=null; RG.sel=[]; RG.bubble=null; rgTipHide();
@@ -1810,6 +1849,9 @@ function rgStartUse(uid){
     rgPaint();
     rgMsg('选 1–'+max+' 张手牌，然后点「确认使用 '+c.name+'」');
     return;
+  }
+  if(RG_BLIND_FX.indexOf(c.effect)>=0&&(!RG.st||RG.st.phase!=='blind')){
+    rgMsg('这张幻灵只能在盲注阶段使用',true); return;
   }
   RG.modal=null; RG.consUid=null;
   rgUseConsumable(c.uid,null);
