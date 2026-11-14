@@ -1,0 +1,3701 @@
+{
+ "meta": {
+  "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
+  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间",
+  "count": 81
+ },
+ "vectors": [
+  {
+   "name": "rg_joker 基础 +4 倍率",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 5,
+    "score": 70
+   }
+  },
+  {
+   "name": "rg_wrathful ♠每张 +3 倍率",
+   "hand": [
+    {
+     "r": 12,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 0
+    },
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 3,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_wrathful",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 4,
+    "score": 60
+   }
+  },
+  {
+   "name": "rg_lusty ♥每张 +3 倍率",
+   "hand": [
+    {
+     "r": 12,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 3,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_lusty",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 4,
+    "score": 60
+   }
+  },
+  {
+   "name": "rg_gluttonous ♣每张 +3 倍率",
+   "hand": [
+    {
+     "r": 12,
+     "s": 2
+    },
+    {
+     "r": 7,
+     "s": 2
+    },
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 3,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_gluttonous",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 4,
+    "score": 60
+   }
+  },
+  {
+   "name": "rg_greedy ♦每张 +3 倍率",
+   "hand": [
+    {
+     "r": 12,
+     "s": 3
+    },
+    {
+     "r": 7,
+     "s": 3
+    },
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 3,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_greedy",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 4,
+    "score": 60
+   }
+  },
+  {
+   "name": "rg_jolly 含对子 +8 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_jolly",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 10,
+    "score": 220
+   }
+  },
+  {
+   "name": "rg_mad 含两对 +10 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 10,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_mad",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "two_pair",
+    "chips": 52,
+    "mult": 12,
+    "score": 624
+   }
+  },
+  {
+   "name": "rg_sly 含对子 +50 筹码",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_sly",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 72,
+    "mult": 2,
+    "score": 144
+   }
+  },
+  {
+   "name": "rg_clever 含两对 +80 筹码",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 10,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_clever",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "two_pair",
+    "chips": 132,
+    "mult": 2,
+    "score": 264
+   }
+  },
+  {
+   "name": "rg_zany 含三条 +12 倍率",
+   "hand": [
+    {
+     "r": 8,
+     "s": 0
+    },
+    {
+     "r": 8,
+     "s": 1
+    },
+    {
+     "r": 8,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_zany",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "trips",
+    "chips": 54,
+    "mult": 15,
+    "score": 810
+   }
+  },
+  {
+   "name": "rg_wily 含三条 +100 筹码",
+   "hand": [
+    {
+     "r": 8,
+     "s": 0
+    },
+    {
+     "r": 8,
+     "s": 1
+    },
+    {
+     "r": 8,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_wily",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "trips",
+    "chips": 154,
+    "mult": 3,
+    "score": 462
+   }
+  },
+  {
+   "name": "rg_crazy 含顺子 +12 倍率",
+   "hand": [
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_crazy",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight",
+    "chips": 65,
+    "mult": 16,
+    "score": 1040
+   }
+  },
+  {
+   "name": "rg_devious 含顺子 +100 筹码",
+   "hand": [
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_devious",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight",
+    "chips": 165,
+    "mult": 4,
+    "score": 660
+   }
+  },
+  {
+   "name": "rg_droll 含同花 +10 倍率",
+   "hand": [
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 13,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_droll",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 76,
+    "mult": 14,
+    "score": 1064
+   }
+  },
+  {
+   "name": "rg_crafty 含同花 +80 筹码",
+   "hand": [
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 13,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_crafty",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 156,
+    "mult": 4,
+    "score": 624
+   }
+  },
+  {
+   "name": "rg_half ≤3 张 +20 倍率（cards_le:3）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_half",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 21,
+    "score": 294
+   }
+  },
+  {
+   "name": "rg_half 4 张不触发（cards_le:3 边界）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_half",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_banner 每剩 1 弃 +30（discards_left=2）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_banner",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 2,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 74,
+    "mult": 1,
+    "score": 74
+   }
+  },
+  {
+   "name": "rg_mystic_summit 弃牌用完 +15 倍率（discards_zero）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_mystic_summit",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 0,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 16,
+    "score": 224
+   }
+  },
+  {
+   "name": "rg_misprint random 剥离后零贡献（下界口径）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_misprint",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_raised_fist held 最小点 ×2（held 5→+10 倍率）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 13,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_raised_fist",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 6,
+    "score": 132
+   }
+  },
+  {
+   "name": "rg_chaos_the_clown 免费重掷不进分",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_chaos_the_clown",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_scary_face 人头每张 +30 筹码",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_scary_face",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 45,
+    "mult": 1,
+    "score": 45
+   }
+  },
+  {
+   "name": "rg_abstract 2 张小丑（含自身）+6 倍率",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_abstract",
+     "g": []
+    },
+    {
+     "id": "rg_joker",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 11,
+    "score": 154
+   }
+  },
+  {
+   "name": "rg_delayed_gratification round_end 钱不进分",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_delayed_gratification",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_gros_michel +15 倍率",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_gros_michel",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 16,
+    "score": 224
+   }
+  },
+  {
+   "name": "rg_even_steven 偶数每张 +4 倍率",
+   "hand": [
+    {
+     "r": 10,
+     "s": 0
+    },
+    {
+     "r": 8,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_even_steven",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 5,
+    "score": 75
+   }
+  },
+  {
+   "name": "rg_odd_todd 奇数每张 +31 筹码（A 记奇）",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 6,
+     "s": 2
+    },
+    {
+     "r": 4,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_odd_todd",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 47,
+    "mult": 1,
+    "score": 47
+   }
+  },
+  {
+   "name": "rg_scholar A 每张 +20 筹码 +4 倍率",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0
+    },
+    {
+     "r": 14,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_scholar",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 72,
+    "mult": 10,
+    "score": 720
+   }
+  },
+  {
+   "name": "rg_business_card chance 只进钱不进分",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_business_card",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 1,
+    "score": 15
+   }
+  },
+  {
+   "name": "rg_supernova 本局第 3 次对子 +3 倍率（含本手）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_supernova",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 5,
+    "score": 110
+   },
+   "handTypeCounts": {
+    "pair": 2
+   }
+  },
+  {
+   "name": "rg_ride_the_bus g=3 无人头 → +3 倍率",
+   "hand": [
+    {
+     "r": 10,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 2,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_ride_the_bus",
+     "g": [
+      3
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 4,
+    "score": 60
+   }
+  },
+  {
+   "name": "rg_ride_the_bus 本手出人头 → 清零不贡献",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 2,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_ride_the_bus",
+     "g": [
+      3
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 1,
+    "score": 15
+   }
+  },
+  {
+   "name": "rg_runner g=30 +30 筹码",
+   "hand": [
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_runner",
+     "g": [
+      30
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight",
+    "chips": 95,
+    "mult": 4,
+    "score": 380
+   }
+  },
+  {
+   "name": "rg_ice_cream 100-5×8=60",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_ice_cream",
+     "g": [
+      -40
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 74,
+    "mult": 1,
+    "score": 74
+   }
+  },
+  {
+   "name": "rg_ice_cream clamp 归零（-105 封底到 -100）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_ice_cream",
+     "g": [
+      -105
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_splash 不满 5 张也全计分",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_splash",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 37,
+    "mult": 2,
+    "score": 74
+   }
+  },
+  {
+   "name": "rg_blue_joker deckLeft=31 → 15 档 +30 筹码",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_blue_joker",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 31,
+   "want": {
+    "handType": "high_card",
+    "chips": 44,
+    "mult": 1,
+    "score": 44
+   }
+  },
+  {
+   "name": "rg_faceless round_end 门不进分",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_faceless",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_green_joker g=[2,-1] → +1 倍率",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_green_joker",
+     "g": [
+      2,
+      -1
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 2,
+    "score": 28
+   }
+  },
+  {
+   "name": "rg_green_joker g=[0,-3] clamp 归零",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_green_joker",
+     "g": [
+      0,
+      -3
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_to_do_list target 命中只进钱",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_to_do_list",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "score": 44
+   },
+   "curTarget": {
+    "handType": "pair",
+    "rank": 6
+   }
+  },
+  {
+   "name": "rg_cavendish ×3 倍率",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_cavendish",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 3,
+    "score": 42
+   }
+  },
+  {
+   "name": "rg_square_joker g=12（cards_eq:4 只管增长）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_square_joker",
+     "g": [
+      12
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 26,
+    "mult": 1,
+    "score": 26
+   }
+  },
+  {
+   "name": "rg_photograph 首个计分人头 ×2",
+   "hand": [
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 13,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_photograph",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 76,
+    "mult": 8,
+    "score": 608
+   }
+  },
+  {
+   "name": "rg_photograph 首张非人头不触发",
+   "hand": [
+    {
+     "r": 7,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_photograph",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 2,
+    "score": 30
+   }
+  },
+  {
+   "name": "rg_reserved_parking chance on held 只进钱",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_reserved_parking",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 1,
+    "score": 15
+   }
+  },
+  {
+   "name": "rg_mail_in_rebate target rank 弃牌才进钱",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_mail_in_rebate",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "score": 44
+   },
+   "curTarget": {
+    "handType": "flush",
+    "rank": 6
+   }
+  },
+  {
+   "name": "rg_juggler mod 不进分",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_juggler",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_drunkard mod 不进分",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_drunkard",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_golden_joker round_end 钱不进分",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_golden_joker",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 1,
+    "score": 14
+   }
+  },
+  {
+   "name": "rg_popcorn 20-4×2=12 倍率",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_popcorn",
+     "g": [
+      -8
+     ]
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 13,
+    "score": 182
+   }
+  },
+  {
+   "name": "rg_walkie_talkie 10/4 每张 +10 筹码 +4 倍率",
+   "hand": [
+    {
+     "r": 10,
+     "s": 0
+    },
+    {
+     "r": 4,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_walkie_talkie",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 25,
+    "mult": 5,
+    "score": 125
+   }
+  },
+  {
+   "name": "rg_smiley_face 人头每张 +5 倍率",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 13,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_smiley_face",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 6,
+    "score": 90
+   }
+  },
+  {
+   "name": "rg_hanging_chad 首张复跑 2 次（面值 ×3）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_hanging_chad",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 32,
+    "mult": 1,
+    "score": 32
+   }
+  },
+  {
+   "name": "rg_shoot_the_moon held 两张 Q +26 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 12,
+     "s": 2
+    },
+    {
+     "r": 12,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_shoot_the_moon",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 28,
+    "score": 616
+   }
+  },
+  {
+   "name": "顺序① 复跑含 card_scored 小丑（Chad+ScaryFace ×3）",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_hanging_chad",
+     "g": []
+    },
+    {
+     "id": "rg_scary_face",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 125,
+    "mult": 1,
+    "score": 125
+   }
+  },
+  {
+   "name": "顺序② 复跑 face_first 照常匹配（Chad+Photograph）",
+   "hand": [
+    {
+     "r": 12,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_hanging_chad",
+     "g": []
+    },
+    {
+     "id": "rg_photograph",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 35,
+    "mult": 8,
+    "score": 280
+   }
+  },
+  {
+   "name": "顺序③ card 段 xmult 先于 joker 段 xmult",
+   "hand": [
+    {
+     "r": 12,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_photograph",
+     "g": []
+    },
+    {
+     "id": "rg_cavendish",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 6,
+    "score": 90
+   }
+  },
+  {
+   "name": "顺序④ joker 段槽序敏感（Jolly 先 Cavendish 后）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_jolly",
+     "g": []
+    },
+    {
+     "id": "rg_cavendish",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 30,
+    "score": 660
+   }
+  },
+  {
+   "name": "顺序④b 反序（Cavendish 先 Jolly 后，结果不同）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_cavendish",
+     "g": []
+    },
+    {
+     "id": "rg_jolly",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 14,
+    "score": 308
+   }
+  },
+  {
+   "name": "顺序⑤ Splash 全计分（含非牌型牌）",
+   "hand": [
+    {
+     "r": 10,
+     "s": 0
+    },
+    {
+     "r": 10,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [
+    {
+     "id": "rg_splash",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 37,
+    "mult": 2,
+    "score": 74
+   }
+  },
+  {
+   "name": "顺序⑥ 两对 kicker 不计分",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 10,
+     "s": 3
+    },
+    {
+     "r": 7,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_even_steven",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "two_pair",
+    "chips": 52,
+    "mult": 18,
+    "score": 936
+   }
+  },
+  {
+   "name": "顺序⑦ Supernova 含本手第 1 次",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_supernova",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 3,
+    "score": 66
+   }
+  },
+  {
+   "name": "顺序⑧ growth 筹码先于 joker 段 xmult",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_ice_cream",
+     "g": [
+      -40
+     ]
+    },
+    {
+     "id": "rg_cavendish",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 74,
+    "mult": 3,
+    "score": 222
+   }
+  },
+  {
+   "name": "顺序⑨ hands_left 出牌先扣（hands=4 → 3 弃牌当量）",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_banner",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 104,
+    "mult": 1,
+    "score": 104
+   }
+  },
+  {
+   "name": "顺序⑩ held 类按小丑槽序（Fist 先 Moon 后）",
+   "hand": [
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 1
+    },
+    {
+     "r": 12,
+     "s": 2
+    },
+    {
+     "r": 9,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_raised_fist",
+     "g": []
+    },
+    {
+     "id": "rg_shoot_the_moon",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 14,
+    "mult": 51,
+    "score": 714
+   }
+  },
+  {
+   "name": "顺序⑪ A 低顺判顺（Crazy +12 倍率）",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0
+    },
+    {
+     "r": 2,
+     "s": 1
+    },
+    {
+     "r": 3,
+     "s": 2
+    },
+    {
+     "r": 4,
+     "s": 3
+    },
+    {
+     "r": 5,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_crazy",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight",
+    "chips": 55,
+    "mult": 16,
+    "score": 880
+   }
+  },
+  {
+   "name": "顺序⑫ 四段全家桶（joker+sly+scholar+moon）",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0
+    },
+    {
+     "r": 14,
+     "s": 1
+    },
+    {
+     "r": 12,
+     "s": 2
+    },
+    {
+     "r": 12,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": []
+    },
+    {
+     "id": "rg_sly",
+     "g": []
+    },
+    {
+     "id": "rg_scholar",
+     "g": []
+    },
+    {
+     "id": "rg_shoot_the_moon",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 122,
+    "mult": 40,
+    "score": 4880
+   }
+  },
+  {
+   "name": "牌型·高牌（单张）",
+   "hand": [
+    {
+     "r": 13,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    }
+   ],
+   "sel": [
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 12,
+    "mult": 5,
+    "score": 60
+   }
+  },
+  {
+   "name": "牌型·对子",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "score": 44
+   }
+  },
+  {
+   "name": "牌型·两对",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 10,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "two_pair",
+    "chips": 52,
+    "mult": 2,
+    "score": 104
+   }
+  },
+  {
+   "name": "牌型·三条",
+   "hand": [
+    {
+     "r": 8,
+     "s": 0
+    },
+    {
+     "r": 8,
+     "s": 1
+    },
+    {
+     "r": 8,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "trips",
+    "chips": 54,
+    "mult": 3,
+    "score": 162
+   }
+  },
+  {
+   "name": "牌型·顺子",
+   "hand": [
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight",
+    "chips": 65,
+    "mult": 4,
+    "score": 260
+   }
+  },
+  {
+   "name": "牌型·顺子 A 低顺",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0
+    },
+    {
+     "r": 2,
+     "s": 1
+    },
+    {
+     "r": 3,
+     "s": 2
+    },
+    {
+     "r": 4,
+     "s": 3
+    },
+    {
+     "r": 5,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight",
+    "chips": 55,
+    "mult": 4,
+    "score": 220
+   }
+  },
+  {
+   "name": "牌型·同花",
+   "hand": [
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 13,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 76,
+    "mult": 4,
+    "score": 304
+   }
+  },
+  {
+   "name": "牌型·葫芦",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 2
+    },
+    {
+     "r": 4,
+     "s": 3
+    },
+    {
+     "r": 4,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "full_house",
+    "chips": 75,
+    "mult": 4,
+    "score": 300
+   }
+  },
+  {
+   "name": "牌型·四条",
+   "hand": [
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 2
+    },
+    {
+     "r": 11,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "quads",
+    "chips": 100,
+    "mult": 7,
+    "score": 700
+   }
+  },
+  {
+   "name": "牌型·同花顺",
+   "hand": [
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 6,
+     "s": 2
+    },
+    {
+     "r": 7,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 2
+    },
+    {
+     "r": 9,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight_flush",
+    "chips": 135,
+    "mult": 8,
+    "score": 1080
+   }
+  },
+  {
+   "name": "牌型·对子升级 L4（40×5）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 52,
+    "mult": 9,
+    "score": 468,
+    "level": {
+     "chips": 40,
+     "mult": 5
+    }
+   },
+   "handLevels": {
+    "high_card": {
+     "chips": 5,
+     "mult": 1
+    },
+    "pair": {
+     "chips": 40,
+     "mult": 5
+    },
+    "two_pair": {
+     "chips": 20,
+     "mult": 2
+    },
+    "trips": {
+     "chips": 30,
+     "mult": 3
+    },
+    "straight": {
+     "chips": 30,
+     "mult": 4
+    },
+    "flush": {
+     "chips": 35,
+     "mult": 4
+    },
+    "full_house": {
+     "chips": 40,
+     "mult": 4
+    },
+    "quads": {
+     "chips": 60,
+     "mult": 7
+    },
+    "straight_flush": {
+     "chips": 100,
+     "mult": 8
+    }
+   }
+  },
+  {
+   "name": "牌型·10JQKA 大顺（A 作 14）",
+   "hand": [
+    {
+     "r": 10,
+     "s": 0
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 12,
+     "s": 2
+    },
+    {
+     "r": 13,
+     "s": 3
+    },
+    {
+     "r": 14,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "straight",
+    "chips": 81,
+    "mult": 4,
+    "score": 324
+   }
+  }
+ ]
+}

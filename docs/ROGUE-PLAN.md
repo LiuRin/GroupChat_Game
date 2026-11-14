@@ -40,6 +40,7 @@
 | G4 | `python tools/deck_sim.py --quick` | 模拟指标达标（P1 起适用） |
 | G5 | `python regress.py --check` | 新增路由会使基线漂移：分支上 `--save --force` 重存并在晨报记录 |
 | G6 | 浏览器冒烟（隔离实例 8899，视口 390×844） | 手机竖屏可玩一整关 |
+| G7 | `node tools/preview_conformance.js` | P6-1 选牌预览 ↔ rogue_core 黄金向量对拍（tools/preview_vectors.json：51 张 + 触发顺序专项 + 牌型全表），全绿 |
 
 测试纪律：一切测试跑 `GQ_PLAYLOG` 临时库（历史上两次生产 plays.db 被测试数据污染的教训，见 ISSUES §八）。
 
@@ -92,12 +93,12 @@
 
 ### P6 信息与收藏批（2026-11-14 用户拍板，拍板三口：收藏=买过即解锁 / 牌组矩阵=B 档联动高亮 / 选牌预览=前端本地算零接口）
 
-- [ ] **P6-0 命名落地**：花色定稿 ♠摸鱼 / ♥电动 / ♣复读 / ♦下班（游戏名「肉鸽牌局」不变），全局替换 data/rogue_jokers.json（meta.suits/desc/note）+ rogue_core docstring + ROGUE-PLAN §5 + 前端涉花色文案；**数值零改动**。
-- [ ] **P6-1 JS 选牌预览 + G7 对拍**：js/rogue.js 增 rgPreview(选中集)——牌型判定 + handLevels + 牌面筹码 + 确定性小丑（static/hand_contains/card_scored/held_card/scaler/growth 现值/target）全精确；chance→期望、random→区间（UI 标注）；**零网络请求**，权威仍是出牌回包。G7：tools/gen_vectors.py（core 生成黄金向量 JSON）+ tools/preview_conformance.js（node 对拍 rgPreview，51 张 + 顺序专项）→ 进 §2 质量门。
-- [ ] **P6-2 牌型面板**：计分区下「牌型 ▼」弹层，9 行（等级/名/筹码×倍率/#handTypeCounts）；行点开说明+示例牌（JS 静态常量）。
-- [ ] **P6-3 收藏图鉴**：`data["rogue"]["dex"]={pid:[jokerId...]}`，buy 成功写入；GET /api/rogue/dex → {dex, me:{bestDepth}}；前端网格 51（解锁=贴图+名+desc，未解锁=灰?），进度 N/51。
-- [ ] **P6-4 牌组矩阵 B 档**：state 下发 deckMx（13×4 计数）；「查看牌组」弹层；高亮随选中集联动（同花→主花色行 / 顺子→可连点数列 / 对子→同点列），纯前端。
-- [ ] **P6-5 hover 增强 + 局外战绩**：hover 全包 @media(hover:hover)；局外首屏显示 bestDepth。
+- [x] **P6-0 命名落地**：花色定稿 ♠摸鱼 / ♥电动 / ♣复读 / ♦下班（游戏名「肉鸽牌局」不变），全局替换 data/rogue_jokers.json（meta.suits/desc/note）+ rogue_core docstring + ROGUE-PLAN §5 + 前端涉花色文案；**数值零改动**。
+- [x] **P6-1 JS 选牌预览 + G7 对拍**（81/81 亲自复跑）：js/rogue.js 增 rgPreview(选中集)——牌型判定 + handLevels + 牌面筹码 + 确定性小丑（static/hand_contains/card_scored/held_card/scaler/growth 现值/target）全精确；chance→期望、random→区间（UI 标注）；**零网络请求**，权威仍是出牌回包。G7：tools/gen_vectors.py（core 生成黄金向量 JSON）+ tools/preview_conformance.js（node 对拍 rgPreview，51 张 + 顺序专项）→ 进 §2 质量门。
+- [x] **P6-2 牌型面板**（9 行实测）：计分区下「牌型 ▼」弹层，9 行（等级/名/筹码×倍率/#handTypeCounts）；行点开说明+示例牌（JS 静态常量）。
+- [x] **P6-3 收藏图鉴**（0/51 灰问号实测）：`data["rogue"]["dex"]={pid:[jokerId...]}`，buy 成功写入；GET /api/rogue/dex → {dex, me:{bestDepth}}；前端网格 51（解锁=贴图+名+desc，未解锁=灰?），进度 N/51。
+- [x] **P6-4 牌组矩阵 B 档**（44 张矩阵+高亮说明实测）：state 下发 deckMx（13×4 计数）；「查看牌组」弹层；高亮随选中集联动（同花→主花色行 / 顺子→可连点数列 / 对子→同点列），纯前端。
+- [x] **P6-5 hover 增强 + 局外战绩**：hover 全包 @media(hover:hover)；局外首屏显示 bestDepth。
 
 **P6 服务端契约**（P2 层增量， rogue.py 一个人认领）：state 补 `handTypeCounts` / `curTarget` / `deckMx`；jokers 展开加 `eff`（该卡 data/rogue_jokers.json 结构化条目原样，供 JS 预览机器读取——desc 是给人看的，机器读不了）；新 GET /api/rogue/dex。
 
