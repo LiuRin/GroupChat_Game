@@ -66,6 +66,11 @@ async function main() {
         diff.push('mult: 出 ' + out.mult + ' / 期望 ' + w.mult);
       if (out.score !== w.score)
         diff.push('score: 出 ' + out.score + ' / 期望 ' + w.score);
+      /* T1 分解式（2026-11-14）：base/cardChips 与 chips/mult/score 一起照拍 */
+      if (out.base !== w.base)
+        diff.push('base: 出 ' + out.base + ' / 期望 ' + w.base);
+      if (out.cardChips !== w.cardChips)
+        diff.push('cardChips: 出 ' + out.cardChips + ' / 期望 ' + w.cardChips);
       if (w.level && (!out.level || out.level.chips !== w.level.chips
         || out.level.mult !== w.level.mult))
         diff.push('level: 出 ' + JSON.stringify(out.level)
