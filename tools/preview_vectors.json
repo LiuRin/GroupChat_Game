@@ -1713,9 +1713,9 @@
    "deckLeft": 31,
    "want": {
     "handType": "high_card",
-    "chips": 44,
+    "chips": 76,
     "mult": 1,
-    "score": 44
+    "score": 76
    }
   },
   {
