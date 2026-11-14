@@ -400,7 +400,11 @@ function rgDots(n,max){
   var s=''; for(var i=0;i<max;i++) s+=(i<n?'●':'<i>○</i>'); return s;
 }
 function rgBarCls(pct){ return pct<50?' mint':(pct<80?' amber':' red'); }
-function h_set(html){ $('rgHost').innerHTML=html; }
+/* T5-A：牌桌重绘的统一出口顺带刷新已打开的弹层——牌型一览等弹层读的是 RG.st
+   现值，弹层开着时若发生任何重绘（商店买升级 / 出牌回包 / 过关进店），不刷新就会
+   停留在旧快照上（用户实测「牌型一览 L4 40×5 vs 商店 50×6 差一档」的土壤）。
+   弹层没开时 RG.modal 为空，rgPaintModal 直接空转，零开销。 */
+function h_set(html){ $('rgHost').innerHTML=html; rgPaintModal(); }
 
 /* 小丑槽条（blind 与 shop 共用；shop 阶段带卖按钮，悬浮/点击出效果提示 P6.6） */
 function rgJrowHtml(st){
@@ -507,6 +511,7 @@ function rgPaint(){
     +'<button type="button" class="rg2-btn discard" data-rgact="discard"'
     +((RG.sel.length&&st.discards>0&&!lock)?'':' disabled')+'>弃牌<kbd>D</kbd></button>'
     +'</div></section></div></div>';
+  rgPaintModal();                               /* T5-A：弹层开着时随 RG.st 现值刷新 */
 }
 /* 计分区内部结构（P6.7 #7：nowrap 防手机端换行跳动；选牌时经 rgPaintCalc 原地刷新）。
  * T1 分解式（2026-11-14 用户反馈「选中两对为啥显示 50 不是 20×2」）：筹码盒拆成
@@ -574,8 +579,12 @@ function rgPaintShop(){
   }).join('')||'<span class="rg2-shophint">这店的好东西卖完了，重掷或兑现走人</span>';
   var ups=RG.upgOpen?MOCK_TYPES.map(function(t){
       var lv=st.handLevels[t], c=sh.upgradeCost[t], poor=st.money<c;
+      /* T5-D：升级行带 L<现级> 徽章（样式对齐牌型一览的 .rg2-tlv），格式
+         「对子 L5 ｜ 50 × 6 ｜ +10 筹码 +1 倍率 ｜ $14」；本行读 RG.st.handLevels
+         现值，买完 rgShopAct→rgPaint→rgPaintShop 整行重渲，徽章数字跟着变 */
       return '<button type="button" class="rg2-uprow" data-rgup="'+t+'"'+((poor||RG.pending)?' disabled':'')+'>'
-        +'<b>'+TYPE_CN[t]+'</b><span class="rg2-uplv">'+lv.chips+' × '+lv.mult+'</span>'
+        +'<b>'+TYPE_CN[t]+'</b><span class="rg2-tlv">L'+rgLevelNum(t,lv.chips)+'</span>'
+        +'<span class="rg2-uplv">'+lv.chips+' × '+lv.mult+'</span>'
         +'<span class="rg2-upnote">+10 筹码 +1 倍率</span><span class="rg2-upprice">$'+c+'</span></button>';
     }).join(''):'';
   /* 商店信息架构（2026-11-14 用户拍板 + T4 提现屏）：本关入账明细移到过关后的
@@ -649,10 +658,15 @@ function rgPaintHome(){
  * ================================================================== */
 function rgModalShell(title,inner){
   /* v2：PC 宽版卡片（老版 370px 窄卡 + 11px 字被用户点名「太窄、字小」） */
+  /* T5-B：弹层头是 sticky + 负 margin-top（盖住卡片圆角），sticky 会被包含块
+     下缘夹回，头的「画出来的底边」比其文档流位置低 |margin-top| 像素——首个
+     内容行（牌型一览的说明行）实测只剩 -4px，字贴着标题（用户实测「顶着弹层头」）。
+     头的 margin-bottom 会被这一夹回吃掉，所以间距用 body 包装层的 padding-top
+     给（padding 不参与 margin 折叠，三档断点统一生效）。 */
   return '<div class="rg-modal rg2-modal" data-rgclose="1"><div class="rg-modal-card" role="dialog" aria-label="'+esc(title)+'">'
     +'<div class="rg-modal-head"><b>'+esc(title)+'</b>'
     +'<button type="button" class="rg-modal-x" data-rgact="closemodal" aria-label="关闭">✕</button></div>'
-    +inner+'</div></div>';
+    +'<div class="rg2-mbody" style="padding-top:16px">'+inner+'</div></div></div>';
 }
 function rgOpenModal(kind){
   RG.modal=(RG.modal===kind)?null:kind;
@@ -719,7 +733,7 @@ function rgPaintTypes(){
   }).join('');
   var host=$('rgModalHost'); if(!host) return;
   host.innerHTML=rgModalShell('牌型一览 · 本局现值',
-    '<p class="rg-tnote" style="margin:0 0 10px">点任意一行展开牌型说明与计分示例；等级越高，基础筹码与倍率越大。</p>'
+    '<p class="rg-tnote" style="margin:0 0 12px">点任意一行展开牌型说明与计分示例；等级越高，基础筹码与倍率越大。</p>'
     +'<div class="rg2-tlist">'+rows+'</div>');
 }
 
@@ -875,6 +889,15 @@ function rgFloat(target,text,cls){
   rgFxAt(function(){ if(f.parentNode) f.parentNode.removeChild(f); },
     big?1750:(rgReduce()?200:900));
 }
+/* T5-E：总分 count-up 收尾后，血条单独用 600ms 过渡涨到目标位（rg2-progress i
+   的 width 过渡；内联 0.6s 覆盖 CSS 默认 0.45s），再停 400ms 才发下一手——
+   「分数跳完 → 条追上来 → 喘口气 → 发牌」三段节奏。reduce 口径不走这里（直跳）。 */
+function rgBarGoto(pct){
+  var bar=$('rgBar'); if(!bar) return;
+  var fill=bar.querySelector('i'); if(!fill) return;
+  fill.style.transition='width .6s cubic-bezier(.2,.8,.2,1)';
+  fill.style.width=Math.max(0,Math.min(100,pct))+'%';
+}
 function rgBanner(text,gold){
   var tbl=$('rgTable'); if(!tbl) return;
   var b=document.createElement('div');
@@ -958,7 +981,8 @@ function rgBurstClear(){
  * ⑤ 小丑逐个（×N 倍率弹跳放大）
  * ⑥ 总分结算：rg2-scorebox 大数字 count-up + 手伤害飘字
  * ⑦ 击破 → 爆条横幅（A11 保留）
- * 节奏：事件步进 500ms、xmult 顿帧 +500ms、总分停留 1400ms；reduce 直跳不变。 */
+ * 节奏：事件步进 500ms、xmult 顿帧 +500ms、总分停留后血条 600ms 涨到位 + 400ms
+ * 停顿再发牌（T5-E；过关/终局维持 1400ms 收尾）；reduce 直跳不变。 */
 /* T3-A（bug 修复）：breakdown card 事件的 ref 是「服务端算分序」下标——服务端
  * _resolve_cards 把出牌归一为手牌数组下标升序（gq/games/rogue_core.py），
  * 与前端发送/舞台展示的显示序（理牌后左→右）不是同一个序；直接拿 ref 当
@@ -1013,16 +1037,22 @@ function rgStepFx(ev){
     else target.classList.add('rg-pop');
   }
   /* P6.9：小丑进场要「看得见」——卡片金边脉冲 + 计分区一跳 + 触发飘字，
-     因为选牌阶段不再预告小丑加成，增益全靠出牌后这段动画交代。 */
+     因为选牌阶段不再预告小丑加成，增益全靠出牌后这段动画交代。
+     T5-C（用户实测：多只小丑连发时飘字叠在同一位置）：一张小丑一次触发只出
+     一条 +N 飘字，锚到它自己的小丑卡上方（#rgJrow 对应槽位，随 500ms 步进逐个
+     冒出），字号/停留时长对齐手牌加分飘字标准（rg2-fbig 26px，出现→停 ~1s→渐隐
+     ttl 1.75s）；「小丑触发」字样只在无任何数值贡献时兜底出现。倍率盒的 ×N 弹跳
+     与金「×N」飘字保留。 */
   if(ev.kind==='joker'){
     if(line){ line.classList.remove('rg2-hot'); void line.offsetWidth; line.classList.add('rg2-hot'); }
-    rgFloat(target||line,'小丑触发','rg2-fjoker');
+    if(!ev.chips&&!ev.mult&&!ev.xmult)
+      rgFloat(target||line,'小丑触发','rg2-fjoker');
     if(target) rgFxAt(function(){ target.classList.remove('rg2-jfire'); },500);
   }
   if(ev.chips){
-    /* ④ 计分牌筹码飘字加大（≥20px + 描边）；小丑/held 筹码飘字照旧 */
+    /* ④ 计分牌筹码飘字加大（≥20px + 描边）；小丑跟进同一档（T5-C），held 照旧 */
     rgFloat(target||line,'+'+ev.chips,
-      ev.kind==='card'?'rg-fchips rg2-fbig':'rg-fchips');
+      (ev.kind==='card'||ev.kind==='joker')?'rg-fchips rg2-fbig':'rg-fchips');
     if(ev.kind==='card'&&cc){                                 /* 牌面段滚动（T1 分解式） */
       rgCountTo(cc, Number(cc.dataset.v||0)+ev.chips, 220);
     } else if(ev.kind!=='card'){
@@ -1030,7 +1060,13 @@ function rgStepFx(ev){
     }
     rgEqNoteUpd();
   }
-  if(ev.mult){ rgFloat(target||line,'+'+ev.mult+' 倍','rg-fmult'); }
+  if(ev.mult){
+    /* T5-C：小丑加倍的「+N 倍」也升到大飘字档；同一只小丑既有筹码又有倍率时
+       只出筹码那条（两张飘字同点重叠会重演叠字），倍率变化由倍率盒滚动交代 */
+    if(!(ev.kind==='joker'&&ev.chips))
+      rgFloat(target||line,'+'+ev.mult+' 倍',
+        ev.kind==='joker'?'rg-fmult rg2-fbig':'rg-fmult');
+  }
   if(ev.xmult){                                               /* A8：倍率大弹跳 amber→red + 金「×N」 */
     if(mult){ mult.classList.remove('rg-xhot'); void mult.offsetWidth; mult.classList.add('rg-xhot'); }
     rgFloat(mult||line,'×'+ev.xmult,'rg-fx');
@@ -1143,9 +1179,18 @@ function rgRunPlayFx(d,playedCards){
   rgFxAt(function(){ if(gen!==RG_FX.gen) return;
     rgFloat($('rgPlayed'), '+'+d.score, 'rg-fscore');                     /* A4 手伤害飘字 */
     rgCountTo($('rgScore'), d.state.roundScore, 800);                    /* roundScore 滚动 */
-    if(d.blindCleared) rgBurstClear();                                    /* P6.9 达标爆表 */
+    if(d.blindCleared) rgBurstClear();                                    /* P6.9 达标爆表（血条 100% 走自己的过渡） */
   }, t);
-  t+=1400;                                      /* 总分停留 1100→1400ms */
+  /* T5-E（用户实测「总分跳完立刻发牌」太赶）：count-up 800ms 收尾 → 血条 600ms
+     涨到目标位 → 停 400ms → 再发牌。过关路径 rgBurstClear 已把血条打满（提现屏
+     前置保留不动），终局无需涨条——两路径维持原 1400ms 收尾。 */
+  var tail=1400;
+  if(!d.blindCleared&&!d.over){
+    rgFxAt(function(){ if(gen!==RG_FX.gen) return;
+      rgBarGoto(Math.round(d.state.roundScore/d.state.blindReq*100)); }, t+800);
+    tail=1800;
+  }
+  t+=tail;
   rgFxAt(function(){ if(gen!==RG_FX.gen) return; finish(); }, t);
 }
 /* ── T4 提现屏（Balatro Cash Out 式，2026-11-14）：过关横幅后、商店前插一屏 ──
