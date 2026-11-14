@@ -76,6 +76,17 @@ P7-3 增量（消耗品 ×2 槽 + 星球/塔罗 + 补充包，2026-11-14）：
   后前端据此重开 3 选 1）。买补充包回包带 pack:[3 张展开消耗品]；待选期间
   next/cashout 拒绝离店。
 
+P7-4 增量（牌面增强 / 版本 / 蜡封，2026-11-14）：
+  开局 new_session(ecfg=_ECFG) 把 data/rogue_enhancements.json 整包定格进会话
+  edefs（8 增强 / 4 版本 / 4 蜡封，effect+param 数据驱动）；牌结构扩为
+  {r,s,enh?,seal?,ed?}，强化按物理牌身份 (r:s) 记 cardMods 整局持久化（玻璃
+  破碎/塔罗销毁 = removed，永久移出牌组）。商店小丑按 shopEds 带版本（Foil/
+  Holo/Poly 各 1.5%、Negative 0.5%，rate 在 JSON 可调），负片不占槽（有效槽位
+  = 5+负片数，state.jokerCap）。塔罗补 13 张（魔术师/女皇/教皇/恋人/战车/
+  正义/恶魔/塔/命运之轮 + 护符/既视感/出神/灵媒），effect 走 apply_enh /
+  apply_seal / wheel_edition；补充包池自动纳入。state 增量：jokerCap /
+  deckTotal / edefs，jokers 展开带 ed，hand 原样带 enh/seal/ed（前端角标）。
+
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
   /api/* 一律 404（app.py:959）——红线不许改 app.py，所以 dex 注册成注册表
@@ -189,6 +200,22 @@ def _load_ccfg():
 
 
 _CCFG = _load_ccfg()
+
+
+def _load_ecfg():
+    """读 data/rogue_enhancements.json（P7-4，{meta, enhancements, editions, seals}）
+    → 原始整包（引擎 enhancement_defs 负责归一/兜底）。与 _load_jcfg 同纪律：
+    import 期读一次，坏文件回落 None（引擎用内建 ENH_DEFAULTS，游戏可玩）。"""
+    path = os.path.join(ROOT, "data", "rogue_enhancements.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        return raw if isinstance(raw, dict) else None
+    except (ValueError, OSError):
+        return None
+
+
+_ECFG = _load_ecfg()
 
 
 def _seed():
@@ -315,6 +342,8 @@ def public_state(s):
         if jd:
             out["eff"] = _eff_of(jd)
             out["sellV"] = rogue_core.sell_value(jd)
+        if jk.get("ed"):
+            out["ed"] = jk["ed"]              # P7-4 版本（前端描边/标签）
         g = jk.get("g") or []
         if any(x for x in g):
             out["g"] = [int(x) for x in g]
@@ -333,8 +362,10 @@ def public_state(s):
         "discards": s["discards"],
         "hand": [dict(c) for c in s["hand"]],
         "jokers": js,
+        "jokerCap": rogue_core.effective_joker_slots(s),   # P7-4 负片槽位
         "handLevels": {t: dict(lv) for t, lv in s["handLevels"].items()},
         "deckLeft": len(s["deck"]),
+        "deckTotal": rogue_core.deck_total(s),   # P7-4 永久移除后牌组总数（≤52）
         "depth": s["depth"],
         # P6 三字段（B.1 扩展读集）
         "handTypeCounts": dict(s["handTypeCounts"]),
@@ -353,6 +384,9 @@ def public_state(s):
         # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
         "handLevelNums": {t: int(v) for t, v in rogue_core._level_nums(s).items()},
+        # P7-4 增强/版本/蜡封定义（前端角标文案与预览数值同口径；旧会话无
+        # edefs 时用现行文件兜底，保证空定义也能渲染）
+        "edefs": s.get("edefs") or rogue_core.enhancement_defs(_ECFG),
     }
 
 
@@ -411,7 +445,7 @@ def rogue_new(h, payload):
             oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
             del sessions[oldest]
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
-                                   tcfg=_TCFG, ccfg=_CCFG)
+                                   tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0

@@ -2266,6 +2266,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg-fchips{color:var(--sky)}
 .rg-fmult{color:var(--red)}
 .rg-fx{color:#FFC961;font-size:19px}
+.rg-fmoney{color:var(--rg2-amber,#F2B544);font-size:16px}
 .rg-fhand{color:var(--amber);font-size:13px}
 .rg-fscore{color:#FDFDFB;font-size:22px}
 /* 动效 keyframes（B.4）：P0=A1–A5、P1=A6/A7/A8/A10/A11/A12/A13/A14，全包 reduced-motion；
@@ -2553,6 +2554,25 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-radius:8px;object-fit:cover;display:block;background:#12251F}
 .rg2-jname{font-size:10.5px;color:#21332C;font-weight:700;max-width:100%;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+/* P7-4 小丑版本（描边 + 右上角标签）：箔/全息/多彩/负片 */
+.rg2-joker{position:relative}
+.rg2-joker.rg2-ed-foil{border-color:#8FB9D9;
+  box-shadow:0 4px 0 #6F8FA8,0 10px 18px rgba(0,0,0,.5),0 0 14px rgba(143,185,217,.4)}
+.rg2-joker.rg2-ed-holo{border-color:#7FD6C0;
+  box-shadow:0 4px 0 #5FA795,0 10px 18px rgba(0,0,0,.5),0 0 14px rgba(127,214,192,.4)}
+.rg2-joker.rg2-ed-poly{border-color:#C49AE6;
+  box-shadow:0 4px 0 #8E6BB0,0 10px 18px rgba(0,0,0,.5),0 0 16px rgba(196,154,230,.45)}
+.rg2-joker.rg2-ed-negative{border-color:#8E7BC0;
+  box-shadow:0 4px 0 #5F4F8E,0 10px 18px rgba(0,0,0,.5),0 0 14px rgba(142,123,192,.42)}
+.rg2-jed{position:absolute;top:3px;right:3px;padding:1px 4px;border-radius:5px;
+  font-family:var(--mono);font-size:8.5px;font-weight:700;line-height:1.15;color:#21332C;
+  background:rgba(255,255,255,.82);border:1px solid rgba(31,41,51,.22)}
+.rg2-jed-foil{background:#DCEBF7;color:#20506F}
+.rg2-jed-holo{background:#D8F4EC;color:#0F5B4C}
+.rg2-jed-poly{background:#F0E2FA;color:#5B2F80}
+.rg2-jed-negative{background:#342B52;color:#D6C7F7;border-color:rgba(214,199,247,.45)}
+.rg2-jedd{display:block;font-style:normal;font-size:9.5px;line-height:1.4;
+  color:var(--rg2-amber);margin:2px 0 3px}
 .rg2-jmove{display:flex;gap:2px;justify-content:center;margin-top:2px}
 .rg2-jm{width:22px;height:18px;padding:0;border:1px solid var(--rg2-line);border-radius:5px;
   background:rgba(255,255,255,.04);color:var(--rg2-dim);font-size:9px;line-height:1;cursor:pointer}
@@ -2612,6 +2632,28 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   font-weight:700;opacity:.62}
 .rg2-chip{position:absolute;bottom:5px;right:7px;font-family:var(--mono);font-size:10px;
   color:#84918A;font-weight:600}
+/* ── P7-4 增强 / 蜡封 / 版本角标（文字缩写与色点，workbuddy 后续美化） ── */
+.rg2-enh{position:absolute;left:5px;bottom:4px;min-width:16px;height:16px;padding:0 3px;
+  border-radius:5px;display:inline-flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:9.5px;font-weight:700;line-height:1;
+  background:rgba(31,41,51,.1);border:1px solid rgba(31,41,51,.22);color:#1F2933}
+.rg2-card.rg2-enh-stone{background:linear-gradient(158deg,#E8E6DE,#C9C6B9 70%,#B3B0A2)}
+.rg2-card.rg2-enh-stone b{font-size:calc(var(--rg2-cardw)*.3)}
+.rg2-card.rg2-enh-stone .rg2-corner,.rg2-card.rg2-enh-stone i{color:#6B6A60}
+.rg2-seal{position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;
+  box-shadow:0 0 0 1px rgba(0,0,0,.28),0 0 6px currentColor}
+.rg2-seal-gold{background:#F2B544;color:#F2B544}
+.rg2-seal-red{background:#F0736F;color:#F0736F}
+.rg2-seal-blue{background:#4EA8F0;color:#4EA8F0}
+.rg2-seal-purple{background:#B07CE8;color:#B07CE8}
+.rg2-card.rg2-ed-foil{border-color:#8FB9D9;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(143,185,217,.7),0 0 14px rgba(143,185,217,.35)}
+.rg2-card.rg2-ed-holo{border-color:#7FD6C0;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(127,214,192,.7),0 0 14px rgba(127,214,192,.35)}
+.rg2-card.rg2-ed-poly{border-color:#C49AE6;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(196,154,230,.75),0 0 16px rgba(196,154,230,.4)}
+.rg2-card.rg2-ed-negative{border-color:#8E7BC0;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(142,123,192,.75),0 0 14px rgba(142,123,192,.38)}
 .rg2-card.sel{transform:translateY(-20px) scale(1.04);border-color:var(--rg2-blue);
   box-shadow:0 5px 0 #A8AFA4,0 20px 30px rgba(0,0,0,.6),0 0 0 2px var(--rg2-blue),0 0 22px rgba(78,168,240,.5)}
 .rg2-slot:has(.rg2-card.sel){z-index:20}
@@ -2692,6 +2734,18 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-radius:9px;object-fit:cover;background:#12251F}
 .rg2-shopcard b{font-size:13.5px;line-height:1.3;text-align:center}
 .rg2-shopdesc{font-size:11px;line-height:1.55;color:#4C5B54;text-align:center;flex:1}
+/* P7-4 商店小丑版本标识（左上角标签 + 卡片描边） */
+.rg2-shoped{position:absolute;top:8px;left:8px;padding:2px 6px;border-radius:6px;
+  font-family:var(--mono);font-size:10px;font-weight:700;line-height:1.2;color:#21332C;
+  background:rgba(255,255,255,.9);border:1px solid rgba(31,41,51,.22)}
+.rg2-shoped-foil{background:#DCEBF7;color:#20506F}
+.rg2-shoped-holo{background:#D8F4EC;color:#0F5B4C}
+.rg2-shoped-poly{background:#F0E2FA;color:#5B2F80}
+.rg2-shoped-negative{background:#342B52;color:#D6C7F7}
+.rg2-shopcard.rg2-ed-foil{border-color:#8FB9D9;box-shadow:0 0 0 1px rgba(143,185,217,.6),0 10px 22px rgba(0,0,0,.16)}
+.rg2-shopcard.rg2-ed-holo{border-color:#7FD6C0;box-shadow:0 0 0 1px rgba(127,214,192,.6),0 10px 22px rgba(0,0,0,.16)}
+.rg2-shopcard.rg2-ed-poly{border-color:#C49AE6;box-shadow:0 0 0 1px rgba(196,154,230,.65),0 10px 22px rgba(0,0,0,.16)}
+.rg2-shopcard.rg2-ed-negative{border-color:#8E7BC0;box-shadow:0 0 0 1px rgba(142,123,192,.65),0 10px 22px rgba(0,0,0,.16)}
 .rg2-price{position:absolute;top:-11px;right:-6px;min-width:38px;padding:4px 7px;border-radius:8px;
   background:#1A2B25;color:var(--rg2-amber);font-family:var(--mono);font-size:12px;font-weight:700;
   border:1px solid rgba(242,181,68,.5)}

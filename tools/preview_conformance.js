@@ -30,6 +30,11 @@ async function main() {
   const jdata = loadJson('data/rogue_jokers.json');
   const CFG = {};
   for (const j of jdata.jokers) CFG[j.id] = j;
+  /* P7-4：增强/版本/蜡封定义按服务端 state.edefs 形状喂给预览 */
+  const edata = loadJson('data/rogue_enhancements.json');
+  const EDEFS = { enhancements: {}, editions: {}, seals: {} };
+  for (const kind of ['enhancements', 'editions', 'seals'])
+    for (const d of (edata[kind] || [])) EDEFS[kind][d.id] = d;
   const vecs = loadJson('tools/preview_vectors.json').vectors;
 
   let pass = 0;
@@ -40,8 +45,11 @@ async function main() {
       hand: v.hand,
       jokers: (v.jokers || []).map(function (j) {
         const def = CFG[j.id] || {};
-        return { id: j.id, g: j.g || [], eff: def, name: def.name, sticker: def.sticker };
+        const out = { id: j.id, g: j.g || [], eff: def, name: def.name, sticker: def.sticker };
+        if (j.ed) out.ed = j.ed;        /* P7-4 小丑版本 */
+        return out;
       }),
+      edefs: EDEFS,                     /* P7-4 增强/版本/蜡封定义 */
       handLevels: v.handLevels,
       hands: v.hands,
       discards: v.discards,

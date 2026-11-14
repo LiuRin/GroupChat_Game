@@ -127,6 +127,40 @@ effect 词表：
   copy_last      复制 lastConsumable 的效果（愚者；同样走目标校验）
 入口：use_consumable(sess, jcfg, uid, cards=None) / open_pack(sess, idx)。
 
+P7-4 牌面增强 / 版本 / 蜡封（数据驱动；定义在 data/rogue_enhancements.json，
+服务端开局整包传入 new_session(ecfg=…)，引擎只认 effect 词表与 param 键）：
+  牌结构 {r,s,enh?,seal?,ed?}（增强/蜡封/版本，缺省即普通牌）
+  edefs      {enhancements:{}, editions:{}, seals:{}}  开局定格快照（旧会话
+             无此字段回落引擎内建 ENH_DEFAULTS，数值与数据文件一致）
+  cardMods   {"r:s": {enh?,seal?,ed?,removed?}}  强化按物理牌身份（点数+花色）
+             持久化到整局：每关重洗后由 _new_deck 重新贴上；removed=true =
+             已被玻璃破碎/塔罗销毁，永久移出牌组（重洗不再出现）
+  lastHandType str  本关最终出牌的牌型（蓝封关底生成星球用；每关推进不清，
+             蓝封只在关底读）
+  consUseNo  int   已用消耗品次数（Wheel of Fortune 概率流锚点）
+  shopEds    {jid: ed}  本店在售小丑的版本（seed + shopNo 派生）
+effect 词表（增强）：chips{n} / mult{n} / xmult{n} / wild / glass{xmult,destroy} /
+  steel{xmult} / stone{chips} / gold_held{money} / lucky{mult,mult_denom,money,
+  money_denom}
+effect 词表（版本）：chips{n} / mult{n} / xmult{n} / negative
+effect 词表（蜡封）：seal_gold{money} / seal_red{times} / seal_blue / seal_purple
+算分整合（§5 顺序不变，均在「该牌的一次触发」内）：
+  面值筹码（石头牌无面值）→ 版本 chips/mult/xmult → 增强 chips/mult/xmult/
+  lucky → 金封 +$（每次触发都算）→ 小丑槽 card_scored（左→右）→ 小丑 chance。
+  红封在首轮后立即额外触发 1 次（与 Hanging Chad 同序，复跑含上述全部效果与
+  card_scored；chance 不重掷）。玻璃破碎在整手算完后掷一次 1/4（只对计分牌）。
+  持有段（joker 段之后）：钢铁牌逐张 ×1.5 倍率（向下取整），再跑 held_card 类。
+  关底：黄金增强（仍在手）每张 +$3；蓝封逐张生成本关最终牌型星球（槽满则弃）。
+  弃牌：紫封逐张生成随机塔罗（槽满则弃）。
+  概率全部 seed 派生：lucky = rand(seed,'lucky',blindIndex,playCount,cardIdx,
+  step,0|1)；玻璃 = rand(seed,'glass',blindIndex,playCount,cardIdx)；
+  紫封 = rand(seed,'seal',blindIndex,discardsUsed,pos)；轮盘 =
+  rand(seed,'wheel',consUseNo,0|1|2)；商店版本 = rand(seed,'shoped',shopNo,slot)。
+  全整数：×1.5 一律 int(mult * 1.5)（向下取整），逐次乘。
+  负片小丑：有效槽位 = 5 + 负片数量（effective_joker_slots），负片自身不占槽。
+  石头牌：无点数无花色——不参与顺子/同花/对子组合，打出必计分 +param.chips。
+  万能牌：参与同花与 suit 条件（视为任意花色），点数照常参与组合。
+
 jokers schema（定稿词表，超纲字段忽略）：
   id/sticker/cost/name/desc/note           元信息（引擎只用 id/cost）
   trigger  static|hand_contains|card_scored|held_card|round_end|scaler
@@ -223,6 +257,116 @@ FACE_RANKS = (11, 12, 13)
 EVEN_RANKS = (10, 8, 6, 4, 2)   # 红队 pin：even={2,4,6,8,10}
 ODD_RANKS = (14, 9, 7, 5, 3)    # 红队 pin：odd={3,5,7,9,14}（A 记奇数）
 
+# ---------- P7-4 增强 / 版本 / 蜡封内建兜底（data/rogue_enhancements.json 权威） ----------
+# 旧会话（P7-4 上线前开的局）没有 edefs 快照，或数据文件坏行时用这套兜底；数值
+# 与 data/rogue_enhancements.json 逐字一致（tests 有漂移校验）。真正新局由
+# rogue.py 读文件整包传入，引擎只认 effect/param。
+ENH_DEFAULTS = {
+    "enhancements": {
+        "bonus": {"name": "奖励", "desc": "计分时 +30 筹码",
+                  "effect": "chips", "param": {"chips": 30}, "icon": "+"},
+        "mult": {"name": "倍率", "desc": "计分时 +4 倍率",
+                 "effect": "mult", "param": {"mult": 4}, "icon": "×"},
+        "wild": {"name": "万能", "desc": "视为任意花色",
+                 "effect": "wild", "param": {}, "icon": "W"},
+        "glass": {"name": "玻璃", "desc": "计分时 ×2 倍率；计分后 1/4 概率破碎",
+                  "effect": "glass", "param": {"xmult": 2, "destroy": 4}, "icon": "◇"},
+        "steel": {"name": "钢铁", "desc": "持有在手时 ×1.5 倍率",
+                  "effect": "steel", "param": {"xmult": 1.5}, "icon": "▣"},
+        "stone": {"name": "石头", "desc": "+50 筹码；无点数无花色",
+                  "effect": "stone", "param": {"chips": 50}, "icon": "石"},
+        "gold": {"name": "黄金", "desc": "关底仍在手时 +$3",
+                 "effect": "gold_held", "param": {"money": 3}, "icon": "$"},
+        "lucky": {"name": "幸运", "desc": "计分时 1/5 概率 +20 倍率、1/15 概率 +$20",
+                  "effect": "lucky",
+                  "param": {"mult": 20, "mult_denom": 5,
+                            "money": 20, "money_denom": 15}, "icon": "?"},
+    },
+    "editions": {
+        "foil": {"name": "闪箔", "desc": "计分时 +50 筹码",
+                 "effect": "chips", "param": {"chips": 50}, "rate": 15,
+                 "wheel": True, "icon": "F"},
+        "holo": {"name": "全息", "desc": "计分时 +10 倍率",
+                 "effect": "mult", "param": {"mult": 10}, "rate": 15,
+                 "wheel": True, "icon": "H"},
+        "poly": {"name": "多彩", "desc": "计分时 ×1.5 倍率",
+                 "effect": "xmult", "param": {"xmult": 1.5}, "rate": 15,
+                 "wheel": True, "icon": "P"},
+        "negative": {"name": "负片", "desc": "不占小丑槽（有效槽位 +1）",
+                     "effect": "negative", "param": {}, "rate": 5,
+                     "wheel": False, "icon": "N"},
+    },
+    "seals": {
+        "gold": {"name": "金封", "desc": "计分时 +$3",
+                 "effect": "seal_gold", "param": {"money": 3}, "icon": "G"},
+        "red": {"name": "红封", "desc": "该牌额外重触发 1 次",
+                "effect": "seal_red", "param": {"times": 1}, "icon": "R"},
+        "blue": {"name": "蓝封", "desc": "关底仍在手时生成最终牌型星球卡",
+                 "effect": "seal_blue", "param": {}, "icon": "B"},
+        "purple": {"name": "紫封", "desc": "被弃掉时生成一张塔罗",
+                   "effect": "seal_purple", "param": {}, "icon": "P"},
+    },
+}
+_SHOP_ED_ORDER = ("foil", "holo", "poly", "negative")
+_SHOP_ED_MILLES = 1000          # 商店版本概率分母（千分比，定义见 data 文件）
+
+
+def enhancement_defs(ecfg):
+    """data/rogue_enhancements.json → {enhancements:{}, editions:{}, seals:{}}。
+    与 tag_defs/consumable_defs 同纪律：坏行忽略；文件缺项用 ENH_DEFAULTS 兜底
+    （数据文件是权威，缺项不会让新局失去该增强语义）。"""
+    out = {"enhancements": {}, "editions": {}, "seals": {}}
+    if isinstance(ecfg, dict):
+        for kind in out:
+            rows = ecfg.get(kind) or []
+            if isinstance(rows, dict):
+                rows = list(rows.values())
+            for d in rows:
+                if isinstance(d, dict) and d.get("id") and d.get("effect"):
+                    out[kind][str(d["id"])] = {
+                        "name": str(d.get("name") or d["id"]),
+                        "desc": str(d.get("desc") or ""),
+                        "effect": str(d["effect"]),
+                        "param": dict(d.get("param") or {}),
+                        "icon": str(d.get("icon") or ""),
+                        "rate": int(d.get("rate") or 0),
+                        "wheel": bool(d.get("wheel")),
+                    }
+    for kind in out:
+        for eid, d in ENH_DEFAULTS[kind].items():
+            out[kind].setdefault(eid, dict(d))
+    return out
+
+
+def _defs(sess):
+    d = sess.get("edefs")
+    return d if isinstance(d, dict) and d else ENH_DEFAULTS
+
+
+def _edef(sess, kind, eid):
+    """取一张增强/版本/蜡封定义（旧会话回落内建兜底）。"""
+    return ((_defs(sess).get(kind) or {}).get(eid)) or {}
+
+
+def _eparam(sess, kind, eid, key, default):
+    try:
+        return int((_edef(sess, kind, eid).get("param") or {}).get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _exmult(sess, kind, eid, default=1.0):
+    try:
+        return float((_edef(sess, kind, eid).get("param") or {}).get("xmult", default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _xmult_int(mult, x):
+    """整数倍率乘 ×x（1.5 类浮点向下取整），保持全整数不变量。"""
+    return int(mult * x)
+
+
 
 def chip_value(r):
     """牌面筹码：2–10 面值、JQK=10、A=11（§0 冻结）。"""
@@ -302,6 +446,98 @@ def shuffle_deck(seed, extra):
         j = rng.draw() % (i + 1)
         deck[i], deck[j] = deck[j], deck[i]
     return deck
+
+
+# ---------- P7-4 牌面强化持久化（按物理牌身份 r:s 记整局） ----------
+
+def _card_key(c):
+    return "%d:%d" % (int(c["r"]), int(c["s"]))
+
+
+def _card_mod(sess, c):
+    return (sess.get("cardMods") or {}).get(_card_key(c)) or {}
+
+
+def _apply_card_mods(sess, c):
+    """把持久化强化贴到一张新造的牌上（removed 牌由调用方过滤）。"""
+    m = _card_mod(sess, c)
+    for k in ("enh", "seal", "ed"):
+        if m.get(k):
+            c[k] = m[k]
+    return c
+
+
+def _set_card_mod(sess, c, key, val):
+    """写持久化强化（enh/seal/ed）。val 空 = 清除该项；整条空则删掉键。"""
+    k = _card_key(c)
+    mods = sess.setdefault("cardMods", {})
+    m = dict(mods.get(k) or {})
+    if val:
+        m[key] = val
+    else:
+        m.pop(key, None)
+    if m:
+        mods[k] = m
+    else:
+        mods.pop(k, None)
+
+
+def _remove_card_forever(sess, c):
+    """玻璃破碎/塔罗销毁：标记 removed，之后每关重洗都不再生成这张牌。"""
+    k = _card_key(c)
+    mods = sess.setdefault("cardMods", {})
+    m = dict(mods.get(k) or {})
+    m.pop("enh", None)
+    m.pop("seal", None)
+    m.pop("ed", None)
+    m["removed"] = True
+    mods[k] = m
+    pile = sess.get("discardPile")
+    if pile:
+        sess["discardPile"] = [x for x in pile
+                               if (x.get("r"), x.get("s")) != (c.get("r"), c.get("s"))]
+
+
+def deck_total(sess):
+    """本局牌组总张数 = 52 − 永久移除数（玻璃破碎/塔罗销毁）。旧会话无 = 52。"""
+    removed = sum(1 for m in (sess.get("cardMods") or {}).values()
+                  if isinstance(m, dict) and m.get("removed"))
+    return max(0, 52 - removed)
+
+
+def _new_deck(sess, extra):
+    """整副重洗并贴上持久化强化（removed 的牌永久缺席）。
+    P7-3.5 的洗回安全网也走这里（弃牌堆的强化状态不丢）。"""
+    mods = sess.get("cardMods") or {}
+    out = []
+    for c in shuffle_deck(sess["seed"], extra):
+        m = mods.get(_card_key(c))
+        if m and m.get("removed"):
+            continue
+        if m:
+            for k in ("enh", "seal", "ed"):
+                if m.get(k):
+                    c[k] = m[k]
+        out.append(c)
+    return out
+
+
+def _is_stone(c):
+    return (c.get("enh") or "") == "stone"
+
+
+def _is_wild(c):
+    return (c.get("enh") or "") == "wild"
+
+
+def _card_suits(c):
+    """牌的有效花色集合：石头 = 无；万能 = 四色皆可；普通 = 本身花色。"""
+    if _is_stone(c):
+        return ()
+    if _is_wild(c):
+        return (0, 1, 2, 3)
+    return (int(c["s"]),)
+
 
 
 # ---------- Boss 词条（P7-2：数据驱动，引擎只认 effect 词表与 param 键） ----------
@@ -443,6 +679,42 @@ def _planet_step(sess, t):
     return UPGRADE_CHIPS, UPGRADE_MULT
 
 
+def _planet_for(sess, htype):
+    """某牌型对应的星球卡 id（蓝封关底生成用）；无配置返回 ""。"""
+    for cid in sorted(_cdefs(sess)):
+        d = _cdefs(sess)[cid]
+        p = d.get("param") or {}
+        if d.get("effect") == "hand_level" and p.get("handType") == htype:
+            return cid
+    return ""
+
+
+def _tarot_pool(sess):
+    return sorted(cid for cid, d in _cdefs(sess).items()
+                  if (d.get("kind") or "") == "tarot")
+
+
+def _random_tarot(sess, salt):
+    """紫封：seed 派生一张塔罗 id（池内均匀）；无塔罗池返回 ""。"""
+    pool = _tarot_pool(sess)
+    if not pool:
+        return ""
+    return pool[rand(sess["seed"], "seal", sess["blindIndex"],
+                     int(sess.get("discardsUsed") or 0), salt) % len(pool)]
+
+
+def _give_consumable(sess, cid):
+    """往消耗品槽放一张（满槽则丢弃/不生成）。返回是否放入。"""
+    if not cid or cid not in _cdefs(sess):
+        return False
+    if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+        return False
+    sess.setdefault("consumables", []).append(
+        {"uid": sess.get("consumableSeq", 1), "id": cid})
+    sess["consumableSeq"] = sess.get("consumableSeq", 1) + 1
+    return True
+
+
 def _gain_hand_level(sess, t, chips, mult, levels=1):
     """升 t 牌型 levels 级：handLevels 加数值、handLevelNums 加 levels
     （等级号权威；星球逐型步长不同，不能再用 chips 反推）。"""
@@ -525,35 +797,46 @@ def gain_tag(sess, tid, salt=0):
 
 def hand_type(cards):
     """判定出牌牌型。返回 (type, scoring 索引列表)：只有组成牌型的牌计牌面
-    筹码与 card_scored 触发（Splash 在算分层另行放开为全部）。
+    筹码与 card_scored 触发（Splash 在算分层另行放开为全部）。**石头牌
+    (enh=stone) 无点数无花色，不参与任何组合**（顺子/同花/对子/三条…），
+    但打出必计分 +50 筹码（算分层把它的下标并入 scoring）。万能牌
+    (enh=wild) 视为任意花色：参与同花判定与花色条件，点数照常参与组合。
     A 可作 14 或顺子里的 1（10JQKA 与 A2345 都判顺）。"""
     n = len(cards)
-    rs = sorted(c["r"] for c in cards)
-    is_flush = n == 5 and len({c["s"] for c in cards}) == 1
+    live_pos = [i for i, c in enumerate(cards) if not _is_stone(c)]
+    live = [cards[i] for i in live_pos]
+    nlive = len(live)
+    is_flush = False
+    if n == 5 and nlive == 5:
+        common = set(_card_suits(live[0]))
+        for c in live[1:]:
+            common &= set(_card_suits(c))
+        is_flush = bool(common)          # 万能可补任意花色，石头直接破同花
+    rs = sorted(c["r"] for c in live)
     is_straight = False
-    if n == 5 and len(set(rs)) == 5:
+    if n == 5 and nlive == 5 and len(set(rs)) == 5:
         if rs[-1] - rs[0] == 4:
             is_straight = True
         elif rs == [2, 3, 4, 5, 14]:      # A 低顺
             is_straight = True
     counts = {}
-    for c in cards:
+    for c in live:
         counts[c["r"]] = counts.get(c["r"], 0) + 1
     groups = sorted(counts.values(), reverse=True)
     by_rank = {}
-    for i, c in enumerate(cards):
-        by_rank.setdefault(c["r"], []).append(i)
+    for pos, c in zip(live_pos, live):
+        by_rank.setdefault(c["r"], []).append(pos)
 
     if is_straight and is_flush:
-        return "straight_flush", list(range(5))
+        return "straight_flush", [0, 1, 2, 3, 4]
     if groups and groups[0] == 4:
         return "quads", by_rank[[r for r, v in counts.items() if v == 4][0]]
     if groups == [3, 2]:
-        return "full_house", list(range(5))
+        return "full_house", [0, 1, 2, 3, 4]
     if is_flush:
-        return "flush", list(range(5))
+        return "flush", [0, 1, 2, 3, 4]
     if is_straight:
-        return "straight", list(range(5))
+        return "straight", [0, 1, 2, 3, 4]
     if groups and groups[0] == 3:
         return "trips", by_rank[[r for r, v in counts.items() if v == 3][0]]
     if sum(1 for v in counts.values() if v >= 2) >= 2:   # 两对（5 张时 groups=[2,2,1]）
@@ -564,11 +847,14 @@ def hand_type(cards):
         return "two_pair", sorted(idx)
     if groups and groups[0] == 2:
         return "pair", by_rank[[r for r, v in counts.items() if v == 2][0]]
+    if not live:                          # 全是石头牌：无组合，但石头牌仍计分
+        return "high_card", []
     hi = 0
-    for i, c in enumerate(cards):        # 高牌取最大点数，同点取靠左
-        if c["r"] > cards[hi]["r"]:
+    for i, c in enumerate(live):         # 高牌取最大点数，同点取靠左
+        if c["r"] > live[hi]["r"]:
             hi = i
-    return "high_card", [hi]
+    return "high_card", [live_pos[hi]]
+
 
 
 def _is_face(c):
@@ -576,9 +862,12 @@ def _is_face(c):
 
 
 def card_match(c, cond):
-    """card_scored / held_card / chance 的单牌条件。"""
+    """card_scored / held_card / chance 的单牌条件。
+    P7-4：石头牌无点数无花色 → 任何具名条件都不匹配；万能牌匹配任意花色。"""
     if cond is None:
         return True
+    if _is_stone(c):
+        return False
     r = c["r"]
     if cond == "face":
         return r in FACE_RANKS
@@ -591,18 +880,20 @@ def card_match(c, cond):
     if cond.startswith("rank:"):
         return r in tuple(int(x) for x in cond[5:].split(",") if x != "")
     if cond.startswith("suit:"):
-        return c["s"] == int(cond[5:])
+        return _is_wild(c) or c["s"] == int(cond[5:])
     return False
 
 
 def contains(cards, cond):
-    """hand_contains / static cond：出的牌里是否含该牌型（≤5 张口）。"""
+    """hand_contains / static cond：出的牌里是否含该牌型（≤5 张口）。
+    P7-4：石头牌不参与点数组合（cards_le 仍按打出张数算）。"""
     if cond is None:
         return True
     if cond.startswith("cards_le:"):
         return len(cards) <= int(cond.split(":", 1)[1])
+    live = [c for c in cards if not _is_stone(c)]
     counts = {}
-    for c in cards:
+    for c in live:
         counts[c["r"]] = counts.get(c["r"], 0) + 1
     if cond == "pair":
         return any(v >= 2 for v in counts.values())
@@ -641,18 +932,41 @@ def effective_discards(sess, jcfg):
         for j in sess["jokers"])
 
 
-def _new_joker(jid, jdef, uid):
-    return {"uid": uid, "id": jid,
-            "g": [0] * len(jdef.get("growth") or [])}
+def effective_joker_slots(sess):
+    """P7-4 负片：有效小丑槽 = 5 + 负片小丑数量。负片自身不占槽（len 含它、
+    capacity 也 +1，等价于它白占一格容量）。"""
+    return MAX_JOKERS + sum(1 for j in sess.get("jokers") or []
+                            if j.get("ed") == "negative")
 
 
-def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None):
+def _negative_count(sess):
+    return sum(1 for j in sess.get("jokers") or [] if j.get("ed") == "negative")
+
+
+def _can_add_joker(sess, ed=""):
+    """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。"""
+    occupied = len(sess.get("jokers") or []) - _negative_count(sess)
+    return occupied <= (MAX_JOKERS if ed == "negative" else MAX_JOKERS - 1)
+
+
+def _new_joker(jid, jdef, uid, ed=""):
+    j = {"uid": uid, "id": jid,
+         "g": [0] * len(jdef.get("growth") or [])}
+    if ed:
+        j["ed"] = ed
+    return j
+
+
+def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
+                ecfg=None):
     """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
     {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
     tcfg = data/rogue_tags.json 的 {id: def} 整包（P7-1，可选）：同上定格标签池。
     ccfg = data/rogue_consumables.json 整包或平铺列表（P7-3，可选）：定格消耗品
-    池（{id:{name,desc,kind,effect,param,icon}}）；旧存档无此字段 = 商店不卖消耗品。"""
+    池（{id:{name,desc,kind,effect,param,icon}}）；旧存档无此字段 = 商店不卖消耗品。
+    ecfg = data/rogue_enhancements.json 整包（P7-4，可选）：定格增强/版本/蜡封池
+    （{enhancements,editions,seals}）；None = 引擎内建 ENH_DEFAULTS 兜底。"""
     jcfg = jcfg or {}
     bdefs = {}
     for d in (bcfg or {}).values():
@@ -677,7 +991,7 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None):
         "discardsUsed": 0,
         "maxDiscardFaces": 0,
         "hand": [],
-        "deck": shuffle_deck(seed, 1),
+        "deck": [],
         "discardPile": [],
         "reshuffleNo": 0,
         "jokers": [],
@@ -714,7 +1028,14 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None):
         "shopConsumable": "",
         "shopPack": [],
         "pendingPack": [],
+        # P7-4 增强/版本/蜡封（开局定格；旧存档无 edefs = 内建兜底）
+        "edefs": enhancement_defs(ecfg),
+        "cardMods": {},
+        "lastHandType": "",
+        "consUseNo": 0,
+        "shopEds": {},
     }
+    sess["deck"] = _new_deck(sess, 1)
     _deal(sess, jcfg)
     return sess
 
@@ -730,8 +1051,7 @@ def _deal(sess, jcfg):
             if not pile:
                 break                      # 牌堆与弃牌堆都空：不补
             sess["reshuffleNo"] = sess.get("reshuffleNo", 0) + 1
-            sess["deck"] = shuffle_deck(sess["seed"],
-                                        "reshuffle-%d" % sess["reshuffleNo"])
+            sess["deck"] = _new_deck(sess, "reshuffle-%d" % sess["reshuffleNo"])
             # shuffle_deck 产 52 张全副，按弃牌堆多重集裁剪（弃牌堆是牌堆的子集）
             want_n = {}
             for c in pile:
@@ -744,7 +1064,7 @@ def _deal(sess, jcfg):
                     kept.append(c)
             sess["deck"] = kept
             sess["discardPile"] = []
-        sess["hand"].append(sess["deck"].pop(0))
+        sess["hand"].append(_apply_card_mods(sess, sess["deck"].pop(0)))
 
 
 def _push_bottom(sess, cards):
@@ -845,7 +1165,8 @@ def _growth_contrib(jk, jdef):
 
 
 def _has_scored_face(played, scoring):
-    return any(played[i]["r"] in FACE_RANKS for i in scoring)
+    return any((not _is_stone(played[i])) and played[i]["r"] in FACE_RANKS
+               for i in scoring)
 
 
 def _growth_cond_ok(played, scoring, cond):
@@ -875,13 +1196,14 @@ def _static_cond_ok(sess, played, cond):
 
 
 def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
-    """出牌牌面左→右：每张先加面值筹码，再按小丑槽左→右触发 card_scored；
-    首张计分牌（retrigger.on 定位）结算完立即按次数同序复跑（含其
-    card_scored 小丑，chance 不重掷）。"""
+    """出牌牌面左→右：每张先加面值筹码（石头牌无面值），再按「版本 → 增强
+    → 蜡封 → 小丑槽左→右 card_scored」的同一次触发结算；首张计分牌（retrigger.
+    on 定位）与红封复跑都按次数同序复跑（含其 card_scored 小丑，chance 不重掷）。
+    P7-4：增强/蜡封/版本都在这张牌的触发序列内，每张牌每次触发独立掷 Lucky。"""
     order = sorted(scoring)
-    first_face = None                     # face_first：首个计分人头牌
+    first_face = None                     # face_first：首个计分人头牌（石头不算）
     for i in order:
-        if played[i]["r"] in FACE_RANKS:
+        if not _is_stone(played[i]) and played[i]["r"] in FACE_RANKS:
             first_face = i
             break
     rts = []                              # (slot, times, on) 保槽序
@@ -890,17 +1212,75 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
         if rt:
             rts.append((slot, rt.get("times", 1), rt.get("on", "first_scored")))
 
-    def score_one(i, allow_first):
-        cv = chip_value(played[i]["r"])
-        st["chips"] += cv
-        _emit(br, st, "card", i, chips=cv)
+    def fire_effect(ci, prefix, eid, kind, step):
+        """按数据文件的 effect/param 应用一次增强或版本（发 card 事件）。"""
+        d = _edef(sess, kind, eid)
+        eff = d.get("effect") or ""
+        p = d.get("param") or {}
+        if eff == "chips":
+            n = int(p.get("chips", 0))
+            if n:
+                st["chips"] += n
+                _emit(br, st, "card", ci, chips=n, src=prefix, enh=eid)
+        elif eff == "mult":
+            n = int(p.get("mult", 0))
+            if n:
+                st["mult"] += n
+                _emit(br, st, "card", ci, mult=n, src=prefix, enh=eid)
+        elif eff in ("xmult", "glass"):
+            x = float(p.get("xmult", 1))
+            if x != 1:
+                st["mult"] = _xmult_int(st["mult"], x)
+                _emit(br, st, "card", ci, xmult=p.get("xmult", x),
+                      src=prefix, enh=eid)
+        elif eff == "stone":
+            n = int(p.get("chips", 0))
+            if n:
+                st["chips"] += n
+                _emit(br, st, "card", ci, chips=n, src=prefix, enh=eid)
+        elif eff == "lucky":
+            # 每次触发（含红封/Chad 复跑）独立掷；money 只进钱，mult 进分
+            md = int(p.get("mult_denom", 5)) or 5
+            if rand(sess["seed"], "lucky", sess["blindIndex"], sess["playCount"],
+                    ci, step, 0) % md == 0:
+                n = int(p.get("mult", 20))
+                st["mult"] += n
+                _emit(br, st, "card", ci, mult=n, src=prefix, enh=eid, lucky="mult")
+            yd = int(p.get("money_denom", 15)) or 15
+            if rand(sess["seed"], "lucky", sess["blindIndex"], sess["playCount"],
+                    ci, step, 1) % yd == 0:
+                n = int(p.get("money", 20))
+                sess["money"] += n
+                _emit(br, st, "card", ci, money=n, src=prefix, enh=eid, lucky="money")
+        # wild / steel / gold_held：非计分段效果
+
+    def score_one(i, allow_first, step):
+        c = played[i]
+        if not _is_stone(c):              # 石头无面值，只吃增强 +50
+            cv = chip_value(c["r"])
+            st["chips"] += cv
+            _emit(br, st, "card", i, chips=cv)
+        ed = c.get("ed") or ""
+        if ed:
+            fire_effect(i, "ed", ed, "editions", step)
+        enh = c.get("enh") or ""
+        if enh:
+            fire_effect(i, "enh", enh, "enhancements", step)
+        seal = c.get("seal") or ""
+        if seal:
+            sd = _edef(sess, "seals", seal)
+            if (sd.get("effect") or "") == "seal_gold":
+                n = int((sd.get("param") or {}).get("money", 3))
+                if n:
+                    sess["money"] += n
+                    _emit(br, st, "card", i, money=n, src="seal", seal=seal)
         for slot, jk in enumerate(sess["jokers"]):
             jdef = jcfg.get(jk["id"], {})
             if jdef.get("trigger") != "card_scored":
                 continue
             cond = jdef.get("cond")
             if cond == "face_first":
-                if played[i]["r"] not in FACE_RANKS:
+                if _is_stone(played[i]) or played[i]["r"] not in FACE_RANKS:
                     continue
                 if i != first_face or not allow_first:
                     continue
@@ -913,11 +1293,23 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
     for i, c in enumerate(played):
         if i not in scoring:
             continue
-        score_one(i, True)
+        step = 0
+        score_one(i, True, step)
+        step += 1
+        # 红封：该牌额外重触发 times 次（与 Chad 同序；复跑含增强/版本/蜡封/
+        # card_scored 小丑，Lucky 逐次重掷，小丑 chance 不重掷）
+        red = _edef(sess, "seals", c.get("seal") or "")
+        red_times = 0
+        if (red.get("effect") or "") == "seal_red":
+            red_times = max(0, int((red.get("param") or {}).get("times", 1)))
+        for _ in range(red_times):
+            score_one(i, True, step)
+            step += 1
         for slot, times, on in rts:       # 红队定稿：retrigger 归出牌段
             if i == (tgt_first if on == "first_scored" else tgt_face):
                 for _ in range(times):
-                    score_one(i, True)    # 复跑同序含 card_scored 小丑
+                    score_one(i, True, step)    # 复跑同序含 card_scored 小丑
+                    step += 1
         for slot, jk in enumerate(sess["jokers"]):
             ch = jcfg.get(jk["id"], {}).get("chance")
             if ch and ch.get("on", "card_scored") == "card_scored":
@@ -927,11 +1319,35 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
                     sess["money"] += ch["money"]
 
 
+
 def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m):
     """小丑槽左→右：static / hand_contains / scaler / growth 现值 / random。
-    无 trigger 的机制位卡（growth-only）也在此贡献 growth。"""
+    无 trigger 的机制位卡（growth-only）也在此贡献 growth。
+    P7-4：小丑携带的版本（foil/holo/poly）在它自己的槽位先结算，再跑该卡
+    自身效果（Negative 只改槽位容量，无计分效果）。"""
     for slot, jk in enumerate(sess["jokers"]):
         jdef = jcfg.get(jk["id"], {})
+        ed = jk.get("ed") or ""
+        if ed:
+            d = _edef(sess, "editions", ed)
+            eff = d.get("effect") or ""
+            p = d.get("param") or {}
+            if eff == "chips":
+                n = int(p.get("chips", 0))
+                if n:
+                    st["chips"] += n
+                    _emit(br, st, "joker", slot, chips=n, src="ed", ed=ed)
+            elif eff == "mult":
+                n = int(p.get("mult", 0))
+                if n:
+                    st["mult"] += n
+                    _emit(br, st, "joker", slot, mult=n, src="ed", ed=ed)
+            elif eff == "xmult":
+                x = float(p.get("xmult", 1))
+                if x != 1:
+                    st["mult"] = _xmult_int(st["mult"], x)
+                    _emit(br, st, "joker", slot, xmult=p.get("xmult", x),
+                          src="ed", ed=ed)
         trig = jdef.get("trigger")
         if trig == "static":
             if _static_cond_ok(sess, played, jdef.get("cond")):
@@ -974,10 +1390,19 @@ def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m):
 
 
 def _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br):
-    """held 类（每手，红队定稿在 joker 段之后）：held_card / held_lowest_mult，
-    按小丑槽左→右。（retrigger 归出牌段；chance:on held 归关底。）"""
+    """held 类（每手，红队定稿在 joker 段之后）：先结算钢铁增强（持有牌逐张
+    ×1.5 倍率，手牌左→右），再 held_card / held_lowest_mult 按小丑槽左→右。
+    （retrigger 归出牌段；chance:on held 归关底。）"""
     hand = sess["hand"]
     held = [i for i in range(len(hand)) if i not in played_hand_idx]
+    for i in held:                        # P7-4：钢铁牌持有 ×1.5（向下取整）
+        c = hand[i]
+        if (c.get("enh") or "") != "steel":
+            continue
+        x = _exmult(sess, "enhancements", "steel", 1.5)
+        if x != 1:
+            st["mult"] = _xmult_int(st["mult"], x)
+            _emit(br, st, "held", i, xmult=x, src="enh", enh="steel")
     for slot, jk in enumerate(sess["jokers"]):
         jdef = jcfg.get(jk["id"], {})
         if jdef.get("trigger") == "held_card":
@@ -1013,6 +1438,9 @@ def score_play(sess, jcfg, played, played_hand_idx):
     st["mult"] += lvl["mult"]
     _emit(br, st, "hand", htype, chips=lvl["chips"], mult=lvl["mult"])
     scoring = set(scoring_idx)
+    for i, c in enumerate(played):
+        if _is_stone(c):
+            scoring.add(i)               # P7-4：石头牌不参与组合，但打出必计分
     if any(jcfg.get(j["id"], {}).get("score_all") for j in sess["jokers"]):
         scoring = set(range(len(played)))
     rng_c = _Rng(sess["seed"], "chance", sess["playCount"])
@@ -1081,16 +1509,30 @@ def play_hand(sess, jcfg, cards):
 
     score, br, htype, scoring = score_play(sess, jcfg, played, played_hand_idx)
     sess["roundScore"] += score
+    sess["lastHandType"] = htype          # P7-4 蓝封：本关最终出牌牌型
 
     # 出牌后的成长与目标（不影响本手得分，影响下一手与钱）
     _after_play(sess, jcfg, played, scoring, htype)
     if eff == "tooth":                       # The Tooth：每打出 1 张牌 -$1（夹 0）
         sess["money"] = max(0, sess["money"] - len(played))
 
-    # 牌回牌堆底，补手牌
+    # P7-4 玻璃：计分后 1/4 破碎（只对计分牌掷一次；destroy 参数数据驱动）
+    broken = set()
+    for i in sorted(scoring):
+        c = played[i]
+        if (c.get("enh") or "") != "glass":
+            continue
+        denom = max(1, _eparam(sess, "enhancements", "glass", "destroy", 4))
+        if rand(sess["seed"], "glass", sess["blindIndex"],
+                sess["playCount"], i) % denom == 0:
+            broken.add(i)
+            _remove_card_forever(sess, c)    # 永久移出牌组（重洗不再出现）
+    kept = [c for i, c in enumerate(played) if i not in broken]
+
+    # 牌进弃牌堆（破碎的玻璃牌直接消失），补手牌
     for i in sorted(played_hand_idx, reverse=True):
         sess["hand"].pop(i)
-    _push_bottom(sess, played)
+    _push_bottom(sess, kept)
     _deal(sess, jcfg)
 
     cleared = sess["roundScore"] >= sess["blindReq"]
@@ -1134,9 +1576,16 @@ def discard_cards(sess, jcfg, cards):
         raise ValueError("没有剩余弃牌次数")
     idxs = _resolve_cards(sess, cards)
     dropped = [sess["hand"][i] for i in idxs]
-    sess["blindTouched"] = True              # P7-1：本关已操作，跳过不可用
+    sess["blindTouched"] = True              # P7-1：本关已出/弃过牌，跳过不可用
     faces = sum(1 for c in dropped if _is_face(c))
     sess["maxDiscardFaces"] = max(sess["maxDiscardFaces"], faces)
+
+    # P7-4 紫封：每张被弃掉的紫封牌生成一张塔罗（seed 派生；槽满则弃）
+    for pos, c in enumerate(dropped):
+        sd = _edef(sess, "seals", c.get("seal") or "")
+        if (sd.get("effect") or "") == "seal_purple":
+            _give_consumable(sess, _random_tarot(sess, pos))
+
 
     for jk in sess["jokers"]:
         jdef = jcfg.get(jk["id"], {})
@@ -1201,6 +1650,40 @@ def _shop_pack(sess):
     return picks
 
 
+def _shop_ed(sess, slot):
+    """商店小丑版本掷骰（千分比，data 文件 editions[].rate 可调）：
+    失败返回 ""；成功按 foil→holo→poly→negative 累积区间取一个。"""
+    total = 0
+    rates = []
+    for eid in _SHOP_ED_ORDER:
+        r = _edef(sess, "editions", eid).get("rate")
+        try:
+            r = int(r or 0)
+        except (TypeError, ValueError):
+            r = 0
+        rates.append((eid, r))
+        total += r
+    if total <= 0:
+        return ""
+    roll = rand(sess["seed"], "shoped", sess["shopNo"], slot) % _SHOP_ED_MILLES
+    cum = 0
+    for eid, r in rates:
+        cum += r
+        if roll < cum:
+            return eid
+    return ""
+
+
+def _shop_eds(sess):
+    """本店在售小丑的版本表 {jid: ed}（同店同 shopNo 确定性）。"""
+    out = {}
+    for k, jid in enumerate(sess.get("shopJokers") or []):
+        ed = _shop_ed(sess, k)
+        if ed:
+            out[jid] = ed
+    return out
+
+
 def _free_rerolls_of(sess, jcfg):
     return sum(jcfg.get(j["id"], {}).get("free_rerolls", 0)
                for j in sess["jokers"])
@@ -1216,6 +1699,7 @@ def _open_shop(sess, jcfg):
         sess["shopFree"] = True
     sess["shopNo"] += 1
     sess["shopJokers"] = _shop_pair(sess, jcfg)
+    sess["shopEds"] = _shop_eds(sess)
     sess["shopConsumable"] = _shop_consumable(sess)
     sess["shopPack"] = _shop_pack(sess)
     sess["pendingPack"] = []             # 上一店没选完的补充包作废（防御；next 已拦）
@@ -1251,10 +1735,14 @@ def shop_view(sess, jcfg):
     js = []
     for jid in sess["shopJokers"]:
         jdef = jcfg.get(jid, {})
-        js.append({"id": jid, "name": jdef.get("name", jid),
-                   "desc": jdef.get("desc", ""),
-                   "cost": 0 if free else jdef.get("cost", 0),
-                   "sticker": jdef.get("sticker", "")})
+        item = {"id": jid, "name": jdef.get("name", jid),
+                "desc": jdef.get("desc", ""),
+                "cost": 0 if free else jdef.get("cost", 0),
+                "sticker": jdef.get("sticker", "")}
+        ed = (sess.get("shopEds") or {}).get(jid) or ""
+        if ed:
+            item["ed"] = ed
+        js.append(item)
     cons = []
     cid = sess.get("shopConsumable") or ""
     if cid and cid in _cdefs(sess):
@@ -1322,15 +1810,17 @@ def shop_action(sess, jcfg, action, arg=None):
             jdef = jcfg.get(arg)
             if not jdef:
                 raise ValueError("未知小丑")
-            if len(sess["jokers"]) >= MAX_JOKERS:
+            ed = (sess.get("shopEds") or {}).get(arg) or ""
+            if not _can_add_joker(sess, ed):
                 raise ValueError("小丑槽已满")
             cost = 0 if sess.get("shopFree") else jdef.get("cost", 0)  # 优惠券：全店免费
             if sess["money"] < cost:
                 raise ValueError("钱不够")
             sess["money"] -= cost
-            sess["jokers"].append(_new_joker(arg, jdef, sess["jokerSeq"]))
+            sess["jokers"].append(_new_joker(arg, jdef, sess["jokerSeq"], ed))
             sess["jokerSeq"] += 1
             sess["shopJokers"].remove(arg)
+            (sess.get("shopEds") or {}).pop(arg, None)
         elif arg and arg == (sess.get("shopConsumable") or ""):
             if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
                 raise ValueError("消耗品槽已满")
@@ -1376,6 +1866,7 @@ def shop_action(sess, jcfg, action, arg=None):
             sess["rerollCost"] += REROLL_STEP
         sess["shopNo"] += 1
         sess["shopJokers"] = _shop_pair(sess, jcfg)
+        sess["shopEds"] = _shop_eds(sess)
         sess["shopConsumable"] = _shop_consumable(sess)
         sess["shopPack"] = _shop_pack(sess)
     elif action == "sell":
@@ -1402,7 +1893,8 @@ def shop_action(sess, jcfg, action, arg=None):
 
 # ---------- 消耗品使用 / 补充包开启（P7-3） ----------
 
-_TARGET_EFFECTS = ("suit_convert", "rank_up", "destroy_cards")
+_TARGET_EFFECTS = ("suit_convert", "rank_up", "destroy_cards",
+                   "apply_enh", "apply_seal")
 
 
 def _resolve_use_cards(sess, cards, maxn):
@@ -1460,6 +1952,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
         maxn = int(param.get("max", 3))
         idxs = _resolve_use_cards(sess, cards, maxn)
     detail = {}
+    use_no = int(sess.get("consUseNo") or 0) + 1
     if eff == "hand_level":
         t = str(param.get("handType") or "")
         if t not in HAND_TABLE:
@@ -1475,17 +1968,59 @@ def use_consumable(sess, jcfg, uid, cards=None):
         if s not in (0, 1, 2, 3):
             raise ValueError("未知花色")
         for i in idxs:
+            if _is_stone(sess["hand"][i]):
+                continue                       # 石头牌无花色，改色无效
             sess["hand"][i]["s"] = s
         detail = {"suit": s, "cards": list(idxs)}
     elif eff == "rank_up":
         for i in idxs:
+            if _is_stone(sess["hand"][i]):
+                continue                       # 石头牌无点数，升点无效
             r = int(sess["hand"][i]["r"]) + 1
             sess["hand"][i]["r"] = 2 if r > 14 else r     # K→A、A→2 回绕
         detail = {"cards": list(idxs)}
     elif eff == "destroy_cards":
         for i in sorted(idxs, reverse=True):
-            sess["hand"].pop(i)                           # 手牌变少，牌堆不回收
+            c = sess["hand"].pop(i)                        # 手牌变少，牌组永久移除
+            _remove_card_forever(sess, c)
         detail = {"cards": list(idxs), "handLeft": len(sess["hand"])}
+    elif eff == "apply_enh":
+        eid = str(param.get("enh") or "")
+        if eid not in (_defs(sess).get("enhancements") or {}):
+            raise ValueError("未知增强")
+        for i in idxs:
+            c = sess["hand"][i]
+            c["enh"] = eid
+            _set_card_mod(sess, c, "enh", eid)             # 整局持久化
+        detail = {"enh": eid, "cards": list(idxs)}
+    elif eff == "apply_seal":
+        sid = str(param.get("seal") or "")
+        if sid not in (_defs(sess).get("seals") or {}):
+            raise ValueError("未知蜡封")
+        for i in idxs:
+            c = sess["hand"][i]
+            c["seal"] = sid
+            _set_card_mod(sess, c, "seal", sid)
+        detail = {"seal": sid, "cards": list(idxs)}
+    elif eff == "wheel_edition":
+        # 命运之轮：1/4 概率给随机小丑加 Foil/Holo/Poly 版本（seed 派生；
+        # 已有版本的小丑不重复附魔；全都有版本/没小丑 = 无目标拒绝）
+        cands = [k for k, j in enumerate(sess["jokers"]) if not j.get("ed")]
+        if not cands:
+            raise ValueError("没有可附魔的小丑（槽空或都已有版本）")
+        if rand(sess["seed"], "wheel", use_no, 0) % 4 != 0:
+            detail = {"success": False, "ed": ""}
+        else:
+            jslot = cands[rand(sess["seed"], "wheel", use_no, 1) % len(cands)]
+            eds = [eid for eid in _SHOP_ED_ORDER
+                   if eid != "negative"
+                   and _edef(sess, "editions", eid).get("wheel")]
+            if not eds:
+                eds = ["foil", "holo", "poly"]
+            eid = eds[rand(sess["seed"], "wheel", use_no, 2) % len(eds)]
+            sess["jokers"][jslot]["ed"] = eid
+            detail = {"success": True, "slot": jslot, "ed": eid,
+                      "joker": sess["jokers"][jslot]["id"]}
     elif eff == "money_double":
         cap = int(param.get("cap", 20))
         before = int(sess["money"])
@@ -1501,6 +2036,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
     else:
         raise ValueError("消耗品效果未知：%s" % eff)
     slots.remove(slot)
+    sess["consUseNo"] = use_no          # 成功使用才推进轮盘随机流
     if eff0 != "copy_last":                               # 愚者不覆盖上张记录
         sess["lastConsumable"] = cid
     return {"id": cid, "effect": eff, "source": source,
@@ -1530,9 +2066,18 @@ def open_pack(sess, idx):
 
 
 def _round_end(sess, jcfg):
-    """关底结算：round_end 钱（Golden / Delayed Gratification / Faceless）→
-    chance on:held 关底一次（红队 pin）→ growth on:round_end（Popcorn，
-    从买入后的下一个关底起算）→ destroy 1/denom 自毁。"""
+    """关底结算：P7-4 黄金增强（仍在手每张 +$3）与蓝封（逐张生成本关最终
+    牌型的星球卡，槽满则弃）→ round_end 钱（Golden / Delayed Gratification /
+    Faceless）→ chance on:held 关底一次（红队 pin）→ growth on:round_end
+    （Popcorn，从买入后的下一个关底起算）→ destroy 1/denom 自毁。"""
+    hand = sess.get("hand") or []
+    for c in hand:                        # 黄金增强：关底仍在手 +$3
+        if (c.get("enh") or "") == "gold":
+            sess["money"] += _eparam(sess, "enhancements", "gold", "money", 3)
+    last_ht = sess.get("lastHandType") or ""
+    for c in hand:                        # 蓝封：本关最终牌型的星球卡（需槽位）
+        if (c.get("seal") or "") == "blue":
+            _give_consumable(sess, _planet_for(sess, last_ht))
     for jk in sess["jokers"]:
         jdef = jcfg.get(jk["id"], {})
         if jdef.get("trigger") == "round_end":
@@ -1594,10 +2139,11 @@ def _advance_blind(sess, jcfg):
     tid, _ = _consume_tag_effect(sess, "hand_size")
     if tid:
         sess["handBonus"] = _tag_param(sess, tid, "amount", 3)
-    sess["deck"] = shuffle_deck(sess["seed"], bi)
+    sess["deck"] = _new_deck(sess, bi)     # P7-4：重洗后重新贴上持久化强化
     sess["discardPile"] = []          # P7-3.5：弃牌堆随盲注重置
     sess["reshuffleNo"] = 0
     sess["hand"] = []
+    sess["lastHandType"] = ""         # 蓝封只认本关最终牌型
     _deal(sess, jcfg)
     sess["depth"] = max(sess["depth"], bi)
     sess["phase"] = "blind"
