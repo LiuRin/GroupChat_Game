@@ -45,7 +45,7 @@ import traceback
 from urllib.parse import parse_qs, urlparse
 
 from gq.auth import pass_id
-from gq.playlog import log_play, plays_hourly_pids
+from gq.playlog import log_play, plays_hourly_event, plays_hourly_pid_rows, plays_hourly_pids
 from gq.points import (add_report, check_ach, curve_award, nameplate_of,
                        pass_display, pass_record, st_inc, st_max)
 from gq.registry import GAMES, register
@@ -55,7 +55,12 @@ from gq.store import LOCK, ROOT, load_state, registered_pass, save_state
 _ENGINE_DEFAULT = {"lam": 0.02, "alpha": 0.02, "beta": 0.03, "v0": 0.02, "kappa": 2.0,
                    "zeta": 1.0, "cap": 0.08, "floor": 0.5, "face": 10.0,
                    "feeRate": 0.001, "feeMin": 1, "bucketSecs": 3600, "histKeep": 240,
-                   "basisDays": 14, "soloA": 0.3, "soloB": 0.5, "soloV0": 0.7}
+                   "basisDays": 14, "soloA": 0.3, "soloB": 0.5, "soloV0": 0.7,
+                   # 多信号合成（2026-11-14 批：热度/饱和局数/役满事件 → 单标量 H）
+                   "kappaR": 3.0,          # 强度通道刻度（饱和局数数量纲）
+                   "wInt": 0.6,            # 强度通道权重
+                   "wEvt": 3.0,            # 事件通道权重（役满脉冲，不进任何 EMA）
+                   "satW": [1.0, 0.5, 0.25]}  # 每人第 1/2/3 局的饱和权重，第 4 局起 0——刷局上限 1.75 人当量
 
 
 def _load_cfg():
@@ -167,10 +172,11 @@ def stocks_market(data):
 
 
 def _new_entry(now_b):
-    """面值 IPO：基线种子 1.0（红队 P2-11，首日 launch pump 残留见学习卡）。"""
+    """面值 IPO：基线种子 1.0（红队 P2-11，首日 launch pump 残留见学习卡）。
+    bema=热度基线 / rema=饱和局数基线 / hema=长期人气（事件绝不进这三条 EMA）。"""
     return {"price": E("face"), "bucket": now_b, "day": _today(), "open": E("face"),
-            "hist": [E("face")], "bema": [1.0] * 24, "hema": 0.0, "anchor": E("face"),
-            "act": 0, "base": 1.0}
+            "hist": [E("face")], "bema": [1.0] * 24, "rema": [1.0] * 24,
+            "hema": 0.0, "anchor": E("face"), "act": 0, "base": 1.0, "evt": 0, "evtName": ""}
 
 
 # ---------- 单小时推进 ----------
@@ -184,21 +190,52 @@ def _wipe_shorts(data, sid, price):
             add_report(data, "%s 的「%s」空单被强平：涨破开仓价 2 倍，保证金归零" % (pass_display(data, pid), _name(sid)))
 
 
+def _sat_count(pid_rows, sat_w):
+    """饱和局数：每人第 1/2/3 局按 satW **累计**计权（1 → 1.5 → 1.75），第 4 局起 0——
+    单人挂机上限 1.75 人当量（红队 P0-1 的封顶线：裸局数绝不进信号，强度必须 per-pid 饱和）。"""
+    cum, total = [], 0.0
+    for w in sat_w:
+        total += w
+        cum.append(round(total, 3))
+    return round(sum(cum[min(n, len(cum)) - 1] for n in pid_rows.values()), 3)
+
+
 def _step(data, mkt, sid, s, k):
-    """把 sid 推进到小时 k（信号/基线/锚/价格/强平）。返回本小时收益 r。"""
+    """把 sid 推进到小时 k（三通道合成 H：热度/饱和局数/役满事件）。
+
+    纪律（2026-11-14 多信号批）：
+      - bema/rema/hema 三条 EMA 只吃比率类信号；**役满事件是一次性新闻，
+        绝不进任何 EMA**（否则一次役满永久抬高门槛）
+      - 强度通道必须 per-pid 饱和（_sat_count），裸局数=挂机免费印 α（红队 P0-1）
+      - 事件通道每游戏每小时 ≤1 次，量级受 clamp ±CAP 天然封顶
+    返回本小时收益 r。"""
     m = mkt[sid]
     slot = k % 24
     random_kind = s.get("kind") == "random"
-    S = 0
+    S = R = 0.0
+    e = 0
     if not random_kind:
         ts0, ts1 = _hour_str(k), _hour_str(k + 1)
+        ids = s.get("signal_ids") or [sid]
         try:
-            S = plays_hourly_pids(s.get("signal_ids") or [sid], ts0, ts1)
+            S = plays_hourly_pids(ids, ts0, ts1)
+            pid_rows = plays_hourly_pid_rows(ids, ts0, ts1)
+            R = _sat_count(pid_rows, list(E("satW")))
+            m["evtName"] = ""
+            if s.get("eventLike"):
+                e, ev_name = plays_hourly_event(ids, ts0, ts1, s["eventLike"])
+                m["evt"], m["evtName"] = e, (ev_name if e else "")
         except Exception:
-            S = 0
+            S, R, e = 0, 0.0, 0
         m["bema"][slot] += (S - m["bema"][slot]) / max(1.0, E("basisDays"))
+        m["rema"][slot] += (R - m["rema"][slot]) / max(1.0, E("basisDays"))
         m["act"], m["base"] = S, round(m["bema"][slot], 3)
-        H = math.tanh((S - m["bema"][slot]) / max(0.1, E("kappa")))
+        h_b = math.tanh((S - m["bema"][slot]) / max(0.1, E("kappa")))
+        h_i = math.tanh((R - m["rema"][slot]) / max(0.1, E("kappaR")))
+        H = math.tanh(h_b + E("wInt") * h_i + E("wEvt") * e)
+        if e:
+            add_report(data, "%s 打出役满，「%s」异动（新闻不进基线，下小时自动回落）"
+                       % (m.get("evtName") or "群友", _name(sid)))
     else:
         H = 0.0
     # 长期人气 EMA：速率与 λ 同阶（溢价建立/消退对称，红队 P1-6 修法②）
@@ -329,6 +366,7 @@ def stocks_view(data, pid):
                        "price": m["price"], "open": m.get("open", m["price"]),
                        "chg": round((m["price"] / m["open"] - 1) * 100, 2) if m.get("open") else 0.0,
                        "hist": m.get("hist", []), "act": m.get("act", 0), "base": m.get("base", 1.0),
+                       "evt": m.get("evt", 0), "evtName": m.get("evtName", ""),
                        "random": s.get("kind") == "random", "solo": bool(s.get("solo"))})
     me = None
     if pid and registered_pass(data, pid):

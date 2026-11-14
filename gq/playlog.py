@@ -130,3 +130,42 @@ def plays_hourly_pids(game_ids, ts_from, ts_to):
             return int(c.execute(q, [ts_from, ts_to] + ids).fetchone()[0] or 0)
     except Exception:
         return 0
+
+
+def plays_hourly_pid_rows(game_ids, ts_from, ts_to):
+    """[ts_from, ts_to) 内 {pid: 该小时完成局数}（与 plays_hourly_pids 同红线口径：
+    pid≠''、非 void）。游戏股强度通道用——调用方自行做 per-pid 饱和，
+    **裸局数绝不能进信号**（红队 P0-1：一人挂机 30~80 行/小时，免费印 α）。"""
+    ids = [g for g in (game_ids or []) if g]
+    if not ids:
+        return {}
+    try:
+        with _lock:
+            c = _get()
+            q = ("SELECT pid, COUNT(*) FROM plays WHERE ts >= ? AND ts < ?"
+                 " AND pid != '' AND result NOT LIKE 'void%' AND game IN ("
+                 + ",".join("?" * len(ids)) + ") GROUP BY pid")
+            return {pid: int(n) for pid, n in c.execute(q, [ts_from, ts_to] + ids).fetchall()}
+    except Exception:
+        return {}
+
+
+def plays_hourly_event(game_ids, ts_from, ts_to, marker):
+    """[ts_from, ts_to) 内是否存在高光事件行（游戏股事件通道，2026-11-14）。
+
+    marker 是 extra JSON 的子串（如麻将役满 = '"ym": true'，mj_log_hand 埋的
+    役满级标记，han≥13）。返回 (1, 触发者显示名) 或 (0, '')——事件是新闻不是
+    基本面，**绝不进任何 EMA 基线**（ stocks._step 纪律）。"""
+    ids = [g for g in (game_ids or []) if g]
+    if not ids or not marker:
+        return 0, ""
+    try:
+        with _lock:
+            c = _get()
+            q = ("SELECT name FROM plays WHERE ts >= ? AND ts < ?"
+                 " AND pid != '' AND result NOT LIKE 'void%' AND extra LIKE ?"
+                 " AND game IN (" + ",".join("?" * len(ids)) + ") LIMIT 1")
+            row = c.execute(q, [ts_from, ts_to, "%" + marker + "%"] + ids).fetchone()
+            return (1, row[0] if row and row[0] else "群友") if row else (0, "")
+    except Exception:
+        return 0, ""

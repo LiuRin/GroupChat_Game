@@ -375,6 +375,42 @@ def test_top_net_pct():
                "row=%r" % row2)
 
 
+# ============ 8b. 多信号批：饱和局数 + 役满事件（2026-11-14） ============
+def test_sat_count():
+    ST.rec("饱和局数：单人第 1/2/3 局计 1/0.5/0.25，第 4 局起 0（挂机上限 1.75 人当量）",
+           SK._sat_count({"a": 1}, [1.0, 0.5, 0.25]) == 1.0
+           and SK._sat_count({"a": 2}, [1.0, 0.5, 0.25]) == 1.5
+           and SK._sat_count({"a": 3}, [1.0, 0.5, 0.25]) == 1.75
+           and SK._sat_count({"a": 80}, [1.0, 0.5, 0.25]) == 1.75
+           and SK._sat_count({"a": 1, "b": 3, "c": 2}, [1.0, 0.5, 0.25]) == 4.25,
+           "caps=%r" % [SK._sat_count({"a": n}, [1.0, 0.5, 0.25]) for n in (1, 2, 3, 4, 80)])
+
+
+def test_event_channel():
+    # 役满行进事件通道、战报播报，且事件绝不进任何 EMA 基线
+    persisted, saves = _use_memory_store(_mk_data())
+    with _clock(100000.0) as clock:
+        _seed_market(persisted)
+        bema_before = list(persisted["stocks"]["market"]["mj"]["bema"])
+        rema_before = list(persisted["stocks"]["market"]["mj"]["rema"])
+        _log_at("mj_hand", "pl1", 100000 // 3600 + 1, minute=20, result="ron")
+        with playlog._lock:
+            cc = playlog._get()
+            cc.execute("UPDATE plays SET extra=? WHERE pid='pl1'", ('{"han": 13, "ym": true}',))
+            cc.commit()
+        clock.t += 3601
+        SK.stocks_tick(persisted)
+        m = persisted["stocks"]["market"]["mj"]
+        ST.rec("事件通道：役满行触发 evt=1+战报播报（evtName=役满者名字）",
+               m["evt"] == 1 and m["evtName"] == "T"
+               and any("役满" in r.get("txt", "") for r in persisted.get("reports", [])),
+               "evt=%r name=%r reports=%r" % (m["evt"], m["evtName"],
+                                              [r.get("txt") for r in persisted.get("reports", [])[-2:]]))
+        ST.rec("事件不进基线：bema/rema 与事件前逐槽一致",
+               m["bema"] == bema_before and m["rema"] == rema_before,
+               "bema差=%r" % [round(a - b, 4) for a, b in zip(m["bema"], bema_before)][:6])
+
+
 # ============ 9. 真 HTTP 冒烟（独立实例 + 独立端口 + 临时日志库） ============
 def test_http_smoke():
     sv = ST.Srv()
@@ -391,10 +427,10 @@ def test_http_smoke():
 
 
 def main():
-    for fn in (test_signal_dedup, test_init_and_determinism, test_heat_driven_and_random,
-               test_buy_sell_accounting, test_sell_over_have, test_short_cover,
-               test_short_wipe, test_migration, test_delist_and_ipo, test_anon_403,
-               test_top_net_pct, test_http_smoke):
+    for fn in (test_signal_dedup, test_sat_count, test_init_and_determinism,
+               test_heat_driven_and_random, test_buy_sell_accounting, test_sell_over_have,
+               test_short_cover, test_short_wipe, test_migration, test_delist_and_ipo,
+               test_anon_403, test_event_channel, test_top_net_pct, test_http_smoke):
         try:
             fn()
         except Exception:
