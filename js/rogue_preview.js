@@ -390,6 +390,45 @@ export function rgPreview(st, selIdx){
            score: score, notes: notes };
 }
 
+/* ── 选牌预览「不剧透」口径（2026-11-14 用户拍板）────────────────────
+ * 只算「牌型等级筹码 + 计分牌面筹码」×「牌型等级倍率」，完全不应用任何
+ * 小丑 / 增益。对齐 Balatro：出牌前只知道这手牌本身值多少，小丑与各种
+ * 加成在出牌后由服务端 breakdown 逐事件释放（前端 rgStepFx 跟着滚动）。
+ * 与 score_play 的 hand 段 + _card_pass 的面值部分一致（不含 card_scored
+ * 小丑、不含 joker/held 段）。返回形状与 rgPreview 相同，notes 恒空。
+ * score_all（Splash）只放开「哪些牌计面值」，仍然不算小丑效果。 */
+export function rgPreviewBase(st, selIdx){
+  st = st || {};
+  var hand = st.hand || [];
+  var seen = {}, order = [], i;
+  var idxs = (selIdx || []).slice().sort(function(a, b){ return a - b; });
+  for (i = 0; i < idxs.length; i++){
+    var k = idxs[i];
+    if (typeof k === 'number' && k >= 0 && k < hand.length && !(k in seen)){
+      seen[k] = 1; order.push(k);
+    }
+  }
+  if (!order.length) return null;
+  var played = order.map(function(x){ return hand[x]; });
+  var det = rgHandType(played), htype = det[0];
+  var base = RG_BASE[htype];
+  var lv = (st.handLevels && st.handLevels[htype]) ||
+           { chips: base[0], mult: base[1] };
+  var chips = lv.chips, mult = lv.mult;
+  var scoring = {};
+  (det[1] || []).forEach(function(x){ scoring[x] = 1; });
+  var splash = (st.jokers || []).some(function(j){
+    return !!(j && j.eff && j.eff.score_all);
+  });
+  for (i = 0; i < played.length; i++){
+    if (splash || (i in scoring)) chips += rgChipValue(played[i].r);
+  }
+  return { handType: htype,
+           level: { chips: lv.chips, mult: lv.mult },
+           chips: Math.round(chips), mult: Math.round(mult),
+           score: Math.round(chips) * Math.round(mult), notes: [] };
+}
+
 function rgRound1(v){
   /* 期望值展示：整数照常，.5 一位小数 */
   v = Math.round(v * 10) / 10;
