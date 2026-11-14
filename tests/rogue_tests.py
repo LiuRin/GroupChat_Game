@@ -14,7 +14,8 @@
   洗牌确定性 / 商店确定性 / 利息上限 / 无尽层曲线 / 经济流。
 
 用法：python tests/rogue_tests.py   全绿退出码 0。
-进程环境先设 GQ_PLAYLOG 指向临时文件，避免污染生产 plays.db。
+进程环境先设 GQ_PLAYLOG / GQ_STATE 指向临时文件，避免污染生产 plays.db 与 state.json
+（P7-6 起本套件直接调 rogue_new，需要一份隔离 state）。
 """
 import json
 import os
@@ -24,10 +25,15 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根
 sys.path.insert(0, ROOT)
 
-# 必须赶在任何 gq.* import 之前把日志库指到临时目录（历史教训见 ISSUES §八）
-os.environ["GQ_PLAYLOG"] = os.path.join(tempfile.mkdtemp(prefix="rogue_test_"), "plays.db")
+# 必须赶在任何 gq.* import 之前把日志库/状态文件指到临时目录（历史教训见 ISSUES §八）
+_TEST_TMP = tempfile.mkdtemp(prefix="rogue_test_")
+os.environ["GQ_PLAYLOG"] = os.path.join(_TEST_TMP, "plays.db")
+os.environ["GQ_STATE"] = os.path.join(_TEST_TMP, "state.json")
 
 from gq.games import rogue_core as RC  # noqa: E402
+from gq.games import rogue as RG  # noqa: E402  P7-6 门槛/池计算
+from gq.auth import sign  # noqa: E402
+from gq.store import load_state, save_state  # noqa: E402
 
 RESULTS = []
 
@@ -88,7 +94,8 @@ def _load_consumables():
         raw = json.load(f)
     rows = []
     if isinstance(raw, dict):
-        rows = list(raw.get("planets") or []) + list(raw.get("tarots") or [])
+        rows = (list(raw.get("planets") or []) + list(raw.get("tarots") or [])
+                + list(raw.get("spectrals") or []))
     return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
 
 
@@ -1505,6 +1512,16 @@ TAROT_SPEC = {
     "trance": ("apply_seal", {"seal": "blue", "max": 1}),
     "medium": ("apply_seal", {"seal": "purple", "max": 1}),
 }
+# P7-5 幻灵 4 张（wiki 原表口径：Immolate 毁 5 +$20 / Sigil 全手同花 /
+# Cryptid 复制 2 份 / Black Hole 全牌型 +1 级）
+SPECTRAL_SPEC = {
+    "immolate": ("destroy_random", {"count": 5, "money": 20}),
+    "sigil": ("suit_random", {}),
+    "cryptid": ("copy_card", {"copies": 2, "max": 1}),
+    "black_hole": ("hand_level_all", {"levels": 1}),
+}
+PACK_KIND_ORDER = ["arcane", "celestial", "spectral"]
+PACK_KIND_KIND = {"arcane": "tarot", "celestial": "planet", "spectral": "spectral"}
 
 
 def _need_cons(tag):
@@ -1520,17 +1537,21 @@ def t_consumables_file():
     path = os.path.join(ROOT, "data", "rogue_consumables.json")
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)
-    rec("consumables.json 是 dict{planets,tarots} 且含 meta",
+    rec("consumables.json 是 dict{planets,tarots,spectrals} 且含 meta",
         isinstance(raw, dict) and isinstance(raw.get("meta"), dict)
-        and isinstance(raw.get("planets"), list) and isinstance(raw.get("tarots"), list))
+        and isinstance(raw.get("planets"), list) and isinstance(raw.get("tarots"), list)
+        and isinstance(raw.get("spectrals"), list))
     planets = {r.get("id"): r for r in raw.get("planets") or []}
     tarots = {r.get("id"): r for r in raw.get("tarots") or []}
+    spectrals = {r.get("id"): r for r in raw.get("spectrals") or []}
     eq(sorted(planets), sorted(PLANET_SPEC), "consumables 星球 9 张 id 全表")
     eq(sorted(tarots), sorted(TAROT_SPEC), "consumables 塔罗 22 张 id 全表")
+    eq(sorted(spectrals), sorted(SPECTRAL_SPEC), "consumables 幻灵 4 张 id 全表")
     allowed = {"id", "name", "desc", "kind", "effect", "param", "icon"}
     bad = []
     for rows, kind, spec in ((planets, "planet", PLANET_SPEC),
-                             (tarots, "tarot", TAROT_SPEC)):
+                             (tarots, "tarot", TAROT_SPEC),
+                             (spectrals, "spectral", SPECTRAL_SPEC)):
         for cid in spec:
             if kind == "planet":
                 ht, ch, mu = spec[cid]
@@ -1551,11 +1572,13 @@ def t_consumables_file():
             if not isinstance(r.get("icon"), str) or not r["icon"]:
                 bad.append("%s icon 空" % cid)
     rec("consumables.json 字段/effect/param 全表合法", not bad, "; ".join(bad[:8]))
-    # P7-4：补充包池 = 星球 9 + 塔罗 22，新塔罗同步纳入
+    # P7-5：总池 = 星球 9 + 塔罗 22 + 幻灵 4（幻灵只进幻灵包，货架池仍 31）
     pool = RC._cpool(mk([C(7, 0)], ccfg=CCFG))
-    eq(len(pool), 31, "consumables 补充包池 31 张（9 星球 + 22 塔罗）")
-    rec("consumables 补充包池含新塔罗",
+    eq(len(pool), 35, "consumables 总池 35 张（9 星球 + 22 塔罗 + 4 幻灵）")
+    rec("consumables 总池含新塔罗",
         all(x in pool for x in ("wheel_of_fortune", "the_empress", "medium")))
+    eq(len(RC._shelf_pool(mk([C(7, 0)], ccfg=CCFG))), 31,
+       "consumables $3 货架池 31 张（幻灵不进单张货架）")
     vp = os.path.join(ROOT, "tools", "preview_vectors.json")
     if os.path.exists(vp):
         with open(vp, encoding="utf-8") as f:
@@ -1786,19 +1809,31 @@ def t_pack():
     force_shop(s, JCFG)
     s["money"] = 100
     sv = RC.shop_view(s, JCFG)
-    eq(set(sv["pack"] or {}), {"cost", "size"}, "pack 未购前只下发价格/张数")
+    eq(set(sv["pack"] or {}), {"cost", "size", "kind", "name", "key"},
+       "pack 未购前只下发价格/张数/类型")
     eq(sv["pack"]["cost"], 4, "pack 定价 $4")
+    rec("pack 类型在奥术/天界/幻灵三选一",
+        sv["pack"].get("key") in PACK_KIND_ORDER and bool(sv["pack"].get("name")),
+        repr(sv["pack"]))
+    eq(sv["pack"].get("kind"), PACK_KIND_KIND.get(sv["pack"].get("key")),
+       "pack 类型 key↔kind 对齐")
     items = list(s["shopPack"])
     eq(len(items), 3, "pack 内容 3 张")
     eq(len(set(items)), 3, "pack 内容不重复")
+    eq({(CCFG.get(x) or {}).get("kind") for x in items}, {sv["pack"]["kind"]},
+       "pack 内容与包类型一致")
     res = RC.shop_action(s, JCFG, "buy_pack")
     eq(res.get("pack"), items, "pack 购买回包带 3 张内容")
     eq(s["money"], 96, "pack 购买扣 $4")
     eq(s["pendingPack"], items, "pack 待选暂存")
+    eq(s["pendingPackKind"], sv["pack"]["key"], "pack 待选类型定格")
     eq(s["shopPack"], [], "pack 买后货架移除")
     sv = RC.shop_view(s, JCFG)
     eq(sv["pack"], None, "pack 买后 shop.pack 为空")
     eq([x["id"] for x in sv["pendingPack"]], items, "pack 待选态下发 3 张（恢复用）")
+    eq((sv["pendingPackKind"], sv["pendingPackName"]),
+       (s["pendingPackKind"], RC._pack_meta(s["pendingPackKind"])["name"]),
+       "pack 待选态下发类型/名")
     if raises_ve(RC.shop_action, s, JCFG, "next") is None:
         rec("pack 待选时不许离店", False, "未抛错")
     else:
@@ -1823,6 +1858,345 @@ def t_pack():
     force_shop(a, JCFG)
     force_shop(b, JCFG)
     eq(a["shopPack"], b["shopPack"], "pack 同 seed 内容确定性")
+
+
+def t_spectrals():
+    """P7-5 幻灵 4 张：效果精确、目标校验、销毁持久化、确定性。"""
+    if _need_cons("幻灵 4 张"):
+        return
+
+    # ---- Immolate 献祭：随机毁 5 张 +$20（seed 派生不放回） ----
+    hand8 = [C(2, 0), C(3, 1), C(4, 2), C(5, 3), C(6, 0), C(7, 1), C(8, 2), C(9, 3)]
+    s = mk_cons(hand8, ids=["immolate"], money=10)
+    r = RC.use_consumable(s, JCFG, 1)
+    left, picks = list(range(8)), []
+    for k in range(5):
+        j = RC.rand(12345, "spectral", 1, 1, k) % len(left)
+        picks.append(left.pop(j))
+    eq(r["detail"]["cards"], sorted(picks), "spectral/immolate 选牌 seed 派生精确")
+    eq(len(s["hand"]), 3, "spectral/immolate 手牌 8→3")
+    eq(s["money"], 30, "spectral/immolate +$20")
+    eq(r["detail"]["destroyed"], 5, "spectral/immolate 销毁 5 张")
+    kept = sorted((c["r"], c["s"]) for i, c in enumerate(hand8) if i not in picks)
+    eq(sorted((c["r"], c["s"]) for c in s["hand"]), kept,
+       "spectral/immolate 余牌正确")
+    removed = {(hand8[i]["r"], hand8[i]["s"]) for i in picks}
+    eq(RC.deck_total(s), 47, "spectral/immolate 牌组 52→47（永久移除）")
+    nd = RC._new_deck(s, 99)
+    eq(any((c["r"], c["s"]) in removed for c in nd), False,
+       "spectral/immolate 重洗后销毁牌不再出现")
+    rec("spectral/immolate 销毁写 cardMods.removed",
+        all((s["cardMods"].get("%d:%d" % k) or {}).get("removed") for k in removed))
+    s2 = mk_cons(hand8, ids=["immolate"], money=10)
+    R2 = RC.use_consumable(s2, JCFG, 1)
+    eq((r["detail"]["cards"], s2["hand"], s2["money"]),
+       (R2["detail"]["cards"], s["hand"], s["money"]),
+       "spectral/immolate 同 seed 确定性")
+    if raises_ve(RC.use_consumable, mk_cons([], ids=["immolate"]), JCFG, 1) is None:
+        rec("spectral/immolate 空手牌拒绝", False, "未抛错")
+    else:
+        rec("spectral/immolate 空手牌拒绝", True)
+    sp = mk_cons(hand8, ids=["immolate"])
+    sp["phase"] = "shop"
+    if raises_ve(RC.use_consumable, sp, JCFG, 1) is None:
+        rec("spectral/immolate 商店阶段拒绝", False, "未抛错")
+    else:
+        rec("spectral/immolate 商店阶段拒绝", True)
+    small = mk_cons([C(2, 0), C(3, 1), C(4, 2)], ids=["immolate"])
+    RS = RC.use_consumable(small, JCFG, 1)
+    eq((RS["detail"]["destroyed"], len(small["hand"]), small["money"]), (3, 0, 30),
+       "spectral/immolate 手牌不足 5 张时全毁且照给 $20")
+
+    # ---- Sigil 印记：全部手牌转随机一种花色（石头牌除外） ----
+    hand_s = [C(2, 0), EC(3, 1, enh="stone"), C(4, 2), C(5, 3)]
+    s = mk_cons(hand_s, ids=["sigil"])
+    r = RC.use_consumable(s, JCFG, 1)
+    want_suit = RC.rand(12345, "spectral", 1, 1, 0) % 4
+    eq(r["detail"]["suit"], want_suit, "spectral/sigil 花色 seed 派生精确")
+    eq([c["s"] for c in s["hand"]], [want_suit, 1, want_suit, want_suit],
+       "spectral/sigil 石头牌跳过、其余同花色")
+    s = mk_cons(hand_s, ids=["sigil"])
+    r2 = RC.use_consumable(s, JCFG, 1)
+    eq(r2["detail"]["suit"], want_suit, "spectral/sigil 同 seed 确定性")
+    if raises_ve(RC.use_consumable, mk_cons([], ids=["sigil"]), JCFG, 1) is None:
+        rec("spectral/sigil 空手牌拒绝", False, "未抛错")
+    else:
+        rec("spectral/sigil 空手牌拒绝", True)
+    sp = mk_cons(hand_s, ids=["sigil"])
+    sp["phase"] = "shop"
+    if raises_ve(RC.use_consumable, sp, JCFG, 1) is None:
+        rec("spectral/sigil 商店阶段拒绝", False, "未抛错")
+    else:
+        rec("spectral/sigil 商店阶段拒绝", True)
+
+    # ---- Cryptid 隐生：复制选中 1 张 2 份进手牌，牌组允许 >52 ----
+    s = mk_cons([C(2, 0), C(3, 1), C(4, 2)], ids=["cryptid"])
+    r = RC.use_consumable(s, JCFG, 1, [1])
+    eq(len(s["hand"]), 5, "spectral/cryptid 手牌 3→5")
+    eq(s["hand"][-2:], [C(3, 1), C(3, 1)], "spectral/cryptid 副本追加到手牌尾")
+    eq(s["extraCards"], [C(3, 1), C(3, 1)], "spectral/cryptid 副本记入 extraCards")
+    eq(RC.deck_total(s), 54, "spectral/cryptid 牌组 52→54（允许超 52）")
+    eq(r["detail"]["copies"], 2, "spectral/cryptid detail.copies=2")
+    RC._advance_blind(s, {})
+    eq(sorted((c["r"], c["s"]) for c in s["deck"] + s["hand"]).count((3, 1)), 3,
+       "spectral/cryptid 下一关重洗后 3 份仍在牌组")
+    eq(RC.deck_total(s), 54, "spectral/cryptid 跨关牌组仍 54")
+    s2 = mk_cons([C(2, 0), C(3, 1)], ids=["cryptid", "cryptid"])
+    RC.use_consumable(s2, JCFG, 1, [1])
+    RC.use_consumable(s2, JCFG, 2, [3])
+    eq(RC.deck_total(s2), 56, "spectral/cryptid 连续复制同一张牌组 56")
+    for bad, why in ((None, "无选牌"), ([0, 1], "多选")):
+        try:
+            RC.use_consumable(mk_cons([C(2, 0), C(3, 1)], ids=["cryptid"]),
+                              JCFG, 1, bad)
+            rec("spectral/cryptid %s拒绝" % why, False, "未抛错")
+        except ValueError:
+            rec("spectral/cryptid %s拒绝" % why, True)
+    sp = mk_cons([C(2, 0)], ids=["cryptid"])
+    sp["phase"] = "shop"
+    if raises_ve(RC.use_consumable, sp, JCFG, 1, [0]) is None:
+        rec("spectral/cryptid 商店阶段拒绝", False, "未抛错")
+    else:
+        rec("spectral/cryptid 商店阶段拒绝", True)
+
+    # ---- Black Hole 黑洞：全 9 型各升 1 级（按各型星球步长） ----
+    s = mk_cons([C(7, 0)], ids=["black_hole"])
+    before = {t: dict(v) for t, v in s["handLevels"].items()}
+    r = RC.use_consumable(s, JCFG, 1)
+    bad = []
+    for t in RC.TYPE_KEYS:
+        ch, mu = RC._planet_step(s, t)
+        want = {"chips": before[t]["chips"] + ch, "mult": before[t]["mult"] + mu}
+        if s["handLevels"][t] != want:
+            bad.append("%s=%r≠%r" % (t, s["handLevels"][t], want))
+        if s["handLevelNums"][t] != 2:
+            bad.append("%s L%s" % (t, s["handLevelNums"][t]))
+    rec("spectral/black_hole 全 9 型 +1 级（步长按星球）", not bad, "; ".join(bad[:4]))
+    eq(r["detail"]["levels"], 1, "spectral/black_hole detail.levels=1")
+    sp = mk_cons([C(7, 0)], ids=["black_hole"])
+    sp["phase"] = "shop"
+    RC.use_consumable(sp, JCFG, 1)
+    rec("spectral/black_hole 商店阶段可用", all(v == 2 for v in sp["handLevelNums"].values()))
+
+
+def _pack_seed_for(kind_key, limit=5000):
+    """扫 seed：force_shop 后本店补充包类型恰为 kind_key。"""
+    for seed in range(limit):
+        s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
+        force_shop(s, JCFG)
+        if s["shopPackKind"] == kind_key:
+            return seed
+    raise AssertionError("pack_seed_for: %d seed 内没找到 %s" % (limit, kind_key))
+
+
+def t_pack_kinds():
+    """P7-5 补充包三类型：奥术=塔罗 / 天界=星球 / 幻灵=幻灵；幻灵只从幻灵包出。"""
+    if _need_cons("补充包三类型"):
+        return
+    bad_shelf = []
+    bad_pack = []
+    seen_kinds = set()
+    for seed in range(80):
+        s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
+        force_shop(s, JCFG)
+        key = s["shopPackKind"]
+        seen_kinds.add(key)
+        meta = RC._pack_meta(key)
+        if CCFG.get(s["shopConsumable"], {}).get("kind") == "spectral":
+            bad_shelf.append((seed, s["shopConsumable"]))
+        if len(s["shopPack"]) != 3:
+            bad_pack.append((seed, "size", s["shopPack"]))
+        for cid in s["shopPack"]:
+            if (CCFG.get(cid) or {}).get("kind") != meta.get("kind"):
+                bad_pack.append((seed, key, cid))
+    rec("pack 三类型都抽得到", seen_kinds == set(PACK_KIND_ORDER), repr(seen_kinds))
+    rec("pack 内容与类型一致（80 seed）", not bad_pack, repr(bad_pack[:3]))
+    rec("pack 幻灵不进 $3 单张货架（80 seed）", not bad_shelf, repr(bad_shelf[:3]))
+    # 幻灵包内容只含幻灵（4 张池里出 3 张、互不相同）
+    seed = _pack_seed_for("spectral")
+    s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
+    force_shop(s, JCFG)
+    eq(s["shopPackKind"], "spectral", "pack 幻灵包 seed 可复现")
+    eq({CCFG[x]["kind"] for x in s["shopPack"]}, {"spectral"},
+       "pack 幻灵包内容只含幻灵")
+    eq(len(set(s["shopPack"])), 3, "pack 幻灵包 3 张不重复")
+    eq(set(s["shopPack"]) <= {"immolate", "sigil", "cryptid", "black_hole"}, True,
+       "pack 幻灵包内容来自 4 张幻灵池")
+    sv = RC.shop_view(s, JCFG)
+    eq((sv["pack"]["key"], sv["pack"]["name"], sv["pack"]["kind"]),
+       ("spectral", "幻灵包", "spectral"), "pack 幻灵包展示元信息")
+    # 天界/奥术包不含幻灵
+    for key in ("arcane", "celestial"):
+        seed = _pack_seed_for(key)
+        s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
+        force_shop(s, JCFG)
+        eq({CCFG[x]["kind"] for x in s["shopPack"]}, {PACK_KIND_KIND[key]},
+           "pack %s 内容只有 %s" % (key, PACK_KIND_KIND[key]))
+        rec("pack %s 不含幻灵" % key,
+            not any((CCFG.get(x) or {}).get("kind") == "spectral"
+                    for x in s["shopPack"]))
+
+
+def t_joker_pool():
+    """P7-6 局内池：只出已拥有映射 / 无放回（含重掷）/ 耗尽回退 / 卖出不回收。"""
+    names = sorted(JCFG)
+    # 池过滤：池内 10 张，重掷 30 次都不出池外
+    pool = names[:10]
+    s = mk([C(7, 0)], money=100000, seed=777)
+    s["jokerPool"], s["jokerSeen"] = list(pool), []
+    force_shop(s, JCFG)
+    s["money"] = 100000
+    shown = list(s["shopJokers"])
+    for _ in range(30):
+        RC.shop_action(s, JCFG, "reroll")
+        shown.extend(s["shopJokers"])
+    eq(sorted(set(shown)), sorted(pool), "pool 30 次重掷只出池内且池全见")
+    rec("pool 未拥有小丑重掷 30 次不出现", not (set(shown) - set(pool)))
+    eq(RC.joker_pool_left(s, JCFG), 0, "poolLeft 池耗尽归 0")
+    eq(len(s["jokerSeen"]), len(pool), "jokerSeen 记录全池")
+    # 无放回：池 30 张，前 10 次重掷（22 个上架）无重复
+    pool = names[:30]
+    s = mk([C(7, 0)], money=100000, seed=778)
+    s["jokerPool"], s["jokerSeen"] = list(pool), []
+    force_shop(s, JCFG)
+    s["money"] = 100000
+    shown = list(s["shopJokers"])
+    for _ in range(10):
+        RC.shop_action(s, JCFG, "reroll")
+        shown.extend(s["shopJokers"])
+    eq(len(shown), len(set(shown)), "pool 无放回：同 joker 一局只出一次（含重掷）")
+    eq(RC.joker_pool_left(s, JCFG), len(pool) - len(shown),
+       "poolLeft 随上架递减")
+    # 耗尽回退：池只有 2 张，第二店起允许重复但货架不空
+    pool = names[:2]
+    s = mk([C(7, 0)], money=100000, seed=779)
+    s["jokerPool"], s["jokerSeen"] = list(pool), []
+    force_shop(s, JCFG)
+    s["money"] = 100000
+    eq(sorted(s["shopJokers"]), sorted(pool), "pool 2 张首店全出")
+    RC.shop_action(s, JCFG, "reroll")
+    eq(len(s["shopJokers"]), 2, "pool 耗尽回退仍上满 2 张")
+    eq(set(s["shopJokers"]), set(pool), "pool 回退只从全拥有池取")
+    # 奇数池最后一张：只剩 1 张未见时只上 1 张（不提前重复），下一店才回退
+    pool = names[:3]
+    s = mk([C(7, 0)], money=100000, seed=781)
+    s["jokerPool"], s["jokerSeen"] = list(pool), []
+    force_shop(s, JCFG)
+    s["money"] = 100000
+    first = list(s["shopJokers"])
+    RC.shop_action(s, JCFG, "reroll")
+    eq(len(s["shopJokers"]), 1, "pool 只剩 1 张未见时本店上 1 张")
+    eq(len(first + s["shopJokers"]), len(set(first + s["shopJokers"])),
+       "pool 最后一张仍不重复")
+    eq(RC.joker_pool_left(s, JCFG), 0, "pool 奇数池最后一张后 poolLeft=0")
+    RC.shop_action(s, JCFG, "reroll")
+    eq(len(s["shopJokers"]), 2, "pool 真耗尽后下一店回退上满 2 张")
+    # 卖出不回收：卖掉的小丑留在 jokerSeen，后续重掷仍不出
+    pool = names[:20]
+    s = mk([C(7, 0)], money=100000, seed=780)
+    s["jokerPool"], s["jokerSeen"] = list(pool), []
+    force_shop(s, JCFG)
+    s["money"] = 100000
+    jid = s["shopJokers"][0]
+    RC.shop_action(s, JCFG, "buy", jid)
+    RC.shop_action(s, JCFG, "sell", str(s["jokers"][0]["uid"]))
+    rec("pool 卖出后仍在 jokerSeen", jid in s["jokerSeen"])
+    seen_again = []
+    for _ in range(5):
+        RC.shop_action(s, JCFG, "reroll")
+        if jid in s["shopJokers"]:
+            seen_again.append(jid)
+    rec("pool 卖出的小丑重掷 5 次不回收上架", not seen_again)
+    # 旧会话（无 jokerPool/jokerSeen）：按全池，兼容
+    s = mk([C(7, 0)], money=100)
+    s.pop("jokerPool", None)
+    s.pop("jokerSeen", None)
+    force_shop(s, JCFG)
+    rec("pool 旧会话无池字段按全池兼容", len(s["shopJokers"]) == 2)
+    # 空池：不上架不炸
+    s = mk([C(7, 0)], money=100)
+    s["jokerPool"], s["jokerSeen"] = [], []
+    force_shop(s, JCFG)
+    eq(s["shopJokers"], [], "pool 空池货架无小丑")
+    eq(RC.joker_pool_left(s, JCFG), 0, "pool 空池 poolLeft=0")
+
+
+class _FakeHandler(object):
+    """rogue_new / rogue_dex 的 _json 收集器（不经过 HTTP）。"""
+
+    def __init__(self):
+        self.path = ""
+        self.code = None
+        self.body = None
+
+    def _json(self, obj, code=200):
+        self.body, self.code = obj, code
+
+
+def _sticker_ids():
+    with open(os.path.join(ROOT, "data", "stickers.json"), encoding="utf-8") as f:
+        raw = json.load(f)
+    return [str(c["id"]) for c in raw if isinstance(c, dict) and c.get("id")]
+
+
+def _write_gate_state(pid, owned):
+    save_state({"users": {"u_" + pid: {"pass": pid}},
+                "passes": {pid: {"pts": 0, "owned": sorted(owned), "st": {}}}})
+
+
+def _call_new(pid):
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": pid, "sig": sign(pid)})
+    return h
+
+
+def t_rogue_gate():
+    """P7-6 进场门槛 X=40：39 拒 / 40 过 / GQ_ROGUE_GATE=0 放行 + dex 门槛字段。"""
+    old_env = os.environ.get("GQ_ROGUE_GATE")
+    ids = _sticker_ids()
+    try:
+        os.environ["GQ_ROGUE_GATE"] = "1"
+        _write_gate_state("gate39", ids[:39])
+        h = _call_new("gate39")
+        eq(h.code, 403, "gate 39 张拒绝（403）")
+        rec("gate 39 张文案含拥有/还差/门槛",
+            "你已有 39 张" in str(h.body.get("error"))
+            and "还差 1 张" in str(h.body.get("error"))
+            and "至少 40 张" in str(h.body.get("error")),
+            repr(h.body))
+        eq((h.body.get("owned"), h.body.get("need")), (39, 40),
+           "gate 403 回包带 owned/need")
+        owned40 = ids[:40]
+        _write_gate_state("gate40", owned40)
+        h = _call_new("gate40")
+        eq(h.code, 200, "gate 40 张放行（200）")
+        st = (h.body or {}).get("state") or {}
+        want_pool = RG._joker_pool_for(owned40)
+        eq(st.get("poolLeft"), len(want_pool), "gate 放行后 poolLeft=映射池大小")
+        rec("gate 40 张映射池非空", len(want_pool) > 0, "n=%d" % len(want_pool))
+        # dex 回包（开局页门槛提示数据源）
+        hd = _FakeHandler()
+        RG.rogue_dex(hd, {"pass": "gate40", "sig": sign("gate40")})
+        me = (hd.body or {}).get("me") or {}
+        eq((me.get("owned"), me.get("need"), me.get("gate")), (40, 40, True),
+           "gate dex.me 下发 owned/need/gate")
+        eq(me.get("poolN"), len(want_pool), "gate dex.me.poolN=映射池大小")
+        # 环境变量关闭：0 张也放行
+        os.environ["GQ_ROGUE_GATE"] = "0"
+        _write_gate_state("gate0", [])
+        h = _call_new("gate0")
+        eq(h.code, 200, "gate GQ_ROGUE_GATE=0 放行 0 张")
+        eq(((h.body or {}).get("state") or {}).get("poolLeft"), 0,
+           "gate 关门槛时池仍按 owned（空池）")
+        hd = _FakeHandler()
+        RG.rogue_dex(hd, {"pass": "gate0", "sig": sign("gate0")})
+        eq(((hd.body or {}).get("me") or {}).get("gate"), False,
+           "gate dex.me.gate 反映开关")
+    finally:
+        if old_env is None:
+            os.environ.pop("GQ_ROGUE_GATE", None)
+        else:
+            os.environ["GQ_ROGUE_GATE"] = old_env
 
 
 def t_owned_filter():
@@ -2558,6 +2932,10 @@ def main():
     t_tarot_hanged_man()
     t_consumable_slots()
     t_pack()
+    t_spectrals()
+    t_pack_kinds()
+    t_joker_pool()
+    t_rogue_gate()
     t_owned_filter()
     t_shop_chrome()
     t_consumable_compat()

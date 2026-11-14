@@ -1,8 +1,8 @@
 {
   "meta": {
-    "source": "balatrowiki.org Tarot / Planet 页（2026-11-14 拉取，P7-3/P7-4 施工依据 docs/ROGUE-PLAN.md P7 段）",
-    "discipline": "引擎零知识：rogue_core 只认 effect 词表（hand_level / suit_convert / rank_up / money_double / sell_value / copy_last / destroy_cards / apply_enh / apply_seal / wheel_edition）与 param 键；id/name/desc/icon 是给人看的；数值逐字照抄 wiki，禁自创。增强/蜡封 id 在 data/rogue_enhancements.json 定义",
-    "pool": "星球 9 张 + 塔罗 22 张（P7-3 子集 9 + P7-4 增强类 9 + 蜡封类 4）；商店 1 张 $3 随机消耗品 + $4 补充包（开 3 选 1），全部由 seed 派生",
+    "source": "balatrowiki.org Tarot / Planet / Spectral 页（2026-11-14 拉取，P7-3/P7-4/P7-5 施工依据 docs/ROGUE-PLAN.md P7 段）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（hand_level / suit_convert / rank_up / money_double / sell_value / copy_last / destroy_cards / apply_enh / apply_seal / wheel_edition / destroy_random / suit_random / copy_card / hand_level_all）与 param 键；id/name/desc/icon 是给人看的；数值逐字照抄 wiki，禁自创。增强/蜡封 id 在 data/rogue_enhancements.json 定义",
+    "pool": "星球 9 张 + 塔罗 22 张 + 幻灵 4 张（P7-5）；商店货架 1 张 $3 随机星球/塔罗 + $4 补充包（三类型随机：奥术=塔罗 / 天界=星球 / 幻灵=幻灵，各开 3 选 1；幻灵只从幻灵包出），全部由 seed 派生",
     "effects": {
       "hand_level": "param={handType,chips,mult}：对应牌型 +chips 筹码 +mult 倍率，等级 +1（立即生效）",
       "suit_convert": "param={suit,max}：最多 max 张选中手牌转成花色 suit（0♠ 1♥ 2♣ 3♦），仅盲注阶段、需选牌",
@@ -13,10 +13,14 @@
       "destroy_cards": "param={max}：销毁最多 max 张选中手牌（永久移出牌组），仅盲注阶段、需选牌",
       "apply_enh": "param={enh,max}：给最多 max 张选中手牌附加增强 enh（覆盖旧增强，整局持久化），仅盲注阶段、需选牌",
       "apply_seal": "param={seal,max}：给最多 max 张选中手牌附加蜡封 seal（覆盖旧蜡封，整局持久化），仅盲注阶段、需选牌",
-      "wheel_edition": "1/4 概率给随机小丑加 Foil/Holographic/Polychrome 版本（seed 派生；已有版本的小丑不重复附魔）"
+      "wheel_edition": "1/4 概率给随机小丑加 Foil/Holographic/Polychrome 版本（seed 派生；已有版本的小丑不重复附魔）",
+      "destroy_random": "param={count,money}：销毁手牌随机 count 张（永久移出牌组，seed 派生选牌）并获得 money 美元，仅盲注阶段（献祭）",
+      "suit_random": "全部手牌转成一种随机花色（seed 派生；石头牌无花色跳过），仅盲注阶段（印记）",
+      "copy_card": "param={copies,max}：复制 1 张选中手牌 copies 份直接加入手牌（牌组允许超 52），仅盲注阶段、需选牌（隐生）",
+      "hand_level_all": "param={levels}：全部 9 种牌型各升 levels 级（按各牌型星球步长；随时可用，黑洞）"
     },
-    "version": "P7-4",
-    "date": "2026-11-14"
+    "version": "P7-5",
+    "date": "2026-11-15"
   },
   "planets": [
     {
@@ -299,6 +303,44 @@
       "effect": "apply_seal",
       "param": { "seal": "purple", "max": 1 },
       "icon": "☾"
+    }
+  ],
+  "spectrals": [
+    {
+      "id": "immolate",
+      "name": "献祭",
+      "desc": "销毁手牌中随机 5 张（永久移出牌组），获得 $20",
+      "kind": "spectral",
+      "effect": "destroy_random",
+      "param": { "count": 5, "money": 20 },
+      "icon": "☄"
+    },
+    {
+      "id": "sigil",
+      "name": "印记",
+      "desc": "手牌全部转为随机一种花色（石头牌除外）",
+      "kind": "spectral",
+      "effect": "suit_random",
+      "param": {},
+      "icon": "✶"
+    },
+    {
+      "id": "cryptid",
+      "name": "隐生",
+      "desc": "复制 1 张选中手牌 2 份，直接加入手牌（牌组允许超 52 张）",
+      "kind": "spectral",
+      "effect": "copy_card",
+      "param": { "copies": 2, "max": 1 },
+      "icon": "❖"
+    },
+    {
+      "id": "black_hole",
+      "name": "黑洞",
+      "desc": "全部 9 种牌型各升 1 级（按各牌型星球步长）",
+      "kind": "spectral",
+      "effect": "hand_level_all",
+      "param": { "levels": 1 },
+      "icon": "◉"
     }
   ]
 }
