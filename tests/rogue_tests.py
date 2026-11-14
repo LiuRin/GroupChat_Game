@@ -514,7 +514,7 @@ def t_scalers():
     s = mk(H_PAIR7, jokers=["rg_mystic_summit"], discards=1)
     eq(play(s)["score"], 48, "scaler/mystic 未弃尽不触发 48")
     s = mk(H_PAIR7, jokers=["rg_blue_joker"], deck=[C(2, 0)] * 20)
-    eq(play(s)["score"], (10 + 14 + 20) * 2, "scaler/blue div:2 20张 +20 88")
+    eq(play(s)["score"], (10 + 14 + 40) * 2, "scaler/blue 20张每张+2 = +40 128（审计修正：Balatro 原值无 div）")
     s = mk(H_PAIR7, jokers=["joker4", "joker5", "rg_abstract"])
     eq(play(s)["score"], 24 * (2 + 4 + 5 + 9), "scaler/abstract 3丑(含自身) ×3 480")
     s = mk(H_PAIR7, jokers=["moneys"], money=12)
