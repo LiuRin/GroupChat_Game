@@ -114,12 +114,9 @@ function mkShop(st){
   var owned={}; st.jokers.forEach(function(j){ owned[j.id]=1; });
   var pool=MOCK_POOL.filter(function(j){ return !owned[j.id]; }).sort(function(){ return Math.random()-0.5; });
   var up={}; MOCK_TYPES.forEach(function(t){ up[t]=6; });
-  return { jokers:pool.slice(0,2), rerollCost:5, upgradeCost:up, cashout:mkCashout(st) };
+  return { jokers:pool.slice(0,2), rerollCost:5, upgradeCost:up, gain:MS.lastGain||{base:0,hands:0,interest:0,total:0} };
 }
-function mkCashout(st){
-  var bonus=st.ante<=3?[0,3,4,5][st.ante]:5;
-  return bonus+st.hands+Math.min(5,Math.floor(st.money/5));
-}
+function mkSellV(j){ return Math.max(1, Math.floor((j.cost||2)/2)); }   /* 卖价=半价向下最低 $1 */
 function mkJoker(card){
   var j={uid:'u'+Math.floor(Math.random()*1e6), id:card.id, sticker:card.sticker,
          name:card.name, desc:card.desc, eff:card.eff||null};
@@ -239,6 +236,11 @@ function mockPlay(cards, cb){
   if(st.roundScore>=st.blindReq){
     resp.blindCleared=true;
     st.phase='shop';
+    /* 2026-11-14 经济流重构：领钱再开商店——入账在进店前完成 */
+    var gb=st.ante<=3?[0,3,4,5][st.ante]:5;
+    var gi=Math.min(5,Math.floor(st.money/5));
+    MS.lastGain={base:gb,hands:st.hands,interest:gi,total:gb+st.hands+gi};
+    st.money+=MS.lastGain.total;
     MS.shop=mkShop(st);
   } else if(st.hands<=0){
     resp.over=true;
@@ -287,8 +289,12 @@ function mockShop(action, arg, cb){
       sh.jokers=MOCK_POOL.filter(function(j){ return !owned[j.id]; })
         .sort(function(){ return Math.random()-0.5; }).slice(0,2);
     }
-  } else if(action==='cashout'){
-    st.money+=sh.cashout;
+  } else if(action==='sell'){
+    var si=st.jokers.findIndex(function(j){ return j.uid===arg; });
+    if(si<0){ cb({error:'没有这张小丑'}); return; }
+    st.money+=mkSellV(st.jokers[si]);
+    st.jokers.splice(si,1);
+  } else if(action==='next'||action==='cashout'){
     var gain=0;
     if(st.ante===3 && st.blindNo===2){ st.endless=true; gain=25; }  /* 三章通关一次性 +25 */
     else if(st.endless){ gain=10; }                                  /* 无尽层每层 +10 */
@@ -395,6 +401,8 @@ function rgPaint(){
         +'<button type="button" class="rg-joker" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name)+'">'
         +'<img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
         +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
+        +(st.phase==='shop'?'<button type="button" class="rg-jsell" data-rgact="sell" data-rgarg="'
+          +esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
         +(RG.bubble===j.uid?'<div class="rg-bubble" role="status"><b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span></div>':'')
         +'</div>';
     } else jrow+='<div class="rg-jslot"><span class="rg-jph" aria-hidden="true"></span></div>';
@@ -487,8 +495,9 @@ function rgPaintShop(){
   h_set('<div class="tbl rg-tbl" id="rgTable">'
     +'<div class="rg-shop-top"><span class="tag">'+(st.endless?'无尽层':'第'+st.ante+'章')+' · 商店</span>'
     +'<span class="rg-money">$'+st.money+'</span></div>'
-    +'<div class="rg-cashout"><button type="button" class="btn primary" data-rgact="cashout"'+lock+'>'
-    +'兑现 $'+sh.cashout+' → 下一关</button><span class="hint">含过关奖励 · 剩手 · 利息</span></div>'
+    +'<div class="rg-cashout"><span class="hint">本关入账 $'+(sh.gain?sh.gain.total:0)
+    +'（过关 $'+(sh.gain?sh.gain.base:0)+' · 剩手 $'+(sh.gain?sh.gain.hands:0)+' · 利息 $'+(sh.gain?sh.gain.interest:0)+'）</span>'
+    +'<button type="button" class="btn primary" data-rgact="next"'+lock+'>下一关 →</button></div>'
     +'<div class="rg-shopgrid">'+cards+'</div>'
     +'<div class="rg-shoprow"><button type="button" class="btn" data-rgact="upgtoggle"'+lock+'>'
     +'升级牌型'+(RG.upgOpen?' ▲':' ▼')+'</button>'
@@ -920,11 +929,11 @@ function rgShopAct(action,arg){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
     RG.st=d.state;
-    RG.shop=(action==='cashout')?null:(d.shop||RG.shop);        /* cashout = 离店（B.7.4） */
+    RG.shop=(action==='next')?null:(d.shop||RG.shop);           /* next = 离店（B.7.4）；sell 留在店 */
     if(action==='buy') RG.dexData=null;                         /* 买过即解锁：下次开图鉴重拉 */
     rgMsg('');
     rgSave(); rgPaint();
-    if(action==='cashout'){
+    if(action==='next'){
       if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局');
       /* 三章通关 → 无尽层金色横幅（A14） */
       if(prev.ante===3&&d.state.endless) rgBanner('三章通关 · 无尽层基数 ×2.5',true);
