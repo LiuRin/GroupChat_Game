@@ -180,12 +180,18 @@ window.addEventListener('resize',function(){
   if(SK.chart){ try{ SK.chart.resize(); }catch(e){} }
 });
 function skMarketTabs(st){
+  /* 左侧竖排列表：持仓/空单的股挂琥珀点；手机端 CSS 回落为横排滚动 */
+  var held={};
+  ((st.me&&st.me.holdings)||[]).forEach(function(hd){ held[hd.id]=1; });
+  ((st.me&&st.me.shorts)||[]).forEach(function(sd){ held[sd.id]=1; });
   return '<div class="sk-tabs">'+st.market.map(function(m){
     var sel=(SK.sel===m.id)?' sel':'';
     return '<button type="button" class="sk-tab'+sel+skChgCls(m.chg)+'" data-skstock="'+m.id+'" title="'
       +(m.random?'无基本面 · 纯随机波动':'近1小时活跃 '+m.act+' 人 · 基线 '+(Math.round(m.base*10)/10))+'">'
-      +'<b>'+esc(m.name)+'</b><span class="mono">'+m.price.toFixed(2)+'</span>'
-      +'<span class="mono">'+skChgTxt(m.chg)+'</span></button>';
+      +(held[m.id]?'<span class="dot" title="有持仓/空单"></span>':'')
+      +'<b>'+esc(m.name)+'</b>'
+      +'<span class="sk-p"><span class="mono">'+m.price.toFixed(2)+'</span>'
+      +'<span class="mono">'+skChgTxt(m.chg)+'</span></span></button>';
   }).join('')+'</div>';
 }
 /* 财报行（公开财报，红队评审要求）：异动=活跃人数远超同时段基线 */
@@ -198,7 +204,7 @@ function skReport(m){
 }
 function skHoldings(st){
   var me=st.me;
-  if(!me) return '<div class="hint" style="display:block;margin:8px 0">注册通行证后即可用<b>站内积分</b>交易，无需开户费。</div>';
+  if(!me) return '<div class="hint" style="display:block;margin:8px 0">绑定通行证后即可用<b>站内积分</b>交易，无需开户费。</div>';
   var rows=me.holdings.map(function(hd){
     var cls=hd.pl>0?'up':(hd.pl<0?'dn':'');
     return '<tr><td>'+esc(hd.name)+'</td><td class="mono">'+hd.shares+'</td>'
@@ -264,7 +270,9 @@ function stocksRender(){
   var fee=Math.max(st.feeMin,Math.round(est*st.feeRate*100)/100);
   var html='<div class="section-title">游戏股 · 群友交易所</div>'
     +'<div class="sk-sub hint" style="display:block">股价跟着游玩热度走 · 用站内积分直接交易 · 佣金 '+st.feeRate*100+'%（最低 '+st.feeMin+' 分）· 每小时收盘 · 涨跌停 ±'+(st.cap*100).toFixed(0)+'%/小时 · 盈利走全站收益曲线</div>'
-    +skMarketTabs(st)
+    +'<div class="sk-layout">'
+    +'<aside class="sk-side">'+skMarketTabs(st)+'</aside>'
+    +'<div class="sk-main">'
     +'<div class="sk-panel">'
     +'<div class="sk-head"><b>'+esc(m.name)+'</b><span class="mono sk-price'+skChgCls(m.chg)+'">'+m.price.toFixed(2)+'</span>'
     +'<span class="mono'+skChgCls(m.chg)+'">'+skChgTxt(m.chg)+'</span>'
@@ -278,11 +286,12 @@ function stocksRender(){
         +'<button class="btn" data-skact="sell">卖出</button>'
         +'<button class="btn" data-skact="short">开空</button>'
         +'<button class="btn" data-skact="cover">平空</button></div>'
-      :'<div class="hint" style="display:block;margin-top:8px">登录通行证并注册后即可用站内积分交易。</div>')
+      :'<div class="hint" style="display:block;margin-top:8px">当前通行证还没绑定账号——<b>起名字 ≠ 注册</b>。绑定后即可用站内积分交易，积分与图鉴跨设备不丢。<button class="btn small primary" data-skact="auth" style="margin-left:6px">登录 / 注册</button></div>')
     +'</div>'
     +'<div class="sk-cols">'+skHoldings(st)+skTop(st)+'</div>'
     +skLearn(st)
-    +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-skact="refresh">手动刷新行情</button></div>';
+    +'<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-skact="refresh">手动刷新行情</button></div>'
+    +'</div></div>';
   host.innerHTML=html;
   stocksBind();
   skMountChart();
@@ -300,6 +309,14 @@ function stocksBind(){
     var act=b.getAttribute('data-skact');
     b.onclick=function(){
       if(act==='refresh'){ stocksFetch(); return; }
+      if(act==='auth'){
+        /* 复用顶栏的登录/注册弹层（boot.js 的 openPassModal 绑在 #authChip 上，
+           模块内部函数不引——boot.js 是公共冲突面， stocks 不 import 它） */
+        var chip=document.getElementById('authChip');
+        if(chip){ chip.click(); }
+        else { roomStatus('stocksStatus','请点右上角的「游客 · 登录」绑定账号',true); }
+        return;
+      }
       if(act==='latest'){
         if(SK.chart){
           var dz=(SK.chart.getOption().dataZoom||[])[0]||{start:0,end:100};
