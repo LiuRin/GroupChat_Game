@@ -157,13 +157,16 @@ def test_init_and_determinism():
     p2, s2, st2 = _run_market(100000.0, 3)
     v1 = {m["id"]: m for m in st1["market"]}
     v2 = {m["id"]: m for m in st2["market"]}
-    ST.rec("初始化：16 只全量、面值开盘、首轮推进后历史有内容",
-           len(st1["market"]) == 16 and v1["spy"]["hist"][0] == FACE
+    ST.rec("初始化：池子全量、面值开盘、首轮推进后历史有内容",
+           len(st1["market"]) == len(SK._live()) and v1["spy"]["hist"][0] == FACE
            and len(v1["spy"]["hist"]) == 4,   # 3 小时推进 = 初始点 + 3 步
-           "n=%d hist=%r" % (len(st1["market"]), v1["spy"]["hist"][:2]))
+           "n=%d/%d hist=%r" % (len(st1["market"]), len(SK._live()), v1["spy"]["hist"][:2]))
     same = all(v1[k]["price"] == v2[k]["price"] for k in v1)
     ST.rec("价格确定性：同 checkpoint 重放同序列（进程重启不改价）", same,
            "spy %.3f/%.3f" % (v1["spy"]["price"], v2["spy"]["price"]))
+    ST.rec("gate 语义：registry 出现同 id 即自动上市（肉鸽赌坊随 rogue 合入开盘）",
+           "rogue" in v1 and "肉鸽赌坊" in [m["name"] for m in st1["market"]],
+           "ids=%r" % sorted(v1)[-3:])
 
 
 def test_heat_driven_and_random():
@@ -358,10 +361,10 @@ def test_http_smoke():
         st, obj = sv.get("/api/stocks/state")
         mkt = ((obj.get("state") or {}).get("market") or [])
         st2, obj2 = sv.post("/api/stocks/trade", {"stock": "spy", "n": 1, "side": "buy"})
-        ST.rec("HTTP：GET state 200（16 只、字段齐）+ 匿名 trade 403 needRegister",
-               st == 200 and len(mkt) == 16 and "act" in mkt[0] and "base" in mkt[0]
+        ST.rec("HTTP：GET state 200（池子全量、字段齐）+ 匿名 trade 403 needRegister",
+               st == 200 and len(mkt) == len(SK._live()) and "act" in mkt[0] and "base" in mkt[0]
                and st2 == 403 and (obj2 or {}).get("needRegister") is True,
-               "st=%s n=%d st2=%s" % (st, len(mkt), st2))
+               "st=%s n=%d/%d st2=%s" % (st, len(mkt), len(SK._live()), st2))
     finally:
         sv.close()
 
