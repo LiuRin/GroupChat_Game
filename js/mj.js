@@ -521,7 +521,15 @@ function mjRender(){
         var ts=rs.tiles.slice();
         var win=ts.pop();
         ts.sort(function(a,b){ return a-b; });
-        return '<div class="mj-result-tiles">'
+        /* 副露（碰/吃/杠）单独成组摆在手牌左边：2026-11-15 报障——原来结算页只画手牌，
+           鸣过牌的玩家副露整块消失，看不出这手是怎么和的 */
+        var melds=(rs.melds||[]).map(function(g){
+          return '<span class="mj-result-meld">'
+            +g.slice().sort(function(a,b){ return a-b; })
+              .map(function(t){ return mjTile(t,'sm'); }).join('')
+            +'</span>';
+        }).join('');
+        return '<div class="mj-result-tiles">'+melds
           +ts.map(function(t){ return mjTile(t,'sm'); }).join('')
           +mjTile(win,'sm win-last')+'</div>';
       })():'')
@@ -536,7 +544,7 @@ function mjRender(){
           }).join('');
         return bl?'<div class="mj-result-yakus">'+bl+'</div>':'';
       })()
-      +'<button class="btn primary" data-mjact="next">继续下一局 →</button>'
+      +'<button class="btn primary" data-mjact="next">'+(rs.final?'看最终排名 →':'继续下一局 →')+'</button>'
       +'<div class="hint" style="margin-top:6px">任意玩家点了就开 · 没人点 <b class="mjsecs" data-dl="'
       +(st.resultEndsAt||0)+'">'+(st.resultEndsAt?(mjTimerSec(st.resultEndsAt)||0):'20')
       +'s</b> 后自动开</div>'

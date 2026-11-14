@@ -351,6 +351,7 @@ D4 20%、执白 0-18**（难度阶梯必须以人类数据为准，自对弈只�
 
 | 编号 | 一句话 | 代码位置（原 commit 号已因历史重写失效） |
 |---|---|---|
+| 麻将结算/按钮四修（2026-11-15 用户报障） | ① 结算页漏副露：`_result` 只下发手牌 → 新增 `melds`，前端按「副露组 + 手牌 + 胡牌张」排（组间竖分隔）；② 幽灵「加杠 2万」：候选拿 34 型比 136 id（碰六萬 34型=5 撞二萬 id=5）→ 改按 `cnt.items()` 的 34 型比副露，立直后也不给；③ 荣和同屏还亮碰/吃/杠 → `mj_claims_for` 里有荣和就只留荣和；④ 末局直接跳终局分数页 → `mj_end_hand` 一律先停结算页，`_finalHand` 标记 + `mj_resume_hand` 才 `mj_settle_game`，按钮文案改「看最终排名 →」。验收：scenario 139/139（新增 8 条）+ 浏览器实测（副露组渲染、看最终排名→终局榜） | `gq/games/mj.py`（`mj_claims_for`、`mj_view` opts、`_result.melds`、`mj_end_hand`/`mj_resume_hand`）、`js/mj.js`、`index.html`（`.mj-result-meld`） |
 | 账号自助改资料（2026-11-14） | 通行证弹窗加「改名字 / 密码」（登录后自助）。改名写 `users[].name` **和** `passes[pass].name` 两处（`pass_display` 先读档案名，只改一处会出现「改完名字没变」），历史留言/战报署名立刻跟着变；改密码验旧密码并复用 `AUTH_FAILS` 限流（错 8 次锁 5 分钟，否则就是绕过登录限流的爆破口），只换 salt+hash、`pass` 不变所以别处登录不掉；ID 是登录键，不开放修改。验收：scenario 131/131（新增 14 条 HTTP 用例）+ regress 178 条 + 浏览器实测（UI 注册→改名→改密码→旧密码失败/新密码登录成功；360/390/1280 三视口无横滚） | `app.py`（`/api/auth/profile`、`/api/auth/password`）、`js/boot.js`（`openAccountModal`）、`index.html`（`.pm-lab`、`.pm-row .btn` 44px） |
 | 扫雷彩蛋（2026-11-11） | `↑↑↓↓BABA` 解锁红白机皮肤，手机标题滑动后浮出 B/A，支持换肤与本机记忆；已用隔离实例 + Chrome 验证错误/超时不触发、刷新恢复、局内存档不变、高级总览与翻格、减弱动效及爆炸显示 | `js/mines.js`（`mnEggFeed` / `mnEggBind`）、`index.html`（`.mn-retro`） |
 | I-02 | 外观槽位模型 + 头像首槽 + nameplate/badge 双槽（上传自定义图仍未做，见第一节 7） | `gq/points.py:26` `NAMEPLATE_IDS` |
@@ -420,6 +421,8 @@ D4 20%、执白 0-18**（难度阶梯必须以人类数据为准，自对弈只�
 12. **脚本里 `subprocess.call(["taskkill","//PID",…])` 必失败且静默**：`//` 是 Git Bash 的 MSYS 路径转义招数，Python 的 subprocess 不做转换，`//PID` 被当非法参数。隔离实例用 `srv.terminate()` + `srv.wait(5)`（兜底 `srv.kill()`），收尾一律 `netstat -ano | grep :88xx` 复查——本次就靠这一步揪出 8833/8835 两个漏网实例（8829 不是我的，留着没动）。
 13. **codemod 类工具的 Property 分支必须「跳过键就不 walk 键」**：首版只计数没 return，把 6 处对象字面量的 `view:` 键误改——`node --check` 当场抓到，git 恢复重跑零损失（2026-11-06 store.js 收编的 AST 级 codemod 实踩，`docs/archive/PLAN-frontend-split.md` 坑 #8）。
 14. **复制目录做隔离实例时 `mahjong/` 也要拷**：vendored 日麻库是 `mj.py` 的 import，漏了服务起不来；`regress.py` 的 `COPY_DIRS` 已含，手工复制目录时别漏（前端拆分批实踩，PLAN 坑 #4）。
+15. **麻将两套牌号别混用**：`136 id`（`t`，0–135，4 张同型差 0..3）和 `34 型`（`t34(t)=t//4`，0–33）在同一个文件里到处用。2026-11-15 的「加杠 2万」幽灵按钮就是拿 34 型跟 136 id 比出来的（碰六萬 34 型=5 撞上手牌二萬 id=5）。**写比较前先问一句：这两个数是同一套号吗？** 选项下发、前端渲染、服务端受理三处必须同一套号（`mj_view` 下发 136 id，`mj_kan/kakan` 收 136 id）。
+16. **结算页/点击流这类"看着对"的地方要按状态逐项验**：mj 结算页漏副露（只下发 `tiles`）和末局跳过结算页（`mj_end_hand` 直接 `mj_settle_game`）都是「主流程能跑通、账也算对」却肉眼可见的缺失。改完拿真实 state 起隔离实例截图，别只跑单测。
 
 ---
 

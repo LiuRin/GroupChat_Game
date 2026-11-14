@@ -130,6 +130,7 @@ def mj_deal_hand(room, now, rng):
     """
     pool = list(range(136))
     rng.shuffle(pool)
+    room.pop("_finalHand", None)   # 新一局开始：上局「最后一局」标记必须清掉
     room["deadwall"] = pool[:14]
     room["wall"] = pool[14:]
     room["hands"] = {}
@@ -452,6 +453,10 @@ def mj_claims_for(room, tile, from_seat, now=None):
                     kinds.append("chi")
                     break
         if kinds:
+            # 2026-11-15 用户报障（荣和时还亮「碰」）：能荣就和，鸣牌只是「不要这手和」，
+            # 同一家同时给荣和与碰/吃/杠只会点错。有荣和就只给荣和。
+            if "ron" in kinds:
+                kinds = ["ron"]
             offers[i] = kinds
     return offers
 
@@ -649,6 +654,9 @@ def mj_resolve_rons(room, data, now, is_chankan=False):
         "head": "、".join(room["players"][s]["name"] for s, _ in winners) + " 荣和",
         "sub": round_label(room) + "{}本場".format(room["honba"]),
         "tiles": (room["hands"].get(room["players"][w0]["token"]) or []) + [tile],
+        # 2026-11-15 报障：结算页只画手牌，碰/吃/杠的副露整块消失。副露单独下发，
+        # 前端按「副露组 + 手牌 + 胡牌张」排（和牌者自己的副露，双响取头家=与 tiles 同一人）。
+        "melds": [m["tiles"] for m in (room["melds"].get(room["players"][w0]["token"]) or [])],
         "rows": _result_rows(room, deltas, wins=wins, yakus=yakus),
     }
     # M-03：连庄看「和牌者是不是亲家」，不是放铳者——原写法亲家放铳会无限连庄、
@@ -922,6 +930,7 @@ def mj_tsumo(room, data, me, now):
         "head": me["name"] + " 自摸",
         "sub": round_label(room) + "{}本場".format(room["honba"]),
         "tiles": (room["hands"].get(me["token"]) or []) + [tile],
+        "melds": [m["tiles"] for m in (room["melds"].get(me["token"]) or [])],
         "rows": _result_rows(room, deltas, wins={seat: (res.han, res.fu)},
                              yakus={seat: mj_yaku_detail(res, True)}),
     }
@@ -1011,10 +1020,11 @@ def mj_end_hand(room, data, renchan, now):
         room["dealer"] = (room["dealer"] + 1) % 4
         room["log"].append("换庄：下局 {} 亲家".format(room["players"][room["dealer"]]["name"]))
     # totalHands 是后加的键（东风战开关）：老房间没有，缺省按半庄 8 局。
-    if room["hand"] >= room.get("totalHands", 8):
-        return mj_settle_game(room, data, now)
+    # 2026-11-15 报障修复：最后一局原来直接 mj_settle_game（终局分数页），最后一手
+    # 和了什么役/谁付点全被盖掉。现在同样先停结算页，继续/超时后再终局。
     room["_resultAt"] = now
     room["phase"] = "result"
+    room["_finalHand"] = room["hand"] >= room.get("totalHands", 8)
     return None
 
 
@@ -1039,9 +1049,12 @@ def _result_rows(room, deltas, wins=None, tenpai=None, yakus=None):
 
 
 def mj_resume_hand(room, data, now):
-    """结算停留后开下一局：mj_end_hand 把发牌推迟到这里（任意玩家点「继续」或超时）。"""
+    """结算停留后开下一局：mj_end_hand 把发牌推迟到这里（任意玩家点「继续」或超时）。
+    最后一局（_finalHand）点「继续」= 看最终排名，不再发牌。"""
     room.pop("_result", None)
     room.pop("_resultAt", None)
+    if room.pop("_finalHand", False):
+        return mj_settle_game(room, data, now)
     mj_deal_hand(room, now, random.Random())
     return None
 
@@ -1433,9 +1446,14 @@ def mj_view(r, code, token, now=None, data=None):
             for t in hand_all:
                 cnt.setdefault(t34(t), []).append(t)
             opts["ankan"] = [v[0] for v in cnt.values() if len(v) == 4]
-            opts["kakan"] = [v[0] for v in cnt.values() if len(v) == 1 and any(
-                m["type"] == "pon" and t34(m["tiles"][0]) == v[0]
-                for m in r["melds"].get(token) or [])]
+            # 2026-11-15 报障修复：原来拿 34 型去比 136 id（v[0] 是 136 id），
+            # 只要「某副碰的 34 型」和「某张单张牌的 136 id」数值撞上就会亮出根本不存在的
+            # 加杠按钮（实测：碰六萬(34型=5) + 手里单张二萬(136 id=5) → 加杠 2万 被拒）。
+            # 立直后加杠是禁手（mj_kakan 会拒），也别摆按钮。
+            pon34 = {t34(m["tiles"][0]) for m in r["melds"].get(token) or []
+                     if m["type"] == "pon"}
+            opts["kakan"] = ([] if r["riichi"].get(token) else
+                             [v[0] for d34, v in cnt.items() if len(v) == 1 and d34 in pon34])
             opts["nine"] = r["firstAround"] < 4 and len(
                 {t34(t) for t in hand_all if t34(t) in TERMINALS}) >= 9
         st["you"] = {"name": me["name"], "hand": hand,
@@ -1468,6 +1486,8 @@ def mj_view(r, code, token, now=None, data=None):
         st["result"] = dict(r.get("_result") or {})
         if st["result"]:
             st["result"]["autoSecs"] = RESULT_SECS
+            # 最后一局：结算页的按钮从「继续下一局」改成「看最终排名」
+            st["result"]["final"] = bool(r.get("_finalHand"))
         st["resultEndsAt"] = int(((r.get("_resultAt") or 0) + RESULT_SECS) * 1000) \
             if r.get("_resultAt") else None
     if r["phase"] == "over":

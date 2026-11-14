@@ -231,6 +231,83 @@ def ai_base_room():
     return room
 
 
+# ============ 1.4 麻将界面报障批（2026-11-15）：加杠幽灵按钮 / 荣和同屏碰 / 结算副露 / 末局结算页 ============
+def test_mj_ui_fixes():
+    # 3a 加杠候选曾经拿 34 型比 136 id：碰六萬(34型=5) + 手里单张二萬(id=5) 会亮「加杠 2万」
+    al = Alloc()
+    room = base_room(("t0", "t1", "t2", "t3"))
+    room["melds"]["t0"] = [{"type": "pon", "tiles": al.take(5, 3), "opened": True, "from": 2}]
+    room["hands"]["t0"] = al.hand([2, 3, 10, 11, 12, 19, 20, 21, 23]) + [al.take(1, 1)[0]]
+    room["drawn"] = al.take(33, 1)[0]
+    st = MJ.mj_view(room, "9999", "t0")
+    rec("MJ 加杠候选不再拿 34 型撞 136 id（碰六萬+单张二萬没按钮）",
+        st["you"]["opts"]["kakan"] == [], "kakan=%r" % (st["you"]["opts"]["kakan"],))
+
+    # 3b 真加杠（碰 8m + 手里第 4 张）仍然要给按钮，且给的是 136 id
+    al = Alloc()
+    room = base_room(("t0", "t1", "t2", "t3"))
+    room["melds"]["t0"] = [{"type": "pon", "tiles": al.take(7, 3), "opened": True, "from": 2}]
+    last = al.take(7, 1)[0]
+    room["hands"]["t0"] = al.hand([0, 1, 2, 10, 11, 12, 19, 20, 21, 23]) + [last]
+    room["drawn"] = al.take(33, 1)[0]
+    st = MJ.mj_view(room, "9999", "t0")
+    rec("MJ 真加杠候选仍在（碰 8m + 第 4 张）", st["you"]["opts"]["kakan"] == [last],
+        "kakan=%r want=%r" % (st["you"]["opts"]["kakan"], last))
+
+    # 3c 立直后不给加杠按钮（mj_kakan 会拒，别摆死按钮）
+    room["riichi"]["t0"] = True
+    st = MJ.mj_view(room, "9999", "t0")
+    rec("MJ 立直后不亮加杠按钮", st["you"]["opts"]["kakan"] == [],
+        "kakan=%r" % (st["you"]["opts"]["kakan"],))
+
+    # 3d 能荣和的那家只给荣和：碰/吃/杠按钮一起收掉（2026-11-15 用户报障）
+    al = Alloc()
+    room = base_room(("t0", "t1", "t2", "t3"))
+    room["hands"]["t1"] = al.hand([5, 5, 6, 7]) + al.hand([1, 2, 3, 10, 11, 12, 19, 20, 21])
+    tile = al.take(5, 1)[0]
+    with mock_patch.object(MJ, "mj_eval", return_value=object()), \
+            mock_patch.object(MJ, "mj_furiten_block", return_value=False):
+        offers = MJ.mj_claims_for(room, tile, 0, now())
+    rec("MJ 荣和与碰同屏时只留荣和", offers.get(1) == ["ron"], "offers=%r" % (offers,))
+    with mock_patch.object(MJ, "mj_eval", return_value=None), \
+            mock_patch.object(MJ, "mj_furiten_block", return_value=False):
+        offers2 = MJ.mj_claims_for(room, tile, 0, now())
+    rec("MJ 不能荣和时碰照常给", "pon" in (offers2.get(1) or []), "offers=%r" % (offers2,))
+
+    # 3e 结算页带副露：荣和者手牌 10 张闭门 + 一组碰，_result.melds 必须原样下发
+    al = Alloc()
+    room = base_room(("t0", "t1", "t2", "t3"))
+    pon = al.take(33, 3)          # 碰中：役牌保底役，开着手也能和
+    room["melds"]["t1"] = [{"type": "pon", "tiles": pon, "opened": True, "from": 0}]
+    room["hands"]["t1"] = al.hand([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    win_tile = al.take(9, 1)[0]
+    room["phase"] = "call"
+    room["pending"] = {"tile": win_tile, "from": 0, "offers": {1: ["ron"]},
+                       "houtei": False, "chankan": False, "deadline": now() + 8}
+    try:
+        MJ.mj_resolve_rons(room, DATA, now())
+        res = room.get("_result") or {}
+        rec("MJ 结算页下发副露（碰不再消失）", res.get("melds") == [pon],
+            "melds=%r want=%r" % (res.get("melds"), [pon]))
+    except Exception:
+        rec("MJ 结算页下发副露（碰不再消失）", False, traceback.format_exc())
+
+    # 3f 最后一局也要先看结算页，点继续/超时才进终局分数页
+    room = base_room(("t0", "t1", "t2", "t3"))
+    room["hand"] = 7               # totalHands=8：这局打完就是终局
+    room["_result"] = {"kind": "win", "head": "末局"}
+    MJ.mj_end_hand(room, DATA, renchan=False, now=now())
+    ok = room["phase"] == "result" and room.get("_finalHand") is True and room.get("_result")
+    rec("MJ 末局先停结算页（不再直接跳终局分数）", ok,
+        "phase=%r final=%r" % (room.get("phase"), room.get("_finalHand")))
+    try:
+        MJ.mj_resume_hand(room, DATA, now())
+        rec("MJ 末局点继续才进终局", room["phase"] == "over" and room.get("_finalHand") is None,
+            "phase=%r final=%r" % (room.get("phase"), room.get("_finalHand")))
+    except Exception:
+        rec("MJ 末局点继续才进终局", False, traceback.format_exc())
+
+
 def test_mj_ai():
     # 2a 开局补位：1 人 + ai=3 → 四座齐；AI 不设底注；补位不足拒开；4 人局不受影响
     store, code, toks = _mk(MJ, 1)
@@ -1561,7 +1638,7 @@ def test_http_batch3():
 
 def main():
     playlog.DB = ":memory:"  # 进程内场景的游玩日志不落盘
-    for fn in (test_mj, test_mj_ai, test_host, test_touch, test_art, test_duel_cal,
+    for fn in (test_mj, test_mj_ui_fixes, test_mj_ai, test_host, test_touch, test_art, test_duel_cal,
                test_memory_once, test_quiz_card_latest, test_quiz_hide_no_resubmit,
                test_hongbao_doc, test_visit_registered_only, test_hb_register_only,
                test_gacha_pity, test_http_econ, test_http_account,
