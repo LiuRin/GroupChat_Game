@@ -198,9 +198,10 @@ function skMarketTabs(st){
 function skReport(m){
   if(m.random) return '<span class="hint">无基本面 · 纯随机波动（练习/对照盘）</span>';
   var hot=m.act>=Math.max(3,m.base*2);
+  var evt=(m.evt&&m.evtName)?'<b class="up"> 役满异动：'+esc(m.evtName)+'</b>':'';
   return '<span class="hint">财报：近1小时活跃 <b class="mono">'+m.act+'</b> 人 · 14天基线 '
     +'<span class="mono">'+(Math.round(m.base*10)/10)+'</span>'
-    +(hot?'<b class="up"> 异动</b>':'')+'</span>';
+    +(hot?'<b class="up"> 异动</b>':'')+evt+'</span>';
 }
 function skAcct(st){
   /* 账户条：独立整行（2026-11-14 用户实测反馈），有仓位时加冻结保证金一项 */
