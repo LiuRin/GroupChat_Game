@@ -2315,10 +2315,11 @@ function openPassModal(opt){
       +'<div class="tm-title"><span class="rc-dot"></span>'+esc(S.PASS.name||'')+'</div>'
       +'<div class="tm-sub">ID：'+esc(S.PASS.uid||'')+' · 积分 '+S.PTS+' · 图鉴 '+Object.keys(S.owned).length+' / '+S.STICKERS.length+' 张</div>'
       +'<div class="tm-foot">同一 ID 在别的浏览器登录，积分和图鉴都会跟过去。</div>'
-      +'<div class="result-actions"><button class="btn" id="pmProfile">查看我的战绩</button><button class="btn" id="pmLogout">退出登录（积分留在这台浏览器）</button></div></div>';
+      +'<div class="result-actions"><button class="btn" id="pmProfile">查看我的战绩</button><button class="btn" id="pmEdit">改名字 / 密码</button><button class="btn" id="pmLogout">退出登录（积分留在这台浏览器）</button></div></div>';
     m.hidden=false;
     $('pmClose').onclick=closeTypeDetail;
     $('pmProfile').onclick=function(){ closeTypeDetail(); showView('profile'); };
+    $('pmEdit').onclick=openAccountModal;
     $('pmLogout').onclick=function(){
       S.PASS.authed=false; S.PASS.name=null; S.PASS.uid=null; passSave(); authChip();
       closeTypeDetail();
@@ -2370,6 +2371,87 @@ function openPassModal(opt){
         setStatus('pmStatus','','ok');
       })
       .catch(function(){ setStatus('pmStatus','连不上了，稍后再试','err'); });
+  };
+}
+
+/* 2026-11-14：账号资料自助修改（用户名 / 密码）。入口在通行证弹窗里，点进去是
+ * 同一层弹窗换内容，不叠第二层（DESIGN §7.3）。ID 是登录键，不开放修改。
+ * 名字改完服务端回传真名，前端立刻回写 + passBoot 对账；密码只换 salt/hash，
+ * pass 不变，所以别的设备上的登录不会掉。 */
+function openAccountModal(){
+  var m=$('typeModal');
+  if(!S.PASS||!S.PASS.authed){ openPassModal(); return; }
+  m.innerHTML='<div class="tm-card"><button class="tm-close" id="amClose">×</button>'
+    +'<div class="rc-label">通行证 / 修改资料</div>'
+    +'<div class="tm-title">账号设置</div>'
+    +'<div class="tm-sub">ID：'+esc(S.PASS.uid||'')+'（登录名，不能改）</div>'
+    +'<div class="pm-form">'
+    +'<label class="pm-lab" for="amName">用户名（群里怎么称呼你，最多 16 字）</label>'
+    +'<input id="amName" maxlength="16" autocomplete="nickname" value="'+esc(S.PASS.name||'')+'">'
+    +'<div class="pm-row"><button class="btn primary" id="amNameSave">保存名字</button></div>'
+    +'<div class="composer-status" id="amNameStatus"></div>'
+    +'</div>'
+    +'<div class="pm-form">'
+    +'<label class="pm-lab" for="amOld">当前密码</label>'
+    +'<input id="amOld" type="password" maxlength="64" autocomplete="current-password">'
+    +'<label class="pm-lab" for="amNew">新密码（至少 6 位）</label>'
+    +'<input id="amNew" type="password" maxlength="64" autocomplete="new-password">'
+    +'<label class="pm-lab" for="amNew2">再输一次新密码</label>'
+    +'<input id="amNew2" type="password" maxlength="64" autocomplete="new-password">'
+    +'<div class="pm-row"><button class="btn primary" id="amPwSave">保存密码</button>'
+    +'<button class="btn ghost" id="amBack">返回通行证</button></div>'
+    +'<div class="composer-status" id="amPwStatus"></div>'
+    +'</div>'
+    +'<div class="tm-foot">名字改完立刻生效（留言、战报的署名一起变）。改密码要验当前密码，新密码只存哈希，别的设备上的登录不会掉。</div></div>';
+  m.hidden=false;
+  function back(){ closeTypeDetail(); if($('authChip')) $('authChip').focus(); }
+  $('amClose').onclick=back;
+  // 「返回通行证」= 回上一层内容，不是关掉弹窗（文案得对得上行为）
+  $('amBack').onclick=function(){ openPassModal(); };
+  $('amName').focus();
+  $('amName').onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); $('amNameSave').click(); } };
+
+  $('amNameSave').onclick=function(){
+    var btn=this, name=$('amName').value.trim();
+    setStatus('amNameStatus','');
+    if(!name){ setStatus('amNameStatus','名字不能为空','err'); $('amName').focus(); return; }
+    if(name===(S.PASS.name||'')){ setStatus('amNameStatus','名字没变','ok'); return; }
+    btn.disabled=true; btn.textContent='保存中…';
+    apiPost('/api/auth/profile',{name:name,pass:S.PASS.id,sig:S.PASS.sig})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        btn.disabled=false; btn.textContent='保存名字';
+        if(!res.ok){ setStatus('amNameStatus',res.d.error||'没改成','err'); return; }
+        S.PASS.name=res.d.name; passSave(); authChip();
+        setStatus('amNameStatus','名字已改成「'+res.d.name+'」','ok');
+        passBoot();   // 服务端是真相：顺带把积分/图鉴/账号身份重新对一遍
+      })
+      .catch(function(){
+        btn.disabled=false; btn.textContent='保存名字';
+        setStatus('amNameStatus','连不上了，稍后再试','err');
+      });
+  };
+
+  $('amPwSave').onclick=function(){
+    var btn=this, old=$('amOld').value, nw=$('amNew').value, nw2=$('amNew2').value;
+    setStatus('amPwStatus','');
+    if(!old){ setStatus('amPwStatus','先输当前密码','err'); $('amOld').focus(); return; }
+    if(nw.length<6){ setStatus('amPwStatus','新密码至少 6 位','err'); $('amNew').focus(); return; }
+    if(nw!==nw2){ setStatus('amPwStatus','两次新密码不一样','err'); $('amNew2').focus(); return; }
+    btn.disabled=true; btn.textContent='保存中…';
+    apiPost('/api/auth/password',{old:old,new:nw,pass:S.PASS.id,sig:S.PASS.sig})
+      .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+      .then(function(res){
+        btn.disabled=false; btn.textContent='保存密码';
+        if(!res.ok){ setStatus('amPwStatus',res.d.error||'没改成','err'); return; }
+        $('amOld').value=$('amNew').value=$('amNew2').value='';
+        setStatus('amPwStatus','密码已更新，下次登录用新密码','ok');
+        toast('密码已更新');
+      })
+      .catch(function(){
+        btn.disabled=false; btn.textContent='保存密码';
+        setStatus('amPwStatus','连不上了，稍后再试','err');
+      });
   };
 }
 
