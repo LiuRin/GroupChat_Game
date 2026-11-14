@@ -1735,8 +1735,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .ll-bar>i{display:block;height:100%;background:var(--mint);border-radius:3px;transition:width .6s linear}
 .ll-bar.turn>i{background:var(--sky)}
 .ll-bar.turn.mine>i{background:var(--amber)}
-/* stocks 游戏股：左侧竖排股票列表 + 右侧行情/交易（2026-11-14 改版），手机回落横排 */
-.sk-layout{display:grid;grid-template-columns:176px 1fr;gap:14px;align-items:start}
+/* stocks 游戏股：左侧竖排股票列表 + 右侧行情/交易（2026-11-14 改版），手机回落横排。
+   列宽必须 minmax(0,1fr) + 子项 min-width:0：媒体查询下 17 个 tab 横排后 min-content≈1660px，
+   裸 1fr 的列会被内容撑爆 → 整页横向溢出、手机只剩左边一条（2026-11-14 手机实测复现）。 */
+.sk-layout{display:grid;grid-template-columns:176px minmax(0,1fr);gap:14px;align-items:start}
+.sk-side,.sk-main{min-width:0}
 .sk-side .sk-tabs{display:flex;flex-direction:column;gap:5px;overflow:visible;padding:0}
 .sk-tab{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
   min-width:92px;padding:7px 10px;border:1px solid rgba(255,255,255,.10);border-radius:10px;
@@ -1746,8 +1749,8 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .sk-tab .sk-p{display:inline-flex;gap:6px;margin-left:auto;flex:0 0 auto}
 .sk-side .sk-tab .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--amber)}
 @media(max-width:860px){
-  .sk-layout{grid-template-columns:1fr}
-  .sk-side .sk-tabs{flex-direction:row;overflow-x:auto;padding:2px 0 8px;gap:6px}
+  .sk-layout{grid-template-columns:minmax(0,1fr)}
+  .sk-side .sk-tabs{flex-direction:row;overflow-x:auto;padding:2px 0 8px;gap:6px;min-width:0}
   .sk-side .sk-tab{flex:0 0 auto;flex-direction:column;align-items:flex-start;min-width:92px}
   .sk-side .sk-tab .sk-p{margin-left:0}
 }
