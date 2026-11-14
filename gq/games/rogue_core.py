@@ -863,7 +863,7 @@ def shop_action(sess, jcfg, action, arg=None):
         sess["shopNo"] += 1
         sess["shopJokers"] = _shop_pair(sess, jcfg)
     elif action == "sell":
-        slot = next((j for j in sess["jokers"] if j.get("uid") == arg), None)
+        slot = next((j for j in sess["jokers"] if str(j.get("uid")) == str(arg)), None)
         if slot is None:
             raise ValueError("没有这张小丑")
         sess["money"] += sell_value(jcfg.get(slot["id"], {}))

@@ -378,6 +378,24 @@ function rgDots(n,max){
 function rgBarCls(pct){ return pct<50?' mint':(pct<80?' amber':' red'); }
 function h_set(html){ $('rgHost').innerHTML=html; }
 
+/* 小丑槽条（blind 与 shop 共用；shop 阶段带卖按钮，悬浮/点击出效果提示 P6.6） */
+function rgJrowHtml(st){
+  var jrow='';
+  for(var i=0;i<5;i++){
+    var j=st.jokers[i];
+    if(j){
+      jrow+='<div class="rg-jslot" data-rjslot="'+i+'">'
+        +'<button type="button" class="rg-joker" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name)+'">'
+        +'<img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
+        +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
+        +(st.phase==='shop'?'<button type="button" class="rg-jsell" data-rgact="sell" data-rgarg="'
+          +esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
+        +'</div>';
+    } else jrow+='<div class="rg-jslot"><span class="rg-jph" aria-hidden="true"></span></div>';
+  }
+  return jrow;
+}
+
 /* 整块重建牌桌：blind 三区 / shop 面板 / over 结算卡，同一 .tbl 内替换（B.2）。
  * 动画期间（RG.anim）下手/手数/弃数/堆数用 RG.hold 冻结显示，结算完才换新。 */
 function rgPaint(){
@@ -393,20 +411,7 @@ function rgPaint(){
   }
   var pct=Math.min(100,Math.round(st.roundScore/st.blindReq*100));
   var boss=st.blindNo===2;
-  var jrow='';
-  for(var i=0;i<5;i++){
-    var j=st.jokers[i];
-    if(j){
-      jrow+='<div class="rg-jslot" data-rjslot="'+i+'">'
-        +'<button type="button" class="rg-joker" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name)+'">'
-        +'<img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
-        +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
-        +(st.phase==='shop'?'<button type="button" class="rg-jsell" data-rgact="sell" data-rgarg="'
-          +esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
-        +(RG.bubble===j.uid?'<div class="rg-bubble" role="status"><b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span></div>':'')
-        +'</div>';
-    } else jrow+='<div class="rg-jslot"><span class="rg-jph" aria-hidden="true"></span></div>';
-  }
+  var jrow=rgJrowHtml(st);
   /* 已出牌区：结算期显示打出的牌；空闲有选中显示牌型预览 chip（客户端简化判定，结算以回包为准 B.2） */
   var played='';
   if(RG.played && RG.played.length){
@@ -495,6 +500,7 @@ function rgPaintShop(){
   h_set('<div class="tbl rg-tbl" id="rgTable">'
     +'<div class="rg-shop-top"><span class="tag">'+(st.endless?'无尽层':'第'+st.ante+'章')+' · 商店</span>'
     +'<span class="rg-money">$'+st.money+'</span></div>'
+    +'<div class="rg-jrow" id="rgJrow">'+rgJrowHtml(st)+'</div>'
     +'<div class="rg-cashout"><span class="hint">本关入账 $'+(sh.gain?sh.gain.total:0)
     +'（过关 $'+(sh.gain?sh.gain.base:0)+' · 剩手 $'+(sh.gain?sh.gain.hands:0)+' · 利息 $'+(sh.gain?sh.gain.interest:0)+'）</span>'
     +'<button type="button" class="btn primary" data-rgact="next"'+lock+'>下一关 →</button></div>'
@@ -883,7 +889,7 @@ function rgNew(){
   rgPost('new',{},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
-    RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.bubble=null; RG.upgOpen=false;
+    RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.bubble=null; rgTipHide(); RG.upgOpen=false;
     rgSave(); rgPaint();
   });
 }
@@ -945,6 +951,53 @@ function rgShopAct(action,arg){
 }
 
 /* ---------- 事件委托（一个监听管全部：手牌 / 小丑气泡 / 按钮 / 升级行） ---------- */
+/* ---------- 小丑效果提示框（P6.6）：body 级 fixed、z-index 90 全站置顶 ----------
+ * 悬浮（hover:hover 设备）与点击/点按同效果：mouseover 即时显示（不钉住，移开即隐），
+ * 点击钉住（再点同一张或点空白处收起）。脱离槽内渲染层，不再被手牌区/预览行遮挡。 */
+function rgTipEl(){
+  var tip=document.getElementById('rgTip');
+  if(!tip){ tip=document.createElement('div'); tip.id='rgTip'; tip.className='rg-tip';
+    tip.setAttribute('role','status'); document.body.appendChild(tip); }
+  return tip;
+}
+function rgTipContent(uid){
+  if(!RG.st) return null;
+  var j=null;
+  for(var i=0;i<RG.st.jokers.length;i++) if(String(RG.st.jokers[i].uid)===String(uid)){ j=RG.st.jokers[i]; break; }
+  if(!j) return null;
+  return '<b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span>';
+}
+function rgTipShow(uid, anchor){
+  var html=rgTipContent(uid);
+  if(!html){ rgTipHide(); return; }
+  var tip=rgTipEl();
+  tip.innerHTML=html;
+  var r=anchor.getBoundingClientRect();
+  tip.style.visibility='hidden'; tip.style.display='block';
+  var w=tip.offsetWidth, h=tip.offsetHeight;
+  var top=r.top-h-8;
+  if(top<8) top=Math.min(r.bottom+8, window.innerHeight-h-8);
+  var left=Math.max(8, Math.min(r.left, window.innerWidth-w-8));
+  tip.style.left=left+'px'; tip.style.top=Math.max(8,top)+'px';
+  tip.style.visibility='visible';
+}
+function rgTipHide(){
+  var tip=document.getElementById('rgTip');
+  if(tip) tip.style.display='none';
+}
+function rgTipToggle(uid, anchor){
+  if(RG.bubble===uid){ RG.bubble=null; rgTipHide(); }
+  else { RG.bubble=uid; rgTipShow(uid, anchor); }
+}
+var _rgHoverDev=(window.matchMedia&&window.matchMedia('(hover:hover)').matches);
+document.addEventListener('mouseover',function(e){
+  if(S.view!=='rogue'||!_rgHoverDev||!e.target||!e.target.closest) return;
+  var jb=e.target.closest('[data-rgj]');
+  if(jb){ rgTipShow(jb.getAttribute('data-rgj'), jb); return; }
+  if(RG.bubble) return;                      /* 钉住中的不受悬浮移开影响 */
+  rgTipHide();
+});
+
 document.addEventListener('click',function(e){
   if(S.view!=='rogue'||!e.target||!e.target.closest) return;
   /* 弹层：backdrop 点击关闭（inner 卡不带 data-rgclose，事件不会冒泡到这里误关） */
@@ -960,19 +1013,17 @@ document.addEventListener('click',function(e){
   }
   var jb=e.target.closest('[data-rgj]');
   if(jb){
-    var uid=jb.getAttribute('data-rgj');
-    RG.bubble=(RG.bubble===uid)?null:uid;
-    rgPaint();
+    rgTipToggle(jb.getAttribute('data-rgj'), jb);
     return;
   }
-  if(RG.bubble&&!e.target.closest('.rg-bubble')){ RG.bubble=null; rgPaint(); }
+  if(RG.bubble){ RG.bubble=null; rgTipHide(); }
   var card=e.target.closest('[data-rgk]');
   if(card&&!card.disabled&&!RG.pending&&!RG.anim&&RG.st&&RG.st.phase==='blind'){
     var k=Number(card.getAttribute('data-rgk')), i=RG.sel.indexOf(k);
     if(i>=0) RG.sel.splice(i,1);                /* 再点已选卡即取消（B.3.1） */
     else if(RG.sel.length<5) RG.sel.push(k);
     else{ rgMsg('一手最多出 5 张',true); return; }
-    RG.bubble=null;
+    RG.bubble=null; rgTipHide();
     rgPaint();
     var el=document.querySelector('[data-rgk="'+k+'"]');
     if(el) el.focus({preventScroll:true});
@@ -1001,7 +1052,7 @@ document.addEventListener('click',function(e){
  * 失败/过期 → 清快照回开局页。切走视图零请求（B.7.1，不做 soloAbandon）。 */
 export function renderRogue(){
   rgFxClear();
-  RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; RG.upgOpen=false; RG.hold=null;
+  RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; rgTipHide(); RG.upgOpen=false; RG.hold=null;
   RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
   var panel=$('roguePanel');
   if(!panel) return;
