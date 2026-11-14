@@ -95,6 +95,19 @@ def _load_consumables():
 FILE_C = _load_consumables()
 CCFG = FILE_C if FILE_C else {}
 
+
+def _load_enhancements():
+    p = os.path.join(ROOT, "data", "rogue_enhancements.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+FILE_E = _load_enhancements()
+ECFG = FILE_E if FILE_E else {}
+EDEF = RC.enhancement_defs(ECFG)
+
 # 合成小丑（只为本套件的顺序/机制位测试；数值虚构，不进商店池）
 SYN = {
     "joker4": {"trigger": "static", "ops": [["mult", 4]]},
@@ -111,6 +124,18 @@ CFG.update(SYN)
 
 def C(r, s):
     return {"r": r, "s": s}      # s: 0♠摸鱼 1♥加班 2♣整活 3♦潜水
+
+
+def EC(r, s, enh=None, seal=None, ed=None):
+    """P7-4 带强化字段的牌（字段缺省即普通牌，与线上牌结构 {r,s,enh?,seal?,ed?} 同）。"""
+    d = {"r": r, "s": s}
+    if enh:
+        d["enh"] = enh
+    if seal:
+        d["seal"] = seal
+    if ed:
+        d["ed"] = ed
+    return d
 
 
 H_PAIR7 = [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)]
@@ -137,11 +162,13 @@ def rehand(s, hand, deck=None):
     s["deck"] = [dict(c) for c in (FILL if deck is None else deck)]
 
 
-def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, ccfg=None, **over):
+def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, ccfg=None, ecfg=None,
+       **over):
     """造一个手牌/牌堆/小丑完全受控的会话（绕开洗牌，黄金向量要确定性）。
     jokers 元素为 id（自动建 uid/g）或完整槽位 dict。ccfg = 消耗品池
-    （P7-3 用例传 CCFG；不传 = 旧会话无消耗品，兼容基线）。"""
-    s = RC.new_session(seed, "t", jcfg, ccfg=ccfg)
+    （P7-3 用例传 CCFG；不传 = 旧会话无消耗品，兼容基线）。
+    ecfg = 增强/版本/蜡封池（P7-4 用例传 ECFG；不传 = 引擎内建兜底）。"""
+    s = RC.new_session(seed, "t", jcfg, ccfg=ccfg, ecfg=ecfg)
     s["hand"] = [dict(c) for c in hand]
     s["deck"] = [dict(c) for c in deck]
     js = []
@@ -1463,6 +1490,20 @@ TAROT_SPEC = {
     "temperance": ("sell_value", {"cap": 50}),
     "the_fool": ("copy_last", {}),
     "the_hanged_man": ("destroy_cards", {"max": 2}),
+    # P7-4 增强类塔罗 9 张（wiki 原表）+ 蜡封类 4 张
+    "the_magician": ("apply_enh", {"enh": "lucky", "max": 2}),
+    "the_empress": ("apply_enh", {"enh": "mult", "max": 2}),
+    "the_hierophant": ("apply_enh", {"enh": "bonus", "max": 2}),
+    "the_lovers": ("apply_enh", {"enh": "wild", "max": 1}),
+    "the_chariot": ("apply_enh", {"enh": "steel", "max": 1}),
+    "justice": ("apply_enh", {"enh": "glass", "max": 1}),
+    "the_devil": ("apply_enh", {"enh": "gold", "max": 1}),
+    "the_tower": ("apply_enh", {"enh": "stone", "max": 1}),
+    "wheel_of_fortune": ("wheel_edition", {}),
+    "talisman": ("apply_seal", {"seal": "gold", "max": 1}),
+    "deja_vu": ("apply_seal", {"seal": "red", "max": 1}),
+    "trance": ("apply_seal", {"seal": "blue", "max": 1}),
+    "medium": ("apply_seal", {"seal": "purple", "max": 1}),
 }
 
 
@@ -1485,7 +1526,7 @@ def t_consumables_file():
     planets = {r.get("id"): r for r in raw.get("planets") or []}
     tarots = {r.get("id"): r for r in raw.get("tarots") or []}
     eq(sorted(planets), sorted(PLANET_SPEC), "consumables 星球 9 张 id 全表")
-    eq(sorted(tarots), sorted(TAROT_SPEC), "consumables 塔罗子集 9 张 id 全表")
+    eq(sorted(tarots), sorted(TAROT_SPEC), "consumables 塔罗 22 张 id 全表")
     allowed = {"id", "name", "desc", "kind", "effect", "param", "icon"}
     bad = []
     for rows, kind, spec in ((planets, "planet", PLANET_SPEC),
@@ -1510,6 +1551,11 @@ def t_consumables_file():
             if not isinstance(r.get("icon"), str) or not r["icon"]:
                 bad.append("%s icon 空" % cid)
     rec("consumables.json 字段/effect/param 全表合法", not bad, "; ".join(bad[:8]))
+    # P7-4：补充包池 = 星球 9 + 塔罗 22，新塔罗同步纳入
+    pool = RC._cpool(mk([C(7, 0)], ccfg=CCFG))
+    eq(len(pool), 31, "consumables 补充包池 31 张（9 星球 + 22 塔罗）")
+    rec("consumables 补充包池含新塔罗",
+        all(x in pool for x in ("wheel_of_fortune", "the_empress", "medium")))
     vp = os.path.join(ROOT, "tools", "preview_vectors.json")
     if os.path.exists(vp):
         with open(vp, encoding="utf-8") as f:
@@ -1860,6 +1906,470 @@ def _cond_ok(cond):
 # 6. data/rogue_jokers.json 词表校验 + 51 张逐张冒烟
 # ================================================================
 
+# ================================================================
+# 6.9 P7-4 增强 / 版本 / 蜡封
+# ================================================================
+
+def _need_enh(tag):
+    if not ECFG:
+        skip(tag, "data/rogue_enhancements.json 尚未产出")
+        return True
+    return False
+
+
+def t_enhancements():
+    """8 种增强：计分精确值 / 持有 / 关底 / 销毁概率确定性（各 ≥2 条）。"""
+    if _need_enh("增强 8 种"):
+        return
+    # Bonus +30 筹码
+    s = mk([EC(7, 0, enh="bonus"), C(7, 1), C(3, 2), C(5, 3), C(9, 0)],
+           ecfg=ECFG)
+    r = play(s, [0, 1])
+    eq(r["score"], (10 + 7 + 30 + 7) * 2, "enh/bonus 计分 +30 筹码 108")
+    ev = [e for e in r["breakdown"] if e.get("enh") == "bonus"]
+    eq((len(ev), ev[0]["chips"], ev[0]["src"]), (1, 30, "enh"),
+       "enh/bonus breakdown 事件（chips=30 src=enh）")
+    s = mk([EC(7, 0, enh="bonus"), EC(7, 1, enh="bonus")], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], (10 + 37 + 37) * 2,
+       "enh/bonus 两张各 +30 筹码 168")
+
+    # Mult +4 倍率
+    s = mk([EC(7, 0, enh="mult"), C(7, 1)], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * (2 + 4), "enh/mult 计分 +4 倍率 144")
+    s = mk([EC(7, 0, enh="mult"), EC(7, 1, enh="mult")], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * (2 + 8), "enh/mult 两张各 +4 倍率 240")
+
+    # Wild 万能花色：参与同花 + 匹配任意花色的小丑（♠ 每张 +3）
+    s = mk([C(4, 0), C(5, 0), C(9, 0), C(11, 0), EC(2, 1, enh="wild")],
+           jokers=["rg_wrathful"], ecfg=ECFG)
+    r = play(s, [0, 1, 2, 3, 4])
+    eq(r["handType"], "flush", "enh/wild 参与同花（5 张同花）")
+    eq(r["score"], (35 + 4 + 5 + 9 + 10 + 2) * (4 + 3 * 5),
+       "enh/wild 四张♠+万能全吃 Wrathful 1235")
+    # Wild + Stone 不能凑同花（石头无花色）
+    t, _ = RC.hand_type([C(4, 0), C(5, 0), C(9, 0), EC(2, 1, enh="wild"),
+                         EC(7, 2, enh="stone")])
+    eq(t, "high_card", "enh/wild+stone 石头破同花")
+
+    # Glass ×2 倍率
+    s = mk([EC(7, 0, enh="glass"), C(7, 1)], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * 4, "enh/glass 计分 ×2 倍率 96")
+    # 玻璃销毁 1/4：seed 派生（playCount=1、cardIdx=0）
+    hit = _scan_seed(lambda sd: RC.rand(sd, "glass", 1, 1, 0) % 4 == 0)
+    miss = _scan_seed(lambda sd: RC.rand(sd, "glass", 1, 1, 0) % 4 != 0)
+    s = mk([EC(7, 0, enh="glass"), C(7, 1)], seed=hit, deck=FILL, ecfg=ECFG)
+    play(s, [0, 1])
+    eq((s["cardMods"].get("7:0") or {}).get("removed"), True,
+       "enh/glass 破碎标记 removed (seed=%d)" % hit)
+    eq([(c["r"], c["s"]) for c in s["discardPile"]], [(7, 1)],
+       "enh/glass 破碎牌不进弃牌堆")
+    eq(RC.deck_total(s), 51, "enh/glass 牌组总数 52→51")
+    # 下一关重洗不再出现（永久移除）
+    s["phase"] = "shop"
+    rec("enh/glass 破碎后下一关重洗缺席",
+        all((c["r"], c["s"]) != (7, 0) for c in RC._new_deck(s, 2)),
+        "deck n=%d" % len(RC._new_deck(s, 2)))
+    s = mk([EC(7, 0, enh="glass"), C(7, 1)], seed=miss, deck=FILL, ecfg=ECFG)
+    play(s, [0, 1])
+    rec("enh/glass 未破碎留在弃牌堆 (seed=%d)" % miss,
+        sorted((c["r"], c["s"]) for c in s["discardPile"]) == [(7, 0), (7, 1)])
+    eq(RC.deck_total(s), 52, "enh/glass 未破碎牌组仍 52")
+
+    # Steel 持有在手 ×1.5（不打出）；两张逐次向下取整
+    s = mk([C(7, 0), C(7, 1), EC(3, 2, enh="steel"), C(5, 3), C(9, 0)],
+           ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * 3, "enh/steel 持有 ×1.5 → 4.5? 整数 72")
+    s = mk([C(7, 0), C(7, 1), EC(3, 2, enh="steel"),
+            EC(5, 3, enh="steel"), C(9, 0)], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * 4, "enh/steel 两张连乘（2→3→4）96")
+    s = mk([EC(7, 0, enh="steel"), C(7, 1)], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 48, "enh/steel 打出不触发 48")
+
+    # Stone +50 / 无点数花色 / 不参与组合
+    s = mk([C(7, 0), C(7, 1), EC(7, 2, enh="stone"), C(5, 3), C(9, 0)],
+           ecfg=ECFG)
+    r = play(s, [0, 1, 2])
+    eq(r["handType"], "pair", "enh/stone 不参与对子判定（仍是对子）")
+    eq(r["score"], (10 + 7 + 7 + 50) * 2, "enh/stone 只贡献 +50 筹码 148")
+    eq([e["ref"] for e in r["breakdown"] if e.get("enh") == "stone"], [2],
+       "enh/stone 自身计分事件 ref=2")
+    eq(RC.hand_type([EC(3, 0, enh="stone"), EC(9, 1, enh="stone")]),
+       ("high_card", []), "enh/stone 全石头=高牌且无组合下标")
+    s = mk([EC(3, 0, enh="stone"), EC(9, 1, enh="stone")], ecfg=ECFG)
+    eq(play(s)["score"], 5 + 50 + 50, "enh/stone 全石头 5+100=105")
+    s = mk([C(4, 0), C(5, 1), C(6, 2), C(7, 3), EC(2, 0, enh="stone")],
+           ecfg=ECFG)
+    r = play(s)
+    eq((r["handType"], r["score"]), ("high_card", 5 + 7 + 50),
+       "enh/stone 不参与顺子（高牌 7 + 50）")
+
+    # Gold：关底仍在手 +$3（打出不触发）
+    s = mk([C(7, 0), EC(3, 1, enh="gold")], money=10, hands=0, blindNo=0,
+           ecfg=ECFG)
+    force_shop(s, JCFG)
+    eq(s["money"], 18, "enh/gold 关底持有 +$3（10+3+利息2+奖励3）")
+    s = mk([EC(7, 0, enh="gold"), C(7, 1)], money=10, hands=1, blindNo=0,
+           ecfg=ECFG)
+    play(s, [0, 1])
+    force_shop(s, JCFG)
+    eq(s["money"], 15, "enh/gold 打出（不在手）不触发 15")
+    s = mk([EC(3, 0, enh="gold"), EC(5, 1, enh="gold")], money=10, hands=0,
+           blindNo=0, ecfg=ECFG)
+    force_shop(s, JCFG)
+    eq(s["money"], 22, "enh/gold 两张关底 +$6（10+6+利息3+奖励3）")
+
+    # Lucky 1/5 +20 倍率、1/15 +$20（每次触发独立掷，seed 派生）
+    sd_mult = _scan_seed(lambda sd: RC.rand(sd, "lucky", 1, 1, 0, 0, 0) % 5 == 0
+                         and RC.rand(sd, "lucky", 1, 1, 0, 0, 1) % 15 != 0)
+    s = mk([EC(7, 0, enh="lucky"), C(7, 1)], seed=sd_mult, money=10, ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * (2 + 20),
+       "enh/lucky 1/5 命中 +20 倍率 528 (seed=%d)" % sd_mult)
+    eq(s["money"], 10, "enh/lucky 倍率命中不进钱")
+    sd_money = _scan_seed(lambda sd: RC.rand(sd, "lucky", 1, 1, 0, 0, 0) % 5 != 0
+                          and RC.rand(sd, "lucky", 1, 1, 0, 0, 1) % 15 == 0)
+    s = mk([EC(7, 0, enh="lucky"), C(7, 1)], seed=sd_money, money=10,
+           ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 48, "enh/lucky 只中钱不进分 48")
+    eq(s["money"], 30, "enh/lucky 1/15 命中 +$20 (seed=%d)" % sd_money)
+    sd_miss = _scan_seed(lambda sd: RC.rand(sd, "lucky", 1, 1, 0, 0, 0) % 5 != 0
+                         and RC.rand(sd, "lucky", 1, 1, 0, 0, 1) % 15 != 0)
+    s = mk([EC(7, 0, enh="lucky"), C(7, 1)], seed=sd_miss, money=10,
+           ecfg=ECFG)
+    eq((play(s, [0, 1])["score"], s["money"]), (48, 10),
+       "enh/lucky 双双未中 48 / $10 (seed=%d)" % sd_miss)
+
+
+def t_editions():
+    """4 种版本：Foil/Holo/Poly 加成 + Negative 不占槽（各 ≥1）。"""
+    if _need_enh("版本 4 种"):
+        return
+    cases = (("foil", (24 + 50) * 6, "ed/foil 小丑 +50 筹码 444"),
+             ("holo", 24 * (2 + 10 + 4), "ed/holo 小丑 +10 倍率 384"),
+             ("poly", 24 * (3 + 4), "ed/poly 小丑先 ×1.5 再自身 +4 168"))
+    for ed, want, tag in cases:
+        s = mk(H_PAIR7, jokers=["rg_joker"], ecfg=ECFG)
+        s["jokers"][0]["ed"] = ed
+        eq(play(s)["score"], want, tag)
+    # 牌的版本（结构 ed?）同样在触发序列内生效
+    s = mk([EC(7, 0, ed="foil"), C(7, 1)], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], (10 + 7 + 50 + 7) * 2, "ed/foil 牌 +50 筹码 148")
+    # Negative：有效槽位 = 5 + 负片数；负片自身不占槽
+    s = mk([C(7, 0)], jokers=["rg_joker"], ecfg=ECFG)
+    s["jokers"][0]["ed"] = "negative"
+    eq(RC.effective_joker_slots(s), 6, "ed/negative 有效槽位 6")
+    s = mk([C(7, 0)], jokers=["rg_joker", "rg_jolly", "rg_cavendish",
+                              "rg_sly", "rg_wily"], money=100, ecfg=ECFG)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    jid = s["shopJokers"][0]
+    s["shopEds"] = {jid: "negative"}
+    RC.shop_action(s, JCFG, "buy", jid)
+    eq((len(s["jokers"]), RC.effective_joker_slots(s)), (6, 6),
+       "ed/negative 槽满仍可买负片（6/6）")
+    eq(s["jokers"][-1].get("ed"), "negative", "ed/negative 实例带 ed")
+    # 5 张普通占满时买普通仍拒绝（既有语义不变）
+    s = mk([C(7, 0)], jokers=["rg_joker", "rg_jolly", "rg_cavendish",
+                              "rg_sly", "rg_wily"], money=100, ecfg=ECFG)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    s["shopEds"] = {}
+    if raises_ve(RC.shop_action, s, JCFG, "buy", s["shopJokers"][0]) is None:
+        rec("ed/negative 普通槽满仍拒绝", False, "未抛错")
+    else:
+        rec("ed/negative 普通槽满仍拒绝", True)
+
+
+def t_seals():
+    """4 种蜡封：金=计分 +$3 / 红=重触发（含 card_scored）/ 蓝=关底星球 /
+    紫=弃牌生成塔罗（槽满则弃）——各 ≥2 条。"""
+    if _need_enh("蜡封 4 种"):
+        return
+    # 金封：每次触发 +$3；与 Chad 连乘 3 次 +$9
+    s = mk([EC(7, 0, seal="gold"), C(7, 1)], money=10, ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 48, "seal/gold 不影响分 48")
+    eq(s["money"], 13, "seal/gold 计分 +$3")
+    s = mk([EC(7, 0, seal="gold"), C(7, 1)], jokers=["rg_hanging_chad"],
+           money=10, ecfg=ECFG)
+    play(s, [0, 1])
+    eq(s["money"], 19, "seal/gold 复跑每触发 +$3（3 次 +$9）")
+
+    # 红封：额外重触发 1 次，复跑含增强与小丑 card_scored
+    s = mk([EC(14, 0, seal="red"), C(14, 1)], jokers=["rg_scholar"],
+           ecfg=ECFG)
+    r = play(s, [0, 1])
+    eq(r["score"], (10 + (11 + 20) * 3) * (2 + 4 * 3),
+       "seal/red 复跑含 Scholar +20/+4 1442")
+    eq([(e["kind"], e["ref"]) for e in r["breakdown"]],
+       [("hand", "pair"), ("card", 0), ("joker", 0), ("joker", 0),
+        ("card", 0), ("joker", 0), ("joker", 0),
+        ("card", 1), ("joker", 0), ("joker", 0)],
+       "seal/red 复跑紧跟本牌（与 Chad 同序）")
+    s = mk([EC(7, 0, seal="red"), C(7, 1)], jokers=["rg_hanging_chad"],
+           ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], (10 + 7 * 4 + 7) * 2,
+       "seal/red + Chad 首牌共 4 次 90")
+
+    # 蓝封：关底仍在手 → 本关最终牌型的星球卡（槽位）
+    s = mk([C(7, 0), C(7, 1), EC(3, 2, seal="blue")], ccfg=CCFG,
+           ecfg=ECFG, blindReq=10)
+    r = play(s, [0, 1])
+    rec("seal/blue 打出对子过关", r["blindCleared"])
+    eq([c["id"] for c in s.get("consumables") or []], ["mercury"],
+       "seal/blue 关底生成对子星球 水星")
+    # 槽满则弃
+    s = mk([C(7, 0), C(7, 1), EC(3, 2, seal="blue")], ccfg=CCFG,
+           ecfg=ECFG, blindReq=10)
+    s["consumables"] = [{"uid": 1, "id": "pluto"}, {"uid": 2, "id": "mars"}]
+    s["consumableSeq"] = 3
+    play(s, [0, 1])
+    eq([c["id"] for c in s["consumables"]], ["pluto", "mars"],
+       "seal/blue 槽满不生成（保持原两张）")
+    # 蓝封不在手（打出去了）不生成
+    s = mk([C(7, 0), EC(7, 1, seal="blue")], ccfg=CCFG, ecfg=ECFG,
+           blindReq=10)
+    play(s, [0, 1])
+    eq(s.get("consumables") or [], [], "seal/blue 被打出不在手不生成")
+
+    # 紫封：被弃掉时生成随机塔罗（入槽，槽满则弃）
+    s = mk([EC(7, 0, seal="purple"), C(7, 1), C(3, 2)], ccfg=CCFG,
+           ecfg=ECFG)
+    discard(s, [0])
+    eq(len(s.get("consumables") or []), 1, "seal/purple 弃牌生成一张塔罗")
+    cid = s["consumables"][0]["id"]
+    eq((CCFG.get(cid) or {}).get("kind"), "tarot",
+       "seal/purple 生成的是塔罗（%s）" % cid)
+    s = mk([EC(7, 0, seal="purple"), C(7, 1), C(3, 2)], ccfg=CCFG,
+           ecfg=ECFG)
+    s["consumables"] = [{"uid": 1, "id": "pluto"}, {"uid": 2, "id": "mars"}]
+    s["consumableSeq"] = 3
+    discard(s, [0])
+    eq(len(s["consumables"]), 2, "seal/purple 槽满则弃（仍两张）")
+    # 非紫封弃牌不生成
+    s = mk([EC(7, 0, seal="gold"), C(7, 1), C(3, 2)], ccfg=CCFG, ecfg=ECFG)
+    discard(s, [0])
+    eq(s.get("consumables") or [], [], "seal/非紫封弃牌不生成塔罗")
+
+
+def t_stone_wild_boundary():
+    """Stone/Wild 边界语义（牌型判定 + 条件匹配 + 顺子/同花）。"""
+    # 石头不参与顺子
+    eq(RC.hand_type([C(4, 0), C(5, 1), C(6, 2), C(7, 3),
+                     EC(2, 0, enh="stone")])[0], "high_card",
+       "stone 不参与顺子")
+    # 万能参与同花（5 张全万能也同花）
+    eq(RC.hand_type([EC(2, 0, enh="wild"), EC(4, 1, enh="wild"),
+                     EC(7, 2, enh="wild"), EC(9, 3, enh="wild"),
+                     EC(11, 0, enh="wild")])[0], "flush",
+       "stone/wild 五张万能=同花")
+    # 石头不吃任何具名条件（rank/face/even/odd/suit 全 false）
+    st = EC(14, 1, enh="stone")
+    eq([RC.card_match(st, c) for c in ("face", "even", "odd", "rank:14",
+                                      "suit:1")],
+       [False, False, False, False, False], "stone 不匹配任何具名条件")
+    eq(RC.card_match(EC(5, 2, enh="wild"), "suit:0"), True,
+       "wild 匹配任意花色条件")
+    # 石头不算人头（Ride the Bus 不因石头重置）
+    s = mk([EC(11, 0, enh="stone"), EC(11, 1, enh="stone")],
+           jokers=["rg_ride_the_bus"], ecfg=ECFG)
+    play(s, [0, 1])
+    eq(s["jokers"][0]["g"], [1], "stone 不计人头（Ride the Bus 正常 +1）")
+    # 万能点数照常参与对子
+    eq(RC.hand_type([EC(7, 0, enh="wild"), C(7, 1)])[0], "pair",
+       "wild 点数照常参与对子")
+
+
+def t_enhancements_file():
+    """data/rogue_enhancements.json 8/4/4 词表合法 + 内建兜底无漂移 + G7 向量数。"""
+    if _need_enh("enhancements.json 词表校验"):
+        return
+    raw = FILE_E
+    rec("enhancements.json 是 dict{enhancements,editions,seals} 且含 meta",
+        isinstance(raw, dict) and isinstance(raw.get("meta"), dict)
+        and isinstance(raw.get("enhancements"), list)
+        and isinstance(raw.get("editions"), list)
+        and isinstance(raw.get("seals"), list))
+    enh = {r.get("id"): r for r in raw.get("enhancements") or []}
+    eds = {r.get("id"): r for r in raw.get("editions") or []}
+    sels = {r.get("id"): r for r in raw.get("seals") or []}
+    eq(sorted(enh), sorted(["bonus", "mult", "wild", "glass", "steel",
+                            "stone", "gold", "lucky"]),
+       "增强 8 种 id 全表")
+    eq(sorted(eds), sorted(["foil", "holo", "poly", "negative"]),
+       "版本 4 种 id 全表")
+    eq(sorted(sels), sorted(["gold", "red", "blue", "purple"]),
+       "蜡封 4 种 id 全表")
+    want_enh = {
+        "bonus": ("chips", {"chips": 30}),
+        "mult": ("mult", {"mult": 4}),
+        "wild": ("wild", {}),
+        "glass": ("glass", {"xmult": 2, "destroy": 4}),
+        "steel": ("steel", {"xmult": 1.5}),
+        "stone": ("stone", {"chips": 50}),
+        "gold": ("gold_held", {"money": 3}),
+        "lucky": ("lucky", {"mult": 20, "mult_denom": 5,
+                            "money": 20, "money_denom": 15}),
+    }
+    want_ed = {
+        "foil": ("chips", {"chips": 50}), "holo": ("mult", {"mult": 10}),
+        "poly": ("xmult", {"xmult": 1.5}), "negative": ("negative", {}),
+    }
+    want_seal = {
+        "gold": ("seal_gold", {"money": 3}), "red": ("seal_red", {"times": 1}),
+        "blue": ("seal_blue", {}), "purple": ("seal_purple", {}),
+    }
+    bad = []
+    for rows, spec in ((enh, want_enh), (eds, want_ed), (sels, want_seal)):
+        for eid, (eff, param) in spec.items():
+            r = rows.get(eid) or {}
+            if r.get("effect") != eff or r.get("param") != param:
+                bad.append("%s effect/param=%r/%r" % (eid, r.get("effect"),
+                                                      r.get("param")))
+            for k in ("name", "desc", "icon"):
+                if not isinstance(r.get(k), str) or not r[k]:
+                    bad.append("%s %s 缺失" % (eid, k))
+    rec("enhancements.json 8/4/4 effect/param 与 wiki 原值一致", not bad,
+        "; ".join(bad[:8]))
+    eq((eds["foil"].get("rate"), eds["holo"].get("rate"),
+        eds["poly"].get("rate"), eds["negative"].get("rate")),
+       (15, 15, 15, 5), "商店版本概率 1.5%/1.5%/1.5%/0.5%（千分比）")
+    # 引擎内建兜底与数据文件无漂移
+    snapshot = RC.enhancement_defs(raw)
+    drift = []
+    for kind, spec in (("enhancements", want_enh), ("editions", want_ed),
+                       ("seals", want_seal)):
+        for eid, (eff, param) in spec.items():
+            d = snapshot[kind].get(eid) or {}
+            fb = RC.ENH_DEFAULTS[kind].get(eid) or {}
+            if (d.get("effect"), d.get("param")) != (eff, param):
+                drift.append("%s/%s 数据文件" % (kind, eid))
+            if (fb.get("effect"), fb.get("param")) != (eff, param):
+                drift.append("%s/%s 内建兜底" % (kind, eid))
+    rec("enhancement_defs/ENH_DEFAULTS 与 wiki 原值无漂移", not drift,
+        "; ".join(drift[:8]))
+    # G7：增强/版本/蜡封向量 ≥10 条（gen_vectors 产出后校验）
+    pv = os.path.join(ROOT, "tools", "preview_vectors.json")
+    if os.path.exists(pv):
+        with open(pv, encoding="utf-8") as f:
+            vecs = json.load(f).get("vectors") or []
+        n = 0
+        for v in vecs:
+            hs = v.get("hand") or []
+            js = v.get("jokers") or []
+            if any(isinstance(c, dict) and (c.get("enh") or c.get("seal")
+                                            or c.get("ed")) for c in hs) \
+                    or any(isinstance(j, dict) and j.get("ed") for j in js):
+                n += 1
+        rec("G7 向量含强化组（增强/版本/蜡封 ≥10 条）", n >= 10, "n=%d" % n)
+    else:
+        skip("G7 向量含强化组", "tools/preview_vectors.json 未生成")
+
+
+def t_tarot_enhancements():
+    """P7-4 增强类塔罗 9 张 + 蜡封类 4 张（13 张各 ≥1）+ 轮盘概率确定性。"""
+    if _need_cons("增强/蜡封塔罗"):
+        return
+    if _need_enh("增强/蜡封塔罗"):
+        return
+    hand = [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0), C(2, 1), C(4, 2),
+            C(6, 3)]
+    enh_rows = [(cid, p["enh"], p["max"]) for cid, (eff, p) in TAROT_SPEC.items()
+                if eff == "apply_enh"]
+    for cid, eid, maxn in sorted(enh_rows):
+        s = mk_cons(hand, ids=[cid], ecfg=ECFG)
+        RC.use_consumable(s, JCFG, 1, [0])
+        eq(s["hand"][0].get("enh"), eid, "tarot/%s 附加增强 %s" % (cid, eid))
+        eq((s["cardMods"].get("7:0") or {}).get("enh"), eid,
+           "tarot/%s 增强整局持久化" % cid)
+        if maxn >= 2:      # 魔术师/女皇/教皇 各 2 张
+            s2 = mk_cons(hand, ids=[cid], ecfg=ECFG)
+            RC.use_consumable(s2, JCFG, 1, [0, 1])
+            eq([s2["hand"][0].get("enh"), s2["hand"][1].get("enh")],
+               [eid, eid], "tarot/%s 可作用 2 张" % cid)
+    seal_rows = [(cid, p["seal"]) for cid, (eff, p) in TAROT_SPEC.items()
+                 if eff == "apply_seal"]
+    for cid, sid in sorted(seal_rows):
+        s = mk_cons(hand, ids=[cid], ecfg=ECFG)
+        RC.use_consumable(s, JCFG, 1, [1])
+        eq(s["hand"][1].get("seal"), sid, "tarot/%s 附加蜡封 %s" % (cid, sid))
+        eq((s["cardMods"].get("7:1") or {}).get("seal"), sid,
+           "tarot/%s 蜡封整局持久化" % cid)
+    # 目标类塔罗仅盲注阶段；商店阶段拒绝
+    s = mk_cons(hand, ids=["the_empress"], ecfg=ECFG)
+    s["phase"] = "shop"
+    if raises_ve(RC.use_consumable, s, JCFG, 1, [0]) is None:
+        rec("tarot/增强类商店阶段拒绝", False, "未抛错")
+    else:
+        rec("tarot/增强类商店阶段拒绝", True)
+    # 愚者复制增强类塔罗（上一张 = 女皇）
+    s = mk_cons(hand, ids=["the_empress", "the_fool"], ecfg=ECFG)
+    RC.use_consumable(s, JCFG, 1, [0])
+    RC.use_consumable(s, JCFG, 2, [1])
+    eq(s["hand"][1].get("enh"), "mult", "tarot/fool 复制女皇增强")
+
+    # 命运之轮：1/4 概率确定性
+    hit = _scan_seed(lambda sd: RC.rand(sd, "wheel", 1, 0) % 4 == 0)
+    miss = _scan_seed(lambda sd: RC.rand(sd, "wheel", 1, 0) % 4 != 0)
+    s = mk_cons([C(7, 0)], ids=["wheel_of_fortune"], jokers=["rg_joker"],
+                seed=hit, ecfg=ECFG)
+    res = RC.use_consumable(s, JCFG, 1)
+    eq(res["detail"].get("success"), True,
+       "wheel 1/4 命中（seed=%d）" % hit)
+    ed = s["jokers"][0].get("ed")
+    eq(ed, ["foil", "holo", "poly"][RC.rand(hit, "wheel", 1, 2) % 3],
+       "wheel 版本由 seed 派生（%r）" % ed)
+    eq(len(s["consumables"]), 0, "wheel 用后离槽")
+    s = mk_cons([C(7, 0)], ids=["wheel_of_fortune"], jokers=["rg_joker"],
+                seed=miss, ecfg=ECFG)
+    res = RC.use_consumable(s, JCFG, 1)
+    eq((res["detail"].get("success"), s["jokers"][0].get("ed")), (False, None),
+       "wheel 未命中不改小丑（seed=%d）" % miss)
+    eq(len(s["consumables"]), 0, "wheel 未命中仍消耗")
+    # 无小丑/都有版本 → 拒绝（不浪费卡）
+    s = mk_cons([C(7, 0)], ids=["wheel_of_fortune"], ecfg=ECFG)
+    if raises_ve(RC.use_consumable, s, JCFG, 1) is None:
+        rec("wheel 无小丑拒绝", False, "未抛错")
+    else:
+        rec("wheel 无小丑拒绝", True)
+    s = mk_cons([C(7, 0)], ids=["wheel_of_fortune"], jokers=["rg_joker"],
+                ecfg=ECFG)
+    s["jokers"][0]["ed"] = "foil"
+    if raises_ve(RC.use_consumable, s, JCFG, 1) is None:
+        rec("wheel 全部已有版本拒绝", False, "未抛错")
+    else:
+        rec("wheel 全部已有版本拒绝", True)
+
+
+def t_shop_editions():
+    """商店版本：seed 派生确定性、shop_view 下发 ed、买后实例带 ed。"""
+    if _need_enh("商店版本"):
+        return
+    def _shop_ed_of(seed, shop_no, slot=0):
+        s = mk([C(7, 0)], seed=seed, ecfg=ECFG)
+        s["shopNo"] = shop_no
+        return RC._shop_ed(s, slot)
+    for ed, prob in (("foil", 15), ("holo", 15), ("poly", 15),
+                     ("negative", 5)):
+        lo = {"foil": 0, "holo": 15, "poly": 30, "negative": 45}[ed]
+        sd = _scan_seed(lambda x: lo <= RC.rand(x, "shoped", 1, 0) % 1000
+                        < lo + prob)
+        eq(_shop_ed_of(sd, 1), ed, "shop/ed %s 千分比区间命中（seed=%d）"
+           % (ed, sd))
+    sd = _scan_seed(lambda x: RC.rand(x, "shoped", 1, 0) % 1000 >= 50)
+    eq(_shop_ed_of(sd, 1), "", "shop/ed 5%% 之外无版本（seed=%d）" % sd)
+    # shop_view 下发 ed；买后 jokers 实例保留 ed
+    s = mk([C(7, 0)], seed=1, ecfg=ECFG, money=100)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    jid = s["shopJokers"][0]
+    s["shopEds"] = {jid: "poly"}
+    sv = RC.shop_view(s, JCFG)
+    item = [x for x in sv["jokers"] if x["id"] == jid][0]
+    eq(item.get("ed"), "poly", "shop/ed shop_view 下发 ed")
+    RC.shop_action(s, JCFG, "buy", jid)
+    eq(s["jokers"][-1].get("ed"), "poly", "shop/ed 买后实例带 ed")
+    rec("shop/ed 买后 shopEds 移除", jid not in (s.get("shopEds") or {}))
+
+
 def t_jokers_file():
     if FILE is None:
         skip("jokers.json 词表校验", "data/rogue_jokers.json 尚未产出")
@@ -2051,6 +2561,13 @@ def main():
     t_owned_filter()
     t_shop_chrome()
     t_consumable_compat()
+    t_enhancements()
+    t_editions()
+    t_seals()
+    t_stone_wild_boundary()
+    t_enhancements_file()
+    t_tarot_enhancements()
+    t_shop_editions()
     t_jokers_file()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)

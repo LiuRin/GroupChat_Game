@@ -2,7 +2,7 @@
  "meta": {
   "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
   "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览",
-  "count": 102
+  "count": 118
  },
  "vectors": [
   {
@@ -5415,6 +5415,673 @@
       "s": 3
      }
     ]
+   }
+  },
+  {
+   "name": "强化·Bonus 计分 +30 筹码",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0,
+     "enh": "bonus"
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 52,
+    "mult": 2,
+    "score": 104,
+    "base": 10,
+    "cardChips": 42
+   }
+  },
+  {
+   "name": "强化·Mult 计分 +4 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0,
+     "enh": "mult"
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 6,
+    "score": 132,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "强化·Glass 计分 ×2 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0,
+     "enh": "glass"
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 4,
+    "score": 88,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "强化·Steel 持有 ×1.5 倍率（不打出）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2,
+     "enh": "steel"
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 3,
+    "score": 66,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "强化·Stone +50 且不参与对子",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 4,
+     "s": 2,
+     "enh": "stone"
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 72,
+    "mult": 2,
+    "score": 144,
+    "base": 10,
+    "cardChips": 62
+   }
+  },
+  {
+   "name": "强化·Stone 全石头=高牌 5+100",
+   "hand": [
+    {
+     "r": 3,
+     "s": 0,
+     "enh": "stone"
+    },
+    {
+     "r": 9,
+     "s": 1,
+     "enh": "stone"
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "high_card",
+    "chips": 105,
+    "mult": 1,
+    "score": 105,
+    "base": 5,
+    "cardChips": 100
+   }
+  },
+  {
+   "name": "强化·Wild 万能凑同花（♥♥♥♥+W）",
+   "hand": [
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 1
+    },
+    {
+     "r": 2,
+     "s": 2,
+     "enh": "wild"
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 68,
+    "mult": 4,
+    "score": 272,
+    "base": 35,
+    "cardChips": 33
+   }
+  },
+  {
+   "name": "强化·Wild 全吃 ♠ 花色小丑",
+   "hand": [
+    {
+     "r": 4,
+     "s": 0
+    },
+    {
+     "r": 5,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 11,
+     "s": 0
+    },
+    {
+     "r": 2,
+     "s": 1,
+     "enh": "wild"
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_wrathful",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "flush",
+    "chips": 65,
+    "mult": 19,
+    "score": 1235,
+    "base": 35,
+    "cardChips": 30
+   }
+  },
+  {
+   "name": "强化·Red 蜡封重触发含 Scholar",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0,
+     "seal": "red"
+    },
+    {
+     "r": 14,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_scholar",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 103,
+    "mult": 14,
+    "score": 1442,
+    "base": 10,
+    "cardChips": 93
+   }
+  },
+  {
+   "name": "强化·Red 蜡封 + Chad 首牌 4 次",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0,
+     "seal": "red"
+    },
+    {
+     "r": 6,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_hanging_chad",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 40,
+    "mult": 2,
+    "score": 80,
+    "base": 10,
+    "cardChips": 30
+   }
+  },
+  {
+   "name": "强化·Gold 蜡封只进钱不计分",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0,
+     "seal": "gold"
+    },
+    {
+     "r": 6,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "强化·Foil 小丑 +50 筹码",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": [],
+     "ed": "foil"
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 72,
+    "mult": 6,
+    "score": 432,
+    "base": 10,
+    "cardChips": 62
+   }
+  },
+  {
+   "name": "强化·Holo 小丑 +10 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": [],
+     "ed": "holo"
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 16,
+    "score": 352,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "强化·Poly 小丑 ×1.5 先于自身效果",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": [],
+     "ed": "poly"
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 7,
+    "score": 154,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "强化·Negative 小丑不占槽且不计分",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_joker",
+     "g": [],
+     "ed": "negative"
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 6,
+    "score": 132,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "强化·牌版本 Foil +50 筹码",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0,
+     "ed": "foil"
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "want": {
+    "handType": "pair",
+    "chips": 72,
+    "mult": 2,
+    "score": 144,
+    "base": 10,
+    "cardChips": 62
    }
   }
  ]

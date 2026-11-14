@@ -335,7 +335,7 @@ function mockShop(action, arg, cb){
     var card=sh.jokers.filter(function(j){ return j.id===arg; })[0];
     var cost=card?(sh.free?0:card.cost):0;
     if(!card) msg='这件已经卖出去了';
-    else if(st.jokers.length>=5) msg='小丑槽已满';
+    else if(st.jokers.length>=(Number(st.jokerCap)||5)&&card.ed!=='negative') msg='小丑槽已满';
     else if(st.money<cost) msg='钱不够';
     else{
       st.money-=cost;
@@ -477,13 +477,50 @@ function rgLevelOf(st,t){
   return rgLevelNum(t,lv?lv.chips:0);
 }
 function rgCardKey(c){ return c.r*4+c.s; }
+/* P7-4：增强/版本/蜡封定义与角标文案（state.edefs 服务端权威；缺省空） */
+var RG_ENH_ICON = { bonus:'+', mult:'×', wild:'W', glass:'◇', steel:'▣',
+                    stone:'石', gold:'$', lucky:'?' };
+var RG_SEAL_TXT = { gold:'金', red:'红', blue:'蓝', purple:'紫' };
+var RG_ED_TXT = { foil:'箔', holo:'全息', poly:'多彩', negative:'负片' };
+function rgEDef(kind,id){
+  var e=(RG.st&&RG.st.edefs)||{}, d=(e[kind]||{})[id];
+  return d||null;
+}
+function rgEDefName(kind,id){
+  var d=rgEDef(kind,id);
+  return d?(d.name||id):id;
+}
+function rgEnhIcon(c){ return (c&&c.enh&&(RG_ENH_ICON[c.enh]||(rgEDef('enhancements',c.enh)||{}).icon))||''; }
+function rgCardTip(c){
+  var stone=!!(c&&c.enh==='stone');
+  var parts=[stone?'石头牌 · +50 筹码':('筹码 '+rgChipVal(c.r)+' · '+RG_SUIT_CN[c.s])];
+  var d=c&&c.enh&&rgEDef('enhancements',c.enh);
+  if(d) parts.push(d.name+(d.desc?('：'+d.desc):''));
+  var sd=c&&c.seal&&rgEDef('seals',c.seal);
+  if(sd) parts.push(sd.name+(sd.desc?('：'+sd.desc):''));
+  var ed=c&&c.ed&&rgEDef('editions',c.ed);
+  if(ed) parts.push(ed.name+(ed.desc?('：'+ed.desc):''));
+  return parts.join(' · ');
+}
 function rgCardHtml(c,cls,extra){
-  /* v2：白牌是全场唯一实体——角标/大点数/花色/面值筹码，扇形由外层 .rg2-slot 提供 */
-  return '<button type="button" class="'+cls+(rgRed(c.s)?' red':'')+' rg2-card" '+(extra||'')
-    +' aria-label="'+rgRankTxt(c.r)+' '+rgSuitChar(c.s)+'">'
-    +'<span class="rg2-corner">'+rgRankTxt(c.r)+'</span>'
-    +'<b>'+rgRankTxt(c.r)+'</b><i>'+rgSuitChar(c.s)+'</i>'
-    +'<span class="rg2-chip">'+rgChipVal(c.r)+'</span></button>';
+  /* v2：白牌是全场唯一实体——角标/大点数/花色/面值筹码，扇形由外层 .rg2-slot 提供。
+     P7-4：增强左下达文字缩写、蜡封右上点、版本走整卡描边 + 右上角标；石头牌
+     无点数花色（显示「石」+ 50 筹码）。 */
+  var stone=!!(c&&c.enh==='stone'), enh=c&&c.enh, seal=c&&c.seal, ed=c&&c.ed;
+  var rank=stone?'石':rgRankTxt(c.r), suit=stone?'◆':rgSuitChar(c.s);
+  var chip=stone?50:rgChipVal(c.r);
+  var badges='';
+  if(enh) badges+='<span class="rg2-enh" aria-hidden="true">'+esc(rgEnhIcon(c))+'</span>';
+  if(seal) badges+='<span class="rg2-seal rg2-seal-'+esc(seal)+'" aria-hidden="true"></span>';
+  return '<button type="button" class="'+cls+(rgRed(c.s)&&!stone?' red':'')+' rg2-card'
+    +(ed?(' rg2-ed-'+esc(ed)):'')+(enh?(' rg2-enh-'+esc(enh)):'')+'" '+(extra||'')
+    +' aria-label="'+esc(rank+' '+suit)+(enh?(' '+esc(rgEDefName('enhancements',enh))):'')
+    +(seal?(' '+esc(rgEDefName('seals',seal))):'')
+    +(ed?(' '+esc(rgEDefName('editions',ed))):'')+'">'
+    +badges
+    +'<span class="rg2-corner">'+rank+'</span>'
+    +'<b>'+rank+'</b><i>'+suit+'</i>'
+    +'<span class="rg2-chip">'+chip+'</span></button>';
 }
 /* 扇形排布：中心最高、两端外倾；--i 供发牌 stagger 使用 */
 function rg2Fan(i,n){
@@ -558,15 +595,19 @@ function rgTagsPanelHtml(st,emptyHint){
 /* 小丑槽条（blind 与 shop 共用；shop 阶段带卖按钮，悬浮/点击出效果提示 P6.6） */
 function rgJrowHtml(st){
   /* 用户实报修复（P7-3）：击破动画期间 RG.st 已是 phase='shop'、画面却冻结在
-     盲注帧——「卖」按钮不能只看 phase，必须确认当前显示的就是商店画面。 */
+     盲注帧——「卖」按钮不能只看 phase，必须确认当前显示的就是商店画面。
+     P7-4：槽位上限 = st.jokerCap（5 + 负片数量）；负片卡带 N 标记且不占槽。 */
   var shopChrome=rgShopChrome(st,RG.anim,RG.played,RG.cashing);
+  var cap=Math.max(1,Number(st.jokerCap)||5);
   var jrow='';
-  for(var i=0;i<5;i++){
+  for(var i=0;i<cap;i++){
     var j=st.jokers[i];
     if(j){
-      jrow+='<div class="rg2-jslot rg-jslot" data-rjslot="'+i+'">'
-        +'<button type="button" class="rg-joker rg2-joker" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name)+'">'
+      var ed=j.ed||'';
+      jrow+='<div class="rg2-jslot rg-jslot'+(ed?(' rg2-jslot-'+esc(ed)):'')+'" data-rjslot="'+i+'">'
+        +'<button type="button" class="rg-joker rg2-joker'+(ed?(' rg2-ed-'+esc(ed)):'')+'" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name)+'">'
         +'<img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
+        +(ed?('<span class="rg2-jed rg2-jed-'+esc(ed)+'">'+esc(RG_ED_TXT[ed]||ed)+'</span>'):'')
         +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
         +(shopChrome?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgsell="'
           +esc(j.uid)+'" data-rgarg="'+esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
@@ -574,7 +615,9 @@ function rgJrowHtml(st){
           +(i===0||RG.pending?' disabled':'')+' aria-label="左移">◀</button>'
         +'<button type="button" class="rg2-jm" data-rgmove="'+i+'" data-rgdir="1"'
           +(i>=st.jokers.length-1||RG.pending?' disabled':'')+' aria-label="右移">▶</button></span>'
-        +'<span class="rg2-jdesc"><b>'+esc(j.name)+'</b>'+esc(j.desc||'')+'</span>'
+        +'<span class="rg2-jdesc"><b>'+esc(j.name)+'</b>'
+        +(ed?('<i class="rg2-jedd">'+esc(rgEDefName('editions',ed))+' · '+(ed==='negative'?'不占槽':'计分加成')+'</i>'):'')
+        +esc(j.desc||'')+'</span>'
         +'</div>';
     } else jrow+='<div class="rg2-jslot"><span class="rg2-jph" aria-hidden="true"></span></div>';
   }
@@ -693,7 +736,7 @@ function rgPaint(){
     return '<span class="rg2-slot'+(dealing?' rg2-deal':'')+'" style="'+rg2Fan(i,n)+'">'
       +rgCardHtml(c,'rg-card'+(sel?' sel':''),
         'data-rgk="'+k+'" aria-pressed="'+sel+'"'
-        +' data-tip="筹码 '+rgChipVal(c.r)+' · '+RG_SUIT_CN[c.s]+'"')
+        +' data-tip="'+esc(rgCardTip(c))+'"')
       +'</span>';
   }).join('');
   var reward=new Array((st.blindNo||0)+4).join('$');
@@ -741,7 +784,7 @@ function rgPaint(){
     +'<div class="rg2-played rg-played" id="rgPlayed">'+played+'</div></div>'
     +'<div class="rg2-bottom"><div class="rg2-hand" id="rgHand">'+cards+'</div>'
     +'<div class="rg2-deck" data-rgact="deckmx" role="button" tabindex="0" aria-label="查看牌组">'
-    +'<div class="rg2-deckcard">✦</div><b>'+st.deckLeft+' / 52</b><span>查看牌组</span></div></div>'
+    +'<div class="rg2-deckcard">✦</div><b>'+st.deckLeft+' / '+(Number(st.deckTotal)||52)+'</b><span>查看牌组</span></div></div>'
     +'<div class="rg2-actions">'+actions+'</div></section></div></div>';
   rgPaintModal();                               /* T5-A：弹层开着时随 RG.st 现值刷新 */
 }
@@ -822,9 +865,13 @@ function rgPaintShop(){
   var free=!!sh.free;                              /* P7-1 优惠券：本店小丑免费 */
   var pending=(sh.pendingPack||[]);                /* P7-3：已买待选的补充包 */
   var cards=sh.jokers.map(function(j,i){
-    var cost=free?0:j.cost, poor=st.money<cost, full=st.jokers.length>=5;
-    return '<div class="rg2-shopcard" data-rgid="'+esc(j.id)+'" style="--rg2-i:'+i+'"><span class="rg2-price">'
+    var cap=Math.max(1,Number(st.jokerCap)||5);
+    var neg=(j.ed==='negative');
+    var full=neg?false:(st.jokers.length>=cap);
+    var cost=free?0:j.cost, poor=st.money<cost;
+    return '<div class="rg2-shopcard'+(j.ed?(' rg2-ed-'+esc(j.ed)):'')+'" data-rgid="'+esc(j.id)+'" style="--rg2-i:'+i+'"><span class="rg2-price">'
       +(free?'免费':'$'+j.cost)+'</span>'
+      +(j.ed?('<span class="rg2-shoped rg2-shoped-'+esc(j.ed)+'">'+esc(RG_ED_TXT[j.ed]||j.ed)+'</span>'):'')
       +'<img src="'+rgSticker(j)+'" alt="" width="48" height="48">'
       +'<b>'+esc(j.name)+'</b><span class="rg2-shopdesc">'+esc(j.desc)+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(j.id)+'"'
@@ -886,7 +933,7 @@ function rgPaintShop(){
     +'</aside>'
     +'<section class="rg2-shopgoods">'
     +'<div class="rg2-panel rg2-owned"><div class="rg2-kicker">OWNED · '+st.jokers.length
-    +' / 5 <span class="rg2-ownedhint">点「卖」可以换钱</span></div>'
+    +' / '+(Number(st.jokerCap)||5)+' <span class="rg2-ownedhint">点「卖」可以换钱</span></div>'
     +'<div class="rg2-jrow rg-jrow" id="rgJrow">'+rgJrowHtml(st)+'</div>'
     +rgConsRowHtml(st)+'</div>'
     +'<div class="rg2-panel rg2-shelfbox"><div class="rg2-kicker" style="margin-bottom:9px">货架 · 小丑 / 消耗品 / 补充包</div>'
@@ -895,7 +942,8 @@ function rgPaintShop(){
     +'<div class="rg2-shopbar" style="margin-top:14px">'
     +'<button type="button" class="btn" data-rgact="reroll"'+lock+'>重掷 $'+sh.rerollCost+'</button></div>'
     +'</div>'
-    +'<p class="rg2-shopfoot">小丑槽 '+st.jokers.length+' / 5 · 消耗品槽 '
+    +'<p class="rg2-shopfoot">小丑槽 '+st.jokers.length+' / '+(Number(st.jokerCap)||5)
+    +' · 消耗品槽 '
     +(st.consumables||[]).length+' / 2 · 重掷 $5 起每次 +$1</p>'
     +'</section></div></div>');
 }
@@ -1396,6 +1444,9 @@ function rgStepFx(ev){
   if(ev.xmult){                                               /* A8：倍率大弹跳 amber→red + 金「×N」 */
     if(mult){ mult.classList.remove('rg-xhot'); void mult.offsetWidth; mult.classList.add('rg-xhot'); }
     rgFloat(mult||line,'×'+ev.xmult,'rg-fx');
+  }
+  if(ev.money){                                               /* P7-4 金封/幸运到账 */
+    rgFloat(target||line,'+$'+ev.money,'rg-fmoney');
   }
   if(ev.after){
     rgChipsSync(ev.after.chips);                              /* 蓝计 = 当前累计（三段合计） */

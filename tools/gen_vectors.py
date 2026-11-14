@@ -49,13 +49,27 @@ with open(os.path.join(ROOT, "data", "rogue_consumables.json"), encoding="utf-8"
     _CDATA = json.load(f)
 CCFG = {c["id"]: c for c in (_CDATA.get("planets") or []) + (_CDATA.get("tarots") or [])}
 
+with open(os.path.join(ROOT, "data", "rogue_enhancements.json"), encoding="utf-8") as f:
+    _EDATA = json.load(f)
+EDEFS = RC.enhancement_defs(_EDATA)
 
-def C(r, s):
-    return {"r": r, "s": s}
+
+def C(r, s, enh=None, seal=None, ed=None):
+    d = {"r": r, "s": s}
+    if enh:
+        d["enh"] = enh
+    if seal:
+        d["seal"] = seal
+    if ed:
+        d["ed"] = ed
+    return d
 
 
-def mk_jk(jid, g=None):
-    return {"id": jid, "g": list(g or [])}
+def mk_jk(jid, g=None, ed=None):
+    d = {"id": jid, "g": list(g or [])}
+    if ed:
+        d["ed"] = ed
+    return d
 
 
 def strip_random(jid):
@@ -76,7 +90,8 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         "money": money,
         "hand": list(hand),
         "deck": [{"r": 0, "s": 0}] * deckLeft,   # 只取 len（deck_left scaler）
-        "jokers": [{"uid": i + 1, "id": j["id"], "g": list(j.get("g") or [])}
+        "jokers": [dict({"uid": i + 1, "id": j["id"], "g": list(j.get("g") or [])},
+                        **({"ed": j["ed"]} if j.get("ed") else {}))
                    for i, j in enumerate(jokers)],
         "handLevels": levels or RC.hand_levels_initial(),
         "handTypeCounts": dict(counts or {}),
@@ -86,6 +101,8 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         "boss": boss["id"] if boss else "",
         "bossDefs": {boss["id"]: boss} if boss else {},
         "blindTypes": list(blind_types or []),
+        # P7-4 增强/版本/蜡封定义（score_play 的数值从这里读）
+        "edefs": EDEFS,
     }
     return sess
 
@@ -115,7 +132,9 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
         "name": name,
         "hand": hand,
         "sel": list(sel),
-        "jokers": [{"id": j["id"], "g": list(j.get("g") or [])} for j in jokers],
+        "jokers": [dict({"id": j["id"], "g": list(j.get("g") or [])},
+                        **({"ed": j["ed"]} if j.get("ed") else {}))
+                   for j in jokers],
         "hands": hands, "discards": discards, "money": money,
         "deckLeft": deckLeft,
         "want": {"handType": htype, "chips": final["chips"],
@@ -487,6 +506,47 @@ def main():
                             [C(3, 0), C(4, 1), C(7, 2), C(7, 3), C(9, 0),
                              C(10, 1), C(2, 2), C(5, 3)],
                             [0, 1], [0, 1]))
+
+    # ---------- 八、P7-4 增强/版本/蜡封预览向量（≥10 条；含 Red 重触发、
+    # Steel held、Glass ×2；概率类 Lucky/破碎只进 notes 不出分向量） ----------
+    V.append(run_case("强化·Bonus 计分 +30 筹码",
+                      [C(6, 0, enh="bonus"), C(6, 1), C(10, 2), C(3, 3)], [0, 1]))
+    V.append(run_case("强化·Mult 计分 +4 倍率",
+                      [C(6, 0, enh="mult"), C(6, 1), C(10, 2), C(3, 3)], [0, 1]))
+    V.append(run_case("强化·Glass 计分 ×2 倍率",
+                      [C(6, 0, enh="glass"), C(6, 1), C(10, 2), C(3, 3)], [0, 1]))
+    V.append(run_case("强化·Steel 持有 ×1.5 倍率（不打出）",
+                      [C(6, 0), C(6, 1), C(5, 2, enh="steel"), C(3, 3), C(2, 0)],
+                      [0, 1]))
+    V.append(run_case("强化·Stone +50 且不参与对子",
+                      [C(6, 0), C(6, 1), C(4, 2, enh="stone"), C(3, 3), C(2, 0)],
+                      [0, 1, 2]))
+    V.append(run_case("强化·Stone 全石头=高牌 5+100",
+                      [C(3, 0, enh="stone"), C(9, 1, enh="stone")], [0, 1]))
+    V.append(run_case("强化·Wild 万能凑同花（♥♥♥♥+W）",
+                      [C(5, 1), C(7, 1), C(9, 1), C(11, 1), C(2, 2, enh="wild")],
+                      [0, 1, 2, 3, 4]))
+    V.append(run_case("强化·Wild 全吃 ♠ 花色小丑",
+                      [C(4, 0), C(5, 0), C(9, 0), C(11, 0), C(2, 1, enh="wild")],
+                      [0, 1, 2, 3, 4], [mk_jk("rg_wrathful")]))
+    V.append(run_case("强化·Red 蜡封重触发含 Scholar",
+                      [C(14, 0, seal="red"), C(14, 1)], [0, 1],
+                      [mk_jk("rg_scholar")]))
+    V.append(run_case("强化·Red 蜡封 + Chad 首牌 4 次",
+                      [C(6, 0, seal="red"), C(6, 1)], [0, 1],
+                      [mk_jk("rg_hanging_chad")]))
+    V.append(run_case("强化·Gold 蜡封只进钱不计分",
+                      [C(6, 0, seal="gold"), C(6, 1)], [0, 1]))
+    V.append(run_case("强化·Foil 小丑 +50 筹码", pair_h, [0, 1],
+                      [mk_jk("rg_joker", ed="foil")]))
+    V.append(run_case("强化·Holo 小丑 +10 倍率", pair_h, [0, 1],
+                      [mk_jk("rg_joker", ed="holo")]))
+    V.append(run_case("强化·Poly 小丑 ×1.5 先于自身效果", pair_h, [0, 1],
+                      [mk_jk("rg_joker", ed="poly")]))
+    V.append(run_case("强化·Negative 小丑不占槽且不计分", pair_h, [0, 1],
+                      [mk_jk("rg_joker", ed="negative")]))
+    V.append(run_case("强化·牌版本 Foil +50 筹码",
+                      [C(6, 0, ed="foil"), C(6, 1), C(10, 2), C(3, 3)], [0, 1]))
 
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {

@@ -10,9 +10,14 @@
  *
  * rgPreview(st, selIdx) 输入输出：
  *   st     state 片段（全部字段可缺省，缺了就按冻结表/0 兜底，缺 eff 的小丑跳过）：
- *     hand          [{r,s}...]  当前手牌（selIdx 是它的 0 起下标）
+ *     hand          [{r,s,enh?,seal?,ed?}...]  当前手牌（selIdx 是它的 0 起下标；
+ *                   增强/蜡封/版本字段由服务端下发，缺省普通牌）
  *     handLevels    {<type>:{chips,mult}}  9 型现值（含升级加成；缺省用 §0 基础表）
- *     jokers        [{id, g:[growth现值], eff:{...rogue_jokers.json 结构化条目}, name?}...]
+ *     jokers        [{id, g:[growth现值], eff:{...rogue_jokers.json 结构化条目},
+ *                     ed?:'foil'|'holo'|'poly'|'negative', name?}...]
+ *     edefs         P7-4 增强/版本/蜡封定义 {enhancements,editions,seals}；缺省
+ *                   用本文件内建兜底（数值与 data/rogue_enhancements.json 同）
+ *     jokerCap      有效小丑槽（= 5+负片数量；预览不计分只用容量，可缺省）
  *     hands         剩余出牌手数（出牌结算时先扣 1，故 hands_left scaler 用 hands-1）
  *     discards      剩余弃牌次数（play 不动它）
  *     money         现金（money scaler / chance 期望用）
@@ -53,6 +58,54 @@ var RG_ODD = [14, 9, 7, 5, 3];    /* 语义 pin：odd={3,5,7,9,14}（A 记奇数
 var RG_UPGRADE_CHIPS = 10;        /* 升级牌型每级 +10 筹码（等级号推算用） */
 var RG_TYPE_CN = { high_card:'高牌', pair:'对子', two_pair:'两对', trips:'三条',
   straight:'顺子', flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺' };
+
+/* ---------- P7-4 增强 / 版本 / 蜡封（与 data/rogue_enhancements.json 逐字同步；
+ * 服务端 state.edefs 是权威，这里是旧回包/缺字段时的兜底，数值改动两处一起改） ----------
+ * effect 词表与 rogue_core 一致：chips / mult / xmult / wild / glass / steel /
+ * stone / gold_held / lucky / seal_gold / seal_red / seal_blue / seal_purple /
+ * negative。预览只吃确定性部分（Bonus/Mult/Glass/Stone/版本/红封复跑/钢铁持有），
+ * 概率类（Lucky 双掷、玻璃破碎、蓝/紫封到账）只进 notes 不进分。 */
+var RG_ENH_EFF = {
+  bonus:  { effect:'chips',  param:{ chips:30 } },
+  mult:   { effect:'mult',   param:{ mult:4 } },
+  wild:   { effect:'wild',   param:{} },
+  glass:  { effect:'glass',  param:{ xmult:2, destroy:4 } },
+  steel:  { effect:'steel',  param:{ xmult:1.5 } },
+  stone:  { effect:'stone',  param:{ chips:50 } },
+  gold:   { effect:'gold_held', param:{ money:3 } },
+  lucky:  { effect:'lucky',  param:{ mult:20, mult_denom:5, money:20, money_denom:15 } }
+};
+var RG_ED_EFF = {
+  foil:     { effect:'chips',  param:{ chips:50 } },
+  holo:     { effect:'mult',   param:{ mult:10 } },
+  poly:     { effect:'xmult',  param:{ xmult:1.5 } },
+  negative: { effect:'negative', param:{} }
+};
+var RG_SEAL_EFF = {
+  gold:   { effect:'seal_gold',   param:{ money:3 } },
+  red:    { effect:'seal_red',    param:{ times:1 } },
+  blue:   { effect:'seal_blue',   param:{} },
+  purple: { effect:'seal_purple', param:{} }
+};
+function rgEDef(st, kind, eid){
+  var e = (st && st.edefs) || {};
+  var d = (e[kind] || {})[eid];
+  if (d && d.effect) return d;
+  if (kind === 'enhancements') return RG_ENH_EFF[eid] || null;
+  if (kind === 'editions') return RG_ED_EFF[eid] || null;
+  if (kind === 'seals') return RG_SEAL_EFF[eid] || null;
+  return null;
+}
+function rgIsStone(c){ return !!(c && c.enh === 'stone'); }
+function rgIsWild(c){ return !!(c && c.enh === 'wild'); }
+function rgCardSuits(c){
+  if (rgIsStone(c)) return [];
+  if (rgIsWild(c)) return [0,1,2,3];
+  return [c.s];
+}
+/* 整数倍率乘 ×x（1.5 类向下取整，与服务端 _xmult_int 同义） */
+function rgXMultInt(mult, x){ return Math.floor(mult * x); }
+
 
 /* ---------- P7-2 Boss 词条（与 rogue_core._boss_fx / score_play 逐字同义） ----------
  * effect 词表引擎侧只认 arm / flint（本手计分修正）与 eye / mouth / psychic
@@ -106,35 +159,50 @@ export function rgBossBlocked(st, selIdx){
 
 function rgChipValue(r){ return r <= 10 ? r : (r <= 13 ? 10 : 11); }
 
-/* ---------- 牌型判定（含 A 低顺；与 rogue_core.hand_type 逐字同义） ---------- */
+/* ---------- 牌型判定（含 A 低顺；与 rogue_core.hand_type 逐字同义）
+ * P7-4：石头牌无点数无花色，不参与任何组合（顺/同花/对子…）；
+ * 万能牌视为任意花色（参与同花），点数照常参与组合。 ---------- */
 function rgHandType(cards){
-  var n = cards.length, i, rs = [], counts = {}, byRank = {};
+  var n = cards.length, i, livePos = [], live = [], counts = {}, byRank = {};
   for (i = 0; i < n; i++){
-    rs.push(cards[i].r);
-    counts[cards[i].r] = (counts[cards[i].r] || 0) + 1;
-    (byRank[cards[i].r] = byRank[cards[i].r] || []).push(i);
+    if (!rgIsStone(cards[i])){ livePos.push(i); live.push(cards[i]); }
   }
+  var nlive = live.length;
+  var flush = false;
+  if (n === 5 && nlive === 5){
+    var common = rgCardSuits(live[0]).slice();
+    for (i = 1; i < 5; i++){
+      var sset = rgCardSuits(live[i]), next = [], j;
+      for (j = 0; j < common.length; j++)
+        if (sset.indexOf(common[j]) >= 0) next.push(common[j]);
+      common = next;
+    }
+    flush = common.length > 0;
+  }
+  var rs = [];
+  for (i = 0; i < live.length; i++) rs.push(live[i].r);
   rs.sort(function(a,b){ return a - b; });
-  var flush = n === 5 && cards.every(function(c){ return c.s === cards[0].s; });
   var straight = false;
-  if (n === 5 && rs.length === 5 && rs[4] !== rs[0]){
+  if (n === 5 && nlive === 5 && rs.length === 5 && rs[4] !== rs[0]){
     var distinct = true;
     for (i = 1; i < 5; i++) if (rs[i] === rs[i-1]) distinct = false;
     if (distinct && (rs[4] - rs[0] === 4 ||
         (rs[0] === 2 && rs[1] === 3 && rs[2] === 4 && rs[3] === 5 && rs[4] === 14)))
       straight = true;                          /* A2345 低顺 */
   }
+  for (i = 0; i < live.length; i++){
+    counts[live[i].r] = (counts[live[i].r] || 0) + 1;
+    (byRank[live[i].r] = byRank[live[i].r] || []).push(livePos[i]);
+  }
   var sizes = [], r;
   for (r in counts) sizes.push(counts[r]);
   sizes.sort(function(a,b){ return b - a; });
-  function rankIdx(size){                       /* 该 size 组的全部下标 */
+  function rankIdx(size){                       /* 该 size 组的全部下标（原数组位） */
     var out = [];
     for (r in counts) if (counts[r] === size)
       out = out.concat(byRank[r]);
     return out.sort(function(a,b){ return a - b; });
   }
-  var hi = 0;
-  for (i = 1; i < n; i++) if (cards[i].r > cards[hi].r) hi = i;   /* 高牌取最大点，同点靠左 */
   if (straight && flush) return ['straight_flush', [0,1,2,3,4]];
   if (sizes[0] === 4)    return ['quads', rankIdx(4)];
   if (sizes[0] === 3 && sizes[1] === 2) return ['full_house', [0,1,2,3,4]];
@@ -145,12 +213,17 @@ function rgHandType(cards){
   for (r in counts) if (counts[r] >= 2) pairs++;
   if (pairs >= 2)       return ['two_pair', rankIdx(2)];
   if (sizes[0] === 2)   return ['pair', rankIdx(2)];
-  return ['high_card', [hi]];
+  if (!live.length)     return ['high_card', []];   /* 全是石头：无组合 */
+  var hi = 0;
+  for (i = 1; i < live.length; i++)
+    if (live[i].r > live[hi].r) hi = i;              /* 高牌取最大点，同点靠左 */
+  return ['high_card', [livePos[hi]]];
 }
 
 /* ---------- 单牌 / 牌组条件（与 rogue_core.card_match / contains 同义） ---------- */
 function rgCardMatch(c, cond){
   if (cond == null) return true;
+  if (rgIsStone(c)) return false;               /* 石头无点数无花色 */
   var r = c.r;
   if (cond === 'face')  return RG_FACE.indexOf(r) >= 0;
   if (cond === 'even')  return RG_EVEN.indexOf(r) >= 0;
@@ -159,7 +232,8 @@ function rgCardMatch(c, cond){
     return rgIntList(cond.slice(9)).indexOf(r) >= 0;
   if (cond.indexOf('rank:') === 0)
     return rgIntList(cond.slice(5)).indexOf(r) >= 0;
-  if (cond.indexOf('suit:') === 0) return c.s === parseInt(cond.slice(5), 10);
+  if (cond.indexOf('suit:') === 0)
+    return rgIsWild(c) || c.s === parseInt(cond.slice(5), 10);
   return false;
 }
 function rgIntList(s){
@@ -172,9 +246,10 @@ function rgContains(cards, cond){
   if (cond == null) return true;
   if (cond.indexOf('cards_le:') === 0)
     return cards.length <= parseInt(cond.slice(9), 10);
-  var counts = {}, i;
-  for (i = 0; i < cards.length; i++)
-    counts[cards[i].r] = (counts[cards[i].r] || 0) + 1;
+  var live = [], counts = {}, i;
+  for (i = 0; i < cards.length; i++) if (!rgIsStone(cards[i])) live.push(cards[i]);
+  for (i = 0; i < live.length; i++)
+    counts[live[i].r] = (counts[live[i].r] || 0) + 1;
   var r, two = 0, mx = 0;
   for (r in counts){ if (counts[r] >= 2) two++; if (counts[r] > mx) mx = counts[r]; }
   if (cond === 'pair')     return mx >= 2;
@@ -273,8 +348,11 @@ export function rgPreview(st, selIdx){
 
   function effOf(jk){ return (jk && jk.eff) || null; }
 
-  /* scoring 集：组成牌型的牌；Splash（score_all）放开为全部 */
+  /* scoring 集：组成牌型的牌 + 石头牌（打出必计分）；Splash（score_all）放开为全部 */
   var scoring = det[1].slice();
+  for (i = 0; i < played.length; i++)
+    if (rgIsStone(played[i]) && scoring.indexOf(i) < 0) scoring.push(i);
+  scoring.sort(function(a,b){ return a - b; });
   var anySplash = false;
   for (i = 0; i < jks.length; i++){
     var e0 = effOf(jks[i]);
@@ -284,13 +362,13 @@ export function rgPreview(st, selIdx){
   var scoringSet = {};
   scoring.forEach(function(x){ scoringSet[x] = 1; });
 
-  /* ===== 第 1 段：出牌牌面左→右（每张先面值，再小丑槽左→右 card_scored；
-     首张计分牌按 retrigger 次数同序复跑，含其 card_scored 小丑，chance 不重掷） ===== */
+  /* ===== 第 1 段：出牌牌面左→右（每张先面值，再「版本 → 增强 → 蜡封 → 小丑槽
+     card_scored」；首张计分牌按 retrigger/红封次数同序复跑，chance 不重掷） ===== */
   var firstScored = scoring.length ? scoring.slice().sort(function(a,b){ return a-b; })[0] : -1;
   var firstFace = -1;
   for (i = 0; i < scoring.length; i++){
     var c0 = played[scoring[i]];
-    if (RG_FACE.indexOf(c0.r) >= 0){ firstFace = scoring[i]; break; }
+    if (!rgIsStone(c0) && RG_FACE.indexOf(c0.r) >= 0){ firstFace = scoring[i]; break; }
   }
   var rts = [];
   for (i = 0; i < jks.length; i++){
@@ -300,25 +378,55 @@ export function rgPreview(st, selIdx){
                  on: eR.retrigger.on || 'first_scored' });
   }
   var expectMoney = [];          /* chance 类期望进 notes，不进分 */
-  var cardSum = 0;               /* 计分牌面合计（含 retrigger 复跑；P7-3 三段展示用） */
+  var cardSum = 0;               /* 计分牌面合计（含复跑/增强/版本筹码；三段展示用） */
+  var cardNotes = [];
+  function fireCardEffect(ci, d, prefix){
+    if (!d) return;
+    var eff = d.effect || '', p = d.param || {};
+    if (eff === 'chips' || eff === 'stone'){
+      var n = Number(p.chips || 0);
+      if (n){ cur.chips += n; cardSum += n; }
+    } else if (eff === 'mult'){
+      cur.mult += Number(p.mult || 0);
+    } else if (eff === 'xmult' || eff === 'glass'){
+      var x = Number(p.xmult || 1);
+      if (x !== 1) cur.mult = rgXMultInt(cur.mult, x);
+    }
+  }
   function scoreOne(ci){
-    var cv = rgChipValue(played[ci].r);
-    cur.chips += cv;
-    cardSum += cv;
+    var c = played[ci];
+    if (!rgIsStone(c)){                            /* 石头无面值，只吃增强 +50 */
+      var cv = rgChipValue(c.r);
+      cur.chips += cv;
+      cardSum += cv;
+    }
+    fireCardEffect(ci, c.ed ? rgEDef(st, 'editions', c.ed) : null, 'ed');
+    fireCardEffect(ci, c.enh ? rgEDef(st, 'enhancements', c.enh) : null, 'enh');
+    if (c.seal){
+      var sd = rgEDef(st, 'seals', c.seal);
+      if (sd && sd.effect === 'seal_gold')
+        cardNotes.push('金封 +$' + Number((sd.param || {}).money || 3) + '（到账）');
+    }
     for (var s = 0; s < jks.length; s++){
       var ef = effOf(jks[s]);
       if (!ef || ef.trigger !== 'card_scored') continue;
       var cond = ef.cond;
       if (cond === 'face_first'){
-        if (RG_FACE.indexOf(played[ci].r) < 0) continue;
+        if (rgIsStone(c) || RG_FACE.indexOf(c.r) < 0) continue;
         if (ci !== firstFace) continue;           /* 复跑同卡仍算首个（红队定稿） */
-      } else if (!rgCardMatch(played[ci], cond)) continue;
+      } else if (!rgCardMatch(c, cond)) continue;
       rgFireOps(ef, cur);
     }
   }
   for (i = 0; i < played.length; i++){
     if (!(i in scoringSet)) continue;
     scoreOne(i);
+    var cE = played[i];
+    var red = cE.seal ? rgEDef(st, 'seals', cE.seal) : null;
+    if (red && red.effect === 'seal_red'){
+      var times = Number((red.param || {}).times || 1);
+      for (var rr = 0; rr < times; rr++) scoreOne(i);   /* 红封复跑（确定性） */
+    }
     for (var t = 0; t < rts.length; t++){
       var rt = rts[t];
       if (i !== (rt.on === 'first_scored' ? firstScored : firstFace)) continue;
@@ -342,6 +450,17 @@ export function rgPreview(st, selIdx){
     var jk = jks[i], ef = effOf(jk);
     if (!ef) continue;
     var nm = jk.name || jk.id || ('槽位' + (i + 1));
+    /* P7-4 小丑版本：Foil/Holo/Poly 在该槽位先结算，再跑自身效果 */
+    if (jk.ed){
+      var edd = rgEDef(st, 'editions', jk.ed);
+      if (edd){
+        var ep = edd.param || {};
+        if (edd.effect === 'chips') cur.chips += Number(ep.chips || 0);
+        else if (edd.effect === 'mult') cur.mult += Number(ep.mult || 0);
+        else if (edd.effect === 'xmult')
+          cur.mult = rgXMultInt(cur.mult, Number(ep.xmult || 1));
+      }
+    }
     var trig = ef.trigger;
     if (trig === 'static'){
       if (rgStaticCondOk(st, played, ef.cond)) rgFireOps(ef, cur);
@@ -383,9 +502,18 @@ export function rgPreview(st, selIdx){
     }
   }
 
-  /* ===== 第 3 段：手牌持有类（held_card / held_lowest_mult，小丑槽左→右） ===== */
+  /* ===== 第 3 段：手牌持有类（先钢铁牌逐张 ×1.5，再 held_card /
+     held_lowest_mult 小丑槽左→右） ===== */
   var heldIdx = [];
   for (i = 0; i < hand.length; i++) if (!(i in sel)) heldIdx.push(i);
+  for (i = 0; i < heldIdx.length; i++){
+    var hc = hand[heldIdx[i]];
+    if (hc.enh === 'steel'){
+      var stl = rgEDef(st, 'enhancements', 'steel');
+      var sx = Number(((stl && stl.param) || {}).xmult || 1.5);
+      if (sx !== 1) cur.mult = rgXMultInt(cur.mult, sx);   /* 钢铁持有 ×1.5 */
+    }
+  }
   for (i = 0; i < jks.length; i++){
     var jk2 = jks[i], ef2 = effOf(jk2);
     if (!ef2) continue;
@@ -404,6 +532,29 @@ export function rgPreview(st, selIdx){
   }
 
   /* ===== 近似 / 到账备注（notes）===== */
+  /* P7-4 增强/蜡封：概率与关底类只进 notes，不进本手分（确定性部分已在上面的
+     scoreOne/钢铁持有段精确计入）。 */
+  for (i = 0; i < cardNotes.length; i++)
+    if (notes.indexOf(cardNotes[i]) < 0) notes.push(cardNotes[i]);
+  for (i = 0; i < played.length; i++){
+    var pc0 = played[i];
+    if (pc0.enh === 'lucky')
+      notes.push('幸运 1/5 +20 倍率、1/15 +$20（概率 ~）');
+    else if (pc0.enh === 'glass')
+      notes.push('玻璃 计分后 1/4 破碎（概率 ~）');
+    else if (pc0.enh === 'gold')
+      notes.push('黄金 关底仍在手 +$3（关底）');
+    if (pc0.seal === 'purple')
+      notes.push('紫封 弃掉时生成一张塔罗（需槽位）');
+  }
+  for (i = 0; i < heldIdx.length; i++){
+    var hc2 = hand[heldIdx[i]];
+    if (hc2.enh === 'gold') notes.push('黄金 关底仍在手 +$3（关底）');
+    if (hc2.seal === 'blue')
+      notes.push('蓝封 关底生成「' + (RG_TYPE_CN[htype] || htype) + '」星球卡（需槽位）');
+    if (hc2.seal === 'purple')
+      notes.push('紫封 弃掉时生成一张塔罗（需槽位）');
+  }
   /* chance 类期望（不进分）：card_scored 每手期望 + held 关底期望 */
   for (i = 0; i < jks.length; i++){
     var jk3 = jks[i], ef3 = effOf(jk3);
@@ -491,7 +642,13 @@ export function rgPreviewBase(st, selIdx){
     return !!(j && j.eff && j.eff.score_all);
   });
   for (i = 0; i < played.length; i++){
-    if (splash || (i in scoring)) chips += rgChipValue(played[i].r);
+    if (splash || (i in scoring) || rgIsStone(played[i])){
+      if (!rgIsStone(played[i])) chips += rgChipValue(played[i].r);
+      var sdef = played[i].enh
+        ? rgEDef(st, 'enhancements', played[i].enh) : null;   /* P7-4 增强筹码 */
+      if (sdef && (sdef.effect === 'chips' || sdef.effect === 'stone'))
+        chips += Number((sdef.param || {}).chips || 0);
+    }
   }
   /* base/cardChips（T1 分解式展示）：预览不剧透小丑，cardChips 恰 = 计分牌面值合计 */
   return { handType: htype,
