@@ -1035,6 +1035,20 @@ def current_target(sess, jdef):
 
 # ---------- 出牌 / 弃牌 ----------
 
+def reorder_joker(sess, frm, to):
+    """P7-3.6：小丑槽排序（触发序 = 槽序左→右，乘区位置影响总分——Balatro 同款）。
+    在现有小丑列表内移动（空槽在尾部，不参与）；growth 计数器随实例移动。"""
+    js = sess.get("jokers") or []
+    if not (isinstance(frm, int) and isinstance(to, int)):
+        raise ValueError("位置必须是整数")
+    if not (0 <= frm < len(js) and 0 <= to < len(js)):
+        raise ValueError("小丑位置非法")
+    if frm == to:
+        return
+    j = js.pop(frm)
+    js.insert(to, j)
+
+
 def play_hand(sess, jcfg, cards):
     """打一手（服务端权威结算，1–5 张）。返回 {score, handType, breakdown,
     state, blindCleared, over}；非法操作 raise ValueError（Boss 词条拒绝的

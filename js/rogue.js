@@ -570,6 +570,10 @@ function rgJrowHtml(st){
         +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
         +(shopChrome?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgsell="'
           +esc(j.uid)+'" data-rgarg="'+esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
+        +'<span class="rg2-jmove"><button type="button" class="rg2-jm" data-rgmove="'+i+'" data-rgdir="-1"'
+          +(i===0||RG.pending?' disabled':'')+' aria-label="左移">◀</button>'
+        +'<button type="button" class="rg2-jm" data-rgmove="'+i+'" data-rgdir="1"'
+          +(i>=st.jokers.length-1||RG.pending?' disabled':'')+' aria-label="右移">▶</button></span>'
         +'<span class="rg2-jdesc"><b>'+esc(j.name)+'</b>'+esc(j.desc||'')+'</span>'
         +'</div>';
     } else jrow+='<div class="rg2-jslot"><span class="rg2-jph" aria-hidden="true"></span></div>';
@@ -2026,6 +2030,21 @@ document.addEventListener('click',function(e){
     var tt=trow.getAttribute('data-rgtype');
     RG.typeOpen=(RG.typeOpen===tt)?null:tt;
     rgPaintModal();
+    return;
+  }
+  var jm=e.target.closest('[data-rgmove]');
+  if(jm&&!jm.disabled){
+    var mf=Number(jm.getAttribute('data-rgmove')), md=Number(jm.getAttribute('data-rgdir'));
+    var mt=mf+md;
+    if(RG.st&&mt>=0&&mt<RG.st.jokers.length){
+      RG.pending=true; rgPaint();
+      rgPost('reorder',{token:RG.token,from:mf,to:mt},function(err,d){
+        RG.pending=false;
+        if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
+        RG.st=d.state; RG.shop=d.shop||RG.shop;
+        rgMsg(''); rgSave(); rgPaint();
+      });
+    }
     return;
   }
   var jb=e.target.closest('[data-rgj]');

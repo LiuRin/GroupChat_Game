@@ -473,6 +473,43 @@ def rogue_discard(h, payload):
     return
 
 
+def rogue_reorder(h, payload):
+    """POST /api/rogue/reorder {token, from, to}：小丑槽邻位/任意位移动。
+    盲注与商店阶段可用；结算动画期间的拦截由前端做。"""
+    pid = pass_id(payload)
+    if not pid:
+        h._json({"error": "先登录再操作"}, 403)
+        return
+    tok = str(payload.get("token", ""))
+    try:
+        frm = int(payload.get("from"))
+        to = int(payload.get("to"))
+    except (TypeError, ValueError):
+        h._json({"error": "位置必须是整数"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        sess = _sessions(data).get(tok)
+        if sess is None:
+            h._json({"error": "这一局不存在，或已经过期"}, 404)
+            return
+        if sess.get("pid") != pid:
+            h._json({"error": "这不是你的局"}, 403)
+            return
+        sess["activity"] = time.time()
+        if sess.get("phase") not in ("blind", "shop"):
+            h._json({"error": "当前阶段不能调整小丑"}, 400)
+            return
+        try:
+            rogue_core.reorder_joker(sess, frm, to)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        save_state(data)
+        h._json({"state": public_state(sess), "shop": _shop_obj(sess)})
+    return
+
+
 def rogue_skip(h, payload):
     """跳过当前小盲/大盲换一个标签（P7-1）。门禁全在引擎 can_skip/skip_blind：
     Boss 关、已出/弃过牌、非盲注阶段一律 ValueError → 400。跳过不结算、不拿
@@ -657,7 +694,7 @@ def rogue_dex(h, payload=None):
 
 
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
-           "skip": rogue_skip, "shop": rogue_shop, "dex": rogue_dex,
+           "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
            "use": rogue_use, "open_pack": rogue_open_pack}
 
 register("rogue", routes=_routes, state_fn=rogue_state)
