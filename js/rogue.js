@@ -15,7 +15,7 @@ const LIVE = true;
 
 /* ---------- 会话内存（权威回包快照；localStorage 只存 token） ---------- */
 var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
-           sort:'rank', bubble:null, upgOpen:false, played:null, hold:null,
+           sort:'rank', bubble:null, upgOpen:true, played:null, hold:null,
            modal:null, typeOpen:null, dexData:null, dexLoading:false, lastDealKey:null };
 /* 动效队列：gen 计数作废机制（mines MN_FX 同款）——重建/切视图/新回包作废在途动画 */
 var RG_FX = { t:[], gen:0 };
@@ -929,17 +929,17 @@ function rgRunPlayFx(d,playedCards){
   }
   rgPaint();                                    /* 出牌卡落已出牌区（下排仍是旧手牌） */
   var chips=$('rgChips'), mult=$('rgMult');
-  var t=60;
+  var t=120;
   d.breakdown.forEach(function(ev){
     rgFxAt(function(){ if(gen!==RG_FX.gen) return; rgStepFx(ev); }, t);
-    t+=220;                                     /* A2：事件步进 ≈220ms */
-    if(ev.xmult&&Math.abs(ev.xmult)>=2) t+=230; /* A15 简版：大 xmult 拉长步进（顿帧） */
+    t+=360;                                     /* A2：事件步进 ≈360ms（P6.8 用户拍板放慢） */
+    if(ev.xmult&&Math.abs(ev.xmult)>=2) t+=380; /* A15 简版：大 xmult 拉长步进（顿帧） */
   });
   rgFxAt(function(){ if(gen!==RG_FX.gen) return;
     rgFloat($('rgPlayed'), '+'+d.score, 'rg-fscore');                     /* A4 手伤害飘字 */
-    rgCountTo($('rgScore'), d.state.roundScore, 450);                    /* roundScore 滚动 */
+    rgCountTo($('rgScore'), d.state.roundScore, 800);                    /* roundScore 滚动 */
   }, t);
-  t+=520;
+  t+=1100;
   rgFxAt(function(){ if(gen!==RG_FX.gen) return; finish(); }, t);
 }
 /* 过关后进商店：§5 的 play 回包不带 shop，商店数据走一次 GET state（rogue 无轮询，此为一次性拉取） */
@@ -964,7 +964,7 @@ function rgNew(){
   rgPost('new',{},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
-    RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=false;
+    RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=true;
     rgSave(); rgPaint();
   });
 }
@@ -1048,21 +1048,39 @@ function rgTipShow(uid, anchor){
   if(!j){ rgTipHide(); return; }
   rgTipShowHtml('<b>'+esc(j.name)+'</b><span>'+esc(j.desc)+'</span>', anchor);
 }
+var _rgTipAnchor=null;
+function rgTipRepos(){
+  if(!_rgTipAnchor||!document.body.contains(_rgTipAnchor)){ rgTipHide(); return; }
+  var tip=document.getElementById('rgTip');
+  if(!tip||tip.style.display==='none') return;
+  var r=_rgTipAnchor.getBoundingClientRect();
+  if(r.width===0&&r.height===0){ rgTipHide(); return; }   /* 锚点失联（重渲染/滚出） */
+  var w=tip.offsetWidth, h=tip.offsetHeight;
+  var top=r.bottom+8;
+  if(top+h>window.innerHeight-8) top=r.top-h-8;
+  top=Math.max(8, Math.min(top, window.innerHeight-h-8));  /* P6.8：两轴全域夹紧，绝不出屏 */
+  var left=Math.max(8, Math.min(r.left, window.innerWidth-w-8));
+  tip.style.left=left+'px'; tip.style.top=top+'px';
+}
 function rgTipShowHtml(html, anchor){
   var tip=rgTipEl();
   tip.innerHTML=html;
   var r=anchor.getBoundingClientRect();
+  if(r.width===0&&r.height===0){ rgTipHide(); return; }    /* 失联锚点不显示 */
+  _rgTipAnchor=anchor;
   tip.style.visibility='hidden'; tip.style.display='block';
-  var w=tip.offsetWidth, h=tip.offsetHeight;
-  /* P6.7 #5：默认弹在锚点下方，下方放不下才翻到上方 */
-  var top=r.bottom+8;
-  if(top+h>window.innerHeight-8) top=r.top-h-8;
-  if(top<8) top=8;
-  var left=Math.max(8, Math.min(r.left, window.innerWidth-w-8));
-  tip.style.left=left+'px'; tip.style.top=top+'px';
+  rgTipRepos();
   tip.style.visibility='visible';
+  /* 显示期间跟随滚动/缩放重新夹紧（一次性挂载，hide 时摘除） */
+  if(!_rgTipScrollOn){
+    _rgTipScrollOn=true;
+    window.addEventListener('scroll', rgTipRepos, true);
+    window.addEventListener('resize', rgTipRepos);
+  }
 }
+var _rgTipScrollOn=false;
 function rgTipHide(){
+  _rgTipAnchor=null;
   var tip=document.getElementById('rgTip');
   if(tip) tip.style.display='none';
 }
@@ -1171,13 +1189,14 @@ export function renderRogue(){
   rgFxClear();
   document.body.classList.add('rg2-live');
   RG.lastDealKey=null;
-  RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; rgTipHide(); RG.upgOpen=false; RG.hold=null;
+  RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.hold=null;
   RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
   var panel=$('roguePanel');
   if(!panel) return;
   /* P6.7 #6：恢复/状态提示挪到面板底部，不再占顶部空间 */
   panel.innerHTML='<div id="rgHost"></div><div id="rgModalHost"></div>'
-    +'<div class="composer-status" id="rgStatus" role="status"></div>';
+    +'<div class="composer-status" id="rgStatus" role="status"></div>'
+    +'<div class="rg2-footbar"><button type="button" class="rg2-link" data-go="home">← 回首页</button></div>';
   var tok=null;
   try{ tok=(JSON.parse(localStorage.getItem('gq-rogue-live')||'null')||{}).token||null; }catch(e){}
   rgPrefetchDex();                              /* 局外首屏 bestDepth（P6-5，一次性） */
