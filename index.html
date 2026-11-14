@@ -2553,6 +2553,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-radius:8px;object-fit:cover;display:block;background:#12251F}
 .rg2-jname{font-size:10.5px;color:#21332C;font-weight:700;max-width:100%;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+.rg2-jmove{display:flex;gap:2px;justify-content:center;margin-top:2px}
+.rg2-jm{width:22px;height:18px;padding:0;border:1px solid var(--rg2-line);border-radius:5px;
+  background:rgba(255,255,255,.04);color:var(--rg2-dim);font-size:9px;line-height:1;cursor:pointer}
+.rg2-jm:not(:disabled):hover{color:var(--rg2-ink);border-color:var(--rg2-amber)}
+.rg2-jm:disabled{opacity:.25;cursor:default}
 .rg2-jsell{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);z-index:4;
   min-height:26px;padding:1px 9px;border-radius:20px;border:1px solid rgba(240,115,111,.65);
   background:#231A19;color:#F8A7A3;font-size:10.5px;cursor:pointer;white-space:nowrap}

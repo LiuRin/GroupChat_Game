@@ -690,6 +690,39 @@ def t_shuffle():
     eq(_reshuffle_seq(7) != _reshuffle_seq(8), True, "shuffle 洗回异 seed 异序")
 
 
+def t_reorder():
+    """P7-3.6：小丑槽排序——槽序影响总分（乘区位置）、校验、growth 随实例移动。"""
+    # 乘区位置影响总分：Jolly +8 与 Cavendish ×3 的先后（两者都在小丑段触发；
+    # 注意 Photograph 是 card_scored 段触发、与槽序无关，不能用来测这个）
+    H = [C(11, 0), C(11, 1)]                      # JJ 对子：chips 10+11+11=30, mult 2
+    a = mk(H, jokers=["rg_jolly", "rg_cavendish"])
+    sa = play(a)["score"]
+    b = mk(H, jokers=["rg_cavendish", "rg_jolly"])
+    sb = play(b)["score"]
+    eq(sa, 30 * 30, "reorder 加算先：(2+8)×3=30 → 900")
+    eq(sb, 30 * 14, "reorder 乘区先：2×3+8=14 → 420")
+    rec("reorder 槽序影响总分", sa != sb)
+    # 移动：交换两个槽位后 uid 顺序变化、集合不变
+    s = mk(H, jokers=["rg_photograph", "rg_jolly"])
+    uids = [j["uid"] for j in s["jokers"]]
+    RC.reorder_joker(s, 0, 1)
+    eq([j["uid"] for j in s["jokers"]], [uids[1], uids[0]], "reorder 交换 uid 顺序")
+    eq(sorted(j["uid"] for j in s["jokers"]), sorted(uids), "reorder 集合不变")
+    # 越界/非整数拒绝
+    for bad in ((0, 5), (-1, 0), ("x", 0)):
+        try:
+            RC.reorder_joker(mk(H, jokers=["rg_jolly"]), bad[0], bad[1])
+            rec("reorder 拒绝 %r" % (bad,), False, "未抛错")
+        except ValueError:
+            rec("reorder 拒绝 %r" % (bad,), True)
+    # growth 计数器随实例移动
+    g = mk(H, jokers=["rg_ride_the_bus", "rg_jolly"])
+    g["jokers"][0]["g"] = [7]
+    RC.reorder_joker(g, 0, 1)
+    eq(g["jokers"][1]["id"], "rg_ride_the_bus", "reorder growth 卡随实例移动")
+    eq(g["jokers"][1]["g"], [7], "reorder growth 计数保留")
+
+
 def t_shop():
     s1 = RC.new_session(99, "a", CFG)
     s2 = RC.new_session(99, "b", CFG)
@@ -1989,6 +2022,7 @@ def main():
     t_appendix_a()
     t_shuffle()
     t_shop()
+    t_reorder()
     t_economy()
     t_shop_settle()
     t_endless()
