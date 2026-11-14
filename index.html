@@ -461,6 +461,9 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .mj-result-head b{font-size:17px;color:var(--amber)}
 .mj-result-sub{font-family:var(--mono);font-size:11px;color:var(--hint);letter-spacing:.08em}
 .mj-result-tiles{display:flex;justify-content:center;gap:3px;margin:10px 0 2px;flex-wrap:wrap}
+/* 副露（碰/吃/杠）成组：与手牌之间留一道竖分隔，否则看不出哪几张是鸣来的（2026-11-15） */
+.mj-result-tiles .mj-result-meld{display:inline-flex;gap:2px;margin-right:10px;padding-right:10px;
+  border-right:1px solid rgba(242,181,68,.25)}
 /* 最右一张 = 胡牌张，与排序副牌隔开一截（雀魂口径） */
 .mj-result-tiles .mtile.win-last{margin-left:14px;outline:2px solid rgba(242,181,68,.85);outline-offset:-1px}
 .mj-result-rows{margin:10px 0 14px}
