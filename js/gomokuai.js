@@ -6,6 +6,7 @@
  * board 1=黑 2=白）——两处 gDraw/gaiDraw 改坐标公式必须同改。
  * 依赖：core.js（$/esc/toastGrant）、store.js（S）、http.js（apiPost） */
 import { $, esc, toastGrant, HARDSHIP_TIP } from './core.js';
+import { confirmAction } from './ui.js';
 import { S } from './store.js';
 import { apiPost } from './http.js';
 
@@ -325,10 +326,22 @@ function gaiTap(e) {
   });
 }
 function gaiResign() {
-  if (!window.confirm('确定投降？押注局押金不退。')) return;
-  gaiPost('/api/gomokuai/resign', { token: GAI.token }, function (err, d) {
-    if (err) { gaiStatus(err, true); return; }
-    gaiApply(d.state);
+  /* 2026-11-15：押注局投降 = 押金不退，必须把后果写进确认文案（DESIGN §7.2）。 */
+  var bet = GAI.token ? (GAI.lastOpts && GAI.lastOpts.bet) : 0;
+  confirmAction({
+    title: '投降这局？', danger: true,
+    body: bet
+      ? '这局按认输结算，托管的押注 ' + bet + ' 分不退（平局才退押金）。'
+      : '这局按认输结算，不发本局奖励。',
+    okText: '投降并判负', failText: '没投成，稍后再试',
+    onConfirm: function () {
+      return new Promise(function (resolve, reject) {
+        gaiPost('/api/gomokuai/resign', { token: GAI.token }, function (err, d) {
+          if (err) { reject(new Error(err)); return; }
+          gaiApply(d.state); resolve(true);
+        });
+      });
+    }
   });
 }
 function gaiAgain() {

@@ -15,7 +15,10 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/new            → {token, state}          匿名 403 needRegister（app.py 门禁）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
-  POST /api/rogue/shop           → {state, shop?, gain?}   action: buy|upgrade|reroll|sell|next(cashout=兼容别名)
+  POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
+  POST /api/rogue/shop           → {state, shop?, gain?, pack?}   action: buy|buy_pack|upgrade|reroll|sell|next(cashout=兼容别名)
+  POST /api/rogue/use            → {state, shop?, used, detail}    使用消耗品（P7-3）
+  POST /api/rogue/open_pack      → {state, shop?, picked?, skipped?}  补充包 3 选 1 / 跳过（P7-3/P10a）
   GET  /api/rogue/state?token=   → {state, shop?}          断线恢复；rogue 无轮询，进视图拉一次
   dex  /api/rogue/dex?pass&sig   → {dex, all, me}          收藏图鉴（P6-3，见下「动词注」）
 
@@ -35,6 +38,100 @@ P6 增量（ROGUE-PLAN §3 P6「服务端契约」，2026-11-14）：
   shop buy 成功即在 LOCK 内并集去重写入 + save_state。dex 路由验签返回
   {dex:[该 pid 的 id 列表], all:[全部 {id,sticker,name,desc}]（前端自己按
   dex 点亮）, me:{bestDepth: st.rogue_best_depth||0}}。
+
+P7-2 增量（Boss 词条，2026-11-14）：
+  开局 new_session(bcfg=_BCFG) 把 data/rogue_bosses.json 整包传给引擎（引擎
+  快照 {name,effect,param} 进会话）；每 ante 的 Boss 关（blindNo==2）由
+  seed+blindIndex 派生抽 1 个词条，同一词条不重复出现直到池内其他词条都出过
+  （Balatro exhaustion，session.bossSeen）。state 三字段——boss（{id,name,
+  desc,effect,param}，effect+param 给前端预览机器读，非 Boss 关 None）/
+  blindTypes（本关已打牌型，The Eye / The Mouth 前端判定用）/ canSkip（跳过
+  可用性，Boss 关恒 false）。play/discard 的词条拒绝（The Eye / The Mouth /
+  The Psychic）raise ValueError → 400 error 文案自带词条名（引擎 _boss_msg），
+  前端 rgMsg 原样显示。
+
+P7-1 增量（跳关 + 标签，2026-11-14）：
+  开局 new_session(tcfg=_TCFG) 把 data/rogue_tags.json 整包传给引擎（标签池
+  {name,desc,effect,param} 开局定格进 session.tagDefs）。POST /api/rogue/skip
+  {token} → 跳过当前小盲/大盲（Boss 不可跳、本关出/弃过牌不可跳，门禁在引擎
+  rogue_core.can_skip/skip_blind），抽 1 个标签（seed 派生，双倍标签额外
+  再抽 1 个）并直接推进盲注；**不结算、不拿过关奖励、不加 earned**。回包
+  {state, gained:[标签...], skipped:{ante,blindNo,blindIndex}}。
+  state 补 tags（持有中，[{id,name,desc,effect,icon}]——id/name/desc 是契约
+  字段，effect/icon 供前端图标与提示机器读）与 skipCount；canSkip 改为
+  「phase=='blind' 且 blindNo<2 且本关未出/弃过牌」。shop 对象补 free（优惠券
+  生效，本店小丑免费）——商品 cost 已按 0 下发。
+  旧会话（无 tagDefs）第一次 skip 时用 _TCFG 补快照，断线旧局也能跳。
+
+P7-3 增量（消耗品 ×2 槽 + 星球/塔罗 + 补充包，2026-11-14）：
+  开局 new_session(ccfg=_CCFG) 把 data/rogue_consumables.json 整包定格进会话
+  cdefs；商店货架改成 2 小丑 + 1 消耗品（$3）+ 1 补充包（$4，3 选 1），
+  **已拥有小丑从小丑池移除**（用户实报修复，Balatro 原版口径；重掷同样过滤）。
+  POST /api/rogue/use {token,uid,cards?}：星球立即升级 handLevels；钱类塔罗随时
+  可用；目标类塔罗（改花色/升点/销毁）仅 blind 阶段、cards=手牌下标（≤max，
+  服务端校验）；愚者复制 lastConsumable。POST /api/rogue/open_pack {token,arg}
+  从已购补充包 3 张里选 1（其余弃掉）。state 补 consumables（槽内展开
+  {uid,id,name,desc,kind,icon,effect,param}）与 handLevelNums（星球逐型步长不同，
+  等级号不能由 chips 反推）；shop 补 consumables / pack / pendingPack（断线恢复
+  后前端据此重开 3 选 1）。买补充包回包带 pack:[3 张展开消耗品]；待选期间
+  next/cashout 拒绝离店。
+
+P7-4 增量（牌面增强 / 版本 / 蜡封，2026-11-14）：
+  开局 new_session(ecfg=_ECFG) 把 data/rogue_enhancements.json 整包定格进会话
+  edefs（8 增强 / 4 版本 / 4 蜡封，effect+param 数据驱动）；牌结构扩为
+  {r,s,enh?,seal?,ed?}，强化按物理牌身份 (r:s) 记 cardMods 整局持久化（玻璃
+  破碎/塔罗销毁 = removed，永久移出牌组）。商店小丑按 shopEds 带版本（Foil/
+  Holo/Poly 各 1.5%、Negative 0.5%，rate 在 JSON 可调），负片不占槽（有效槽位
+  = 5+负片数，state.jokerCap）。塔罗补 13 张（魔术师/女皇/教皇/恋人/战车/
+  正义/恶魔/塔/命运之轮 + 护符/既视感/出神/灵媒），effect 走 apply_enh /
+  apply_seal / wheel_edition；补充包池自动纳入。state 增量：jokerCap /
+  deckTotal / edefs，jokers 展开带 ed，hand 原样带 enh/seal/ed（前端角标）。
+
+P7-5 增量（幻灵 4 张 + 补充包三类型，2026-11-15）：
+  data/rogue_consumables.json 增 spectrals 段（Immolate 献祭 / Sigil 印记 /
+  Cryptid 隐生 / Black Hole 黑洞，kind='spectral'），consumable_defs 快照一并
+  纳入 cdefs；effect 词表扩 destroy_random / suit_random / copy_card /
+  hand_level_all。商店 $3 单张货架只出星球/塔罗；$4 补充包改为三类型随机
+  （奥术包=塔罗 / 天界包=星球 / 幻灵包=幻灵，seed+shopNo 派生，3 选 1），
+  **幻灵只从幻灵包出**。shop 下发 pack.{kind,name,key} 与 pendingPackKind/
+  pendingPackName；state.deckTotal 允许 >52（隐生副本跨关并回牌组）。
+
+P7-6 增量（抽卡联动，2026-11-15；用户拍板 X=40 / 池=已拥有 / 无放回）：
+  **进场门槛**：/api/rogue/new 先读通行证档案 passes[pid].owned（gacha 的
+  拥有贴纸集合），不足 ROGUE_MIN_OWNED=40 张回 403「肉鸽牌局需要至少 40 张
+  表情包，你已有 N 张，还差 M 张——去图鉴抽卡」。环境变量 GQ_ROGUE_GATE=0
+  可关门槛（仅测试/开发用，生产默认开）。门槛判定在 rogue_new 里，app.py 的
+  匿名门禁不变。
+  **局内池 = 已拥有贴纸 ∩ 51 张 joker 映射**：按 data/rogue_jokers.json 每张
+  小丑的 sticker 字段与 owned 求交，开局算好后 new_session(pool=…) 定格进
+  session.jokerPool；_shop_pair 只从池内取（未拥有的贴纸对应小丑本局不出现）。
+  补充包/消耗品不受此限（只限小丑货架）。
+  **无放回**：session.jokerSeen 记录本局商店上架过的小丑（买没买、含重掷都
+  算；卖出不回收），_shop_pair 先取池内未见且未持有的；池耗尽回退「池内未
+  持有」允许重复（避免空货架）。state 补 poolLeft（池内未见且未持有数）；
+  开局页 rgPaintHome 从 dex 回包的 me.owned/need/gate 显示拥有数/门槛提示
+  （选轻量扩展 dex 回包，不新增接口）。
+
+P8 增量（2026-11-15；8 张新卡 + 3 个反制 Boss + 乘区成长引擎）：
+  data/rogue_jokers.json 追加 Bootstraps/Flash Card/Glass Joker/Campfire/
+  Four Fingers/The Tribe/Baron/Mime（sticker 51/52/55/60/61/65/53/74，全部
+  up2 未用 SSR）。引擎新增 xgrowth（乘区基点数成长）/ four_fingers /
+  retrigger_held / scaler.key='rerolls'；xmult 按基点归类——pct%100==0
+  的整数倍率进 st["mult"]，×1.5/×1.25 类分数级乘区累积 st["score_bp"]
+  （初始 10000，最终 chips×mult×bp//10000 一次取整）；
+  会话累计 rerolls / glassBroken / jokersSold 随 public_state 下发（预览同
+  口径）。data/rogue_bosses.json 追加 The Goad / The Head / The Plant
+  （debuff_suit/debuff_face；Plant param.min_ante=4），削弱牌不计值不触发
+  但仍参与牌型判定。
+
+P9 增量（2026-11-15；卡池3 新卡 9 张）：
+  data/rogue_jokers.json 追加 Matador/Erosion/Lucky Cat/Stuntman/Flower Pot/
+  Cloud 9/Merry Andy/Smeared Joker/Shortcut（sticker 92/96/87/82/79/81/85/
+  83/95，全部卡池3 新贴纸）。引擎新增 cond boss_blind / four_suits、
+  scaler.key='cards_removed'、xgrowth.on='lucky_triggers'、round_end 的
+  per='nines'，小丑 flag smeared / shortcut，mod 支持负值（hand_size -1/-2）；
+  会话累计 luckyTriggers 与已销毁牌数 cardsRemoved 随 public_state 下发
+  （预览同口径）。
 
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
@@ -77,6 +174,34 @@ BLIND_NAMES = ("小盲注", "大盲注", "Boss 盲注")
 PTS_PER_BLIND = 5        # 每过一关
 PTS_CLEAR_CH3 = 25       # 通关三章一次性
 PTS_ENDLESS_BLIND = 10   # 无尽层每层
+# P7-6 进场门槛（用户拍板 X=40，可调）：拥有表情包 <40 不开局。
+ROGUE_MIN_OWNED = 40
+
+
+def _gate_enabled():
+    """门槛开关：GQ_ROGUE_GATE=0 关闭（仅测试/开发；生产默认开）。
+    读环境变量发生在请求时，测试可在进程内切换、不必重启。"""
+    return os.environ.get("GQ_ROGUE_GATE", "1") != "0"
+
+
+def _owned_stickers(data, pid):
+    """该通行证拥有的表情包 id 集合（gacha 的 passes[pid].owned，字符串去重）。"""
+    rec = (data.get("passes") or {}).get(pid) or {}
+    return sorted({str(x) for x in (rec.get("owned") or [])})
+
+
+def _joker_pool_for(owned):
+    """拥有贴纸 ∩ 51 张 joker 映射（data/rogue_jokers.json 的 sticker 字段）。"""
+    ids = {str(x) for x in (owned or [])}
+    return sorted(jid for jid, jd in _JCFG.items()
+                  if str(jd.get("sticker") or "") in ids)
+
+
+def _gate_error(owned_n):
+    """门槛拒绝文案（用户拍板口径，含「还差 N 张」引导去图鉴抽卡）。"""
+    gap = max(0, ROGUE_MIN_OWNED - owned_n)
+    return ("肉鸽牌局需要至少 %d 张表情包，你已有 %d 张，还差 %d 张——去图鉴抽卡"
+            % (ROGUE_MIN_OWNED, owned_n, gap))
 
 
 def _load_jcfg():
@@ -94,6 +219,79 @@ def _load_jcfg():
 
 
 _JCFG = _load_jcfg()
+
+
+def _load_bcfg():
+    """读 data/rogue_bosses.json（P7-2 Boss 词条，{meta, bosses:[...]}）→ {id: def}。
+    与 _load_jcfg 同纪律：import 期读一次，坏文件回落空表（引擎无池 = 无 Boss，
+    游戏可玩只是 Boss 关没有词条压制）。"""
+    path = os.path.join(ROOT, "data", "rogue_bosses.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["bosses"] if isinstance(raw, dict) and "bosses" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_BCFG = _load_bcfg()
+
+
+def _load_tcfg():
+    """读 data/rogue_tags.json（P7-1，{meta, tags:[...]}）→ {id: def}。
+    与 _load_jcfg/_load_bcfg 同纪律：import 期读一次，坏文件回落空表
+    （引擎池空 = 跳过明确报错，其余玩法不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_tags.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["tags"] if isinstance(raw, dict) and "tags" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_TCFG = _load_tcfg()
+
+
+def _load_ccfg():
+    """读 data/rogue_consumables.json（P7-3/P7-5，{meta, planets:[...],
+    tarots:[...], spectrals:[...]}）→ {id: def}。与 _load_jcfg/_load_bcfg/
+    _load_tcfg 同纪律：import 期读一次，坏文件回落空表（引擎池空 = 商店不卖
+    消耗品，其余玩法不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_consumables.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = []
+        if isinstance(raw, dict):
+            rows = (list(raw.get("planets") or []) + list(raw.get("tarots") or [])
+                    + list(raw.get("spectrals") or []))
+        elif isinstance(raw, list):
+            rows = raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_CCFG = _load_ccfg()
+
+
+def _load_ecfg():
+    """读 data/rogue_enhancements.json（P7-4，{meta, enhancements, editions, seals}）
+    → 原始整包（引擎 enhancement_defs 负责归一/兜底）。与 _load_jcfg 同纪律：
+    import 期读一次，坏文件回落 None（引擎用内建 ENH_DEFAULTS，游戏可玩）。"""
+    path = os.path.join(ROOT, "data", "rogue_enhancements.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        return raw if isinstance(raw, dict) else None
+    except (ValueError, OSError):
+        return None
+
+
+_ECFG = _load_ecfg()
 
 
 def _seed():
@@ -157,10 +355,60 @@ def _deck_mx(s):
     return mx
 
 
+def _boss_pub(s):
+    """当前盲注的 Boss 词条下发（P7-2）：{id,name,desc,effect,param}。
+    name 取会话快照（开局定格），desc/effect/param 取现行 _BCFG（改词条文案
+    重启即生效，无需弃局）；非 Boss 关 / 无池 → None。effect+param 是机器读集
+    （前端预览判定用，同 P6 jokers.eff 纪律），name/desc 是给人看的。"""
+    bid = s.get("boss") or ""
+    if not bid:
+        return None
+    jd = _BCFG.get(bid) or {}
+    snap = (s.get("bossDefs") or {}).get(bid) or {}
+    return {"id": bid,
+            "name": snap.get("name") or jd.get("name") or bid,
+            "desc": jd.get("desc", ""),
+            "effect": jd.get("effect") or snap.get("effect") or "",
+            "param": jd.get("param") or snap.get("param") or {}}
+
+
+def _tag_pub(s, tid):
+    """一个标签的下发展开（P7-1）：{id,name,desc,effect,icon}。
+    name/desc 优先会话快照（开局定格，旧局文案不随文件改），effect 同；
+    icon 只存在现行 _TCFG（纯展示字段，改了重启即生效）。"""
+    snap = (s.get("tagDefs") or {}).get(tid) or {}
+    jd = _TCFG.get(tid) or {}
+    return {"id": tid,
+            "name": snap.get("name") or jd.get("name") or tid,
+            "desc": snap.get("desc") or jd.get("desc") or "",
+            "effect": snap.get("effect") or jd.get("effect") or "",
+            "icon": jd.get("icon") or ""}
+
+
+def _consumable_pub(s, item):
+    """消耗品下发展开（P7-3）：{uid,id,name,desc,kind,icon,effect,param}。
+    uid 只对槽内实例有意义（补充包待选 3 张无 uid）；effect/param 是机器读集
+    （前端据此决定进「选牌模式」），其余是给人看的。名称优先会话快照 cdefs。"""
+    cid = str(item.get("id") or "")
+    d = (s.get("cdefs") or {}).get(cid) or _CCFG.get(cid) or {}
+    out = {"uid": item.get("uid"), "id": cid,
+           "name": d.get("name") or cid,
+           "desc": d.get("desc") or "",
+           "kind": d.get("kind") or "tarot",
+           "icon": d.get("icon") or "",
+           "effect": d.get("effect") or "",
+           "param": dict(d.get("param") or {})}
+    if out["uid"] is None:
+        out.pop("uid")
+    return out
+
+
 def public_state(s):
-    """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）。
+    """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
+    + P7-2 三字段（boss/blindTypes/canSkip）。
     jokers 会话内是 [{uid,id,g}]，展开成 {uid,id,sticker,name,desc,eff?,g?}
-    （g 有非零项才带：growth 现值，UI 可显示；eff=结构化效果，P6 预览用）。"""
+    （g 有非零项才带：growth 现值，UI 可显示；eff=结构化效果，P6 预览用）。
+    P8：补 rerolls/glassBroken/jokersSold（会话累计，预览数值同口径）。"""
     js = []
     for jk in s["jokers"]:
         jd = _JCFG.get(jk["id"], {})
@@ -171,6 +419,8 @@ def public_state(s):
         if jd:
             out["eff"] = _eff_of(jd)
             out["sellV"] = rogue_core.sell_value(jd)
+        if jk.get("ed"):
+            out["ed"] = jk["ed"]              # P7-4 版本（前端描边/标签）
         g = jk.get("g") or []
         if any(x for x in g):
             out["g"] = [int(x) for x in g]
@@ -189,13 +439,44 @@ def public_state(s):
         "discards": s["discards"],
         "hand": [dict(c) for c in s["hand"]],
         "jokers": js,
+        "jokerCap": rogue_core.effective_joker_slots(s),   # P7-4 负片槽位
         "handLevels": {t: dict(lv) for t, lv in s["handLevels"].items()},
         "deckLeft": len(s["deck"]),
+        "deckTotal": rogue_core.deck_total(s),   # P7-4 永久移除后牌组总数（≤52）；P7-5 隐生副本可 >52
+        "poolLeft": rogue_core.joker_pool_left(s, _JCFG),   # P7-6 池内未见且未持有
         "depth": s["depth"],
         # P6 三字段（B.1 扩展读集）
         "handTypeCounts": dict(s["handTypeCounts"]),
         "curTarget": _cur_target(s),
         "deckMx": _deck_mx(s),
+        # P7-2 三字段：boss=当前词条（非 Boss 关 None）；blindTypes=本关已打
+        # 牌型（The Eye / The Mouth 前端判定用）；canSkip=P7-1 跳过可用性
+        # （blind 阶段 + 小盲/大盲 + 本关未出/弃过牌，引擎 can_skip 唯一口径）
+        "boss": _boss_pub(s),
+        "blindTypes": list(s.get("blindTypes") or []),
+        "canSkip": rogue_core.can_skip(s),
+        # P7-1 标签持有队列（按获得顺序，同 id 可重复）与跳过计数
+        "tags": [_tag_pub(s, tid) for tid in (s.get("tags") or [])],
+        "skipCount": int(s.get("skipCount") or 0),
+        # P8 会话累计计数（预览同口径；Flash Card/Glass Joker/Campfire 用）
+        "rerolls": int(s.get("rerolls") or 0),
+        "glassBroken": int(s.get("glassBroken") or 0),
+        "jokersSold": int(s.get("jokersSold") or 0),
+        # P9 会话累计计数（预览同口径；Erosion / Lucky Cat 用）
+        "cardsRemoved": rogue_core.cards_removed(s),
+        "luckyTriggers": int(s.get("luckyTriggers") or 0),
+        # P10a 会话累计计数（预览同口径；Red Card / Fortune Teller 用）
+        "packsSkipped": int(s.get("packsSkipped") or 0),
+        "tarotsUsed": int(s.get("tarotsUsed") or 0),
+        # P10b 会话累计计数（预览同口径；Constellation 用）
+        "planetsUsed": int(s.get("planetsUsed") or 0),
+        # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
+        # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
+        "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
+        "handLevelNums": {t: int(v) for t, v in rogue_core._level_nums(s).items()},
+        # P7-4 增强/版本/蜡封定义（前端角标文案与预览数值同口径；旧会话无
+        # edefs 时用现行文件兜底，保证空定义也能渲染）
+        "edefs": s.get("edefs") or rogue_core.enhancement_defs(_ECFG),
     }
 
 
@@ -243,17 +524,27 @@ def _settle_over(data, s):
 # ---------- 路由 ----------
 
 def rogue_new(h, payload):
-    """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。"""
+    """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
+    P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
+    「拥有贴纸 ∩ joker 映射」定格本局小丑池。GQ_ROGUE_GATE=0 仅测试/开发关门槛
+    （池过滤仍按 owned 生效）。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
     with LOCK:
         data = load_state()
+        owned = _owned_stickers(data, pid)
+        if _gate_enabled() and len(owned) < ROGUE_MIN_OWNED:
+            h._json({"error": _gate_error(len(owned)),
+                     "owned": len(owned), "need": ROGUE_MIN_OWNED}, 403)
+            return
         sessions = _sessions(data)
         _sweep(sessions)
         while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的（gomokuai 同款）
             oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
             del sessions[oldest]
-        s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG)
+        s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
+                                   tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
+                                   pool=_joker_pool_for(owned))
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -315,6 +606,133 @@ def rogue_discard(h, payload):
     return
 
 
+def rogue_reorder(h, payload):
+    """POST /api/rogue/reorder {token, from, to}：小丑槽邻位/任意位移动。
+    盲注与商店阶段可用；结算动画期间的拦截由前端做。"""
+    pid = pass_id(payload)
+    if not pid:
+        h._json({"error": "先登录再操作"}, 403)
+        return
+    tok = str(payload.get("token", ""))
+    try:
+        frm = int(payload.get("from"))
+        to = int(payload.get("to"))
+    except (TypeError, ValueError):
+        h._json({"error": "位置必须是整数"}, 400)
+        return
+    with LOCK:
+        data = load_state()
+        sess = _sessions(data).get(tok)
+        if sess is None:
+            h._json({"error": "这一局不存在，或已经过期"}, 404)
+            return
+        if sess.get("pid") != pid:
+            h._json({"error": "这不是你的局"}, 403)
+            return
+        sess["activity"] = time.time()
+        if sess.get("phase") not in ("blind", "shop"):
+            h._json({"error": "当前阶段不能调整小丑"}, 400)
+            return
+        try:
+            rogue_core.reorder_joker(sess, frm, to)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        save_state(data)
+        h._json({"state": public_state(sess), "shop": _shop_obj(sess)})
+    return
+
+
+def rogue_skip(h, payload):
+    """跳过当前小盲/大盲换一个标签（P7-1）。门禁全在引擎 can_skip/skip_blind：
+    Boss 关、已出/弃过牌、非盲注阶段一律 ValueError → 400。跳过不结算、不拿
+    过关奖励（不碰 earned / money 入账），只推进盲注与发标签。"""
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        if not isinstance(s.get("tagDefs"), dict) or not s.get("tagDefs"):
+            # 旧会话（P7-1 上线前开的局）补一次池快照，断线旧局也能跳
+            s["tagDefs"] = rogue_core.tag_defs(_TCFG)
+        try:
+            res = rogue_core.skip_blind(s, _JCFG, _BCFG)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"state": public_state(s),
+               "gained": [_tag_pub(s, tid) for tid in res.get("tags") or []],
+               "skipped": dict(res.get("skipped") or {})}
+        save_state(data)
+    h._json(out)
+    return
+
+
+def rogue_use(h, payload):
+    """使用消耗品（P7-3）：{token, uid, cards?} → {state, shop?, used, detail}。
+    星球/钱类随时可用；目标类塔罗仅盲注阶段且 cards=手牌下标 1..max（服务端
+    校验）。愚者复制 lastConsumable，同样走目标校验。"""
+    token = str(payload.get("token", ""))
+    uid = payload.get("uid")
+    cards = payload.get("cards")
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        try:
+            res = rogue_core.use_consumable(s, _JCFG, uid, cards)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"state": public_state(s),
+               "used": _consumable_pub(s, {"uid": uid, "id": res["id"]}),
+               "detail": res["detail"]}
+        if s["phase"] == "shop":
+            out["shop"] = _shop_obj(s)
+        save_state(data)
+    h._json(out)
+    return
+
+
+def rogue_open_pack(h, payload):
+    """补充包 3 选 1（P7-3）：{token, arg}（arg = 0..2）→ {state, shop?, picked}。
+    选中的进消耗品槽，其余弃掉；槽满/待选包不存在/下标非法 → 400。
+    P10a：{token, skip:true}（或 arg="skip"/null）= 跳过这包（Red Card 计数），
+    回包带 skipped:true、不带 picked；槽满也能跳。"""
+    token = str(payload.get("token", ""))
+    idx = payload.get("arg", payload.get("idx"))
+    if payload.get("skip") or idx in (None, "skip", "skip_pack"):
+        idx = None
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        try:
+            res = rogue_core.open_pack(s, idx, _JCFG)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"state": public_state(s)}
+        if res.get("skipped"):
+            out["skipped"] = True
+        else:
+            out["picked"] = _consumable_pub(s, {"id": res["id"]})
+        if s["phase"] == "shop":
+            out["shop"] = _shop_obj(s)
+        save_state(data)
+    h._json(out)
+    return
+
+
 def rogue_shop(h, payload):
     """商店动作 buy|upgrade|reroll|cashout。cashout 兼任「离店 → 下一关 /
     进无尽层」（B.7.4）：引擎里已推进盲注，这里只负责通关三章 +25 的记账与 gain。"""
@@ -331,14 +749,15 @@ def rogue_shop(h, payload):
         was_endless = bool(s["endless"])          # cashout 前的章号，判通关三章用
         was_ante = int(s["ante"])
         try:
-            rogue_core.shop_action(s, _JCFG, action, arg)
+            res = rogue_core.shop_action(s, _JCFG, action, arg)
         except ValueError as e:
             h._json({"error": str(e)}, 400)
             return
-        if action == "buy" and s.get("pid"):
+        if action == "buy" and isinstance(arg, str) and arg in _JCFG and s.get("pid"):
             # 收藏图鉴（P6-3，拍板口径「买过即解锁」）：买成功才记，去重并集；
             # 挂 data["rogue"]["dex"]（与 sessions 平级，契约形状）；
             # 在本 with LOCK 块内改 + 底部统一 save_state
+            # P7-3：buy 也卖消耗品，只有小丑进图鉴（arg in _JCFG 判定）
             store = data.setdefault("rogue", {})
             if not isinstance(store, dict):     # 脏数据兜底，同 _sessions 口径
                 store = data["rogue"] = {}
@@ -347,6 +766,8 @@ def rogue_shop(h, payload):
             if arg not in lst:
                 lst.append(str(arg))
         out = {"state": public_state(s)}
+        if res.get("pack") is not None:            # buy_pack：展开 3 选 1 内容
+            out["pack"] = [_consumable_pub(s, {"id": cid}) for cid in res["pack"]]
         if s["phase"] == "shop":                  # 离店动作（cashout）后 phase=blind，不带 shop
             out["shop"] = _shop_obj(s)
         if action == "cashout" and not was_endless and was_ante >= 3 and s["endless"]:
@@ -404,16 +825,25 @@ def rogue_dex(h, payload=None):
         dex = [str(x) for x in (data.get("rogue", {}).get("dex", {}).get(pid) or [])]
         rec = data.get("passes", {}).get(pid) or {}
         best = int((rec.get("st") or {}).get("rogue_best_depth") or 0)
+        owned = sorted({str(x) for x in (rec.get("owned") or [])})
         all_cards = [{"id": jd["id"], "sticker": jd.get("sticker", ""),
                       "name": jd.get("name", jd["id"]),
-                      "desc": jd.get("desc", "")}
+                      "desc": jd.get("desc", ""),
+                      # P11 图鉴按档位分色/筛选：rarity 由配置权威下发，
+                      # 前端不另建映射表（state/shop 的 jokers 走 eff 里同字段）。
+                      "rarity": jd.get("rarity", "common")}
                      for jd in _JCFG.values()]
-        h._json({"dex": dex, "all": all_cards, "me": {"bestDepth": best}})
+        # P7-6：入口页门槛提示走本回包（owned/need/gate/poolN），不新增轻量接口
+        me = {"bestDepth": best, "owned": len(owned),
+              "need": ROGUE_MIN_OWNED, "gate": _gate_enabled(),
+              "poolN": len(_joker_pool_for(owned))}
+        h._json({"dex": dex, "all": all_cards, "me": me})
     return
 
 
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
-           "shop": rogue_shop, "dex": rogue_dex}
+           "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
+           "use": rogue_use, "open_pack": rogue_open_pack}
 
 register("rogue", routes=_routes, state_fn=rogue_state)
 # 不是 room_game（单人局，无房号/大厅概念，gomokuai 同款不进 ROOM_GAMES）

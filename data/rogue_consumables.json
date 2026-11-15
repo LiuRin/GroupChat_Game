@@ -1,0 +1,346 @@
+{
+  "meta": {
+    "source": "balatrowiki.org Tarot / Planet / Spectral 页（2026-11-14 拉取，P7-3/P7-4/P7-5 施工依据 docs/ROGUE-PLAN.md P7 段）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（hand_level / suit_convert / rank_up / money_double / sell_value / copy_last / destroy_cards / apply_enh / apply_seal / wheel_edition / destroy_random / suit_random / copy_card / hand_level_all）与 param 键；id/name/desc/icon 是给人看的；数值逐字照抄 wiki，禁自创。增强/蜡封 id 在 data/rogue_enhancements.json 定义",
+    "pool": "星球 9 张 + 塔罗 22 张 + 幻灵 4 张（P7-5）；商店货架 1 张 $3 随机星球/塔罗 + $4 补充包（三类型随机：奥术=塔罗 / 天界=星球 / 幻灵=幻灵，各开 3 选 1；幻灵只从幻灵包出），全部由 seed 派生",
+    "effects": {
+      "hand_level": "param={handType,chips,mult}：对应牌型 +chips 筹码 +mult 倍率，等级 +1（立即生效）",
+      "suit_convert": "param={suit,max}：最多 max 张选中手牌转成花色 suit（0♠ 1♥ 2♣ 3♦），仅盲注阶段、需选牌",
+      "rank_up": "param={max}：最多 max 张选中手牌点数 +1（K→A、A→2 回绕），仅盲注阶段、需选牌",
+      "money_double": "param={cap}：钱翻倍，增量封顶 cap（money += min(money,cap)，Balatro 原表口径；随时可用）",
+      "sell_value": "param={cap}：获得全部小丑卖价总和，上限 cap（随时可用）",
+      "copy_last": "复制上一张用过的消耗品效果（愚者自身除外；同样走目标校验）",
+      "destroy_cards": "param={max}：销毁最多 max 张选中手牌（永久移出牌组），仅盲注阶段、需选牌",
+      "apply_enh": "param={enh,max}：给最多 max 张选中手牌附加增强 enh（覆盖旧增强，整局持久化），仅盲注阶段、需选牌",
+      "apply_seal": "param={seal,max}：给最多 max 张选中手牌附加蜡封 seal（覆盖旧蜡封，整局持久化），仅盲注阶段、需选牌",
+      "wheel_edition": "1/4 概率给随机小丑加 Foil/Holographic/Polychrome 版本（seed 派生；已有版本的小丑不重复附魔）",
+      "destroy_random": "param={count,money}：销毁手牌随机 count 张（永久移出牌组，seed 派生选牌）并获得 money 美元，仅盲注阶段（献祭）",
+      "suit_random": "全部手牌转成一种随机花色（seed 派生；石头牌无花色跳过），仅盲注阶段（印记）",
+      "copy_card": "param={copies,max}：复制 1 张选中手牌 copies 份直接加入手牌（牌组允许超 52），仅盲注阶段、需选牌（隐生）",
+      "hand_level_all": "param={levels}：全部 9 种牌型各升 levels 级（按各牌型星球步长；随时可用，黑洞）"
+    },
+    "version": "P7-5",
+    "date": "2026-11-15"
+  },
+  "planets": [
+    {
+      "id": "pluto",
+      "name": "冥王星",
+      "desc": "高牌升 1 级：+10 筹码 +1 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "high_card", "chips": 10, "mult": 1 },
+      "icon": "♇"
+    },
+    {
+      "id": "mercury",
+      "name": "水星",
+      "desc": "对子升 1 级：+15 筹码 +1 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "pair", "chips": 15, "mult": 1 },
+      "icon": "☿"
+    },
+    {
+      "id": "uranus",
+      "name": "天王星",
+      "desc": "两对升 1 级：+20 筹码 +1 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "two_pair", "chips": 20, "mult": 1 },
+      "icon": "♅"
+    },
+    {
+      "id": "venus",
+      "name": "金星",
+      "desc": "三条升 1 级：+20 筹码 +2 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "trips", "chips": 20, "mult": 2 },
+      "icon": "♀"
+    },
+    {
+      "id": "saturn",
+      "name": "土星",
+      "desc": "顺子升 1 级：+30 筹码 +3 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "straight", "chips": 30, "mult": 3 },
+      "icon": "♄"
+    },
+    {
+      "id": "jupiter",
+      "name": "木星",
+      "desc": "同花升 1 级：+15 筹码 +2 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "flush", "chips": 15, "mult": 2 },
+      "icon": "♃"
+    },
+    {
+      "id": "earth",
+      "name": "地球",
+      "desc": "葫芦升 1 级：+25 筹码 +2 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "full_house", "chips": 25, "mult": 2 },
+      "icon": "♁"
+    },
+    {
+      "id": "mars",
+      "name": "火星",
+      "desc": "四条升 1 级：+30 筹码 +3 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "quads", "chips": 30, "mult": 3 },
+      "icon": "♂"
+    },
+    {
+      "id": "neptune",
+      "name": "海王星",
+      "desc": "同花顺升 1 级：+40 筹码 +4 倍率",
+      "kind": "planet",
+      "effect": "hand_level",
+      "param": { "handType": "straight_flush", "chips": 40, "mult": 4 },
+      "icon": "♆"
+    }
+  ],
+  "tarots": [
+    {
+      "id": "the_star",
+      "name": "星星",
+      "desc": "最多 3 张选中手牌转成 ♦下班",
+      "kind": "tarot",
+      "effect": "suit_convert",
+      "param": { "suit": 3, "max": 3 },
+      "icon": "✦"
+    },
+    {
+      "id": "the_moon",
+      "name": "月亮",
+      "desc": "最多 3 张选中手牌转成 ♣复读",
+      "kind": "tarot",
+      "effect": "suit_convert",
+      "param": { "suit": 2, "max": 3 },
+      "icon": "☾"
+    },
+    {
+      "id": "the_sun",
+      "name": "太阳",
+      "desc": "最多 3 张选中手牌转成 ♥电动",
+      "kind": "tarot",
+      "effect": "suit_convert",
+      "param": { "suit": 1, "max": 3 },
+      "icon": "☀"
+    },
+    {
+      "id": "the_world",
+      "name": "世界",
+      "desc": "最多 3 张选中手牌转成 ♠摸鱼",
+      "kind": "tarot",
+      "effect": "suit_convert",
+      "param": { "suit": 0, "max": 3 },
+      "icon": "⊕"
+    },
+    {
+      "id": "strength",
+      "name": "力量",
+      "desc": "最多 2 张选中手牌点数 +1（K→A，A→2 回绕）",
+      "kind": "tarot",
+      "effect": "rank_up",
+      "param": { "max": 2 },
+      "icon": "⚡"
+    },
+    {
+      "id": "the_hermit",
+      "name": "隐士",
+      "desc": "钱翻倍，最多 +$20",
+      "kind": "tarot",
+      "effect": "money_double",
+      "param": { "cap": 20 },
+      "icon": "⌛"
+    },
+    {
+      "id": "temperance",
+      "name": "节欲",
+      "desc": "获得全部小丑卖价总和，上限 $50",
+      "kind": "tarot",
+      "effect": "sell_value",
+      "param": { "cap": 50 },
+      "icon": "⚖"
+    },
+    {
+      "id": "the_fool",
+      "name": "愚者",
+      "desc": "复制上一张用过的消耗品（愚者自身除外）",
+      "kind": "tarot",
+      "effect": "copy_last",
+      "param": {},
+      "icon": "🃏"
+    },
+    {
+      "id": "the_hanged_man",
+      "name": "倒吊人",
+      "desc": "销毁最多 2 张选中手牌（永久移出牌组）",
+      "kind": "tarot",
+      "effect": "destroy_cards",
+      "param": { "max": 2 },
+      "icon": "⏳"
+    },
+    {
+      "id": "the_magician",
+      "name": "魔术师",
+      "desc": "最多 2 张选中手牌变成幸运牌（1/5 +20 倍率、1/15 +$20）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "lucky", "max": 2 },
+      "icon": "✧"
+    },
+    {
+      "id": "the_empress",
+      "name": "女皇",
+      "desc": "最多 2 张选中手牌变成倍率牌（+4 倍率）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "mult", "max": 2 },
+      "icon": "♛"
+    },
+    {
+      "id": "the_hierophant",
+      "name": "教皇",
+      "desc": "最多 2 张选中手牌变成奖励牌（+30 筹码）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "bonus", "max": 2 },
+      "icon": "✝"
+    },
+    {
+      "id": "the_lovers",
+      "name": "恋人",
+      "desc": "1 张选中手牌变成万能牌（视为任意花色）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "wild", "max": 1 },
+      "icon": "♡"
+    },
+    {
+      "id": "the_chariot",
+      "name": "战车",
+      "desc": "1 张选中手牌变成钢铁牌（持有在手 ×1.5 倍率）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "steel", "max": 1 },
+      "icon": "✜"
+    },
+    {
+      "id": "justice",
+      "name": "正义",
+      "desc": "1 张选中手牌变成玻璃牌（×2 倍率，计分后 1/4 破碎）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "glass", "max": 1 },
+      "icon": "⚖"
+    },
+    {
+      "id": "the_devil",
+      "name": "恶魔",
+      "desc": "1 张选中手牌变成黄金牌（关底仍在手 +$3）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "gold", "max": 1 },
+      "icon": "♆"
+    },
+    {
+      "id": "the_tower",
+      "name": "塔",
+      "desc": "1 张选中手牌变成石头牌（+50 筹码，无点数无花色）",
+      "kind": "tarot",
+      "effect": "apply_enh",
+      "param": { "enh": "stone", "max": 1 },
+      "icon": "▥"
+    },
+    {
+      "id": "wheel_of_fortune",
+      "name": "命运之轮",
+      "desc": "1/4 概率给随机小丑加上闪箔/全息/多彩版本",
+      "kind": "tarot",
+      "effect": "wheel_edition",
+      "param": {},
+      "icon": "☸"
+    },
+    {
+      "id": "talisman",
+      "name": "护符",
+      "desc": "1 张选中手牌加上金封（计分时 +$3）",
+      "kind": "tarot",
+      "effect": "apply_seal",
+      "param": { "seal": "gold", "max": 1 },
+      "icon": "❈"
+    },
+    {
+      "id": "deja_vu",
+      "name": "既视感",
+      "desc": "1 张选中手牌加上红封（该牌额外重触发 1 次）",
+      "kind": "tarot",
+      "effect": "apply_seal",
+      "param": { "seal": "red", "max": 1 },
+      "icon": "♾"
+    },
+    {
+      "id": "trance",
+      "name": "出神",
+      "desc": "1 张选中手牌加上蓝封（关底仍在手生成最终牌型星球卡）",
+      "kind": "tarot",
+      "effect": "apply_seal",
+      "param": { "seal": "blue", "max": 1 },
+      "icon": "☯"
+    },
+    {
+      "id": "medium",
+      "name": "灵媒",
+      "desc": "1 张选中手牌加上紫封（被弃掉时生成一张塔罗）",
+      "kind": "tarot",
+      "effect": "apply_seal",
+      "param": { "seal": "purple", "max": 1 },
+      "icon": "☾"
+    }
+  ],
+  "spectrals": [
+    {
+      "id": "immolate",
+      "name": "献祭",
+      "desc": "销毁手牌中随机 5 张（永久移出牌组），获得 $20",
+      "kind": "spectral",
+      "effect": "destroy_random",
+      "param": { "count": 5, "money": 20 },
+      "icon": "☄"
+    },
+    {
+      "id": "sigil",
+      "name": "印记",
+      "desc": "手牌全部转为随机一种花色（石头牌除外）",
+      "kind": "spectral",
+      "effect": "suit_random",
+      "param": {},
+      "icon": "✶"
+    },
+    {
+      "id": "cryptid",
+      "name": "隐生",
+      "desc": "复制 1 张选中手牌 2 份，直接加入手牌（牌组允许超 52 张）",
+      "kind": "spectral",
+      "effect": "copy_card",
+      "param": { "copies": 2, "max": 1 },
+      "icon": "❖"
+    },
+    {
+      "id": "black_hole",
+      "name": "黑洞",
+      "desc": "全部 9 种牌型各升 1 级（按各牌型星球步长）",
+      "kind": "spectral",
+      "effect": "hand_level_all",
+      "param": { "levels": 1 },
+      "icon": "◉"
+    }
+  ]
+}

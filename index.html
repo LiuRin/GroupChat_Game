@@ -286,6 +286,21 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   color:var(--amber);border:1px solid rgba(242,181,68,.34);background:rgba(242,181,68,.07)}
 .gseries.cry{color:var(--violet);border-color:rgba(155,140,250,.36)}
 .gscene{font-size:12.5px;line-height:1.65;color:var(--muted);min-height:40px;margin-bottom:9px}
+/* 小丑牌效果行（2026-11-15 用户拍板）：卡池预览 / 抽卡结果 / 图鉴收藏，每张表情包
+   下方标出它在肉鸽牌局里当小丑牌的效果。10.5px 小字、固定两行截断（点效果行由 JS
+   加 .open 展开），min-height 保住两行节奏，卡片高度不会被短文案拉低一截。 */
+.gfx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  font-size:10.5px;line-height:1.45;color:var(--muted);margin:8px 0 0;padding:3px 6px;
+  border-left:2px solid rgba(242,181,68,.42);border-radius:0 4px 4px 0;
+  background:rgba(242,181,68,.05);cursor:pointer;word-break:break-word;min-height:36px}
+.gfx.open{display:block;-webkit-line-clamp:unset}
+.gfx-name{color:var(--amber);font-weight:600}
+.gfx-desc{color:var(--muted)}
+.gfx-t-sr .gfx-name{color:var(--violet)}
+.gfx-t-r .gfx-name{color:var(--mint)}
+.gfx-t-n .gfx-name{color:#9DB0C4}
+.gfx-none{color:var(--hint);border-left-color:var(--line2);background:rgba(255,255,255,.025);cursor:default}
+.gcard.small .gfx{font-size:10px;line-height:1.4;margin-top:6px;padding:2px 5px;min-height:32px}
 .gcard.small .glabel{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
 .gcard.small .galias-row{margin:2px 0 4px}
 .gcard.small .galias{font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -296,16 +311,24 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 @media(max-width:640px){.gten-prev{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .bulk-note{margin:0 0 14px;padding:9px 12px;border:1px solid rgba(242,181,68,.3);border-radius:6px;
   background:rgba(242,181,68,.06);font-family:var(--mono);font-size:11px;color:var(--amber);line-height:1.7}
-.dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px}
+/* 图鉴格（2026-11-15）：已拥有格从纯方形图变成「方形图 + 效果行」的小卡；未拥有格
+   保持方形槽位（斜纹+编号）。80px 起：390 宽 3 列，宽屏按可用宽度继续加密。 */
+.dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:7px}
 .ach-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .dex-cell{aspect-ratio:1;background:var(--surface);border:1px solid var(--line);border-radius:6px;display:flex;
   align-items:center;justify-content:center;overflow:hidden;position:relative;cursor:default;padding:0}
-.dex-cell.got{cursor:pointer;border-color:var(--line2)}
+.dex-cell.got{aspect-ratio:auto;flex-direction:column;align-items:stretch;justify-content:flex-start;
+  cursor:pointer;border-color:var(--line2);text-align:left}
 .dex-cell.got:hover{border-color:var(--amber)}
-.dex-cell img{width:100%;height:100%;object-fit:cover}
+.dexpic{position:relative;display:block;width:100%;aspect-ratio:1;overflow:hidden;background:var(--surface);flex:0 0 auto}
+.dex-cell img{width:100%;height:100%;object-fit:cover;display:block}
 .dex-no{font-family:var(--mono);font-size:10px;color:var(--hint)}
 .dex-rar{position:absolute;right:2px;bottom:2px;font-family:var(--mono);font-size:8px;color:var(--amber);
   background:rgba(6,9,15,.78);padding:0 3px;border-radius:2px}
+/* 图鉴格里的效果行：贴边、不带外圆角，跟卡面共同组成一张卡；点击只展开不跳详情。 */
+.dex-cell.got .gfx-dex{flex:0 0 auto;margin:0;border-radius:0;padding:4px 5px;min-height:34px;border-left:0;
+  border-top:1px solid rgba(242,181,68,.16);background:rgba(242,181,68,.045)}
+.dex-cell.got .gfx-dex.gfx-none{border-top-color:var(--line);background:rgba(255,255,255,.02)}
 
 /* gomoku */
 .g-lobby{display:flex;flex-direction:column;gap:12px;max-width:430px}
@@ -2270,11 +2293,13 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   padding:10px 18px;background:rgba(12,20,18,.92);border:1px solid var(--mint);border-radius:10px;
   font-size:15px;font-weight:600;color:var(--mint);white-space:nowrap;pointer-events:none}
 .rg-banner.gold{border-color:var(--amber);color:var(--amber)}
+.rg-banner.bad{border-color:var(--red);color:var(--red)}
 .rg-float{position:absolute;z-index:35;font-family:var(--mono);font-size:15px;font-weight:700;
   pointer-events:none;white-space:nowrap}
 .rg-fchips{color:var(--sky)}
 .rg-fmult{color:var(--red)}
 .rg-fx{color:#FFC961;font-size:19px}
+.rg-fmoney{color:var(--rg2-amber,#F2B544);font-size:16px}
 .rg-fhand{color:var(--amber);font-size:13px}
 .rg-fscore{color:#FDFDFB;font-size:22px}
 /* 动效 keyframes（B.4）：P0=A1–A5、P1=A6/A7/A8/A10/A11/A12/A13/A14，全包 reduced-motion；
@@ -2302,6 +2327,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg-bar.rg-full{animation:rgBarFlash .8s ease}
   .rg-money.rg-pop{animation:rgBounce .45s ease}
   .rg-tbl.rg-shake{animation:rgShakeK .42s ease}
+  /* 2026-11-15：失败过渡——计分画面冻结后终局屏轻落位（只做位移，不做透明度：
+     结果屏不能依赖动画才可见，动画被暂停时也要立刻读到 GAME OVER） */
+  @keyframes rgOverIn{0%{transform:translateY(6px) scale(.985)}
+    100%{transform:none}}
+  .rg2-over{animation:rgOverIn .45s ease}
 }
 @media(prefers-reduced-motion:reduce){
   .rg-float,.rg-banner{display:none}
@@ -2428,6 +2458,15 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-blind-name{font-size:16px;font-weight:700;letter-spacing:.04em;margin:4px 0 8px;color:#EAF4EE}
 .rg2-blind.boss .rg2-blind-name{color:var(--rg2-amber)}
 .rg2-blind-sub{font-size:11px;color:var(--rg2-dim);margin-bottom:2px}
+/* P7-2 Boss 词条框（Balatro 图鉴风简洁框）：红系警示，词条名 + 一句话描述；
+   只有 Boss 关渲染（st.boss 由服务端下发，小盲/大盲为 null 不占位） */
+.rg2-bossfx{display:flex;flex-direction:column;gap:1px;margin:0 0 8px;padding:7px 9px;
+  border-radius:9px;border:1px solid rgba(240,115,111,.45);
+  background:linear-gradient(150deg,rgba(240,115,111,.14),rgba(240,115,111,.05));
+  box-shadow:inset 0 0 18px rgba(240,115,111,.08)}
+.rg2-bossname{font-family:var(--mono);font-size:12.5px;font-weight:700;
+  letter-spacing:.06em;color:var(--rg2-red)}
+.rg2-bossdesc{font-size:11px;line-height:1.35;color:#F3D9D7}
 .rg2-req{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
   padding:8px 10px;border-radius:9px;background:rgba(0,0,0,.32);border:1px solid var(--rg2-line)}
 .rg2-req small{font-size:11px;color:var(--rg2-dim)}
@@ -2486,6 +2525,54 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-radius:9px;color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.18s ease}
 .rg2-link:hover{border-color:var(--rg2-blue);color:var(--rg2-ink);background:rgba(78,168,240,.08)}
 
+/* ── P7-1 标签（跳过小盲/大盲换奖励；Balatro 标签小卡母题） ─────────── */
+.rg2-tags{display:flex;flex-direction:column;gap:2px}
+.rg2-tagrow{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.rg2-tagbadge{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:3px 9px 3px 4px;
+  border-radius:999px;border:1px solid rgba(242,181,68,.38);
+  background:linear-gradient(140deg,rgba(242,181,68,.17),rgba(242,181,68,.04));
+  color:var(--rg2-ink);font-size:11.5px;cursor:pointer;transition:.16s ease;touch-action:manipulation}
+.rg2-tagbadge:hover{border-color:var(--rg2-amber);transform:translateY(-1px)}
+.rg2-tagbadge b{font-weight:600;white-space:nowrap}
+.rg2-tagicon{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:24px;height:24px;border-radius:50%;font-family:var(--mono);font-size:11px;font-weight:700;
+  background:radial-gradient(circle at 35% 30%,#FFE3A6,#C98B1E);color:#3B2A08}
+.rg2-tagempty{font-size:11px;color:var(--rg2-dim);opacity:.75;line-height:1.5}
+.rg2-skiprow{margin-top:8px}
+.rg2-skipbtn{width:100%;min-height:38px;border-radius:9px;border:1px dashed rgba(190,222,205,.32);
+  background:rgba(255,255,255,.03);color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.16s ease;
+  touch-action:manipulation}
+.rg2-skipbtn:hover{border-color:var(--rg2-blue);color:var(--rg2-ink)}
+.rg2-skipbtn.confirm{border:1px solid var(--rg2-red);color:#F8A7A3;
+  background:rgba(240,115,111,.14);font-weight:700}
+.rg2-tagactive{margin:0 0 8px;padding:7px 10px;border-radius:9px;
+  border:1px solid rgba(98,214,168,.45);background:rgba(98,214,168,.1);
+  color:#CFF3E3;font-size:11.5px;line-height:1.45}
+/* 标签获取弹层：居中金卡（图标 + 名 + 一句效果），点任意处 / 2.8s 收起 */
+.rg-tagreveal{position:fixed;inset:0;z-index:96;display:flex;align-items:center;justify-content:center;
+  padding:18px;background:rgba(4,10,8,.72)}
+.rg2-tagreveal-inner{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.rg2-tagcards{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.rg2-tagcard{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;width:190px;min-height:232px;padding:18px 14px;border-radius:14px;
+  background:linear-gradient(168deg,#FFF8E2,#E8D9AE);border:1px solid #C9B77A;color:#3B2A08;
+  box-shadow:0 6px 0 #9A854C,0 24px 46px rgba(0,0,0,.62)}
+.rg2-tagcard::before{content:'';position:absolute;left:50%;top:-9px;width:22px;height:16px;
+  transform:translateX(-50%);border-radius:4px 4px 0 0;background:#7E2E3A;
+  box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.rg2-tagcard b{font-size:18px;letter-spacing:.06em}
+.rg2-tagcard span{font-size:12.5px;line-height:1.6;color:#5A4520;text-align:center}
+.rg2-tagcard .rg2-tagicon.big{width:64px;height:64px;font-size:30px;border-radius:16px;
+  background:radial-gradient(circle at 35% 30%,#FFE9B8,#D89A25)}
+.rg2-tagreveal-inner small{font-size:11px;color:var(--rg2-dim)}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes rg2TagIn{0%{opacity:0;transform:translateY(18px) scale(.86) rotate(-3deg)}
+    60%{opacity:1;transform:translateY(-4px) scale(1.02) rotate(1deg)}100%{opacity:1;transform:none}}
+  .rg-tagreveal{animation:rg2TagIn .5s cubic-bezier(.2,.9,.3,1) both}
+  .rg2-tagcard{animation:rg2TagIn .55s cubic-bezier(.2,.9,.3,1) both}
+  .rg2-tagcard:nth-child(2){animation-delay:.08s}
+}
+
 /* ── 中央牌桌 ─────────────────────────────────────────────────────── */
 .rg2-main{display:grid;grid-template-rows:auto minmax(90px,1fr) auto auto;
   gap:var(--rg2-gap);min-width:0;min-height:0}
@@ -2505,6 +2592,30 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-radius:8px;object-fit:cover;display:block;background:#12251F}
 .rg2-jname{font-size:10.5px;color:#21332C;font-weight:700;max-width:100%;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+/* P7-4 小丑版本（描边 + 右上角标签）：箔/全息/多彩/负片 */
+.rg2-joker{position:relative}
+.rg2-joker.rg2-ed-foil{border-color:#8FB9D9;
+  box-shadow:0 4px 0 #6F8FA8,0 10px 18px rgba(0,0,0,.5),0 0 14px rgba(143,185,217,.4)}
+.rg2-joker.rg2-ed-holo{border-color:#7FD6C0;
+  box-shadow:0 4px 0 #5FA795,0 10px 18px rgba(0,0,0,.5),0 0 14px rgba(127,214,192,.4)}
+.rg2-joker.rg2-ed-poly{border-color:#C49AE6;
+  box-shadow:0 4px 0 #8E6BB0,0 10px 18px rgba(0,0,0,.5),0 0 16px rgba(196,154,230,.45)}
+.rg2-joker.rg2-ed-negative{border-color:#8E7BC0;
+  box-shadow:0 4px 0 #5F4F8E,0 10px 18px rgba(0,0,0,.5),0 0 14px rgba(142,123,192,.42)}
+.rg2-jed{position:absolute;top:3px;right:3px;padding:1px 4px;border-radius:5px;
+  font-family:var(--mono);font-size:8.5px;font-weight:700;line-height:1.15;color:#21332C;
+  background:rgba(255,255,255,.82);border:1px solid rgba(31,41,51,.22)}
+.rg2-jed-foil{background:#DCEBF7;color:#20506F}
+.rg2-jed-holo{background:#D8F4EC;color:#0F5B4C}
+.rg2-jed-poly{background:#F0E2FA;color:#5B2F80}
+.rg2-jed-negative{background:#342B52;color:#D6C7F7;border-color:rgba(214,199,247,.45)}
+.rg2-jedd{display:block;font-style:normal;font-size:9.5px;line-height:1.4;
+  color:var(--rg2-amber);margin:2px 0 3px}
+.rg2-jmove{display:flex;gap:2px;justify-content:center;margin-top:2px}
+.rg2-jm{width:22px;height:18px;padding:0;border:1px solid var(--rg2-line);border-radius:5px;
+  background:rgba(255,255,255,.04);color:var(--rg2-dim);font-size:9px;line-height:1;cursor:pointer}
+.rg2-jm:not(:disabled):hover{color:var(--rg2-ink);border-color:var(--rg2-amber)}
+.rg2-jm:disabled{opacity:.25;cursor:default}
 .rg2-jsell{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);z-index:4;
   min-height:26px;padding:1px 9px;border-radius:20px;border:1px solid rgba(240,115,111,.65);
   background:#231A19;color:#F8A7A3;font-size:10.5px;cursor:pointer;white-space:nowrap}
@@ -2530,6 +2641,9 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   background:rgba(0,0,0,.28);border:1px solid var(--rg2-line);text-align:center}
 .rg2-preview b{color:var(--rg2-amber);font-family:var(--mono);font-size:14px}
 .rg2-preview.dim{color:var(--rg2-dim);font-size:12px;border-style:dashed}
+/* P7-2：词条拒绝（The Eye/Mouth/Psychic）时预览 chip 换成拒绝文案（红系警示） */
+.rg2-preview.rg2-pvblock{color:var(--rg2-red);font-weight:600;
+  border-color:rgba(240,115,111,.45);background:rgba(240,115,111,.09)}
 .rg2-stageinfo{position:absolute;top:8px;left:12px;font-family:var(--mono);font-size:10px;
   letter-spacing:.12em;color:rgba(147,172,159,.7)}
 
@@ -2556,6 +2670,28 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   font-weight:700;opacity:.62}
 .rg2-chip{position:absolute;bottom:5px;right:7px;font-family:var(--mono);font-size:10px;
   color:#84918A;font-weight:600}
+/* ── P7-4 增强 / 蜡封 / 版本角标（文字缩写与色点，workbuddy 后续美化） ── */
+.rg2-enh{position:absolute;left:5px;bottom:4px;min-width:16px;height:16px;padding:0 3px;
+  border-radius:5px;display:inline-flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:9.5px;font-weight:700;line-height:1;
+  background:rgba(31,41,51,.1);border:1px solid rgba(31,41,51,.22);color:#1F2933}
+.rg2-card.rg2-enh-stone{background:linear-gradient(158deg,#E8E6DE,#C9C6B9 70%,#B3B0A2)}
+.rg2-card.rg2-enh-stone b{font-size:calc(var(--rg2-cardw)*.3)}
+.rg2-card.rg2-enh-stone .rg2-corner,.rg2-card.rg2-enh-stone i{color:#6B6A60}
+.rg2-seal{position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;
+  box-shadow:0 0 0 1px rgba(0,0,0,.28),0 0 6px currentColor}
+.rg2-seal-gold{background:#F2B544;color:#F2B544}
+.rg2-seal-red{background:#F0736F;color:#F0736F}
+.rg2-seal-blue{background:#4EA8F0;color:#4EA8F0}
+.rg2-seal-purple{background:#B07CE8;color:#B07CE8}
+.rg2-card.rg2-ed-foil{border-color:#8FB9D9;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(143,185,217,.7),0 0 14px rgba(143,185,217,.35)}
+.rg2-card.rg2-ed-holo{border-color:#7FD6C0;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(127,214,192,.7),0 0 14px rgba(127,214,192,.35)}
+.rg2-card.rg2-ed-poly{border-color:#C49AE6;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(196,154,230,.75),0 0 16px rgba(196,154,230,.4)}
+.rg2-card.rg2-ed-negative{border-color:#8E7BC0;
+  box-shadow:0 3px 0 #A8AFA4,0 12px 22px rgba(0,0,0,.5),0 0 0 1px rgba(142,123,192,.75),0 0 14px rgba(142,123,192,.38)}
 .rg2-card.sel{transform:translateY(-20px) scale(1.04);border-color:var(--rg2-blue);
   box-shadow:0 5px 0 #A8AFA4,0 20px 30px rgba(0,0,0,.6),0 0 0 2px var(--rg2-blue),0 0 22px rgba(78,168,240,.5)}
 .rg2-slot:has(.rg2-card.sel){z-index:20}
@@ -2636,6 +2772,18 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-radius:9px;object-fit:cover;background:#12251F}
 .rg2-shopcard b{font-size:13.5px;line-height:1.3;text-align:center}
 .rg2-shopdesc{font-size:11px;line-height:1.55;color:#4C5B54;text-align:center;flex:1}
+/* P7-4 商店小丑版本标识（左上角标签 + 卡片描边） */
+.rg2-shoped{position:absolute;top:8px;left:8px;padding:2px 6px;border-radius:6px;
+  font-family:var(--mono);font-size:10px;font-weight:700;line-height:1.2;color:#21332C;
+  background:rgba(255,255,255,.9);border:1px solid rgba(31,41,51,.22)}
+.rg2-shoped-foil{background:#DCEBF7;color:#20506F}
+.rg2-shoped-holo{background:#D8F4EC;color:#0F5B4C}
+.rg2-shoped-poly{background:#F0E2FA;color:#5B2F80}
+.rg2-shoped-negative{background:#342B52;color:#D6C7F7}
+.rg2-shopcard.rg2-ed-foil{border-color:#8FB9D9;box-shadow:0 0 0 1px rgba(143,185,217,.6),0 10px 22px rgba(0,0,0,.16)}
+.rg2-shopcard.rg2-ed-holo{border-color:#7FD6C0;box-shadow:0 0 0 1px rgba(127,214,192,.6),0 10px 22px rgba(0,0,0,.16)}
+.rg2-shopcard.rg2-ed-poly{border-color:#C49AE6;box-shadow:0 0 0 1px rgba(196,154,230,.65),0 10px 22px rgba(0,0,0,.16)}
+.rg2-shopcard.rg2-ed-negative{border-color:#8E7BC0;box-shadow:0 0 0 1px rgba(142,123,192,.65),0 10px 22px rgba(0,0,0,.16)}
 .rg2-price{position:absolute;top:-11px;right:-6px;min-width:38px;padding:4px 7px;border-radius:8px;
   background:#1A2B25;color:var(--rg2-amber);font-family:var(--mono);font-size:12px;font-weight:700;
   border:1px solid rgba(242,181,68,.5)}
@@ -2672,6 +2820,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   color:var(--rg2-dim);cursor:pointer;text-align:left;font-size:13.5px}
 .rg2-trowbtn b{color:var(--rg2-ink);font-size:14px;width:62px;flex:none}
 .rg2-tlv{font-family:var(--mono);color:var(--rg2-amber);width:34px;flex:none}
+.rg2-tlv .rg2-tup{font-style:normal;font-size:10px;line-height:1;margin-left:2px;color:var(--rg2-amber);vertical-align:3px}
+/* 2026-11-15 用户反馈：升过级的牌型行高亮（↑ 标记同时给颜色之外的线索） */
+.rg2-trow.up .rg2-trowbtn{background:linear-gradient(90deg,rgba(242,181,68,.16),rgba(255,255,255,.04));
+  border-color:rgba(242,181,68,.52)}
+.rg2-trow.up .rg2-trowbtn b{color:#FFD98A}
 .rg2-tval{font-family:var(--mono);color:var(--rg2-blue);flex:1;font-size:14px}
 .rg2-tdetail{padding:10px 13px;border:1px solid var(--rg2-line);border-top:0;
   border-radius:0 0 11px 11px;background:rgba(0,0,0,.2)}
@@ -2706,6 +2859,67 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-dexq{display:flex;align-items:center;justify-content:center;width:64px;height:64px;
   border:1px dashed var(--rg2-line);border-radius:9px;font-size:26px;color:var(--rg2-dim)}
 
+/* ── P7-3 消耗品槽 / 塔罗选牌 / 补充包 ─────────────────────────────── */
+.rg2-jtop{display:flex;flex-direction:column;gap:6px;min-width:0}
+.rg2-crow{display:flex;gap:8px;justify-content:center;align-items:flex-start;min-height:56px}
+.rg2-cslot{position:relative;flex:0 0 auto;width:var(--rg2-jw)}
+.rg2-cph{display:flex;align-items:center;justify-content:center;width:100%;height:56px;
+  border:1px dashed var(--rg2-line);border-radius:9px;color:var(--rg2-dim);font-size:10px;opacity:.55}
+.rg2-cbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  width:100%;min-height:56px;padding:4px 2px;border-radius:9px;cursor:pointer;transition:.16s ease;
+  border:1px solid rgba(167,139,250,.45);background:linear-gradient(165deg,#2B2142,#141020);color:#EDE6FF}
+.rg2-cbtn.planet{background:linear-gradient(165deg,#11283E,#0A1622);
+  border-color:rgba(78,168,240,.45);color:#DCEBFA}
+.rg2-cbtn:hover:not(:disabled){transform:translateY(-3px);filter:brightness(1.12)}
+.rg2-cbtn:disabled{opacity:.5;cursor:not-allowed}
+.rg2-cbtn .rg2-cicon{font-size:20px;line-height:1}
+.rg2-cbtn b{font-size:9.5px;font-weight:700;max-width:100%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.rg2-cicon{display:inline-flex;align-items:center;justify-content:center}
+.rg2-cicon.big{font-size:44px;line-height:1.1;margin:2px 0}
+.rg2-usebar{margin-top:2px;padding:7px 10px;border-radius:9px;font-size:11.5px;text-align:center;
+  border:1px solid rgba(167,139,250,.55);background:rgba(120,90,200,.16);color:#E9E1FF}
+.rg2-usepv{color:#E9E1FF;border-color:rgba(167,139,250,.55)}
+.rg2-consdetail{display:flex;flex-direction:column;align-items:center;gap:8px;
+  text-align:center;padding:8px 6px 4px}
+.rg2-consdetail>b{font-size:20px;color:#FDFDFB}
+.rg2-consdetail p{font-size:13px;line-height:1.7;color:var(--rg2-dim);margin:0;max-width:420px}
+.rg2-consmeta{font-family:var(--mono);font-size:11px;color:var(--rg2-amber);letter-spacing:.08em}
+/* 2026-11-15：星球卡详情「当前 L1 → L2」升级预览 */
+.rg2-conslv{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
+  max-width:420px;padding:8px 12px;border-radius:9px;font-family:var(--mono);font-size:13px;
+  background:rgba(78,168,240,.09);border:1px solid rgba(78,168,240,.32);color:var(--rg2-dim)}
+.rg2-conslv i{font-style:normal;color:var(--rg2-dim)}
+.rg2-conslv b{color:#8FD0FF;font-weight:700}
+.rg2-conshint{width:100%;max-width:420px;margin:2px 0}
+.rg2-usebtn{min-height:46px;min-width:180px}
+.rg2-cons-shop{background:linear-gradient(170deg,#241B38,#120D1E);
+  border-color:rgba(167,139,250,.4)}
+.rg2-cons-shop.planet{background:linear-gradient(170deg,#1B2436,#0E1420);
+  border-color:rgba(78,168,240,.35)}
+.rg2-cons-shop .rg2-cicon.big{font-size:42px;color:#EDE6FF;margin:2px 0 4px}
+.rg2-cons-shop .rg2-shopdesc,.rg2-pack-shop .rg2-shopdesc{color:#C9BEE8}
+.rg2-pack-shop{background:linear-gradient(170deg,#2A2313,#151007);
+  border-color:rgba(242,181,68,.45)}
+.rg2-pack-shop .rg2-cicon.big{font-size:42px;margin:2px 0 4px}
+.rg2-packgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rg2-packcard{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:190px;
+  padding:14px 12px;border-radius:12px;cursor:pointer;text-align:center;color:#EDE6FF;
+  border:1px solid rgba(167,139,250,.45);background:linear-gradient(165deg,#2B2142,#141020);
+  transition:.16s ease}
+.rg2-packcard.planet{background:linear-gradient(165deg,#11283E,#0A1622);
+  border-color:rgba(78,168,240,.5);color:#DCEBFA}
+.rg2-packcard:hover:not(:disabled){transform:translateY(-4px);filter:brightness(1.12)}
+.rg2-packcard:disabled{opacity:.55;cursor:wait}
+.rg2-packcard b{font-size:16px}
+.rg2-packcard span{font-size:12px;line-height:1.6;color:#C9BEE8;flex:1}
+.rg2-packcard i{font-style:normal;font-size:11.5px;color:var(--rg2-amber);
+  border:1px solid rgba(242,181,68,.5);border-radius:20px;padding:4px 12px}
+.rg2-packskiprow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+  gap:10px;margin-top:16px;text-align:center}
+.rg2-packskiprow small{font-size:11.5px;color:#A99CC8}
+.rg2-packskiprow .btn{min-height:44px}
+
 /* ── 断点：竖屏 = PC 同套 DOM 回流成上下（左轨变顶部横条） ──────────── */
 @media (max-width:759px) and (orientation:portrait){
   .rg2-tbl{--rg2-cardw:44px;--rg2-cardh:62px;--rg2-jw:52px;--rg2-jh:74px;
@@ -2713,11 +2927,17 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-wrap{grid-template-columns:1fr;min-height:0}
   .rg2-rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .rg2-rail>.rg2-blind,.rg2-rail>.rg2-counters,.rg2-rail>.rg2-wallet,
-  .rg2-rail>.rg2-railtools{grid-column:1 / -1}
+  .rg2-rail>.rg2-tags,.rg2-rail>.rg2-railtools{grid-column:1 / -1}
+  .rg2-rail>.rg2-tags{padding:7px 9px}
+  .rg2-tagbadge{min-height:30px;font-size:11px}
+  .rg2-skipbtn{min-height:40px}
   .rg2-rail>.rg2-scorebox{flex-direction:column;align-items:flex-start;gap:2px}
   .rg2-rail>.rg2-calc{padding:7px 8px}
   .rg2-panel{padding:9px 10px}
   .rg2-blind-name{font-size:14px;margin:2px 0 6px}
+  .rg2-bossfx{margin:0 0 6px;padding:5px 8px}
+  .rg2-bossname{font-size:11.5px}
+  .rg2-bossdesc{font-size:10px}
   .rg2-req b{font-size:18px}
   .rg2-scorebox b{font-size:24px}
   .rg2-eq b{height:36px;font-size:17px;min-width:0}
@@ -2728,6 +2948,13 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-counter{flex-direction:column;align-items:flex-start;padding:6px 8px;gap:1px}
   .rg2-counter small{font-size:10px}
   .rg2-jrow{justify-content:flex-start;overflow-x:auto;min-height:var(--rg2-jh)}
+  .rg2-crow{justify-content:flex-start;overflow-x:auto;min-height:50px}
+  .rg2-cph,.rg2-cbtn{height:50px;min-height:50px}
+  .rg2-cbtn b{font-size:9px}
+  .rg2-packgrid{grid-template-columns:1fr}
+  .rg2-packcard{min-height:0;padding:10px;flex-direction:row;text-align:left;flex-wrap:wrap}
+  .rg2-packcard .rg2-cicon.big{font-size:30px;margin:0}
+  .rg2-packcard span{flex:1 1 60%}
   .rg2-hand{padding-top:20px}
   .rg2-slot{margin-left:calc(var(--rg2-cardw)*-.26)}
   .rg2-card.sel{transform:translateY(-14px) scale(1.03)}
@@ -2738,7 +2965,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-deckcard{width:40px;height:56px;font-size:15px}
   .rg2-shop{grid-template-columns:1fr;min-height:0}
   .rg2-shopaside{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .rg2-shopaside .rg2-tags{grid-column:span 2}
   .rg2-sign{grid-column:span 2;padding:10px}
+  .rg2-tagcard{width:158px;min-height:198px;padding:14px 10px}
+  .rg2-tagcard b{font-size:16px}
+  .rg2-tagcard span{font-size:11.5px}
   .rg2-sign b{font-size:22px}
   .rg2-shopcard{flex:1 1 140px;min-height:0}
   .rg2-tlist{grid-template-columns:1fr}
@@ -2776,6 +3007,9 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-handtype{min-height:12px}
   .rg2-blind-name{font-size:12px;margin:1px 0 4px}
   .rg2-blind-sub{font-size:9px}
+  .rg2-bossfx{margin:0 0 4px;padding:4px 7px}
+  .rg2-bossname{font-size:10.5px}
+  .rg2-bossdesc{font-size:9px}
   .rg2-req{padding:4px 7px}
   .rg2-req small{font-size:9.5px}
   .rg2-req b{font-size:16px}
@@ -2798,6 +3032,16 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-wallet small{font-size:9px}
   .rg2-link{min-height:28px;font-size:10px}
   .rg2-jrow{gap:6px}
+  .rg2-crow{gap:6px;justify-content:flex-start;min-height:0}
+  .rg2-cph,.rg2-cbtn{height:44px;min-height:44px}
+  .rg2-cbtn .rg2-cicon{font-size:16px}
+  .rg2-cbtn b{font-size:8.5px}
+  .rg2-usebar{font-size:9.5px;padding:4px 6px}
+  .rg2-packgrid{gap:6px}
+  .rg2-packcard{min-height:110px;padding:7px;gap:4px}
+  .rg2-packcard .rg2-cicon.big{font-size:26px}
+  .rg2-packcard b{font-size:11.5px}
+  .rg2-packcard span{font-size:9.5px}
   .rg2-joker{padding:4px 3px;gap:2px;border-radius:7px}
   .rg2-joker img{width:calc(var(--rg2-jw) - 10px);height:calc(var(--rg2-jw) - 10px)}
   .rg2-jname{font-size:8.5px}
@@ -2995,6 +3239,10 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-clearflash{position:absolute;inset:0;border-radius:16px;pointer-events:none;z-index:38;
   background:radial-gradient(70% 60% at 50% 55%,rgba(180,255,220,.3),transparent 70%);
   animation:rg2Flash .85s ease-out both}
+/* 2026-11-15：最后一手没达标的失败红闪（与过关绿闪对称） */
+.rg2-deathflash{position:absolute;inset:0;border-radius:16px;pointer-events:none;z-index:38;
+  background:radial-gradient(70% 60% at 50% 55%,rgba(240,115,111,.04),rgba(240,115,111,.34) 82%);
+  animation:rg2Death .9s ease-out both}
 .rg2-hot{animation:rg2Hot .45s ease}
 /* T3-D：小丑触发本体弹跳——300ms 上跳 + 短暂发光（压过 .rg2-joker 的待机浮动） */
 .rg2-jfire{animation:rg2JFire .3s cubic-bezier(.2,1.3,.4,1)!important}
@@ -3016,6 +3264,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   35%{box-shadow:0 0 0 2px rgba(242,181,68,.8),0 0 30px rgba(242,181,68,.45);
     background:rgba(242,181,68,.12)}}
 @keyframes rg2Flash{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+@keyframes rg2Death{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
 @keyframes rg2Hot{0%,100%{box-shadow:none}
   45%{box-shadow:0 0 0 2px rgba(242,181,68,.75),0 0 22px rgba(242,181,68,.35)}}
 @keyframes rg2JFire{0%{transform:none;filter:none}
@@ -3091,7 +3340,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 }
 
 @media(prefers-reduced-motion:reduce){
-  .rg2-ghost,.rg2-clearflash{display:none}
+  .rg2-ghost,.rg2-clearflash,.rg2-deathflash{display:none}
   .rg2-money-hit,.rg2-landed,.rg2-vacate,.rg2-upgraded,.rg2-act-pulse,
   .rg2-scorebox.rg2-gold,.rg2-hot,.rg2-jfire,
   .rg2-req b.rg2-cleared::after,.rg2-progress.rg2-burst::after{animation:none!important}
@@ -3108,6 +3357,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 /* ── T1：筹码盒 (基础 + 牌面) 分解式 ───────────────────────────────── */
 .rg2-cplus{font-style:normal;font-weight:800;font-size:.62em;color:rgba(255,255,255,.72);
   margin:0 1px;align-self:center}
+/* P7-3：小丑加倍率时红色药丸轻脉冲（数值滚动仍由 rgStepFx 统一做） */
+@media(prefers-reduced-motion:no-preference){
+  @keyframes rg2MHit{0%,100%{transform:none}40%{transform:scale(1.14)}}
+  .rg-mult.rg2-mhit{animation:rg2MHit .3s ease}
+}
 .rg2-eqtotal i{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 
 /* ── T3：牌型名居中大字（序列第 1 步，800ms 停留后淡出） ─────────────── */
@@ -3172,6 +3426,485 @@ body.rg2-live #view-rogue{animation:none}
   .rg2-cashrows{margin-bottom:14px;gap:5px}
   .rg2-cashbtn{min-height:40px}
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   肉鸽牌局 · P11 新牌新系统信息层（2026-11-15）
+   ───────────────────────────────────────────────────────────────────────────
+   目标：84 张三档小丑 + P7~P10 新机制加进来后，界面仍只让玩家「看卡面就懂」。
+   ① 稀有度：档位由服务端下发（state/shop 走 eff.rarity，图鉴走 all[].rarity），
+      三档用 --rg2-rar 局部令牌，不占用全站 --amber / --mint 的业务语义；
+      不与 P7-4 版本描边抢 box-shadow（版本另有色），稀有度只走顶部细条/角标。
+   ② 卡面现值：引擎下发的 growth 现值 g[0] 显示成「+N筹 / +N倍」角标；
+      xgrowth / scaler 不做前端换算（口径归服务端），本局计数写进气泡。
+   ③ 规则改写：pareidolia / double_odds / 手牌上限等全局开关集中成一条，
+      只在生效时占位，避免玩家不知道规则被改过。
+   ④ 三系消耗品：星球=蓝、塔罗=紫、幻灵=玫紫，槽/商店/补充包/详情同一套。
+   ⑤ 商店长描述 3 行截断 + 卡片等高；图鉴按档筛选与分档进度。
+   放在样式表最末尾压过 P6.9 层；注释里禁止出现样式表闭合字面量。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 弹层挂在 #rgModalHost（与 .rg2-tbl 平级），--rg2-* 令牌在弹层里取不到：
+   实测「全部」筛选 chip 的 var(--rg2-amber) 失效 → 深底深字整颗隐形。
+   在弹层根节点补一份同值令牌，别在弹层规则里散写硬编码色。 */
+.rg2-modal{--rg2-amber:#F2B544;--rg2-dim:#93AC9F;--rg2-ink:#F3F7F2;
+  --rg2-mint:#62D6A8;--rg2-line:rgba(190,222,205,.13)}
+
+/* ① 稀有度：三档局部令牌（只给卡牌装饰用，不表达成功/失败） */
+.rg2-r-c{--rg2-rar:#9CAEC2;--rg2-rarbg:rgba(156,174,194,.16)}
+.rg2-r-u{--rg2-rar:#46D6B0;--rg2-rarbg:rgba(70,214,176,.16)}
+.rg2-r-r{--rg2-rar:#9B8CFA;--rg2-rarbg:rgba(155,140,250,.20)}
+
+/* 槽内小丑：顶部细色条 + 左上角单字档位 + 右下成长现值 */
+.rg2-jslot>.rg2-joker::before{content:'';position:absolute;left:9px;right:9px;top:0;height:3px;
+  border-radius:0 0 4px 4px;background:var(--rg2-rar,transparent);pointer-events:none}
+.rg2-jrar{position:absolute;left:3px;top:5px;display:flex;align-items:center;justify-content:center;
+  width:15px;height:15px;border-radius:5px;font-size:9px;font-weight:700;line-height:1;
+  color:#1B2A24;background:var(--rg2-rar,#9CAEC2);border:1px solid rgba(0,0,0,.18);
+  box-shadow:0 1px 2px rgba(0,0,0,.25);pointer-events:none;z-index:2}
+.rg2-jlive{position:absolute;right:3px;bottom:20px;padding:1px 4px;border-radius:5px;
+  font-family:var(--mono);font-size:9px;font-weight:700;line-height:1.25;
+  color:#0D3B31;background:#8BE9C8;border:1px solid rgba(13,59,49,.35);
+  box-shadow:0 1px 2px rgba(0,0,0,.2);pointer-events:none;z-index:2}
+.rg2-joker:has(.rg2-jlive) .rg-jname{padding-right:26px}
+/* 2026-11-15 用户实报：target 类小丑（哭哭2/鲸鱼女仆）的当前目标要直接看得到。
+   徽章放在名字下方（卡片底部留白里），不压名字；名字本身保持单行省略。 */
+.rg2-jtgt{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);
+  max-width:calc(100% - 6px);padding:1px 4px;border-radius:5px;
+  font-family:var(--mono);font-size:9px;font-weight:700;line-height:1.25;
+  color:#2B1D02;background:#F2B544;border:1px solid rgba(0,0,0,.22);
+  box-shadow:0 1px 2px rgba(0,0,0,.2);pointer-events:none;z-index:2;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg2-jtgtline,.rg2-tiptgt{display:block;margin-top:5px;font-style:normal;font-size:10px;
+  color:#FFD98A;border-top:1px dashed rgba(242,181,68,.28);padding-top:4px}
+/* 气泡 / 点击钉住框：档位标签与本局计数 */
+.rg2-jmeta,.rg2-tiprar{display:inline-block;margin:0 0 4px;padding:1px 6px;border-radius:5px;
+  font-family:var(--mono);font-size:9px;font-style:normal;font-weight:700;letter-spacing:.04em;
+  color:var(--rg2-rar,#9CAEC2);background:var(--rg2-rarbg,rgba(156,174,194,.16));
+  border:1px solid var(--rg2-rar,#9CAEC2)}
+.rg2-jmeta{display:block;width:-moz-fit-content;width:fit-content}
+.rg2-jcount,.rg2-tipcount{display:block;margin-top:5px;font-style:normal;font-size:10px;
+  color:var(--rg2-amber);border-top:1px dashed rgba(242,181,68,.28);padding-top:4px}
+.rg2-tiprar,.rg2-tipcount{margin:0}
+.rg2-tipcount{margin-top:5px}
+
+/* 商店商品：档位徽章（与右上价格对称）+ 顶部细条，不抢版本描边 */
+.rg2-rarity{position:absolute;top:-11px;left:-5px;padding:3px 7px;border-radius:7px;
+  font-size:10px;font-weight:700;line-height:1.2;color:#101C18;
+  background:var(--rg2-rar,#9CAEC2);border:1px solid rgba(0,0,0,.22);
+  box-shadow:0 2px 6px rgba(0,0,0,.32)}
+.rg2-shopcard.rg2-r-c::before,.rg2-shopcard.rg2-r-u::before,.rg2-shopcard.rg2-r-r::before{
+  content:'';position:absolute;left:12px;right:12px;top:0;height:3px;border-radius:0 0 4px 4px;
+  background:var(--rg2-rar);pointer-events:none}
+/* 长描述不再串行溢出：固定 3 行、名称单行省略、按钮始终贴底 */
+.rg2-shopcard b{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg2-shopdesc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;flex:0 0 auto;min-height:0;max-width:100%;max-height:3.1em}
+/* 触屏无 hover：点卡片空白处展开完整效果说明（纯 CSS 切换，零请求） */
+.rg2-shopcard[data-rgid]{cursor:pointer}
+.rg2-shopcard.expanded .rg2-shopdesc{display:block;-webkit-line-clamp:unset;
+  max-height:none;overflow:visible}
+.rg2-shopcard.expanded{z-index:3}
+.rg2-shopcard .rg2-buy{margin-top:auto}
+
+/* ② 图鉴：分档筛选 + 各档进度 + 卡片档位条 */
+.rg2-dexchips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:0 0 14px}
+.rg2-dexchip{min-height:32px;padding:5px 11px;border-radius:18px;cursor:pointer;
+  font-size:12px;color:var(--rg2-dim);background:rgba(255,255,255,.045);
+  border:1px solid var(--rg2-line);transition:.15s ease}
+.rg2-dexchip b{font-family:var(--mono);font-size:11px;font-weight:600;margin-left:3px;opacity:.85}
+.rg2-dexchip:hover:not(.on){border-color:var(--rg2-amber);color:var(--rg2-ink)}
+.rg2-dexchip.on{color:#0E1A16;background:var(--rg2-amber);border-color:var(--rg2-amber);font-weight:700}
+.rg2-dexchip.rg2-r-u.on{background:#46D6B0;border-color:#46D6B0}
+.rg2-dexchip.rg2-r-r.on{background:#9B8CFA;border-color:#9B8CFA;color:#170F2C}
+.rg2-dexchip.rg2-r-c.on{background:#9CAEC2;border-color:#9CAEC2}
+.rg2-dexcell{position:relative;border-left:3px solid var(--rg2-rar,#9CAEC2)}
+.rg2-dexrar{position:absolute;top:6px;right:7px;padding:1px 5px;border-radius:5px;
+  font-size:9px;font-weight:700;line-height:1.35;color:var(--rg2-rar,#9CAEC2);
+  background:var(--rg2-rarbg,rgba(156,174,194,.16));border:1px solid var(--rg2-rar,#9CAEC2)}
+.rg2-dexcell:not(.on) .rg2-dexrar{opacity:.8}
+.rg2-r-c .rg2-dexrar{opacity:.55}
+.rg2-dexcell b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ③ 规则改写条（仅生效时占位） */
+.rg2-rules{border-left:2px solid var(--rg2-amber);background:rgba(242,181,68,.055)}
+.rg2-rulelist{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:5px}
+.rg2-ruleitem{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;
+  font-size:10.5px;line-height:1.4;color:#F3DFB4;background:rgba(242,181,68,.10);
+  border:1px solid rgba(242,181,68,.25)}
+.rg2-ruleitem i{font-style:normal;font-size:11px;color:var(--rg2-amber)}
+/* Boss 词条分类标签：让红块读成「规则」而不是报错 */
+.rg2-bosskind{align-self:flex-start;margin-bottom:2px;padding:1px 6px;border-radius:5px;
+  font-style:normal;font-size:9px;font-weight:700;letter-spacing:.05em;
+  color:#F6C9C6;background:rgba(240,115,111,.16);border:1px solid rgba(240,115,111,.45)}
+
+/* ④ 三系消耗品：幻灵独立玫紫（塔罗深紫 / 星球深蓝 / 幻灵玫紫） */
+.rg2-cbtn.spectral{background:linear-gradient(165deg,#4A1F52,#200C2A);
+  border-color:rgba(242,154,168,.62);color:#FFE9F0}
+.rg2-cons-shop.spectral{background:linear-gradient(170deg,#3D173F,#170A1B);
+  border-color:rgba(242,154,168,.55)}
+.rg2-cons-shop.spectral .rg2-cicon.big{color:#FFD2DF}
+.rg2-packcard.spectral{background:linear-gradient(165deg,#4A1F52,#200C2A);
+  border-color:rgba(242,154,168,.6);color:#FFE9F0}
+.rg2-packcard.spectral span{color:#EBC6D6}
+.rg2-consdetail.spectral>.rg2-cicon.big{color:#FFC9DC}
+
+/* ⑤ 手机横屏矮视口：新面板一律单行收敛，保证操作区仍在首屏 */
+@media (orientation:landscape) and (max-height:500px){
+  .rg2-rules{padding:4px 7px}
+  .rg2-rulelist{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;gap:5px;margin-top:2px;
+    scrollbar-width:none}
+  .rg2-rulelist::-webkit-scrollbar{display:none}
+  .rg2-ruleitem{font-size:9px;padding:1px 5px}
+  .rg2-bossfx{padding:4px 7px;margin-bottom:4px;gap:0}
+  .rg2-bosskind{font-size:8px;padding:0 5px}
+  .rg2-bossname{font-size:10.5px}
+  .rg2-bossdesc{font-size:9.5px}
+  /* P7~P10 新面板（Boss 词条/规则改写/标签/消耗品）把左轨从 ~330px 撑到
+     528px，主操作被顶出 390 视口：主区锁视口高度，左轨自己滚（关键摘要
+     盲注/分数/计分仍在顶部），手牌与出牌按钮永远首屏可见。 */
+  /* 32px = 外层 tbl 的上下 padding+border(14) + 视口底部呼吸边 + 安全余量：
+     只减 12 时 tbl 实际 392px 仍会溢出 390，底部按钮被切 15px（探针量到
+     actions 371~405）。 */
+  .rg2-wrap{height:calc(100dvh - 32px);min-height:0;max-height:calc(100dvh - 32px);
+    overflow:hidden}
+  .rg2-rail{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:none}
+  .rg2-rail::-webkit-scrollbar{display:none}
+  /* 固定高度后 flex 默认会压扁子面板（实测盲注目标分/进度条整块消失）：
+     禁止收缩，内容超高才滚动，每个面板信息完整。 */
+  .rg2-rail>*{flex-shrink:0}
+  .rg2-jmove{margin-top:0}
+  .rg2-jm{height:14px;font-size:8px}
+  .rg2-cph,.rg2-cbtn{height:38px;min-height:38px}
+  .rg2-hand{padding-top:16px}
+  .rg2-stage{min-height:44px}
+  .rg2-actions .rg2-btn{min-height:34px}
+  /* 4 行 grid 实测总高 389 > main 358：1fr 舞台压不到下限，出牌按钮被挤出
+     容器。横屏收三处：舞台下限 36、小丑左右移按钮让位（排序在竖屏/PC 仍可
+     用）、牌堆图形收掉只留张数与文字——主操作必须留在首屏。 */
+  .rg2-main{height:100%;min-height:0;grid-template-rows:auto minmax(36px,1fr) auto auto}
+  .rg2-stage{min-height:36px}
+  .rg2-jmove{display:none}
+  .rg2-deckcard{display:none}
+  .rg2-deck{gap:2px}
+  .rg2-hand{min-height:0}
+  .rg2-rules .rg2-kicker,.rg2-tags .rg2-kicker{font-size:8px}
+  .rg2-rules{padding:3px 7px}
+  .rg2-tags{padding:3px 7px}
+  .rg2-tagbadge{min-height:24px}
+  .rg2-jrar{width:12px;height:12px;font-size:7.5px;top:4px;left:2px}
+  .rg2-jlive{font-size:8px;bottom:17px;right:2px;padding:0 3px}
+  .rg2-jtgt{font-size:8px;bottom:0;padding:0 3px;line-height:1.1;border:0;border-radius:4px}
+  .rg2-rarity{font-size:8.5px;padding:2px 5px;top:-8px}
+  .rg2-dexchips{gap:5px;margin-bottom:8px}
+  .rg2-dexchip{min-height:26px;padding:3px 8px;font-size:10px}
+  .rg2-shopdesc{-webkit-line-clamp:2}
+}
+/* 竖屏：规则条与图鉴筛选都不挤 */
+@media (max-width:759px) and (orientation:portrait){
+  .rg2-ruleitem{font-size:10px}
+  .rg2-dexgrid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+  .rg2-dexchip{font-size:11px;padding:4px 8px}
+  /* P11 层之后补：小丑卡底部只剩 ~11px，目标徽章压到 9px 高贴底，不压名字 */
+  .rg2-jtgt{font-size:8px;bottom:0;padding:0 3px;line-height:1.1;border:0;border-radius:4px}
+}
+@media (prefers-reduced-motion:reduce){
+  .rg2-rarity,.rg2-jrar,.rg2-jlive,.rg2-dexchip{transition:none!important}
+}
+/* ==================================================================
+   UI-FRAME 2026-11-15 · 全站共享反馈层 + 首页导航 + 封面减负
+   设计依据：docs/DESIGN.md §2 令牌 / §4 按钮状态 / §5 导航 / §6 Toast /
+   §7 弹窗 / §9 触控 / §10 动效。只新增共享层与首页/封面样式，
+   不改游戏专属区块；肉鸽（.rg2-*）与麻将横屏特化一律不动。
+   放在样式表最末尾：沿用「修正层压旧规则」的惯例（见 3110 注释）。
+   ================================================================== */
+
+/* ---------- 一、按钮层级与状态（DESIGN §4.1） ----------
+   primary = 琥珀实心（既有）；secondary = 默认描边（既有 .btn 即这一层）；
+   ghost = 弱边框；danger = 红色语义，hover / focus 都不许变琥珀。
+   字号向 12 / 14 / 16 收敛：正文按钮 14、紧凑按钮 12（.small/.ghost）。 */
+.btn{font-size:14px}
+.btn.small,.btn.ghost{font-size:12px}
+.btn.big{font-size:16px}
+.btn.danger{color:var(--red);border-color:rgba(240,115,111,.55);background:rgba(240,115,111,.07)}
+.btn.danger:hover,.btn.danger:focus-visible{color:var(--red);border-color:var(--red);background:rgba(240,115,111,.16)}
+.btn.danger.solid{background:var(--red);border-color:var(--red);color:#1A0C0B;font-weight:500}
+.btn.danger.solid:hover{background:#F58C88;border-color:#F58C88;color:#1A0C0B}
+.btn.danger:focus-visible,.btn.danger.solid:focus-visible{outline-color:var(--red)}
+.btn[aria-busy="true"]{position:relative;padding-left:36px;cursor:progress}
+.btn[aria-busy="true"]::before{content:"";position:absolute;left:14px;top:50%;width:13px;height:13px;
+  margin-top:-6.5px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;
+  animation:uiSpin .7s linear infinite}
+@keyframes uiSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.btn[aria-busy="true"]::before{animation:none}}
+
+/* ---------- 二、Toast（DESIGN §6.2） ----------
+   非阻塞简报：右下角竖排、最多 3 条（JS 控制）、3.4~4.6s 自动走。
+   语义色只占左侧 3px 条 + 图标 + 数字，不整条镀金。 */
+.ui-toasts{position:fixed;right:calc(18px + env(safe-area-inset-right,0px));
+  bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:1000;
+  display:flex;flex-direction:column;gap:8px;align-items:flex-end;
+  max-width:min(400px,calc(100vw - 36px));pointer-events:none}
+.ui-toast{display:flex;align-items:flex-start;gap:10px;max-width:100%;
+  padding:11px 14px;border-radius:10px;background:var(--surface);
+  border:1px solid var(--line2);border-left:3px solid var(--ui-tone,var(--sky));
+  color:var(--ink);font-size:14px;line-height:1.6;
+  box-shadow:0 10px 30px rgba(0,0,0,.36)}
+.ui-toast-t{min-width:0;overflow-wrap:anywhere}
+.ui-toast-t b{color:var(--amber);font-weight:600}
+.ui-toast-i{flex:none;width:18px;height:18px;margin-top:2px;border-radius:50%;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:11px;font-weight:700;
+  color:#0B0F17;background:var(--ui-tone,var(--sky))}
+.ui-toast-n{flex:none;margin-left:6px;font-family:var(--mono);font-size:12px;color:var(--hint)}
+.ui-toast-num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ui-toast-info{--ui-tone:var(--sky)}
+.ui-toast-success{--ui-tone:var(--mint)}
+.ui-toast-points{--ui-tone:var(--amber)}
+.ui-toast-error{--ui-tone:var(--red)}
+@keyframes uiToastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes uiToastOut{to{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:no-preference){
+  .ui-toast{animation:uiToastIn .22s ease both}
+  .ui-toast-out{animation:uiToastOut .2s ease both}
+}
+@media(max-width:560px){
+  .ui-toasts{left:calc(12px + env(safe-area-inset-left,0px));right:calc(12px + env(safe-area-inset-right,0px));
+    bottom:calc(12px + env(safe-area-inset-bottom,0px));align-items:stretch;max-width:none}
+  .ui-toast{width:100%}
+}
+/* 右下角红包浮标（#hbFloat，64×64，bottom:86）在的时候，Toast 整列上移让位：
+   条件触发（:has），浮标收起就自动回落，不做永久 164px 偏移。
+   浮标高度/位置改动时同步改这里（86 + 64 + 12 呼吸边）。 */
+body:has(#hbFloat:not([hidden])) .ui-toasts{
+  bottom:calc(162px + env(safe-area-inset-bottom,0px))}
+@media(max-width:560px){
+  body:has(#hbFloat:not([hidden])) .ui-toasts{
+    bottom:calc(160px + env(safe-area-inset-bottom,0px))}
+}
+
+/* ---------- 三、站内 Dialog（DESIGN §7） ----------
+   只用于「不可逆后果 / 集中短任务 / 详情」；确认文案写清对象与后果。 */
+body.ui-lock{overflow:hidden}
+.ui-modal{position:fixed;inset:0;z-index:1160;display:flex;align-items:center;justify-content:center;
+  padding:20px;background:rgba(6,9,15,.74);overscroll-behavior:contain}
+.ui-modal-card{position:relative;width:min(440px,100%);max-height:calc(100dvh - 40px);overflow:auto;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:22px 22px 18px;
+  background:var(--surface);border:1px solid var(--line2);border-radius:14px;
+  box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.ui-modal-title{margin:0 42px 10px 0;font-size:20px;line-height:1.35;font-weight:500;color:var(--ink)}
+.ui-modal-body{margin:0;font-size:14px;line-height:1.75;color:var(--muted);
+  white-space:pre-wrap;overflow-wrap:anywhere}
+.ui-modal-detail{margin-top:10px;padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.65;
+  background:var(--bg2);border:1px solid var(--line);color:var(--ink)}
+.ui-modal-err{margin-top:12px;padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.6;
+  background:rgba(240,115,111,.1);border:1px solid rgba(240,115,111,.45);color:var(--red)}
+.ui-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.ui-modal-actions .btn{min-height:40px;padding:0 16px}
+.ui-modal-x{position:absolute;top:2px;right:2px;width:44px;height:44px;display:flex;
+  align-items:center;justify-content:center;border:0;border-radius:10px;
+  background:none;color:var(--hint);font-size:22px;line-height:1;cursor:pointer}
+.ui-modal-x:hover{color:var(--ink);background:var(--surface2)}
+.ui-modal :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.ui-modal .btn.danger:focus-visible{outline-color:var(--red)}
+.ui-modal.ui-busy{cursor:progress}
+@keyframes uiFade{from{opacity:0}to{opacity:1}}
+@keyframes uiRise{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+  .ui-modal{animation:uiFade .18s ease both}
+  .ui-modal-card{animation:uiRise .22s ease both}
+}
+/* 手机：底部 sheet；按钮竖排，安全按钮在下（拇指更近），焦点顺序不变 */
+@media(max-width:560px){
+  .ui-modal{align-items:flex-end;padding:0}
+  .ui-modal-card{width:100%;max-height:88dvh;border-radius:16px 16px 0 0;
+    padding:20px 18px calc(16px + env(safe-area-inset-bottom,0px))}
+  .ui-modal-actions{flex-direction:column-reverse;gap:8px}
+  .ui-modal-actions .btn{width:100%;min-height:46px;font-size:16px}
+}
+
+/* ---------- 四、行内错误（DESIGN §6.1：必须处理的错误留在操作旁边） ---------- */
+.ui-inline-err{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0;
+  padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.6;
+  color:var(--red);background:rgba(240,115,111,.08);border:1px solid rgba(240,115,111,.4)}
+.ui-inline-err.ui-inline-warn{color:var(--amber);background:rgba(242,181,68,.08);
+  border-color:rgba(242,181,68,.4)}
+.ui-inline-txt{flex:1 1 200px;min-width:0}
+.ui-inline-retry{flex:none;min-height:32px}
+
+/* ---------- 五、首页：正在进行 / 最近玩过 / 分区快捷条（DESIGN §5.1） ---------- */
+.home-resume{margin:2px 0 20px}
+.home-resume .group-label{margin-bottom:10px}
+.hs-row{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin-bottom:8px;
+  padding:12px 14px;text-align:left;cursor:pointer;color:var(--ink);font-size:14px;
+  background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--amber);
+  border-radius:10px;transition:background .18s,border-color .18s}
+.hs-row:hover{background:var(--surface2);border-color:var(--line2);border-left-color:var(--amber)}
+.hs-row:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.hs-game{font-weight:500}
+.hs-room{font-family:var(--mono);font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hs-act{margin-left:auto;flex:none;font-size:13px;color:var(--amber);white-space:nowrap}
+.hr-wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.hr-kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--hint)}
+.hr-chip{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 13px;
+  border-radius:20px;border:1px solid var(--line2);background:transparent;
+  color:var(--muted);font-size:13px;cursor:pointer}
+.hr-chip:hover{color:var(--amber);border-color:var(--amber)}
+.hr-chip:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.hr-dot{width:6px;height:6px;border-radius:50%;background:var(--dot,var(--line2));flex:none}
+
+/* 分区快捷条：桌面沿用原有 .pc-tabs；≤1023 变成 sticky 横向条（本批新增）。
+   站况锚点改指 #ptsBoard（手机上 .home-side 是 display:contents，aside 没有盒）。 */
+@media(max-width:1023px){
+  .pc-tabs{display:flex;gap:8px;overflow-x:auto;position:sticky;top:56px;z-index:28;
+    margin:0 -20px 14px;padding:8px 20px;background:var(--bg);
+    border-bottom:1px solid var(--line);scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .pc-tabs::-webkit-scrollbar{display:none}
+  .pc-tabs a{flex:none;display:inline-flex;align-items:center;min-height:44px;
+    padding:0 14px;border-radius:22px;border:1px solid var(--line);
+    font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .pc-tabs a[aria-current="true"]{color:var(--amber);border-color:var(--amber);
+    background:rgba(242,181,68,.10)}
+  body.hdr-folded .pc-tabs{top:0}
+  /* 手机 DOM 顺序：身份 / 进行中 / 活跃房间排在完整游戏库之前（DESIGN §5.1）。
+     DOM 不动，用 display:contents 让两块容器的子块直接参与 flex 排序；
+     桌面断点仍恢复成两列 grid，下列规则只在本 media 内生效。 */
+  .home-grid{display:flex;flex-direction:column}
+  .home-main,.home-side{display:contents}
+  #view-home .hero{order:1}
+  #homeResume{order:2}
+  #view-home .pc-tabs{order:3}
+  #myCard{order:4}
+  #roomsBox{order:5}
+  #view-home .modules{order:6}
+  #noticeStrip{order:7}
+  #homeComposer{order:8}
+  #homeFeed{order:9}
+  #ptsBoard{order:10}
+  #reportStrip{order:11}
+  #grp-daily,#grp-solo,#grp-room,#ptsBoard,#homeResume{scroll-margin-top:104px}
+  .hr-chip{min-height:44px}
+}
+@media(max-width:560px){
+  .hs-act{font-size:12px}
+}
+/* ≤640 时 .shell 内边距是 16px（见 632），sticky 条改负 16 才不会把页面撑出横向滚动 */
+@media(max-width:640px){
+  .pc-tabs{margin:0 -16px 14px;padding:8px 16px}
+}
+
+/* ---------- 六、游戏封面减负（DESIGN §5.2） ----------
+   两种形态共用一个 .cv 节点（保留 `.cv + .panel` 相邻选择器与两处 #view-*.cv 隐藏规则）：
+   · 完整：首次进入（桌面），保留玩法说明 / 标签 / 图形 / 个人记录；
+   · 紧凑 .cv-mini：回访与手机默认，只留「编号 + 游戏名 + 最佳 + 玩法说明/看榜单」，
+     真实开局控件本来就在首屏，不再用「去开房 ↓」把同一件事点两次。
+   .cv-full 只把原来的三块包一层：完整态 display:contents 保持原 grid 布局。 */
+.cv-full{display:contents}
+.cv.cv-mini{display:flex;flex-direction:column;gap:0;min-height:0;
+  margin:2px 0 16px;padding:10px 14px;background:var(--surface);
+  border:1px solid var(--line);border-radius:12px}
+.cv.cv-mini::before{opacity:.55}
+.cv.cv-mini .cv-full{display:none}
+.cv-mini-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;min-width:0}
+.cv:not(.cv-mini) .cv-mini-row{display:none}
+.cv-mini-kicker{font-family:var(--mono);font-size:11px;letter-spacing:.12em;
+  text-transform:uppercase;flex:none;color:hsl(var(--cvh) 74% 70%)}
+.cv-mini-name{font-size:17px;font-weight:600;letter-spacing:-.01em;color:var(--ink);flex:none}
+.cv-mini-best{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-mini-best b{color:var(--ink);font-weight:500}
+.cv-mini-acts{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}
+.cv-mini-acts .btn{min-height:36px;padding:0 12px;font-size:12px}
+.cv-mini-toggle{border-color:var(--line2);background:rgba(255,255,255,.02)}
+/* 展开态（手机点「玩法说明」）：只补说明与标签/记录，装饰图形与重复的标题/按钮让位，
+   避免同一个游戏名与「看榜单」在紧凑条和展开区各出现一次 */
+.cv.cv-mini.cv-open .cv-full{display:block;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.cv.cv-mini.cv-open .cv-art,
+.cv.cv-mini.cv-open .cv-kicker,
+.cv.cv-mini.cv-open .cv-name,
+.cv.cv-mini.cv-open .cv-cta{display:none}
+.cv.cv-mini.cv-open .cv-lede{margin:0 0 10px}
+.cv.cv-mini.cv-open .cv-right{margin-top:10px}
+.cv.cv-mini.cv-open .cv-stat{padding:10px 12px}
+@media(max-width:760px){
+  .cv-mini-acts .btn{min-height:44px}
+  .cv-mini-kicker{display:none}
+  .cv-mini-name{font-size:16px}
+}
+@media(max-width:760px){
+  /* 主要触控目标 44px（DESIGN §9.2）；横屏矮视口走各自特化，不受这条影响 */
+  .btn{min-height:44px}
+  /* 手机输入框 16px：避免 iOS 聚焦输入时自动放大整页（DESIGN §3.1）。
+     只提字号，不改 padding/边框，桌面与游戏内紧凑布局零变化。 */
+  textarea,input:not([type="checkbox"]):not([type="radio"]){font-size:16px}
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   七、审美批 v1：颜色职责 / 首屏节奏 / 首页字号（2026-11-15）
+   ───────────────────────────────────────────────────────────────────────────
+   范围：只动全站框架与 #view-home 骨架。肉鸽 .rg2-*、麻将横屏 .mj-live、
+   扫雷复古 .mn-retro 等专属皮肤一律不碰（DESIGN §12）；它们的 hover 规则
+   specificity 更高，天然不受下面两条影响。沿用 3610 注释的「末尾修正层压旧规则」惯例。
+   ① 琥珀只给当前区域唯一主任务：原 111 行让每个次级按钮 hover 都变主色，
+      改成「边框提亮 + 文字保持 --ink」，并把增强限定在 @media(hover:hover)，
+      触屏不再粘 hover 色（DESIGN §4.1 §4.2）。primary / danger 的专属 hover 不变。
+   ② ghost 补可点线索：无边框灰字改成下划线文本按钮，hover 提亮文字与下划线。
+   ③ 手机首屏收成紧凑题头；空容器不叠 margin，把首屏还给入口（DESIGN §5.1）。
+      注意：3762 行已用 flex order 把「进行中 / 最近玩过」排到游戏库之前，
+      本批不重复改 DOM 顺序，只压缩 hero 自身高度。
+   ④ #view-home 骨架字号收敛到 11 / 12 / 13 / 14（DESIGN §3.1）。按钮字号
+      （3616）与手机输入框 16px（3829）已在框架批改过，本批不动。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ① 按钮层级：hover 不再抢主色 */
+.btn:hover{border-color:var(--line2);color:var(--ink)}
+@media(hover:hover){
+  .btn:hover{border-color:var(--muted);background:var(--surface2);color:var(--ink)}
+}
+/* ② ghost：弱但看得出可点；hover 时仍保持无边框 */
+.btn.ghost{color:var(--muted);text-decoration:underline;
+  text-decoration-color:var(--line2);text-underline-offset:3px}
+.btn.ghost:hover{color:var(--ink);border-color:transparent;text-decoration-color:var(--ink)}
+.g-roomline .btn.ghost:hover{border-color:transparent;color:var(--ink);
+  text-decoration-color:var(--ink)}
+
+/* ③ 首屏节奏：空容器不占位（JS 填充后 :empty 自动失效，无需额外开关） */
+.home-feed:empty,#homeComposer:empty,#noticeStrip:empty{display:none}
+@media(max-width:640px){
+  #view-home .hero{padding:14px 0 8px}
+  #view-home .eyebrow{margin-bottom:8px}
+  #view-home h1{font-size:clamp(28px,8.2vw,36px);line-height:1.18;margin-bottom:8px}
+  /* 文案自然换行，不做两行截断：DESIGN §3.1 不许用省略号藏信息 */
+  #view-home .lede{margin-bottom:10px;line-height:1.55}
+  #view-home .hero-meta{gap:6px}
+  #view-home .hero-meta span:nth-child(n+3){display:none}
+}
+/* 短高度横屏（844×390）：原 hero min-height 430 会把首张卡推到 588px，整屏看不到入口。
+   只收 #view-home，不碰牌桌 / 肉鸽各自的横屏特化。 */
+@media (orientation:landscape) and (max-height:500px){
+  #view-home .hero{min-height:0;padding:10px 0 8px}
+  #view-home .eyebrow{margin-bottom:6px}
+  #view-home h1{font-size:30px;line-height:1.1;margin-bottom:6px}
+  #view-home .lede{margin-bottom:8px}
+  #view-home .hero-meta{display:none}
+}
+/* 框架批 3829 行按 max-width:760px 给输入框 16px，横屏手机 CSS 宽 844 会漏掉；
+   按触屏指针补一次，避免 iOS 横屏聚焦时自动放大整页。 */
+@media (hover:none) and (pointer:coarse){
+  textarea,input:not([type="checkbox"]):not([type="radio"]){font-size:16px}
+}
+
+/* ④ 首页骨架字号：把 10.5 / 11.5 / 12.5 / 13.5 / 15.5 收进 11 / 12 / 13 / 14 */
+#view-home .tag{font-size:11px}
+#view-home .eyebrow{font-size:11px}
+#view-home .hero-meta span{font-size:11px}
+#view-home .module-no{font-size:11px}
+#view-home .module-desc{font-size:12px}
+#view-home .composer-note{font-size:12px}
+#view-home .group-label span{font-size:12px}
+#view-home .group-label{font-size:13px}
+#view-home .module-title{font-size:14px}
+#view-home .lede{font-size:14px;line-height:1.7}
+#view-home .feed-text{font-size:14px}
 </style>
 </head>
 <body>
@@ -3209,12 +3942,16 @@ body.rg2-live #view-rogue{animation:none}
         <div class="eyebrow"><i></i> 只开 30 天 · 群友自留地</div>
         <h1>上班之后，<br><em>记得来玩</em></h1>
         <p class="lede">小测、五子棋、卧底、画猜、手速、表情包——群里玩过的，都搬来了。</p>
-        <div class="hero-meta"><span id="modCount">13 MODULES</span><span>18 QUESTIONS</span><span>38 STICKERS</span><span>不点真名</span><span>到期关站</span></div>
+        <div class="hero-meta"><span id="modCount">19 MODULES</span><span id="qCount">18 QUESTIONS</span><span id="stkCount">104 STICKERS</span><span>不点真名</span><span>到期关站</span></div>
       </div>
     </div>
 
+    <!-- 2026-11-15：进行中 / 最近玩过。内容全由 boot.js renderHomeResume() 按真实状态渲染，
+         没有可恢复内容时整块不占位（DESIGN §5.1）。 -->
+    <div id="homeResume" class="home-resume" hidden></div>
+
     <nav class="pc-tabs" aria-label="首页分区">
-      <a href="#grp-daily">日常</a><a href="#grp-solo">单人刷榜</a><a href="#grp-room">联机房间</a><a href="#side-feed">站况</a>
+      <a href="#grp-daily">日常</a><a href="#grp-solo">单人刷榜</a><a href="#grp-room">联机房间</a><a href="#ptsBoard">站况</a>
     </nav>
 
     <div class="modules" id="modules">
@@ -3222,19 +3959,19 @@ body.rg2-live #view-rogue{animation:none}
         <h2 class="group-label">01 日常 <span>随手点开</span></h2>
         <div class="mod-grid">
       <button class="module" data-go="quiz" style="--accent:var(--amber)">
-        <span class="module-no">01 / QUIZ</span><span class="module-title">群内小测</span>
+        <span class="module-no">QUIZ</span><span class="module-title">群内小测</span>
         <span class="module-desc">十八题，一张不点名的特征卡</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="gacha" style="--accent:var(--rose)">
-        <span class="module-no">03 / GACHA</span><span class="module-title">表情包抽卡</span>
+        <span class="module-no">GACHA</span><span class="module-title">表情包抽卡</span>
         <span class="module-desc">48 张，抽到就发</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="hb" style="--accent:var(--red)">
-        <span class="module-no">08 / HONGBAO</span><span class="module-title">官方红包</span>
+        <span class="module-no">HONGBAO</span><span class="module-title">官方红包</span>
         <span class="module-desc">人多的时候随机开抢，拼手气</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="board" style="--accent:var(--violet)">
-        <span class="module-no">04 / BOARD</span><span class="module-title">留言板</span>
+        <span class="module-no">BOARD</span><span class="module-title">留言板</span>
         <span class="module-desc">按角色分组，可评论</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -3243,27 +3980,27 @@ body.rg2-live #view-rogue{animation:none}
         <h2 class="group-label">02 单人刷榜 <span>不用约人</span></h2>
         <div class="mod-grid">
       <button class="module" data-go="reaction" style="--accent:var(--mint)">
-        <span class="module-no">02 / REFLEX</span><span class="module-title">反应速度</span>
+        <span class="module-no">REFLEX</span><span class="module-title">反应速度</span>
         <span class="module-desc">测完自己命名上榜</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="chimp" style="--accent:var(--violet)">
-        <span class="module-no">09 / CHIMP</span><span class="module-title">数字翻牌记忆</span>
+        <span class="module-no">CHIMP</span><span class="module-title">数字翻牌记忆</span>
         <span class="module-desc">点掉 1 全靠记，顺序别乱</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="num" style="--accent:var(--sky)">
-        <span class="module-no">10 / NUMBER</span><span class="module-title">验证码记忆</span>
+        <span class="module-no">NUMBER</span><span class="module-title">验证码记忆</span>
         <span class="module-desc">像背验证码一样，看一眼背出来</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="seq" style="--accent:var(--rose)">
-        <span class="module-no">11 / SEQUENCE</span><span class="module-title">顺序记忆</span>
+        <span class="module-no">SEQUENCE</span><span class="module-title">顺序记忆</span>
         <span class="module-desc">灯怎么闪，你就怎么按</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="mines" style="--accent:var(--mint)">
-        <span class="module-no">12 / MINES</span><span class="module-title">扫雷</span>
+        <span class="module-no">MINES</span><span class="module-title">扫雷</span>
         <span class="module-desc">经典雷区，拼个最快通关</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="rogue">
-        <span class="module-no">19 / ROGUE</span><span class="module-title">肉鸽牌局</span>
+        <span class="module-no">ROGUE</span><span class="module-title">肉鸽牌局</span>
         <span class="module-desc">攒表情包打出爆炸伤害</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -3272,39 +4009,39 @@ body.rg2-live #view-rogue{animation:none}
         <h2 class="group-label">03 联机房间 <span>甩房号给群友</span></h2>
         <div class="mod-grid">
       <button class="module" data-go="gomoku" style="--accent:var(--sky)">
-        <span class="module-no">05 / GOMOKU</span><span class="module-title">线上五子棋</span>
+        <span class="module-no">GOMOKU</span><span class="module-title">线上五子棋</span>
         <span class="module-desc">建房甩个房间号，进房就能下</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="spy" style="--accent:var(--red)">
-        <span class="module-no">06 / SPY</span><span class="module-title">谁是卧底</span>
+        <span class="module-no">SPY</span><span class="module-title">谁是卧底</span>
         <span class="module-desc">4-8 人，描述、投票、揪出卧底</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="draw" style="--accent:var(--amber)">
-        <span class="module-no">07 / DRAW</span><span class="module-title">你画我猜</span>
+        <span class="module-no">DRAW</span><span class="module-title">你画我猜</span>
         <span class="module-desc">一人画，全桌弹幕抢答</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="duel" style="--accent:var(--amber)">
-        <span class="module-no">13 / DUEL</span><span class="module-title">手速对决</span>
+        <span class="module-no">DUEL</span><span class="module-title">手速对决</span>
         <span class="module-desc">约一位群友，变绿那刻见真章</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="ddz" style="--accent:var(--red)">
-        <span class="module-no">14 / DDZ</span><span class="module-title">斗地主</span>
+        <span class="module-no">DDZ</span><span class="module-title">斗地主</span>
         <span class="module-desc">3 人局，叫分抢地主，掉线有人代打</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="mj" style="--accent:var(--mint)">
-        <span class="module-no">15 / MAHJONG</span><span class="module-title">璃魂麻将</span>
+        <span class="module-no">MAHJONG</span><span class="module-title">璃魂麻将</span>
         <span class="module-desc">4 人半庄，立直赤宝，掉线自动摸切</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="lianli" style="--accent:var(--sky)">
-        <span class="module-no">16 / LIANLI</span><span class="module-title">连连看</span>
+        <span class="module-no">LIANLI</span><span class="module-title">连连看</span>
         <span class="module-desc">2~4 人限时连线，眼疾手快拿高分</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="stocks" style="--accent:var(--violet)">
-        <span class="module-no">17 / STOCKS</span><span class="module-title">游戏股</span>
+        <span class="module-no">STOCKS</span><span class="module-title">游戏股</span>
         <span class="module-desc">股价跟着游玩热度走，积分直连</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="liar" style="--accent:var(--amber)">
-        <span class="module-no">18 / LIAR’S BAR</span><span class="module-title">骗子酒馆</span>
+        <span class="module-no">LIAR’S BAR</span><span class="module-title">骗子酒馆</span>
         <span class="module-desc">2～4 人，扣牌说谎，敢不敢喊你骗人</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -3325,13 +4062,13 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- QUIZ -->
   <section id="view-quiz" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">01 / quiz</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">quiz</span></div>
     <div class="panel" id="quizMain"></div>
   </section>
 
   <!-- REACTION -->
   <section id="view-reaction" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">02 / reflex</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">reflex</span></div>
     <div class="panel">
       <div class="section-title">反应速度</div>
       <p class="section-sub">连测 5 轮取平均值上榜，单次手抖不算数。等面板整个变亮再点，抢跑 5 次以内只重测该轮，超过 5 次本次作废，成绩可以自己命名。</p>
@@ -3358,7 +4095,7 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- GACHA -->
   <section id="view-gacha" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">03 / gacha</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">gacha</span></div>
     <div class="panel">
       <div class="section-title">表情包抽卡</div>
       <p class="section-sub">群里常用的 48 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
@@ -3392,7 +4129,7 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- BOARD -->
   <section id="view-board" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">04 / board</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">board</span></div>
     <div id="boardComposer"></div>
     <div class="board-head" style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 16px">
       <div><div class="section-title" style="margin-bottom:2px">留言一览</div><div class="hint">按角色认领分组；点类型名看它在说什么</div></div>
@@ -3403,91 +4140,91 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- GOMOKU -->
   <section id="view-gomoku" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">05 / gomoku</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">gomoku</span></div>
     <div class="panel" id="gPanel"></div>
   </section>
 
   <!-- SPY -->
   <section id="view-spy" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">06 / spy</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">spy</span></div>
     <div class="panel" id="spyPanel"></div>
   </section>
 
   <!-- DRAW -->
   <section id="view-draw" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">07 / draw</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">draw</span></div>
     <div class="panel" id="drawPanel"></div>
   </section>
 
   <!-- DUEL -->
   <section id="view-duel" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">08 / duel</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">duel</span></div>
     <div class="panel" id="duelPanel"></div>
   </section>
 
   <!-- CHIMP -->
   <section id="view-chimp" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">09 / chimp</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">chimp</span></div>
     <div class="panel" id="chimpPanel"></div>
   </section>
 
   <!-- NUM -->
   <section id="view-num" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">10 / number</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">number</span></div>
     <div class="panel" id="numPanel"></div>
   </section>
 
   <!-- SEQ -->
   <section id="view-seq" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">11 / sequence</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">sequence</span></div>
     <div class="panel" id="seqPanel"></div>
   </section>
 
   <!-- MINES -->
   <section id="view-mines" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">12 / mines</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">mines</span></div>
     <div class="panel" id="minesPanel"></div>
   </section>
 
   <!-- HONGBAO -->
   <section id="view-hb" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">08 / hongbao</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">hongbao</span></div>
     <div class="panel" id="hbPanel"></div>
   </section>
 
   <!-- DDZ -->
   <section id="view-ddz" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">14 / ddz</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">ddz</span></div>
     <div class="panel" id="ddzPanel"></div>
   </section>
 
   <!-- MAHJONG -->
   <section id="view-mj" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">15 / mahjong</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">mahjong</span></div>
     <div class="panel" id="mjPanel"></div>
   </section>
 
   <!-- LIANLI -->
   <section id="view-lianli" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">16 / lianli</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">lianli</span></div>
     <div class="panel" id="lianliPanel"></div>
   </section>
 
   <!-- LIAR -->
   <section id="view-liar" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">19 / liar</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">liar</span></div>
     <div class="panel" id="liarPanel"></div>
   </section>
 
   <!-- STOCKS -->
   <section id="view-stocks" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">17 / stocks</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">stocks</span></div>
     <div class="panel" id="stocksPanel"></div>
   </section>
 
   <!-- ROGUE -->
   <section id="view-rogue" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">20 / rogue</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">rogue</span></div>
     <div class="panel" id="roguePanel"></div>
   </section>
 </main>

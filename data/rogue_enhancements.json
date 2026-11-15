@@ -1,0 +1,167 @@
+{
+  "meta": {
+    "source": "balatrowiki.org Enhancements / Editions / Seals 页（2026-11-14 拉取，P7-4 施工依据 docs/ROGUE-PLAN.md P7 段）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表与 param 键（chips/mult/xmult/wild/glass/steel/stone/gold_held/lucky/seal_*）；id/name/desc/icon 是给人看的；数值逐字照抄 wiki，禁自创。shopEditionRates 见各 edition 的 rate（千分比，可调）：箔/全息/多彩各 15‰、负片 5‰",
+    "pool": "增强 8 种（挂牌）+ 版本 4 种（挂小丑/牌）+ 蜡封 4 种（挂牌）",
+    "effects": {
+      "chips": "计分时 +param.chips 筹码（Bonus +30 / Stone +50 / Foil +50）",
+      "mult": "计分时 +param.mult 倍率（Mult +4 / Holographic +10）",
+      "xmult": "计分时倍率 ×param.xmult（Glass ×2 为整数级进 mult；Steel 持有 ×1.5 / Polychrome ×1.5 为分数级累积 score_bp，最终分 chips×mult×bp//10000 一次取整）",
+      "wild": "万能花色：视为任意花色参与同花与 suit 条件，不参与点数组合",
+      "glass": "计分时 ×param.xmult；该牌本手计分后 1/param.destroy 概率销毁（永久移出牌组）",
+      "steel": "持有在手时倍率 ×param.xmult（不打出才生效）",
+      "stone": "无点数无花色：不参与牌型组合，计分时固定 +param.chips 筹码（打出必计分）",
+      "gold_held": "关底仍在手时 +param.money（不打出才生效）",
+      "lucky": "计分时 1/param.mult_denom 概率 +param.mult 倍率、1/param.money_denom 概率 +param.money；每次触发（含复跑）独立掷，seed 派生",
+      "seal_gold": "计分时 +param.money（每次触发含复跑）",
+      "seal_red": "该牌额外重触发 param.times 次（与 Hanging Chad 同序，复跑含增强/版本/蜡封/小丑 card_scored）",
+      "seal_blue": "关底仍在手时，生成本关最终出牌牌型对应的星球卡（需消耗品槽空位，满则弃）",
+      "seal_purple": "被弃掉时生成一张随机塔罗（需消耗品槽空位，满则弃）",
+      "negative": "不占小丑槽：有效小丑槽 = 5 + 负片小丑数量"
+    },
+    "version": "P7-4",
+    "date": "2026-11-14"
+  },
+  "enhancements": [
+    {
+      "id": "bonus",
+      "name": "奖励",
+      "desc": "计分时 +30 筹码",
+      "effect": "chips",
+      "param": { "chips": 30 },
+      "icon": "+"
+    },
+    {
+      "id": "mult",
+      "name": "倍率",
+      "desc": "计分时 +4 倍率",
+      "effect": "mult",
+      "param": { "mult": 4 },
+      "icon": "×"
+    },
+    {
+      "id": "wild",
+      "name": "万能",
+      "desc": "视为任意花色（参与同花与花色条件）",
+      "effect": "wild",
+      "param": {},
+      "icon": "W"
+    },
+    {
+      "id": "glass",
+      "name": "玻璃",
+      "desc": "计分时 ×2 倍率；计分后 1/4 概率破碎（永久移出牌组）",
+      "effect": "glass",
+      "param": { "xmult": 2, "destroy": 4 },
+      "icon": "◇"
+    },
+    {
+      "id": "steel",
+      "name": "钢铁",
+      "desc": "持有在手时 ×1.5 倍率（不打出才生效）",
+      "effect": "steel",
+      "param": { "xmult": 1.5 },
+      "icon": "▣"
+    },
+    {
+      "id": "stone",
+      "name": "石头",
+      "desc": "+50 筹码；无点数无花色，不参与牌型组合",
+      "effect": "stone",
+      "param": { "chips": 50 },
+      "icon": "石"
+    },
+    {
+      "id": "gold",
+      "name": "黄金",
+      "desc": "关底仍在手时 +$3",
+      "effect": "gold_held",
+      "param": { "money": 3 },
+      "icon": "$"
+    },
+    {
+      "id": "lucky",
+      "name": "幸运",
+      "desc": "计分时 1/5 概率 +20 倍率、1/15 概率 +$20",
+      "effect": "lucky",
+      "param": { "mult": 20, "mult_denom": 5, "money": 20, "money_denom": 15 },
+      "icon": "?"
+    }
+  ],
+  "editions": [
+    {
+      "id": "foil",
+      "name": "闪箔",
+      "desc": "计分时 +50 筹码",
+      "effect": "chips",
+      "param": { "chips": 50 },
+      "rate": 15,
+      "wheel": true,
+      "icon": "F"
+    },
+    {
+      "id": "holo",
+      "name": "全息",
+      "desc": "计分时 +10 倍率",
+      "effect": "mult",
+      "param": { "mult": 10 },
+      "rate": 15,
+      "wheel": true,
+      "icon": "H"
+    },
+    {
+      "id": "poly",
+      "name": "多彩",
+      "desc": "计分时 ×1.5 倍率",
+      "effect": "xmult",
+      "param": { "xmult": 1.5 },
+      "rate": 15,
+      "wheel": true,
+      "icon": "P"
+    },
+    {
+      "id": "negative",
+      "name": "负片",
+      "desc": "不占小丑槽（有效槽位 +1）",
+      "effect": "negative",
+      "param": {},
+      "rate": 5,
+      "wheel": false,
+      "icon": "N"
+    }
+  ],
+  "seals": [
+    {
+      "id": "gold",
+      "name": "金封",
+      "desc": "计分时 +$3（每次触发含复跑）",
+      "effect": "seal_gold",
+      "param": { "money": 3 },
+      "icon": "G"
+    },
+    {
+      "id": "red",
+      "name": "红封",
+      "desc": "该牌额外重触发 1 次",
+      "effect": "seal_red",
+      "param": { "times": 1 },
+      "icon": "R"
+    },
+    {
+      "id": "blue",
+      "name": "蓝封",
+      "desc": "关底仍在手时，生成本关最终牌型的星球卡（需槽位）",
+      "effect": "seal_blue",
+      "param": {},
+      "icon": "B"
+    },
+    {
+      "id": "purple",
+      "name": "紫封",
+      "desc": "被弃掉时生成一张塔罗（需槽位）",
+      "effect": "seal_purple",
+      "param": {},
+      "icon": "P"
+    }
+  ]
+}

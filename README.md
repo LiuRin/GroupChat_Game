@@ -53,7 +53,7 @@ GroupChat_Game/
 │   └─ games/                15 个 py：注册表游戏 10（gomoku spy draw duel ddz mj lianli liar gomokuai stocks）
 │                            + 显式分支游戏 3（memory 记忆三件 / mines 扫雷 / hongbao 红包）
 │                            + AI 帮手 2（gomoku_ai rapfi 引擎封装 / mj_ai 断线代打）
-├─ js/                   前端 ES 模块 19 个（零构建）：store/core/http/boot 公共底座
+├─ js/                   前端 ES 模块 20 个（零构建）：store/core/http/ui/boot 公共底座
 │                        + 逐游戏/逐功能外拆（gomoku ddz mj spy liar lianli stocks mines gomokuai num room solo cover notice achfx …）
 ├─ mahjong/              vendored 日麻算役 Python 库（mj 的役种/符翻/点数；历史位形，新库一律进 vendor/）
 ├─ data/                 题库与词库（进 git；改了要重启，卧底/画猜词库可热替换）
