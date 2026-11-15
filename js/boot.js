@@ -12,7 +12,8 @@
 import { S } from './store.js';
 import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
-         avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet } from './room.js';
+         avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet,
+         nameHtml as hname } from './room.js';
 import { MJ, mjStopPoll, mjFetch, renderMj, mjSave } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
 import { LIAR, liarStopPoll, liarFetch, renderLiar, liarSave } from './liar.js';
@@ -116,17 +117,17 @@ function showView(v){
   if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); renderMyCard(); fetchReports(); renderHomeResume(); }
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
-    return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
+    return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
   }); loadLeaderboard('rx&span=week','lbWeekRows',function(x){
-    return '<div class="d-item"><b>'+esc(x.name)+'</b>本周最快 '+x.ms+' ms</div>';
+    return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>本周最快 '+x.ms+' ms</div>';
   }); }
   else if(v==='gacha'){ renderDex();
     loadLeaderboard('luck','luckRows',function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+'</div>';
+      return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+'</div>';
     });
     loadLeaderboard('luck','luckChouRows',function(x){   // I-27 非酋榜：服务端 idx 升序
       var poor=(x.ssr===0)?' · 颗粒无收':'';
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+poor+'</div>';
+      return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>'+x.n+' 抽 '+x.ssr+' SSR · 欧气指数 '+x.idx+poor+'</div>';
     },'&side=chou');
   }
   else if(v==='gomoku') renderGomoku();
@@ -319,10 +320,11 @@ $('composerSend').onclick=function(){
 };
 $('composerStk').onclick=toggleStkPick;
 function nameHtml(x, cls){
-  // 署名：带 pid 的可点开公开档案，匿名/无主的是死文本
+  // 署名：带 pid 的可点开公开档案，匿名/无主的是死文本；荣誉标识（后台授予）包在名字里
   cls = cls || 'msg-by';
-  if(x.pid) return '<span class="'+cls+' pub" data-pub="'+esc(x.pid)+'">'+esc(x.name||'无名氏')+'</span>';
-  return '<span class="'+cls+'">'+esc(x.name||'无名氏')+'</span>';
+  var inner = hname(x.name || '无名氏', x.h);
+  if(x.pid) return '<span class="'+cls+' pub" data-pub="'+esc(x.pid)+'">'+inner+'</span>';
+  return '<span class="'+cls+'">'+inner+'</span>';
 }
 function renderFeed(){
   var box=$('homeFeed');
@@ -803,7 +805,7 @@ function showPub(pid){
       $('pubModal').innerHTML='<div class="tm-card">'
         +'<button class="tm-close" id="pubClose">×</button>'
         +'<div class="rc-label">群友档案</div>'
-        +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
+        +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+hname(d.name,d.honor)+'</div>'
         +(function(){  // I-31③：戴了铭牌就把「本尊的名片」摊开给人看；未佩戴什么都不显示（匿名通行证也没档案可看）
           var np=d.cosmetics&&d.cosmetics.nameplate; if(!np) return '';
           var m=(d.ach||[]).filter(function(a){ return a.id===np; })[0];
@@ -1361,11 +1363,11 @@ function renderRooms(){
     else if(r.status==='lobby'||r.status==='waiting'){ stat='等开局'+(r.wait?' · 还差 '+r.wait+' 人':''); actTxt='加入 →'; }
     else if(over){ stat='出结果了'; actTxt='看结果 →'; }
     else { stat='对局中'; actTxt='观战 →'; }
-    var avs=r.avs||[], pids=r.pids||[], nps=r.nps||[];
+    var avs=r.avs||[], pids=r.pids||[], nps=r.nps||[], hons=r.hons||[];
     // 大厅行整行是「进房」，所以 data-pub 只挂在名字上（不挂 chip/行），并且在行处理器里先让路给档案；
     // 匿名（pid=null）就是一段死文本，点了还是照常进房。
     var names=(r.names||[]).map(function(x,i){
-      var p={name:x,av:avs[i],pid:pids[i]||null,np:nps[i]||null};
+      var p={name:x,av:avs[i],pid:pids[i]||null,np:nps[i]||null,h:hons[i]||null};
       return avImg(p.av,p.name)+seatNameHtml(p);
     }).join('、');
     var who=r.game==='hb'?('在线 '+n+' 人'):(!alive?'没人了':(n+'/'+cap+' 人在房'));
@@ -1660,10 +1662,10 @@ function renderDuel(){
     if(q) $('duelCode').value=q;
     if(presetName()) $('duelName').value=presetName();
     loadLeaderboard('duel','duelRows',function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms · '+esc(x.tier)+' · '+duelCalTag(x.cal)+'</div>';
+      return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>'+x.ms+' ms · '+esc(x.tier)+' · '+duelCalTag(x.cal)+'</div>';
     });
     loadLeaderboard('duel&span=week','duelWeekRows',function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.ms+' ms · '+duelCalTag(x.cal)+'</div>';
+      return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>'+x.ms+' ms · '+duelCalTag(x.cal)+'</div>';
     });
     return;
   }
@@ -2043,7 +2045,7 @@ function renderDraw(){
     if(q) $('drawCode').value=q;
     if(presetName()) $('drawName').value=presetName();
     loadLeaderboard('draw','drawRows',function(x){
-      return '<div class="d-item"><b>'+esc(x.name)+'</b>猜中 '+x.guesses+' 次 · '+esc(x.tier)+'</div>';
+      return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>猜中 '+x.guesses+' 次 · '+esc(x.tier)+'</div>';
     });
     return;
   }
@@ -2115,7 +2117,7 @@ function renderPtsBoard(){
       var w=Math.max(6,Math.round((x.pts||0)/top*100));
       var cls=i===0?' p1':(i===1?' p2':(i===2?' p3':''));
       var mine=!!(myId&&x.pid===myId);
-      var nm=x.pid?'<span class="pub" data-pub="'+esc(x.pid)+'">'+esc(x.name)+'</span>':esc(x.name);
+      var nm=x.pid?'<span class="pub" data-pub="'+esc(x.pid)+'">'+hname(x.name,x.h)+'</span>':hname(x.name,x.h);
       return '<div class="pts-row'+(mine?' mine':'')+'" title="图鉴 '+(x.cards||0)+' / 46 张">'
         +'<span class="pts-rank">'+pad(i+1,2)+'</span>'
         +'<div class="pts-main"><div class="pts-line"><span class="pts-name">'+nm
@@ -2190,7 +2192,7 @@ function renderMyCard(){
     else if(cv&&cv.rate<1) curveTxt='今天已赚 '+(cv.nominal|0)+' 分 · 后面打 '+Math.round(cv.rate*10)+' 折';
     box.innerHTML='<div class="mycard">'
       +'<div class="mycard-top"><span class="mycard-av">'+av+'</span>'
-      +'<div class="mycard-id"><div class="mycard-name">'+esc(d.name||'群友')+'</div>'
+      +'<div class="mycard-id"><div class="mycard-name">'+hname(d.name||'群友',d.honor)+'</div>'
       +'<div class="mycard-sub">'+(d.quizCard?'称号「'+esc(d.quizCard)+'」':'小测称号还没解锁')+'</div></div></div>'
       +'<div class="mycard-stats"><div class="myring-wrap">'+ring+'<span>'+pct+'%</span></div>'
       +'<div class="mycard-nums"><div class="mycard-num"><b>'+fmt(d.pts||0)+'</b><span>积分</span></div>'
@@ -2226,7 +2228,7 @@ function renderProfile(){
         +(bgW?'<span class="worn-badge">成就「'+esc(bgW.name)+'」</span>':'')+'</div>')
       :'<div class="worn-row hint">成就还没戴上 · 下面已解锁的格子上点「戴上」，铭牌和普通成就各能戴一个</div>';
     p.innerHTML='<div class="rc-label">个人战绩 / 通行证</div>'
-      +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
+      +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+hname(d.name,d.honor)+'</div>'
       +'<div class="tm-sub">积分 '+fmt(d.pts)+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
       +'<div class="tm-sub">'+esc(avTxt)+'</div>'
       +wornTxt
@@ -2305,7 +2307,7 @@ function submitScore(kind){
       if(!res.ok){ setStatus('rStatus',res.d.error||'没上成榜','err'); return; }
       renderBoards(res.d);
       loadLeaderboard('rx&span=week','lbWeekRows',function(x){
-        return '<div class="d-item"><b>'+esc(x.name)+'</b>本周最快 '+x.ms+' ms</div>';
+        return '<div class="d-item"><b>'+hname(x.name,x.h)+'</b>本周最快 '+x.ms+' ms</div>';
       });   // 拍板口 11:提交后立刻刷新本周榜
       R.done[kind]=true;
       var gain=res.d.ptsGain||0;
@@ -2353,7 +2355,7 @@ function renderLb(rows,totalEl,boxEl,emptyTxt){
   box.innerHTML=rows.map(function(s,i){
     var w=Math.max(12,Math.round(best/s.ms*100));
     return '<div class="lb-row"><span class="lb-rank">'+pad(i+1,2)+'</span>'
-      +'<span class="lb-name">'+esc(s.name)+'</span>'
+      +'<span class="lb-name">'+hname(s.name,s.h)+'</span>'
       +'<span class="lb-track"><span class="lb-bar" style="width:'+w+'%"></span></span>'
       +'<span class="lb-ms">'+s.ms+'<small>ms</small></span></div>';
   }).join('');
@@ -2446,6 +2448,7 @@ function passBoot(){
       if(d.reg){ name=d.name||name; uid=d.uid||uid; }
       S.PASS={id:d.pass,sig:d.sig,name:name,uid:uid,
               authed:!!(d.reg||(same&&p.authed)),reg:!!d.reg};
+      S.HONOR=d.honor||null;   // 后台授予的荣誉标识（颜色/前后缀/称号），只用于「自己的名字」
       try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){}
       S.bootFailed=false;   // boot 成功：清自愈标记（hbLoop 见 false 不再重试）
       ptsSet(d.pts||0);
@@ -2556,7 +2559,7 @@ function openPassModal(opt){
   if(S.PASS&&S.PASS.authed){
     m.innerHTML='<div class="tm-card"><button class="tm-close" id="pmClose">×</button>'
       +'<div class="rc-label">通行证 / 已登录</div>'
-      +'<div class="tm-title"><span class="rc-dot"></span>'+esc(S.PASS.name||'')+'</div>'
+      +'<div class="tm-title"><span class="rc-dot"></span>'+hname(S.PASS.name||'',S.HONOR)+'</div>'
       +'<div class="tm-sub">ID：'+esc(S.PASS.uid||'')+' · 积分 '+fmt(S.PTS)+' · 图鉴 '+Object.keys(S.owned).length+' / '+S.STICKERS.length+' 张</div>'
       +'<div class="tm-foot">同一 ID 在别的浏览器登录，积分和图鉴都会跟过去。</div>'
       +'<div class="result-actions"><button class="btn" id="pmProfile">查看我的战绩</button><button class="btn" id="pmEdit">改名字 / 密码</button><button class="btn" id="pmLogout">退出登录（积分留在这台浏览器）</button></div></div>';

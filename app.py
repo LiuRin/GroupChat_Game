@@ -57,7 +57,7 @@ from gq.points import (
                      ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach,
                      curve_state, grant_daily, grant_repeat,
                      grant_solo, pass_display, pass_record, nameplate_of, report_fix_names,
-                     rx_tier, set_appearance, st_inc, st_max, st_min)
+                     rx_tier, set_appearance, st_inc, st_max, st_min, honor_of)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
                       TYPES_DATA, VALID_CARDS, StateWriteError, load_state, load_words, next_id,
@@ -537,9 +537,11 @@ def board_view(data, msgs):
     for m in msgs:
         m = dict(m)
         m["name"] = pass_display(data, m.get("pid"))
+        m["h"] = honor_of(data, m.get("pid"))      # 荣誉标识（后台授予，没配 = null）
         cs = m.get("comments")
         if cs:
-            m["comments"] = [dict(c, name=pass_display(data, c.get("pid"))) for c in cs]
+            m["comments"] = [dict(c, name=pass_display(data, c.get("pid")),
+                                  h=honor_of(data, c.get("pid"))) for c in cs]
         out.append(m)
     return out
 
@@ -757,6 +759,7 @@ class Handler(BaseHTTPRequestHandler):
                             avs = [avatar_of(data, p.get("pass")) for p in _ps]
                             pids = [p.get("pass") or None for p in _ps]
                         nps = [nameplate_of(data, x) for x in pids]
+                        hons = [honor_of(data, x) for x in pids]
                         # 只有 PRESENCE 里有心跳才算「房里有人」：服务重启后内存态为空，
                         # 老 activity 不该把一个早散场的房伪装成活跃
                         pres = PRESENCE.get(code) or {}
@@ -775,10 +778,11 @@ class Handler(BaseHTTPRequestHandler):
                                     "wait": max(0, caps[game] - len(names)),
                                     "names": names if alive else [],
                                     "avs": avs if alive else [],
-                                    "pids": pids if alive else [], "nps": nps if alive else []})
+                                    "pids": pids if alive else [], "nps": nps if alive else [],
+                                    "hons": hons if alive else []})
                 out.append({"game": "hb", "code": "", "n": hb.online_count(), "cap": 0,
                             "status": "official", "phase": None, "names": [], "pids": [], "nps": [],
-                            "alive": True, "ended": False, "wait": 0})
+                            "hons": [], "alive": True, "ended": False, "wait": 0})
                 self._json({"rooms": out})
             return
         if path == "/api/board":
@@ -858,6 +862,7 @@ class Handler(BaseHTTPRequestHandler):
                 for pid, rec in data.get("passes", {}).items():
                     st = rec.get("st", {})
                     nm = pass_display(data, pid)
+                    n_before = len(rows)          # 本拍是否新增了行（下面统一补荣誉标识）
                     if board == "pts":
                         # 积分总榜：签到/游戏/留言的通货，0 分的不占位
                         if rec.get("pts", 0) > 0:
@@ -914,6 +919,9 @@ class Handler(BaseHTTPRequestHandler):
                         if n >= 10:
                             rows.append({"name": nm, "n": n, "ssr": ssr,
                                          "idx": round((ssr / n) / gacha.luck_base(st), 2)})
+                    # 荣誉标识：本拍新增的那行统一挂上（各分支字段不同，这里只补一个 h）
+                    if len(rows) > n_before:
+                        rows[-1]["h"] = honor_of(data, pid)
                 if board == "pts":
                     rows.sort(key=lambda x: -x["pts"])
                 elif board in ("duel", "rx"):
@@ -950,6 +958,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"reports": [{"t": r.get("t", ""),
                                          "txt": report_fix_names(data, r.get("txt", "")),
                                          "pid": r.get("pid"),
+                                         "h": honor_of(data, r.get("pid")),
                                          "pin": 1 if r.get("pin_until", 0) > now else 0,
                                          "days": (int(math.ceil((r.get("pin_until", 0) - now) / 86400))
                                                   if r.get("pin_until", 0) > now else 0),
@@ -1597,6 +1606,7 @@ class Handler(BaseHTTPRequestHandler):
                         break
             # earn = 今日名义累计 + 下一笔边际发放率（0 = 已到顶档之上，每次固定 +1）
             body = {"pass": pid, "sig": sign(pid), "pts": rec["pts"],
+                    "honor": honor_of(data, pid),
                     "owned": rec.get("owned", []), "bonus": bonus, "reg": reg,
                     "earn": {"nominal": earn_n, "rate": earn_rate}}
             if degraded:
@@ -1756,6 +1766,7 @@ class Handler(BaseHTTPRequestHandler):
             social = social_stats(data, pid, plays_stats(pid))
             self._json({
                 "name": pass_display(data, pid), "pts": rec.get("pts", 0),
+                "honor": honor_of(data, pid),
                 "cosmetics": rec.get("cosmetics", {}),
                 "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
                 "st": st,
@@ -1788,6 +1799,7 @@ class Handler(BaseHTTPRequestHandler):
                         for k, nm, ds in ACH_DEFS if k in have]
                 self._json({
                     "name": pass_display(data, qpid), "pts": rec.get("pts", 0),
+                    "honor": honor_of(data, qpid),
                     "cosmetics": rec.get("cosmetics", {}),
                     "owned": len(rec.get("owned", [])), "total": len(STICKER_IDS),
                     "quizCard": quiz_name,

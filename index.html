@@ -1003,6 +1003,17 @@ body.hb-quiet #hbAlert{display:none!important}
   #hbFloat{width:56px;height:56px;right:12px;bottom:80px;font-size:11px}
   #hbFloat .hb-float-sec{font-size:9.5px}
 }
+/* ---- 荣誉标识（2026-11-15 用户拍板：后台授予的群友表彰）----
+   颜色只上「名字本身」（不整行染色），并总是和前后缀符号/称号一起出现，
+   避免只靠颜色表达身份（DESIGN §2.2）；令牌白名单在 gq/points.py，前端只认这几个类。
+   .seat-nm 座位名 / .nm 留言·榜单·档案名 两类容器共用同一套颜色类。 */
+.nmc-amber{color:var(--amber)}
+.nmc-violet{color:var(--violet)}
+.nmc-mint{color:var(--mint)}
+.nmc-sky{color:var(--sky)}
+.nmc-rose{color:var(--rose)}
+.nm-sym{font-style:normal;font-size:.92em;line-height:1;margin:0 2px;opacity:.95}
+.seat-nm.nmc-amber,.seat-nm.nmc-violet,.seat-nm.nmc-mint,.seat-nm.nmc-sky,.seat-nm.nmc-rose{font-weight:500}
 /* ---- 数字翻牌记忆：PC 限宽 + 右侧榜单双栏，数字按格子自适应（2026-11-05） ---- */
 /* 原来 1fr 撑满 1200px 面板 → 每格 160px、9 行 1480px，PC 变成漫长竖滚 */
 .mem-grid{width:min(100%,var(--mem-max,420px));gap:4px;margin:12px auto}

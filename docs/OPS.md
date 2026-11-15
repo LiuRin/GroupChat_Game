@@ -38,9 +38,25 @@ systemctl start group-quiz           # 3. 起服
 | `python3 ops.py maint <game> off` | 恢复该游戏 | `python3 ops.py maint mj off` |
 | `python3 ops.py maint list` | 看哪些在维护中 | |
 | `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
+| `python3 ops.py honor <uid\|pid\|名字> [--color X] [--pre X] [--post X] [--title 文本]` | **荣誉标识**（名字颜色 / 前缀符号 / 后缀符号 / 称号，后台专属，用户侧改不了）。**要停服**（写 state.json） | `python3 ops.py honor 小凛 --color violet --pre star --title 站主` |
+| `python3 ops.py honor <key> --clear` | 摘掉荣誉标识（可只清某一项：`--color ""` 这类空串；什么都不带给清空全部） | `python3 ops.py honor 小凛 --clear` |
+| `python3 ops.py honor --list` | 列出所有带荣誉标识的人（只读，可停服跑也可直接看） | `python3 ops.py honor --list` |
 
 uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂在账号上）。
 实现上它直接 `import app` 复用 `load_state` / `save_state` / `hash_pw`——数据格式和哈希方案永远跟主程序一致。
+
+### 荣誉标识（`ops.py honor`，2026-11-15）
+
+给积极测试的群友发的「后台专属皮肤」：名字颜色 + 前缀符号 + 后缀符号 + 称号。**用户侧没有任何入口**（`/api/pass/appearance` 不认这个字段），只有这条命令和直接改 `state.json` 两条路。
+
+- **白名单硬编码**，打错直接拒绝、不静默降级：
+  - `--color`：`amber` / `violet` / `mint` / `sky` / `rose`
+  - `--pre` / `--post`：`star ✦` / `spark ✧` / `crown ♛` / `fire ⚡` / `flask ⚗` / `heart ♥` / `leaf ❀` / `note ♪` / `gear ⚙` / `flag ⚑`（存令牌，下发才是字符）
+  - `--title`：称号，最多 8 字，`<>` 与控制字符自动清掉
+- **部分更新**：只给 `--color` 就只换颜色，其余保持；传空串（`--color ""`）清掉该项；`--clear` 清空全部。
+- 完整用法与字段含义见 `docs/DATA.md` 的 `honor` 一节。
+- 展示位置：座位 / 大厅、留言与公告、积分榜与各类榜、个人档案与群友档案、通行证弹窗；荣誉颜色优先于铭牌金色，且颜色总与符号/称号同时出现（不单靠颜色表达身份）。
+- 典型场景：内测期帮忙试 bug 的群友 → `--color violet --pre star --post crown --title 内测老兵`。
 
 ## 二点五、访问记录（access.log）
 

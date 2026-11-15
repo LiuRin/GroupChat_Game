@@ -66,6 +66,14 @@
 
 注册 ID：`^[A-Za-z0-9_]{3,16}$`，小写唯一。同 ID 连错 8 次锁 5 分钟（`AUTH_FAILS`，内存）。
 
+### 荣誉标识字段（`honor` / `h` / `hons`，2026-11-15）
+
+**只读下发，没有任何写接口**——荣誉只能后台改（`ops.py honor`，见 `docs/OPS.md`），用户侧 `/api/pass/appearance` 不认这个字段。
+
+- 形状：`{"c":"violet","pre":"✦","post":"♛","t":"内测老兵"}`，四项**独立可缺**；`honor_of` 只回显白名单内的值，非法令牌直接丢弃，四项全空时**不下发**（`null` / 缺键 / 空数组）。
+- 承载位置：`/api/pass/boot`（自己的 `honor`）、`/api/pass/profile` 与 `/api/pass/pub`（档案 `honor`）、`/api/leaderboard` 每行 `h`、`/api/reports` 每条 `h`、`/api/rooms` 每房 `hons` 数组、留言/评论行 `h`、各注册表游戏视图里玩家 dict 的 `h`（五子棋为 `blackH` / `whiteH`）。
+- 前端只走 `js/room.js:nameHtml(name, h)` / `seatNameHtml(p)`；字段含义与白名单详见 `docs/DATA.md` 的 `honor` 一节。
+
 ---
 
 ## 小测 / 抽卡

@@ -12,7 +12,7 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 import math, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_display, pass_record, st_inc
+from gq.points import avatar_of, nameplate_of, honor_of, add_report, check_ach, grant_daily, pass_display, pass_record, st_inc
 from gq.registry import register
 from gq.rooms import MAX_NAME, PRESENCE, all_taken_codes, alloc_code, room_last_seen
 from gq.store import LOCK, STICKER_IDS, load_state, save_state
@@ -167,6 +167,8 @@ def room_view(r, code, token="", data=None):
     st["whitePid"] = _spass.get("white") or None
     st["blackNp"] = nameplate_of(data, _spass.get("black"))
     st["whiteNp"] = nameplate_of(data, _spass.get("white"))
+    st["blackH"] = honor_of(data, _spass.get("black"))
+    st["whiteH"] = honor_of(data, _spass.get("white"))
     # 心跳按 token 记（tk/leftT），颜色槽只是每轮按「当前座位 token」重算的派生缓存。
     # 换边/再来一局会交换黑/白座位：颜色槽如果自己存心跳，换完就指向上一个主人，
     # 投降守卫会读到投降者自己的心跳而放行离线对手（批 2 P2 的刷分口）。token 不随

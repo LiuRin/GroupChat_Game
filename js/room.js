@@ -138,14 +138,43 @@ function seatPubAttr(p){
      全局 [data-pub] 委托自然命不中 → 保持死文本，不显示手型。 */
   return (p && p.pid) ? ' data-pub="' + esc(p.pid) + '"' : '';
 }
-/* 座位名字：np 是服务端已佩戴的铭牌名（未解锁/未佩戴不下发），空串则不加金名样式。 */
-function seatNameHtml(p){
+/* ---- 荣誉标识（2026-11-15，后台专属：ops.py honor 授予）----
+ * 服务端下发的 h = {c:颜色令牌, pre:前缀glyph, post:后缀glyph, t:称号}，
+ * 令牌与字符都已过白名单；这里仍对各字符串 esc（双保险）。
+ * 没配荣誉（h 为空）= 输出与以前逐字符一致。颜色只上名字本身，不整行染色。 */
+var HONOR_C = { amber: 1, violet: 1, mint: 1, sky: 1, rose: 1 };
+function honorClass(h) { return (h && HONOR_C[h.c]) ? (' nmc-' + h.c) : ''; }
+function honorTitle(h, np) {
+  var bits = [];
+  if (np) bits.push(np);
+  if (h && h.t) bits.push(h.t);
+  return bits.length ? (' title="' + esc(bits.join(' · ')) + '"') : '';
+}
+function honorText(name, h) {
+  var s = esc(name == null ? '' : name);
+  if (!h) return s;
+  if (h.pre) s = '<i class="nm-sym">' + esc(h.pre) + '</i>' + s;
+  if (h.post) s = s + '<i class="nm-sym">' + esc(h.post) + '</i>';
+  return s;
+}
+/* 通用名字输出（留言板 / 榜单 / 档案等文字场景）：只包一层颜色 span，不改外层结构。 */
+function nameHtml(name, h) {
+  var t = honorText(name, h), cls = honorClass(h);
+  if (!cls) return (h && h.t) ? ('<span title="' + esc(h.t) + '">' + t + '</span>') : t;
+  return '<span class="nm' + cls + '"' + ((h && h.t) ? (' title="' + esc(h.t) + '"') : '') + '>' + t + '</span>';
+}
+/* 座位名字：np 是服务端已佩戴的铭牌名（未解锁/未佩戴不下发）；h 是后台荣誉标识。
+ * 荣誉颜色优先于铭牌金色（二选一，避免两种装饰打架），称号与铭牌名一起进 tooltip。 */
+function seatNameHtml(p) {
   /* 座位上的名字（I-31②③）：有 pid 就挂 data-pub —— 点开档案的全局委托早就在（boot.js 的 [data-pub]）；
-     戴了铭牌（np 有值，服务端只下发已解锁且已佩戴的那条）加金色。
+     戴了铭牌（np 有值）加金色；有荣誉标识（h）按颜色/符号渲染。
      匿名通行证 pid=null = 没有档案可看，保持死文本，不显示手型也不响应点击。 */
-  var t=esc(p.name||'无名氏');
-  if(p.pid) return '<span class="seat-nm pub'+(p.np?' np':'')+'" data-pub="'+esc(p.pid)+'" title="'+esc(p.np||'')+'">'+t+'</span>';
-  return '<span class="seat-nm'+(p.np?' np':'')+'">'+t+'</span>';
+  var h = p.h;
+  var cls = 'seat-nm' + (honorClass(h) || (p.np ? ' np' : ''));
+  var tt = honorTitle(h, p.np);
+  var t = honorText(p.name || '无名氏', h);
+  if (p.pid) return '<span class="' + cls + ' pub" data-pub="' + esc(p.pid) + '"' + tt + '>' + t + '</span>';
+  return '<span class="' + cls + '"' + tt + '>' + t + '</span>';
 }
 /* 座位条：list 元素来自服务端（房间状态每拍或大厅接口），形如 {name, av, pid, np, here}，
  * 字段不一定都齐。cls(p) 由调用方给状态类（离线 / 出局 / 当前行动），这里不判断。 */
@@ -195,4 +224,5 @@ function ptsSet(v){
 
 export { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
-         avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet };
+         avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet,
+         nameHtml };

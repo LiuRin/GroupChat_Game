@@ -25,6 +25,7 @@
     "nominal": "num",
     "rate": "num"
    },
+   "honor": "null",
    "owned": {
     "list": null,
     "len": 0
@@ -272,6 +273,10 @@
      "code": "",
      "ended": "bool",
      "game": "hb",
+     "hons": {
+      "list": null,
+      "len": 0
+     },
      "n": "num",
      "names": {
       "list": null,
@@ -1628,6 +1633,7 @@
       "list": null,
       "len": 0
      },
+     "h": "null",
      "id": "ID",
      "name": "无名氏·ID",
      "pid": "ID",
@@ -2166,6 +2172,7 @@
       "list": null,
       "len": 0
      },
+     "h": "null",
      "id": "ID",
      "name": "无名氏·ID",
      "pid": "ID",
