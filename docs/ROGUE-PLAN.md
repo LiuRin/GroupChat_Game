@@ -167,6 +167,12 @@
 - 修法：`rogue_core.ensure_hand_levels(sess)` 补齐缺失牌型（现值=基础值，`handLevelNums` 补 1）；`rogue.py:_sessions()` 每次载入统一调用，`_gain_hand_level` / `score_play` 再各自兜底一层。老会话不需要迁移 state。
 - 验收：`t_hand_levels_compat` 锁三条路径（载入补齐、不经过载入直接打五条、直接升级同花葫芦）；rogue 982 / scenario 140 / G7 194 / regress 201 / validate 全绿。
 
+### P7-5.1 销毁/玻璃副本修正（2026-11-15 用户实报）
+
+- **连续献祭死局**：两张 Immolate 把 8 张手牌烧空后没有牌可出；Balatro 原版规则是「销毁到手里最后一张也没了就自动补牌，手里还有牌则不补」。服务端 `use_consumable` 在盲注阶段发现手牌为空时立即 `_deal` 补回；空手牌时 `no_legal_play=true`，前端提示可认输。
+- **玻璃灵魂锁链**：原先 `_remove_card_forever` 按 `r:s` 写 `removed=true`，同点同花的隐生副本会一起消失。改为 `removed_n` 按副本数计数：每碎一张只扣 1，剩余副本保留玻璃；烧到最后一张才写 `removed=true`（旧存档兼容）。`deck_total`/`cards_removed`/`_new_deck` 全部按副本数计算。
+- 验收：`t_immolate_repeat`（8→3→8、空手牌 noPlay）与 `t_glass_copies`（5 张 A♥ 碎 3 张剩 2 张仍玻璃、重洗只重建 2 张）锁死。
+
 ### D1 牌组选择（2026-11-15 用户拍板六套）
 
 - 范围：**普通 + 红/黄/蓝/黑/彩绘** 六套，全部可选、不做解锁；其余九套依赖 voucher / 特殊牌堆 / Double Tag / 等离子算分，未实现机制不进 v1。

@@ -83,7 +83,7 @@ P7-4 增量（牌面增强 / 版本 / 蜡封，2026-11-14）：
   开局 new_session(ecfg=_ECFG) 把 data/rogue_enhancements.json 整包定格进会话
   edefs（8 增强 / 4 版本 / 4 蜡封，effect+param 数据驱动）；牌结构扩为
   {r,s,enh?,seal?,ed?}，强化按物理牌身份 (r:s) 记 cardMods 整局持久化（玻璃
-  破碎/塔罗销毁 = removed，永久移出牌组）。商店小丑按 shopEds 带版本（Foil/
+  破碎/塔罗销毁按副本 removed_n 逐张移出，同 r:s 的隐生副本不连带）。商店小丑按 shopEds 带版本（Foil/
   Holo/Poly 各 1.5%、Negative 0.5%，rate 在 JSON 可调），负片不占槽（有效槽位
   = 5+负片数，state.jokerCap）。塔罗补 13 张（魔术师/女皇/教皇/恋人/战车/
   正义/恶魔/塔/命运之轮 + 护符/既视感/出神/灵媒），effect 走 apply_enh /
