@@ -286,6 +286,21 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
   color:var(--amber);border:1px solid rgba(242,181,68,.34);background:rgba(242,181,68,.07)}
 .gseries.cry{color:var(--violet);border-color:rgba(155,140,250,.36)}
 .gscene{font-size:12.5px;line-height:1.65;color:var(--muted);min-height:40px;margin-bottom:9px}
+/* 小丑牌效果行（2026-11-15 用户拍板）：卡池预览 / 抽卡结果 / 图鉴收藏，每张表情包
+   下方标出它在肉鸽牌局里当小丑牌的效果。10.5px 小字、固定两行截断（点效果行由 JS
+   加 .open 展开），min-height 保住两行节奏，卡片高度不会被短文案拉低一截。 */
+.gfx{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  font-size:10.5px;line-height:1.45;color:var(--muted);margin:8px 0 0;padding:3px 6px;
+  border-left:2px solid rgba(242,181,68,.42);border-radius:0 4px 4px 0;
+  background:rgba(242,181,68,.05);cursor:pointer;word-break:break-word;min-height:36px}
+.gfx.open{display:block;-webkit-line-clamp:unset}
+.gfx-name{color:var(--amber);font-weight:600}
+.gfx-desc{color:var(--muted)}
+.gfx-t-sr .gfx-name{color:var(--violet)}
+.gfx-t-r .gfx-name{color:var(--mint)}
+.gfx-t-n .gfx-name{color:#9DB0C4}
+.gfx-none{color:var(--hint);border-left-color:var(--line2);background:rgba(255,255,255,.025);cursor:default}
+.gcard.small .gfx{font-size:10px;line-height:1.4;margin-top:6px;padding:2px 5px;min-height:32px}
 .gcard.small .glabel{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
 .gcard.small .galias-row{margin:2px 0 4px}
 .gcard.small .galias{font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -296,16 +311,24 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 @media(max-width:640px){.gten-prev{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .bulk-note{margin:0 0 14px;padding:9px 12px;border:1px solid rgba(242,181,68,.3);border-radius:6px;
   background:rgba(242,181,68,.06);font-family:var(--mono);font-size:11px;color:var(--amber);line-height:1.7}
-.dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px}
+/* 图鉴格（2026-11-15）：已拥有格从纯方形图变成「方形图 + 效果行」的小卡；未拥有格
+   保持方形槽位（斜纹+编号）。80px 起：390 宽 3 列，宽屏按可用宽度继续加密。 */
+.dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:7px}
 .ach-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .dex-cell{aspect-ratio:1;background:var(--surface);border:1px solid var(--line);border-radius:6px;display:flex;
   align-items:center;justify-content:center;overflow:hidden;position:relative;cursor:default;padding:0}
-.dex-cell.got{cursor:pointer;border-color:var(--line2)}
+.dex-cell.got{aspect-ratio:auto;flex-direction:column;align-items:stretch;justify-content:flex-start;
+  cursor:pointer;border-color:var(--line2);text-align:left}
 .dex-cell.got:hover{border-color:var(--amber)}
-.dex-cell img{width:100%;height:100%;object-fit:cover}
+.dexpic{position:relative;display:block;width:100%;aspect-ratio:1;overflow:hidden;background:var(--surface);flex:0 0 auto}
+.dex-cell img{width:100%;height:100%;object-fit:cover;display:block}
 .dex-no{font-family:var(--mono);font-size:10px;color:var(--hint)}
 .dex-rar{position:absolute;right:2px;bottom:2px;font-family:var(--mono);font-size:8px;color:var(--amber);
   background:rgba(6,9,15,.78);padding:0 3px;border-radius:2px}
+/* 图鉴格里的效果行：贴边、不带外圆角，跟卡面共同组成一张卡；点击只展开不跳详情。 */
+.dex-cell.got .gfx-dex{flex:0 0 auto;margin:0;border-radius:0;padding:4px 5px;min-height:34px;border-left:0;
+  border-top:1px solid rgba(242,181,68,.16);background:rgba(242,181,68,.045)}
+.dex-cell.got .gfx-dex.gfx-none{border-top-color:var(--line);background:rgba(255,255,255,.02)}
 
 /* gomoku */
 .g-lobby{display:flex;flex-direction:column;gap:12px;max-width:430px}

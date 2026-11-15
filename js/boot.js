@@ -192,6 +192,10 @@ document.addEventListener('click',function(e){
   if(gv){ gAction(gv.getAttribute('data-g'),gv); return; }
   var ty=e.target.closest('[data-type]');
   if(ty){ showTypeDetail(ty.getAttribute('data-type')); return; }
+  // 效果行点击=展开/收起两行截断（2026-11-15 抽卡展示改造）；先于 data-sticker 处理，
+  // 这样图鉴格里的效果行可以原地看全，不会顺手把整张卡的详情页顶出来。
+  var gf=e.target.closest('.gfx[data-gfx]');
+  if(gf){ e.preventDefault(); e.stopPropagation(); gf.classList.toggle('open'); return; }
   var st=e.target.closest('[data-sticker]');
   if(st){ showSticker(st.getAttribute('data-sticker')); return; }
   var or=e.target.closest('[data-open-reply]');
@@ -820,7 +824,7 @@ function setPool(p){
 }
 function loadPools(){
   fetch('/api/gacha/pools').then(function(r){ return r.json(); }).then(function(d){
-    S.POOLS=d; setPool(d.default||S.GPOOL);
+    S.POOLS=d; setPool(d.default||S.GPOOL); renderDex();
   }).catch(function(){});
 }
 // gq-owned 是「本机图鉴」缓存，只为离线也能把图鉴格画满；
@@ -865,6 +869,25 @@ function doDraw(n){
     // 用 then 的两个回调而不是 finally，避免依赖 ES2018（也兼容老 WebView）
     .then(function(){ drawBusy(false); }, function(){ drawBusy(false); });
 }
+/* 小丑牌效果行（2026-11-15 用户拍板）：卡池预览 / 抽卡结果 / 图鉴收藏，每个表情包
+   下面都标出它在肉鸽牌局里当小丑牌的效果。映射来自 /api/gacha/pools 的 joker_fx
+   （服务端每次现读 data/rogue_jokers.json，另一个并行批次加卡后刷新即生效，不靠前端
+   缓存）；未映射的贴纸显示「下版本更新」。文案 = 梗名 · 效果一句话，CSS 两行截断，
+   点效果行原地展开/收起（见 document click 里的 .gfx[data-gfx] 分支）。 */
+function fxOf(id){
+  var fx=S.POOLS&&S.POOLS.joker_fx;
+  return (fx&&fx[id])||null;
+}
+function fxHtml(s,extra){
+  var fx=fxOf(s.id), cls='gfx'+(extra?' '+extra:'');
+  if(!fx) return '<span class="'+cls+' gfx-none">效果：下版本更新</span>';
+  var tier=String(fx.tier||'').toLowerCase().replace(/[^a-z]/g,'');
+  if(tier) cls+=' gfx-t-'+tier;
+  return '<span class="'+cls+'" data-gfx="1" title="'
+    +esc((fx.name||'小丑牌')+' · '+(fx.desc||''))+'">'
+    +'<b class="gfx-name">'+esc(fx.name||'小丑牌')+'</b>'
+    +'<span class="gfx-desc"> · '+esc(fx.desc||'')+'</span></span>';
+}
 function stickerHtml(s,small){
   var t=byId(s.type);
   return '<div class="gcard rar-'+s.rarity+(small?' small':'')+'">'
@@ -876,6 +899,7 @@ function stickerHtml(s,small){
     +(s.series?'<span class="gseries '+(s.series==='cry'?'cry':'')+'">同模板 · '+(s.series==='cry'?'4':'8')+' 版</span>':'')
     +'</div>'
     +'<div class="gscene">'+esc(s.scene)+'</div>'
+    +fxHtml(s)
     +(t?'<button class="mtag" data-type="'+t.id+'" style="--tag:'+t.color+'">'+esc(t.name)+' ?</button>':'')
     +'</div>';
 }
@@ -918,7 +942,12 @@ function renderDex(){
   $('dexCount').textContent=Object.keys(S.owned).length+' / '+S.STICKERS.length;
   $('dexGrid').innerHTML=S.STICKERS.map(function(s){
     return S.owned[s.id]
-      ? '<button class="dex-cell got" data-sticker="'+s.id+'" title="No.'+s.id+' · '+s.rarity+' · '+esc(s.label)+'（群里叫「'+esc(s.alias)+'」）"><img src="'+s.file+'" loading="lazy"><span class="dex-rar">'+s.rarity+'</span></button>'
+      /* 已拥有格 = 方形卡面 + 效果行（2026-11-15）：dexpic 包住图片与稀有度角标，
+         下方 .gfx 与卡池/抽卡结果同一套文案规则；data-sticker 仍在整格上，
+         点图面照旧打开详情，点效果行只展开/收起（见 document click）。 */
+      ? '<button class="dex-cell got" data-sticker="'+s.id+'" title="No.'+s.id+' · '+s.rarity+' · '+esc(s.label)+'（群里叫「'+esc(s.alias)+'」）">'
+        +'<span class="dexpic"><img src="'+s.file+'" loading="lazy"><span class="dex-rar">'+s.rarity+'</span></span>'
+        +fxHtml(s,'gfx-dex')+'</button>'
       : '<div class="dex-cell"><span class="dex-no">'+s.id+'</span></div>';
   }).join('');
 }
