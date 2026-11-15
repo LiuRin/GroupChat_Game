@@ -813,6 +813,7 @@ function rgPaintCons(){
   var target=rgConsIsTarget(c);
   var blindOnly=RG_BLIND_FX.indexOf(c.effect)>=0;
   var max=(c.param&&c.param.max)||3;
+  var sv=Number(c.sellV)||1;
   var block=RG.pending||RG.anim||!RG.st;
   var inBlind=RG.st&&RG.st.phase==='blind';
   var cannot=(target||blindOnly)&&!inBlind;
@@ -835,11 +836,16 @@ function rgPaintCons(){
     +'<div class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c))+'</div>'
     +'<b>'+esc(c.name)+'</b><p>'+esc(c.desc||'')+'</p>'
     +rgPlanetLvLine(c)
-    +'<div class="rg2-consmeta">'+esc(RG_KIND_SUB[c.kind]||'消耗品 ｜ 一次性')+'</div>'
+    +'<div class="rg2-consmeta">'+esc(RG_KIND_SUB[c.kind]||'消耗品 ｜ 一次性')
+    +' · 卖价 $'+sv+'</div>'
     +'<div class="rg2-tagactive rg2-conshint">'+esc(hint)+'</div>'
+    +'<div class="rg2-consactions">'
+    +'<button type="button" class="btn danger rg2-sellbtn" data-rgact="sellcons"'
+    +' data-rgarg="'+esc(c.uid)+'"'+(block?' disabled':'')+'>卖 $'+sv+'</button>'
     +'<button type="button" class="btn primary rg2-usebtn" data-rgact="usecons"'
     +' data-rgarg="'+esc(c.uid)+'"'+((block||cannot)?' disabled':'')+'>'
     +(cannot?'当前阶段不可用':(target?'选牌使用 →':'使用'))+'</button>'
+    +'</div>'
     +'</div>');
 }
 
@@ -2153,6 +2159,23 @@ function rgUseConsumable(uid,cards){
     }
   });
 }
+function rgSellConsumable(uid){
+  if(RG.pending||RG.anim||!RG.st) return;
+  var c=rgConsByUid(uid);
+  if(!c) return;
+  RG.pending=true; rgPaint(); rgPaintModal();
+  rgPost('use',{token:RG.token,uid:uid,sell:true},function(err,d){
+    RG.pending=false;
+    if(err){ rgMsg(String(err.error||err),true); rgPaint(); rgPaintModal(); return; }
+    if(d.state&&d.state.token!==RG.token){ rgPaint(); rgPaintModal(); return; }
+    RG.st=d.state;
+    if(d.shop) RG.shop=d.shop;
+    RG.modal=null; RG.consUid=null;
+    rgSave(); rgPaint();
+    var det=d.detail||{};
+    rgMsg('已卖出 '+(d.sold?d.sold.name:'消耗品')+' · +$'+(det.gain||0));
+  });
+}
 function rgStartUse(uid){
   var c=rgConsByUid(uid);
   if(!c||RG.pending||RG.anim) return;
@@ -2550,6 +2573,7 @@ document.addEventListener('click',function(e){
   var act=b.getAttribute('data-rgact');
   if(act==='cashgo'){ rgCashGo(); return; }     /* T4 提现屏：count-up 后进商店 */
   if(act==='usecons'){ rgStartUse(b.getAttribute('data-rgarg')); return; }
+  if(act==='sellcons'){ rgSellConsumable(b.getAttribute('data-rgarg')); return; }
   if(act==='useconfirm'){ rgUseConfirm(); return; }
   if(act==='usecancel'){ rgUseCancel(); return; }
   if(act==='openpack'){ rgOpenPack(); return; }

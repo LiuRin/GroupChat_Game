@@ -150,10 +150,16 @@
 | 审计 866 条验证向量回填 tests/rogue_tests.py | 现有 185 条在守 | 可选加固，审计 agent 已产全量向量 |
 
 ### P7-3.5 牌堆/弃牌堆修正（2026-11-14 用户实报后落地）
-
 - 问题：v1 出牌/弃牌「立刻回牌堆底」（同盲注可再抽到），与 Balatro 不符（原版进弃牌堆、抽空才洗回）。
 - 修法：会话加 `discardPile`/`reshuffleNo`；`_push_bottom` 改为进弃牌堆；`_deal` 在牌堆空且弃牌堆非空时按 seed 派生洗回（`reshuffle-<n>` 锚点，可重放）；弃牌堆随盲注重置。牌组矩阵只数真实牌堆（弃牌堆算「已摸走」），图例已更新。
 - 验证：431 测试全绿（改写 2 条旧断言 + 新增洗回确定性组）；HTTP 实测 deckLeft 44→42→39 与矩阵合计一致；G7 102/102。注：52 张牌单盲注最多抽 35 张，洗回为安全网（牌堆被吊人等削薄时才触发）。
+
+### P7-3.6 消耗品卖出（2026-11-15 用户问「塔罗能卖么」）
+
+- 原版口径：所有消耗品都能卖；卖价 = 基础买价 ÷ 2 向下取整、最低 $1（Balatro Wiki 公式）。塔罗/星球基础价 $3 → 卖 **$1**；幻灵基础价 $4 → 卖 **$2**。
+- 规则：盲注/商店阶段随时可卖（原版同款，卖出即腾槽）；只换钱，**不触发卡面效果、不记 tarotsUsed/planetsUsed、不覆盖 lastConsumable**（愚者仍复制上一张「用过」的牌）。
+- 接口：复用 `POST /api/rogue/use`，带 `sell:true`；回包 `{state, shop?, sold, detail}`。state 的 consumables 每张补 `sellV`（服务端算价，前端只显示）。
+- UI：消耗品详情弹层底部「卖 $1 / 使用」双按钮；卖出=（危险语义红边），使用=主按钮；卖后关弹层、Toast「已卖出 X · +$N」。
 
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
@@ -190,6 +196,7 @@ POST /api/rogue/discard{token,cards}→ {state}
 POST /api/rogue/shop  {token,action,arg} → {state, shop?}      action: buy|upgrade|reroll|cashout
 POST /api/rogue/skip  {token}       → {state, gained, skipped} 跳过小/大盲换标签
 POST /api/rogue/use   {token,uid,cards?} → {state, shop?, used, detail} 消耗品
+POST /api/rogue/use   {token,uid,sell:true} → {state, shop?, sold, detail} 卖出消耗品
 POST /api/rogue/open_pack {token,arg|skip} → {state, shop?}    补充包 3 选 1 / 跳过
 POST /api/rogue/reorder {token,from,to} → {state}              小丑槽排序
 POST /api/rogue/concede {token}     → {state, over:true, gain} 认输（仅盲注；按当前深度终局结算）

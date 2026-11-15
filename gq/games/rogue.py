@@ -17,7 +17,7 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
   POST /api/rogue/shop           → {state, shop?, gain?, pack?}   action: buy|buy_pack|upgrade|reroll|sell|next(cashout=兼容别名)
-  POST /api/rogue/use            → {state, shop?, used, detail}    使用消耗品（P7-3）
+  POST /api/rogue/use            → {state, shop?, used|sold, detail}  使用/卖出消耗品（P7-3；sell:true 卖出）
   POST /api/rogue/open_pack      → {state, shop?, picked?, skipped?}  补充包 3 选 1 / 跳过（P7-3/P10a）
   GET  /api/rogue/state?token=   → {state, shop?}          断线恢复；rogue 无轮询，进视图拉一次
   dex  /api/rogue/dex?pass&sig   → {dex, all, me}          收藏图鉴（P6-3，见下「动词注」）
@@ -69,7 +69,9 @@ P7-3 增量（消耗品 ×2 槽 + 星球/塔罗 + 补充包，2026-11-14）：
   **已拥有小丑从小丑池移除**（用户实报修复，Balatro 原版口径；重掷同样过滤）。
   POST /api/rogue/use {token,uid,cards?}：星球立即升级 handLevels；钱类塔罗随时
   可用；目标类塔罗（改花色/升点/销毁）仅 blind 阶段、cards=手牌下标（≤max，
-  服务端校验）；愚者复制 lastConsumable。POST /api/rogue/open_pack {token,arg}
+  服务端校验）；愚者复制 lastConsumable。**2026-11-15 用户问「塔罗能卖么」：
+  同一路由 {token,uid,sell:true} 卖出（盲注/商店随时可卖，塔罗/星球 $1、幻灵 $2），
+  只腾槽换钱、不触发效果、不记使用计数**。POST /api/rogue/open_pack {token,arg}
   从已购补充包 3 张里选 1（其余弃掉）。state 补 consumables（槽内展开
   {uid,id,name,desc,kind,icon,effect,param}）与 handLevelNums（星球逐型步长不同，
   等级号不能由 chips 反推）；shop 补 consumables / pack / pendingPack（断线恢复
@@ -386,9 +388,10 @@ def _tag_pub(s, tid):
 
 
 def _consumable_pub(s, item):
-    """消耗品下发展开（P7-3）：{uid,id,name,desc,kind,icon,effect,param}。
+    """消耗品下发展开（P7-3）：{uid,id,name,desc,kind,icon,effect,param,sellV}。
     uid 只对槽内实例有意义（补充包待选 3 张无 uid）；effect/param 是机器读集
-    （前端据此决定进「选牌模式」），其余是给人看的。名称优先会话快照 cdefs。"""
+    （前端据此决定进「选牌模式」），sellV 是卖出价（服务端权威，前端不另建表），
+    其余是给人看的。名称优先会话快照 cdefs。"""
     cid = str(item.get("id") or "")
     d = (s.get("cdefs") or {}).get(cid) or _CCFG.get(cid) or {}
     out = {"uid": item.get("uid"), "id": cid,
@@ -397,7 +400,9 @@ def _consumable_pub(s, item):
            "kind": d.get("kind") or "tarot",
            "icon": d.get("icon") or "",
            "effect": d.get("effect") or "",
-           "param": dict(d.get("param") or {})}
+           "param": dict(d.get("param") or {}),
+           # 2026-11-15 用户问「塔罗能卖吗」：卖价服务端算好下发，前端不另建表
+           "sellV": rogue_core.consumable_sell_value(d)}
     if out["uid"] is None:
         out.pop("uid")
     return out
@@ -720,12 +725,15 @@ def rogue_skip(h, payload):
 
 
 def rogue_use(h, payload):
-    """使用消耗品（P7-3）：{token, uid, cards?} → {state, shop?, used, detail}。
-    星球/钱类随时可用；目标类塔罗仅盲注阶段且 cards=手牌下标 1..max（服务端
-    校验）。愚者复制上一张塔罗/星球卡到消耗品槽（不立即执行效果，不能复制幻灵）。"""
+    """使用/卖出消耗品（P7-3）：{token, uid, cards?} 使用；{token, uid, sell:true}
+    卖出（Balatro 同款：盲注/商店随时可卖，塔罗/星球 $1、幻灵 $2）。
+    使用：星球/钱类随时可用；目标类塔罗仅盲注阶段且 cards=手牌下标 1..max
+    （服务端校验）。愚者复制上一张塔罗/星球卡到消耗品槽（不立即执行效果，
+    不能复制幻灵）。卖出：只腾槽换钱，不触发效果、不记使用计数。"""
     token = str(payload.get("token", ""))
     uid = payload.get("uid")
     cards = payload.get("cards")
+    sell = bool(payload.get("sell"))
     with LOCK:
         data = load_state()
         s = _sessions(data).get(token)
@@ -734,13 +742,21 @@ def rogue_use(h, payload):
             return
         s["activity"] = time.time()
         try:
-            res = rogue_core.use_consumable(s, _JCFG, uid, cards)
+            if sell:
+                res = rogue_core.sell_consumable(s, uid)
+            else:
+                res = rogue_core.use_consumable(s, _JCFG, uid, cards)
         except ValueError as e:
             h._json({"error": str(e)}, 400)
             return
-        out = {"state": public_state(s),
-               "used": _consumable_pub(s, {"uid": uid, "id": res["id"]}),
-               "detail": res["detail"]}
+        if sell:
+            out = {"state": public_state(s),
+                   "sold": _consumable_pub(s, {"id": res["id"]}),
+                   "detail": res}
+        else:
+            out = {"state": public_state(s),
+                   "used": _consumable_pub(s, {"uid": uid, "id": res["id"]}),
+                   "detail": res["detail"]}
         if s["phase"] == "shop":
             out["shop"] = _shop_obj(s)
         save_state(data)
