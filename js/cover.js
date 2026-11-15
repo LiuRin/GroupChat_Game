@@ -65,7 +65,7 @@
     { v:'liar', en:'LIAR’S BAR', name:'骗子酒馆', hue:38, art:'poker',
       lede:'扣下几张牌，讲一句真话或者谎话。其他存活玩家都能喊「你骗人」。',
       tags:['2～4 人','扣牌质疑','六膛一发'], tier:null, note:'最后活着的人赢', lb:false },
-    { v:'stocks', en:'STOCKS', name:'游戏股', hue:248, art:'chart',
+    { v:'stocks', en:'STOCKS', name:'璃股', hue:248, art:'chart',
       lede:'每只股=一个游戏，股价跟着真实游玩热度走。组织牌局=内幕消息，做空也能赚，撞上负面波动就是暴跌。',
       tags:['积分直连','每小时收盘','热度即基本面'], tier:null, note:'盈利走全站收益曲线', lb:false }
   ];

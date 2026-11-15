@@ -268,7 +268,7 @@ function skLearn(st){
     ['短期是赌，长期看人气','异常热度给微弱的顺风+放大的波动；长期人气抬升「锚」，常驻热门的游戏慢牛。单次涨跌依然是抛硬币。','别用算术平均看收益：+50% 再 −50% 实际亏 25%。单次全是赌，优势靠重复博弈兑现。'],
     ['损失厌恶与处置效应','亏 100 的痛 ≈ 赚 100 的爽的 2 倍（卡尼曼）。于是人们砍掉冠军、死扛垃圾（处置效应）。','对策是规则代替感觉：买入前写好「什么情况卖」，少看盘。'],
   ];
-  return '<details class="sk-learn"><summary>📘 游戏股怎么玩（热度基本面 / 做空 / 收益曲线）</summary>'
+  return '<details class="sk-learn"><summary>📘 璃股怎么玩（热度基本面 / 做空 / 收益曲线）</summary>'
     +'<div class="sk-cards">'+cards.map(function(c){
       return '<div class="sk-card"><b>'+c[0]+'</b><p>'+c[1]+'</p><p class="sk-warn">⚠ '+c[2]+'</p></div>';
     }).join('')+'</div>'
@@ -287,7 +287,7 @@ function stocksRender(){
   var qty=Math.max(1,parseInt(SK.qty,10)||1);
   var est=Math.round(qty*m.price*100)/100;
   var fee=Math.max(st.feeMin,Math.round(est*st.feeRate*100)/100);
-  var html='<div class="section-title">游戏股 · 群友交易所</div>'
+  var html='<div class="section-title">璃股 · 群友交易所</div>'
     +'<div class="sk-sub hint" style="display:block">股价跟着游玩热度走 · 用站内积分直接交易 · 佣金 '+st.feeRate*100+'%（最低 '+st.feeMin+' 分）· 每小时收盘 · 涨跌停 ±'+(st.cap*100).toFixed(0)+'%/小时 · 盈利走全站收益曲线</div>'
     +'<div class="sk-layout">'
     +'<aside class="sk-side">'+skMarketTabs(st)+'</aside>'
