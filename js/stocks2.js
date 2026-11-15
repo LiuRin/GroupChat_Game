@@ -67,7 +67,7 @@ function stocks2Render(){
   var me=st.me, authed=!!st.me;
   var m=sk2Stock(SK2.sel)||st.market[0];
 
-  var html='<div class="section-title">模拟炒股2 · 群友纸上交易所</div>'
+  var html='<div class="section-title">屁股 · 群友纸上交易所</div>'
     /* 顶栏 */
     +'<div class="sk2-topbar">'
     +'<span class="sk2-topi">模拟大盘 <b class="num">'+Number(st.index).toFixed(2)+'</b> <span class="num '+sk2ChgCls(st.indexChg)+'">'+sk2Pct(st.indexChg)+'</span></span>'
