@@ -2805,6 +2805,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   color:var(--rg2-dim);cursor:pointer;text-align:left;font-size:13.5px}
 .rg2-trowbtn b{color:var(--rg2-ink);font-size:14px;width:62px;flex:none}
 .rg2-tlv{font-family:var(--mono);color:var(--rg2-amber);width:34px;flex:none}
+.rg2-tlv .rg2-tup{font-style:normal;font-size:10px;line-height:1;margin-left:2px;color:var(--rg2-amber);vertical-align:3px}
+/* 2026-11-15 用户反馈：升过级的牌型行高亮（↑ 标记同时给颜色之外的线索） */
+.rg2-trow.up .rg2-trowbtn{background:linear-gradient(90deg,rgba(242,181,68,.16),rgba(255,255,255,.04));
+  border-color:rgba(242,181,68,.52)}
+.rg2-trow.up .rg2-trowbtn b{color:#FFD98A}
 .rg2-tval{font-family:var(--mono);color:var(--rg2-blue);flex:1;font-size:14px}
 .rg2-tdetail{padding:10px 13px;border:1px solid var(--rg2-line);border-top:0;
   border-radius:0 0 11px 11px;background:rgba(0,0,0,.2)}
@@ -2865,6 +2870,12 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-consdetail>b{font-size:20px;color:#FDFDFB}
 .rg2-consdetail p{font-size:13px;line-height:1.7;color:var(--rg2-dim);margin:0;max-width:420px}
 .rg2-consmeta{font-family:var(--mono);font-size:11px;color:var(--rg2-amber);letter-spacing:.08em}
+/* 2026-11-15：星球卡详情「当前 L1 → L2」升级预览 */
+.rg2-conslv{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
+  max-width:420px;padding:8px 12px;border-radius:9px;font-family:var(--mono);font-size:13px;
+  background:rgba(78,168,240,.09);border:1px solid rgba(78,168,240,.32);color:var(--rg2-dim)}
+.rg2-conslv i{font-style:normal;color:var(--rg2-dim)}
+.rg2-conslv b{color:#8FD0FF;font-weight:700}
 .rg2-conshint{width:100%;max-width:420px;margin:2px 0}
 .rg2-usebtn{min-height:46px;min-width:180px}
 .rg2-cons-shop{background:linear-gradient(170deg,#241B38,#120D1E);

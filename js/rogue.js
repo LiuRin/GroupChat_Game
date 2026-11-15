@@ -644,6 +644,24 @@ function rgConsByUid(uid){
   return null;
 }
 function rgConsIsTarget(c){ return !!(c&&RG_TARGET_FX.indexOf(c.effect)>=0); }
+/* 2026-11-15 用户反馈「用星球升了级，局内看不到等级」：星球卡详情补一行
+   「当前 对子 L1（10×2） → L2（25×3）」——等级号读服务端 handLevelNums，
+   数值读本局 handLevels 现值 + 卡面步长。纯展示，不参与算分。 */
+function rgPlanetLvLine(c){
+  if(!c||c.effect!=='hand_level') return '';
+  var p=c.param||{}, t=p.handType;
+  if(!t||!TYPE_CN[t]) return '';
+  var st=RG.st;
+  var cur=(st&&st.handLevels&&st.handLevels[t])||
+          {chips:MOCK_BASE[t][0],mult:MOCK_BASE[t][1]};
+  var n=rgLevelOf(st,t);
+  var ac=Number(p.chips), am=Number(p.mult);
+  if(!isFinite(ac)) ac=10;
+  if(!isFinite(am)) am=1;
+  return '<div class="rg2-conslv"><span>当前 '+TYPE_CN[t]+' L'+n
+    +'（'+cur.chips+'×'+cur.mult+'）</span><i aria-hidden="true">→</i>'
+    +'<b>L'+(n+1)+'（'+(Number(cur.chips)+ac)+'×'+(Number(cur.mult)+am)+'）</b></div>';
+}
 function rgConsRowHtml(st,compact){
   var arr=rgConsList(st), html='';
   for(var i=0;i<2;i++){
@@ -675,11 +693,14 @@ function rgPaintCons(){
     ?(inBlind?('使用后进入选牌模式：选 1–'+max+' 张手牌'):'目标类消耗品只能在盲注阶段使用')
     :(blindOnly
       ?(inBlind?'点「使用」立即结算（随机目标由本局 seed 定）':'这张幻灵只能在盲注阶段使用')
-      :'随时可用（星球/黑洞立即升级 / 钱类立即到账）');
+      :(c.effect==='hand_level'
+        ?'点「使用」立即升级本局牌型等级（开新局回到 L1）'
+        :'随时可用（星球/黑洞立即升级 / 钱类立即到账）'));
   host.innerHTML=rgModalShell(rgKindCn(c.kind)+' · '+c.name,
     '<div class="rg2-consdetail '+(c.kind==='planet'?'planet':'tarot')+'">'
     +'<div class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c))+'</div>'
     +'<b>'+esc(c.name)+'</b><p>'+esc(c.desc||'')+'</p>'
+    +rgPlanetLvLine(c)
     +'<div class="rg2-consmeta">'+esc(RG_KIND_SUB[c.kind]||'消耗品 ｜ 一次性')+'</div>'
     +'<div class="rg2-tagactive rg2-conshint">'+esc(hint)+'</div>'
     +'<button type="button" class="btn primary rg2-usebtn" data-rgact="usecons"'
@@ -1137,11 +1158,12 @@ function rgPaintTypes(){
   var lv=st.handLevels||{};
   var rows=rgTypeOrder().map(function(t){
     var l=lv[t]||{chips:MOCK_BASE[t][0],mult:MOCK_BASE[t][1]};
-    var open=RG.typeOpen===t, info=TYPE_INFO[t];
-    var h='<div class="rg2-trow'+(open?' open':'')+'">'
+    var open=RG.typeOpen===t, info=TYPE_INFO[t], n=rgLevelOf(st,t);
+    /* 2026-11-15 用户反馈：升过级的牌型行加高亮 + ↑ 标记（颜色之外再给形状线索）。 */
+    var h='<div class="rg2-trow'+(open?' open':'')+(n>1?' up':'')+'">'
       +'<button type="button" class="rg2-trowbtn" data-rgtype="'+t+'"'
       +' aria-expanded="'+(open?'true':'false')+'">'
-      +'<span class="rg2-tlv">L'+rgLevelOf(st,t)+'</span>'
+      +'<span class="rg2-tlv">L'+n+(n>1?'<i class="rg2-tup" title="已升级">↑</i>':'')+'</span>'
       +'<b>'+TYPE_CN[t]+'</b>'
       +'<span class="rg2-tval">'+l.chips+' × '+l.mult+'</span></button>';
     if(open)
@@ -1845,7 +1867,12 @@ function rgUseConsumable(uid,cards){
       var det=d.detail||{};
       var msg='已使用 '+d.used.name;
       if(det.money!=null&&det.gain!=null) msg+=' · '+(det.gain>=0?'+$':'-$')+Math.abs(det.gain);
-      else if(det.handType) msg+=' · '+TYPE_CN[det.handType]+' L'+det.level;
+      else if(det.handType){
+        /* 2026-11-15 用户反馈：升级要当场看得见——「对子 升到 L2（25×3）」。 */
+        var now=det.now||{};
+        msg+=' · '+(TYPE_CN[det.handType]||det.handType)+' 升到 L'+det.level
+          +(now.chips!=null?('（'+now.chips+'×'+now.mult+'）'):'');
+      }
       rgMsg(msg);
     }
   });
