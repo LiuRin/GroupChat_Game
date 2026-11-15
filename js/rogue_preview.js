@@ -59,16 +59,20 @@ var RG_BASE = {
   flush:          [35, 4],
   full_house:     [40, 4],
   quads:          [60, 7],
-  straight_flush: [100, 8]
+  straight_flush: [100, 8],
+  five_of_a_kind: [120, 12],
+  flush_house:    [140, 14],
+  flush_five:     [160, 16]
 };
 var RG_TYPE_KEYS = ('high_card pair two_pair trips straight flush full_house quads '
-  + 'straight_flush').split(' ');
+  + 'straight_flush five_of_a_kind flush_house flush_five').split(' ');
 var RG_FACE = [11, 12, 13];
 var RG_EVEN = [10, 8, 6, 4, 2];   /* 语义 pin：even={2,4,6,8,10} */
 var RG_ODD = [14, 9, 7, 5, 3];    /* 语义 pin：odd={3,5,7,9,14}（A 记奇数） */
 var RG_UPGRADE_CHIPS = 10;        /* 升级牌型每级 +10 筹码（等级号推算用） */
 var RG_TYPE_CN = { high_card:'高牌', pair:'对子', two_pair:'两对', trips:'三条',
-  straight:'顺子', flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺' };
+  straight:'顺子', flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺',
+  five_of_a_kind:'五条', flush_house:'同花葫芦', flush_five:'同花五条' };
 
 /* ---------- P7-4 增强 / 版本 / 蜡封（与 data/rogue_enhancements.json 逐字同步；
  * 服务端 state.edefs 是权威，这里是旧回包/缺字段时的兜底，数值改动两处一起改） ----------
@@ -318,6 +322,8 @@ function rgHandType(cards, fourFingers, smeared, shortcut){
   var all = [];
   for (i = 0; i < n; i++) all.push(i);
   if (straight && flush) return ['straight_flush', all];
+  if (sizes[0] === 5) return [flush ? 'flush_five' : 'five_of_a_kind', all];
+  if (sizes[0] === 3 && sizes[1] === 2 && flush) return ['flush_house', all];
   if (sizes[0] === 4)    return ['quads', rankIdx(4)];
   if (sizes[0] === 3 && sizes[1] === 2) return ['full_house', all];
   if (flush)             return ['flush', all];
@@ -941,9 +947,10 @@ export function rgLevelNum(htype, levelChips){
   return Math.round(((levelChips || base[0]) - base[0]) / RG_UPGRADE_CHIPS) + 1;
 }
 
-/* 9 牌型键序（面板降序展示用：大到小） */
-export function rgTypeOrder(){ return ['straight_flush','quads','full_house','flush',
-  'straight','trips','two_pair','pair','high_card']; }
+/* 12 牌型键序（面板降序展示用：大到小；含 3 个秘密牌型） */
+export function rgTypeOrder(){ return ['flush_five','flush_house','five_of_a_kind',
+  'straight_flush','quads','full_house','flush','straight','trips','two_pair',
+  'pair','high_card']; }
 
 /* 商店专属控件（小丑「卖」按钮等）的显示条件（P7-3 用户实报：
    Boss 关达标瞬间 RG.st 已是 phase='shop'，但画面还冻结在盲注帧，卖按钮漏出）。

@@ -507,6 +507,12 @@ def main():
     V.append(run_case("牌型·葫芦", fullh_h, [0, 1, 2, 3, 4]))
     V.append(run_case("牌型·四条", quads_h, [0, 1, 2, 3, 4]))
     V.append(run_case("牌型·同花顺", sf_h, [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·五条", [C(9, 0), C(9, 1), C(9, 2), C(9, 3), C(9, 0)],
+                      [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·同花葫芦", [C(9, 0), C(9, 0), C(9, 0), C(4, 0), C(4, 0)],
+                      [0, 1, 2, 3, 4]))
+    V.append(run_case("牌型·同花五条", [C(12, 0), C(12, 0), C(12, 0), C(12, 0), C(12, 0)],
+                      [0, 1, 2, 3, 4]))
     lv = RC.hand_levels_initial()
     lv["pair"] = {"chips": 40, "mult": 5}          # 升 3 级 +2 倍率
     V.append(run_case("牌型·对子升级 L4（40×5）", pair_h, [0, 1],

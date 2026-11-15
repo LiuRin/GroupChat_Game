@@ -203,7 +203,7 @@ spectrals 段，kind='spectral'，服务端整包传 ccfg，引擎只认 effect 
   copy_card       param={copies,max}：选 1 张手牌复制 copies 份追加到手牌尾部；
                   副本同时记入 extraCards，重洗后仍在本局牌组里（牌组 >52 合法）；
                   仅盲注阶段、需选牌（隐生）
-  hand_level_all  param={levels}：TYPE_KEYS 全 9 型各升 levels 级，步长取各型
+  hand_level_all  param={levels}：TYPE_KEYS 全 12 型（含秘密牌型）各升 levels 级，步长取各型
                   星球 param（无星球配置回落 +10/+1）；随时可用（黑洞）
   随机流锚点：rand(seed,'spectral',blindIndex,consUseNo,k)——consUseNo 是本次
   使用序号（成功使用才推进），同一局面可重放；Immolate 第 k 张 = 余下下标里
@@ -340,9 +340,16 @@ HAND_TABLE = {
     "full_house":     (40, 4),
     "quads":          (60, 7),
     "straight_flush": (100, 8),
+    "five_of_a_kind": (120, 12),
+    "flush_house":    (140, 14),
+    "flush_five":     (160, 16),
 }
 TYPE_KEYS = ("high_card", "pair", "two_pair", "trips", "straight", "flush",
-             "full_house", "quads", "straight_flush")
+             "full_house", "quads", "straight_flush",
+             "five_of_a_kind", "flush_house", "flush_five")
+# 随机目标/标签只取基础 9 型：秘密牌型（五条/同花五条/同花葫芦）不该在前期
+# 变成 To Do List / 轨道标签的必做目标；黑店/黑洞/等级表仍覆盖全部 12 型。
+BASE_TYPE_KEYS = TYPE_KEYS[:9]
 
 # 三章真实值：300/450/600、800/1200/1600、2000/3000/4000；无尽层每章基数 ×2.5
 _BASE_BLINDS = ((300, 450, 600), (800, 1200, 1600), (2000, 3000, 4000))
@@ -359,9 +366,6 @@ START_MONEY = 4
 HANDS_PER_BLIND = 4
 BASE_DISCARDS = 3
 BASE_HAND_SIZE = 8
-# 2026-11-15 平衡：隐生（copy_card）复制后的手牌硬上限。Baron/Mime/钢 K + 无限
-# 复制会指数叠乘区（实测 48 张手牌可到 10^54+）；封顶 20 = 基础 8 + 12 个副本位。
-MAX_HAND = 20
 BLIND_REWARD = (3, 4, 5)     # 小盲注/大盲注/Boss 过关奖励
 INTEREST_STEP = 5            # 每 $5 得 $1
 INTEREST_CAP = 5             # 单关利息上限 $5
@@ -1106,8 +1110,8 @@ def gain_tag(sess, tid, salt=0):
     sess.setdefault("tags", []).append(tid)
     eff = _tag_effect(sess, tid)
     if eff == "hand_level":
-        i = rand(sess["seed"], "tag_level", sess["blindIndex"], salt) % len(TYPE_KEYS)
-        t = TYPE_KEYS[i]
+        i = rand(sess["seed"], "tag_level", sess["blindIndex"], salt) % len(BASE_TYPE_KEYS)
+        t = BASE_TYPE_KEYS[i]
         chips = _tag_param(sess, tid, "chips", UPGRADE_CHIPS * 3)
         mult = _tag_param(sess, tid, "mult", UPGRADE_MULT * 3)
         _gain_hand_level(sess, t, chips, mult, 3)   # 轨道 = 升 3 级（P7-1 契约）
@@ -1136,7 +1140,9 @@ def hand_type(cards, four_fingers=False, smeared=False, shortcut=False):
     （5 张仍按原规则；4 张 + 石头不成立——石头不参与组合）。
     P9 Smeared（smeared=True）：♥♦ 同组、♠♣ 同组参与同花判定。
     P9 Shortcut（shortcut=True）：顺子允许相邻点数差 1~2（跳点）；5 张仍需
-    5 张，A 高低照旧；与 four_fingers 同场时 4 张跳点顺子也成立。"""
+    5 张，A 高低照旧；与 four_fingers 同场时 4 张跳点顺子也成立。
+    2026-11-15 秘密牌型（Balatro 原表）：五条 120×12 / 同花葫芦 140×14 /
+    同花五条 160×16；五条同花时判同花五条，葫芦同花时判同花葫芦。"""
     n = len(cards)
     live_pos = [i for i, c in enumerate(cards) if not _is_stone(c)]
     live = [cards[i] for i in live_pos]
@@ -1171,6 +1177,10 @@ def hand_type(cards, four_fingers=False, smeared=False, shortcut=False):
 
     if is_straight and is_flush:
         return "straight_flush", all_idx
+    if groups and groups[0] == 5:
+        return ("flush_five" if is_flush else "five_of_a_kind"), all_idx
+    if groups == [3, 2] and is_flush:
+        return "flush_house", all_idx
     if groups and groups[0] == 4:
         return "quads", by_rank[[r for r, v in counts.items() if v == 4][0]]
     if groups == [3, 2]:
@@ -2054,7 +2064,7 @@ def current_target(sess, jdef):
     i = rand(sess["seed"], "target", sess["blindIndex"], 0)
     if t.get("kind") == "rank":
         return 2 + i % 13
-    return TYPE_KEYS[i % len(TYPE_KEYS)]
+    return BASE_TYPE_KEYS[i % len(BASE_TYPE_KEYS)]
 
 
 # ---------- 出牌 / 弃牌 ----------
@@ -2791,8 +2801,6 @@ def use_consumable(sess, jcfg, uid, cards=None):
         # 记入 extraCards，之后每关重洗都会并回牌组（牌组允许 >52）。
         src = sess["hand"][idxs[0]]
         copies = max(1, int(param.get("copies", 2)))
-        if len(sess["hand"]) + copies > MAX_HAND:
-            raise ValueError("手牌最多 %d 张，先打出/弃掉一些再复制" % MAX_HAND)
         for _ in range(copies):
             sess["hand"].append(dict(src))
             sess.setdefault("extraCards", []).append(
@@ -2801,7 +2809,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
                   "handLeft": len(sess["hand"]),
                   "extra": len(sess.get("extraCards") or [])}
     elif eff == "hand_level_all":
-        # P7-5 黑洞：全 9 型各升 levels 级（步长按各型星球卡；随时可用）。
+        # P7-5 黑洞：全 12 型各升 levels 级（步长按各型星球卡；秘密型无卡用 +10/+1 兜底）。
         levels = max(1, int(param.get("levels", 1)))
         for t in TYPE_KEYS:
             chips, mult = _planet_step(sess, t)

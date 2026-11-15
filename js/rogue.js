@@ -95,10 +95,12 @@ var MOCK_POOL = [
 ];
 /* 牌型基础表（§0 冻结真实值）：高牌 5×1 … 同花顺 100×8（键与服务端 rogue_core 一致） */
 var MOCK_BASE = { high_card:[5,1], pair:[10,2], two_pair:[20,2], trips:[30,3], straight:[30,4],
-                  flush:[35,4], full_house:[40,4], quads:[60,7], straight_flush:[100,8] };
-var MOCK_TYPES = ['high_card','pair','two_pair','trips','straight','flush','full_house','quads','straight_flush'];
+                  flush:[35,4], full_house:[40,4], quads:[60,7], straight_flush:[100,8],
+                  five_of_a_kind:[120,12], flush_house:[140,14], flush_five:[160,16] };
+var MOCK_TYPES = ['high_card','pair','two_pair','trips','straight','flush','full_house','quads','straight_flush','five_of_a_kind','flush_house','flush_five'];
 var TYPE_CN = { high_card:'高牌', pair:'对子', two_pair:'两对', trips:'三条', straight:'顺子',
-                flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺' };
+                flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺',
+                five_of_a_kind:'五条', flush_house:'同花葫芦', flush_five:'同花五条' };
 var CURVE = [[300,450,600],[800,1200,1600],[2000,3000,4000]];
 var BLIND_CN = ['小盲注','大盲注','Boss 盲注'];
 /* P7-2 mock Boss 词条（离线演示的显示数据；权威抽取与生效都在服务端 seed 派生） */
@@ -1326,8 +1328,14 @@ var TYPE_INFO = {
     cards:[[9,0],[9,1],[9,2],[4,3],[4,0]], score:[0,1,2,3,4] },
   quads:{ desc:'四张同点数。只有这 4 张计分。',
     cards:[[11,0],[11,1],[11,2],[11,3],[2,0]], score:[0,1,2,3] },
-  straight_flush:{ desc:'同花又是顺子（含 A2345 低顺同花），全表最大。',
-    cards:[[5,2],[6,2],[7,2],[8,2],[9,2]], score:[0,1,2,3,4] }
+  straight_flush:{ desc:'同花又是顺子（含 A2345 低顺同花）。',
+    cards:[[5,2],[6,2],[7,2],[8,2],[9,2]], score:[0,1,2,3,4] },
+  five_of_a_kind:{ desc:'五张同点数（秘密牌型）。5 张全计分；同花时升级为同花五条。',
+    cards:[[9,0],[9,1],[9,2],[9,3],[9,0]], score:[0,1,2,3,4] },
+  flush_house:{ desc:'葫芦且五张同花色（秘密牌型）。5 张全计分。',
+    cards:[[9,0],[9,0],[9,0],[4,0],[4,0]], score:[0,1,2,3,4] },
+  flush_five:{ desc:'五张同点数且同花色（秘密牌型，全表最大）。5 张全计分。',
+    cards:[[12,0],[12,0],[12,0],[12,0],[12,0]], score:[0,1,2,3,4] }
 };
 function rgMiniCard(c,scored){
   return '<span class="rg-mini rg2-mini'+(rgRed(c[1])?' red':'')+(scored?' mscore':'')+'"'
