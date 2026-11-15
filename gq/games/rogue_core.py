@@ -2676,12 +2676,12 @@ def use_consumable(sess, jcfg, uid, cards=None):
     """使用一个消耗品（星球/塔罗）。返回 {id, effect, source, detail, cards}；
     非法操作 raise ValueError（服务端原样回前端）。
 
-    规则（P7-3 拍板）：
+    规则（P7-3 拍板；2026-11-15 按 Balatro 原版修正愚者）：
       - 星球 hand_level 立即生效（盲注/商店都可）；钱类塔罗（Hermit/Temperance）
         随时可用；目标类塔罗（改花色/升点/销毁）**仅盲注阶段**且必须选 1~max 张。
-      - 愚者 copy_last 复制上一张用过的消耗品（自身除外），同样走目标校验；
-        使用愚者不更新 lastConsumable（否则连用两张愚者会自我复制）。
-      - 用后消耗品离槽；lastConsumable 只记真正生效的消耗品 id。"""
+      - 愚者 copy_last **只复制上一张用过的塔罗/星球卡到消耗品槽**（不是立即执行
+        效果，也不能复制幻灵/隐生）；用愚者不更新 lastConsumable。
+      - 用后消耗品离槽；lastConsumable 只记最后一张塔罗/星球（幻灵不覆盖）。"""
     phase = sess.get("phase")
     if phase not in ("blind", "shop"):
         raise ValueError("本局已经结束")
@@ -2694,15 +2694,24 @@ def use_consumable(sess, jcfg, uid, cards=None):
     if not d0:
         raise ValueError("未知消耗品")
     eff0 = d0.get("effect") or ""
-    eff, param, source = eff0, dict(d0.get("param") or {}), cid
     if eff0 == "copy_last":
         last = str(sess.get("lastConsumable") or "")
         d2 = _cdefs(sess).get(last) if last else None
         if not last or last == cid or not d2 or d2.get("effect") == "copy_last":
-            raise ValueError("没有可复制的消耗品（先使用一张别的）")
-        eff = d2.get("effect") or ""
-        param = dict(d2.get("param") or {})
-        source = last
+            raise ValueError("没有可复制的塔罗或星球（先使用一张）")
+        if (d2.get("kind") or "") not in ("tarot", "planet"):
+            raise ValueError("愚者只能复制塔罗或星球牌，不能复制幻灵")
+        slots.remove(slot)                         # 愚者自身离槽，腾出位置
+        use_no = int(sess.get("consUseNo") or 0) + 1
+        sess["consUseNo"] = use_no                 # 成功使用才推进随机流
+        if (d0.get("kind") or "") == "tarot":      # 愚者本身仍算用过一张塔罗
+            sess["tarotsUsed"] = int(sess.get("tarotsUsed") or 0) + 1
+        uid2 = sess.get("consumableSeq", 1)
+        slots.append({"uid": uid2, "id": last})
+        sess["consumableSeq"] = uid2 + 1
+        return {"id": cid, "effect": "copy_last", "source": last,
+                "detail": {"copied": last, "uid": uid2}, "cards": []}
+    eff, param, source = eff0, dict(d0.get("param") or {}), cid
     idxs = []
     if eff in _TARGET_EFFECTS:
         if phase != "blind":
@@ -2857,8 +2866,8 @@ def use_consumable(sess, jcfg, uid, cards=None):
         sess["tarotsUsed"] = int(sess.get("tarotsUsed") or 0) + 1
     elif (d0.get("kind") or "") == "planet":  # P10b Constellation：按星球计数
         sess["planetsUsed"] = int(sess.get("planetsUsed") or 0) + 1
-    if eff0 != "copy_last":                               # 愚者不覆盖上张记录
-        sess["lastConsumable"] = cid
+    if (d0.get("kind") or "") in ("tarot", "planet"):
+        sess["lastConsumable"] = cid            # 愚者只认最后一张塔罗/星球
     return {"id": cid, "effect": eff, "source": source,
             "detail": detail, "cards": idxs}
 

@@ -766,20 +766,9 @@ function rgConsByUid(uid){
   for(var i=0;i<arr.length;i++) if(String(arr[i].uid)===String(uid)) return arr[i];
   return null;
 }
-/* 愚者 copy_last 的「有效效果」= 上一张真正生效的消耗品；目标类要按它进选牌模式
-   （服务端 public_state.lastConsumable 下发定义，旧会话没有就退化为非目标）。 */
-function rgConsEff(c){
-  if(!c) return null;
-  if(c.effect==='copy_last'){
-    var last=RG.st&&RG.st.lastConsumable;
-    if(last&&last.effect&&last.effect!=='copy_last') return last;
-  }
-  return c;
-}
-function rgConsIsTarget(c){
-  var e=rgConsEff(c);
-  return !!(e&&RG_TARGET_FX.indexOf(e.effect)>=0);
-}
+/* 2026-11-15 按 Balatro 原版修正愚者：只复制上一张塔罗/星球卡到消耗品槽，
+   不立即执行效果、不能复制幻灵；因此它本身不是「目标类」消耗品。 */
+function rgConsIsTarget(c){ return !!(c&&RG_TARGET_FX.indexOf(c.effect)>=0); }
 /* 2026-11-15 用户反馈「用星球升了级，局内看不到等级」：星球卡详情补一行
    「当前 对子 L1（10×2） → L2（25×3）」——等级号读服务端 handLevelNums，
    数值读本局 handLevels 现值 + 卡面步长。纯展示，不参与算分。 */
@@ -819,21 +808,26 @@ function rgPaintCons(){
   var host=$('rgModalHost'); if(!host) return;
   var c=rgConsByUid(RG.consUid);
   if(!c){ host.innerHTML=''; RG.modal=null; return; }
-  var eff=rgConsEff(c)||c;
   var target=rgConsIsTarget(c);
-  var blindOnly=RG_BLIND_FX.indexOf(eff.effect)>=0;
-  var max=(eff.param&&eff.param.max)||3;
+  var blindOnly=RG_BLIND_FX.indexOf(c.effect)>=0;
+  var max=(c.param&&c.param.max)||3;
   var block=RG.pending||RG.anim||!RG.st;
   var inBlind=RG.st&&RG.st.phase==='blind';
   var cannot=(target||blindOnly)&&!inBlind;
-  var hint=target
-    ?(inBlind?('使用后进入选牌模式：选 1–'+max+' 张手牌'):'目标类消耗品只能在盲注阶段使用')
-    :(blindOnly
-      ?(inBlind?'点「使用」立即结算（随机目标由本局 seed 定）':'这张幻灵只能在盲注阶段使用')
-      :(eff.effect==='hand_level'
-        ?'点「使用」立即升级本局牌型等级（开新局回到 L1）'
-        :'随时可用（星球/黑洞立即升级 / 钱类立即到账）'));
-  if(c.effect==='copy_last'&&eff!==c) hint='复制上一张「'+eff.name+'」 · '+hint;
+  var last=RG.st&&RG.st.lastConsumable;
+  var hint;
+  if(c.effect==='copy_last'){
+    hint=last?('复制上一张「'+last.name+'」到消耗品槽（不立即生效）')
+             :'先使用一张塔罗或星球牌，愚者才有东西可复制';
+  } else {
+    hint=target
+      ?(inBlind?('使用后进入选牌模式：选 1–'+max+' 张手牌'):'目标类消耗品只能在盲注阶段使用')
+      :(blindOnly
+        ?(inBlind?'点「使用」立即结算（随机目标由本局 seed 定）':'这张幻灵只能在盲注阶段使用')
+        :(c.effect==='hand_level'
+          ?'点「使用」立即升级本局牌型等级（开新局回到 L1）'
+          :'随时可用（星球/黑洞立即升级 / 钱类立即到账）'));
+  }
   host.innerHTML=rgModalShell(rgKindCn(c.kind)+' · '+c.name,
     '<div class="rg2-consdetail '+rgConsCls(c)+'">'
     +'<div class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c))+'</div>'
@@ -2135,7 +2129,12 @@ function rgUseConsumable(uid,cards){
     if(d.used){
       var det=d.detail||{};
       var msg='已使用 '+d.used.name;
-      if(det.money!=null&&det.gain!=null) msg+=' · '+(det.gain>=0?'+$':'-$')+Math.abs(det.gain);
+      if(det.copied){
+        var cc=null, arr=(RG.st&&RG.st.consumables)||[];
+        for(var ci=0;ci<arr.length;ci++) if(arr[ci].id===det.copied){ cc=arr[ci]; break; }
+        msg='已复制 '+(cc?cc.name:det.copied)+' 到消耗品槽';
+      }
+      else if(det.money!=null&&det.gain!=null) msg+=' · '+(det.gain>=0?'+$':'-$')+Math.abs(det.gain);
       else if(det.handType){
         /* 2026-11-15 用户反馈：升级要当场看得见——「对子 升到 L2（25×3）」。 */
         var now=det.now||{};
@@ -2149,19 +2148,18 @@ function rgUseConsumable(uid,cards){
 function rgStartUse(uid){
   var c=rgConsByUid(uid);
   if(!c||RG.pending||RG.anim) return;
-  var eff=rgConsEff(c)||c;
   if(rgConsIsTarget(c)){
     if(!RG.st||RG.st.phase!=='blind'){
       rgMsg('目标类消耗品只能在盲注阶段使用',true); return;
     }
-    var max=(eff.param&&eff.param.max)||3;
+    var max=(c.param&&c.param.max)||3;
     RG.modal=null; RG.consUid=null; RG.sel=[]; RG.bubble=null; rgTipHide();
-    RG.useMode={uid:c.uid,max:max,name:c.name,effect:eff.effect};
+    RG.useMode={uid:c.uid,max:max,name:c.name,effect:c.effect};
     rgPaint();
     rgMsg('选 1–'+max+' 张手牌，然后点「确认使用 '+c.name+'」');
     return;
   }
-  if(RG_BLIND_FX.indexOf(eff.effect)>=0&&(!RG.st||RG.st.phase!=='blind')){
+  if(RG_BLIND_FX.indexOf(c.effect)>=0&&(!RG.st||RG.st.phase!=='blind')){
     rgMsg('这张幻灵只能在盲注阶段使用',true); return;
   }
   RG.modal=null; RG.consUid=null;

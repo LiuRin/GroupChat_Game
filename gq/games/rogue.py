@@ -403,6 +403,17 @@ def _consumable_pub(s, item):
     return out
 
 
+def _last_cons_pub(s):
+    """愚者可复制的上一张牌（只认塔罗/星球；幻灵与旧会话脏值返回 None）。"""
+    cid = str(s.get("lastConsumable") or "")
+    if not cid:
+        return None
+    d = (s.get("cdefs") or {}).get(cid) or _CCFG.get(cid) or {}
+    if (d.get("kind") or "") not in ("tarot", "planet"):
+        return None
+    return _consumable_pub(s, {"id": cid})
+
+
 def public_state(s):
     """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
     + P7-2 三字段（boss/blindTypes/canSkip）。
@@ -476,9 +487,8 @@ def public_state(s):
         # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
         # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
-        # 上一张真正生效的消耗品（愚者 copy_last 复制目标；前端据此判断是否进选牌模式）
-        "lastConsumable": (_consumable_pub(s, {"id": s.get("lastConsumable")})
-                           if s.get("lastConsumable") else None),
+        # 上一张可复制的塔罗/星球（愚者 copy_last 用；幻灵不覆盖/不下发）
+        "lastConsumable": _last_cons_pub(s),
         "handLevelNums": {t: int(v) for t, v in rogue_core._level_nums(s).items()},
         # P7-4 增强/版本/蜡封定义（前端角标文案与预览数值同口径；旧会话无
         # edefs 时用现行文件兜底，保证空定义也能渲染）
@@ -712,7 +722,7 @@ def rogue_skip(h, payload):
 def rogue_use(h, payload):
     """使用消耗品（P7-3）：{token, uid, cards?} → {state, shop?, used, detail}。
     星球/钱类随时可用；目标类塔罗仅盲注阶段且 cards=手牌下标 1..max（服务端
-    校验）。愚者复制 lastConsumable，同样走目标校验。"""
+    校验）。愚者复制上一张塔罗/星球卡到消耗品槽（不立即执行效果，不能复制幻灵）。"""
     token = str(payload.get("token", ""))
     uid = payload.get("uid")
     cards = payload.get("cards")

@@ -1736,19 +1736,36 @@ def t_tarot_money():
 def t_tarot_fool():
     if _need_cons("愚者"):
         return
+    # 2026-11-15 按 Balatro 原版：愚者复制上一张塔罗/星球「卡」到槽，不立即执行效果
     s = mk_cons([C(7, 0), C(7, 1), C(3, 2)], ids=["mercury", "the_fool"])
     b = dict(s["handLevels"]["pair"])
     RC.use_consumable(s, JCFG, 1)                     # 水星 +15/+1
-    RC.use_consumable(s, JCFG, 2)                     # 愚者复制水星
-    eq(s["handLevels"]["pair"], {"chips": b["chips"] + 30, "mult": b["mult"] + 2},
-       "tarot/fool 复制星球效果（对子 +30/+2）")
-    eq(s["handLevelNums"]["pair"], 3, "tarot/fool 复制星球等级 +2")
+    after = dict(s["handLevels"]["pair"])
+    r = RC.use_consumable(s, JCFG, 2)                 # 愚者复制水星（不执行）
+    eq(s["handLevels"]["pair"], after, "tarot/fool 不立即执行星球效果")
+    eq([c["id"] for c in s["consumables"]], ["mercury"], "tarot/fool 复制水星进槽")
+    eq(r["detail"].get("copied"), "mercury", "tarot/fool detail.copied=mercury")
     eq(s["lastConsumable"], "mercury", "tarot/fool 不覆盖 lastConsumable")
-    # 愚者复制目标类塔罗：同样走选牌校验
+    uid = s["consumables"][0]["uid"]
+    RC.use_consumable(s, JCFG, uid)                   # 用副本
+    eq(s["handLevels"]["pair"], {"chips": after["chips"] + 15, "mult": after["mult"] + 1},
+       "tarot/fool 复制出的水星可用（+15/+1）")
+    eq(s["handLevelNums"]["pair"], 3, "tarot/fool 副本升级后 L3")
+    # 复制目标类塔罗：先复制，再用副本选牌
     s = mk_cons([C(2, 0), C(3, 1), C(4, 2), C(5, 3)], ids=["the_sun", "the_fool"])
     RC.use_consumable(s, JCFG, 1, [0, 1])
-    RC.use_consumable(s, JCFG, 2, [2, 3])
-    eq([c["s"] for c in s["hand"]], [1, 1, 1, 1], "tarot/fool 复制改花色效果")
+    RC.use_consumable(s, JCFG, 2)                     # 复制太阳
+    eq([c["s"] for c in s["hand"]], [1, 1, 2, 3], "tarot/fool 不立即执行改花色")
+    uid = s["consumables"][0]["uid"]
+    RC.use_consumable(s, JCFG, uid, [2, 3])
+    eq([c["s"] for c in s["hand"]], [1, 1, 1, 1], "tarot/fool 副本可改花色")
+    # 不能复制幻灵（隐生）；幻灵也不覆盖 lastConsumable
+    s = mk_cons([C(2, 0), C(3, 1)], ids=["cryptid", "the_fool"])
+    RC.use_consumable(s, JCFG, 1, [0])
+    eq(s.get("lastConsumable") or "", "", "spectral 不覆盖 lastConsumable")
+    s["lastConsumable"] = "cryptid"                   # 模拟旧会话脏值
+    msg = raises_ve(RC.use_consumable, s, JCFG, 2)
+    rec("tarot/fool 不能复制幻灵", msg is not None and "幻灵" in msg, str(msg))
     # 无上一张 / 上一张是愚者 → 拒绝
     if raises_ve(RC.use_consumable, mk_cons([C(7, 0)], ids=["the_fool"]),
                  JCFG, 1) is None:
@@ -1761,15 +1778,6 @@ def t_tarot_fool():
         rec("tarot/fool 不复制自身", False, "未抛错")
     else:
         rec("tarot/fool 不复制自身", True)
-    # 愚者复制目标类但没给牌 → 拒绝（同样走目标校验）
-    s = mk_cons([C(2, 0)], ids=["the_sun", "the_fool"])
-    RC.use_consumable(s, JCFG, 1, [0])
-    s2 = mk_cons([C(2, 0)], ids=["the_sun", "the_fool"])
-    s2["lastConsumable"] = "the_sun"
-    if raises_ve(RC.use_consumable, s2, JCFG, 2) is None:
-        rec("tarot/fool 复制目标类需选牌", False, "未抛错")
-    else:
-        rec("tarot/fool 复制目标类需选牌", True)
 
 
 def t_tarot_hanged_man():
@@ -2729,11 +2737,14 @@ def t_tarot_enhancements():
         rec("tarot/增强类商店阶段拒绝", False, "未抛错")
     else:
         rec("tarot/增强类商店阶段拒绝", True)
-    # 愚者复制增强类塔罗（上一张 = 女皇）
+    # 愚者复制增强类塔罗（上一张 = 女皇）：先复制，再用副本
     s = mk_cons(hand, ids=["the_empress", "the_fool"], ecfg=ECFG)
     RC.use_consumable(s, JCFG, 1, [0])
-    RC.use_consumable(s, JCFG, 2, [1])
-    eq(s["hand"][1].get("enh"), "mult", "tarot/fool 复制女皇增强")
+    RC.use_consumable(s, JCFG, 2)
+    eq(s["hand"][1].get("enh"), None, "tarot/fool 不立即执行女皇")
+    uid = s["consumables"][0]["uid"]
+    RC.use_consumable(s, JCFG, uid, [1])
+    eq(s["hand"][1].get("enh"), "mult", "tarot/fool 复制女皇副本可增强")
 
     # 命运之轮：1/4 概率确定性
     hit = _scan_seed(lambda sd: RC.rand(sd, "wheel", 1, 0) % 4 == 0)
@@ -4139,8 +4150,8 @@ def t_rogue_tarot_targets():
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     rec("消耗品目标词表含 apply_enh/apply_seal",
         "RG_TARGET_FX" in src and "'apply_enh'" in src and "'apply_seal'" in src)
-    rec("愚者 copy_last 按 lastConsumable 有效效果判定",
-        "function rgConsEff" in src and "lastConsumable" in src)
+    rec("愚者不作为目标类消耗品（copy_last 只复制牌）",
+        "function rgConsEff" not in src and "lastConsumable" in src)
 
 
 def main():
