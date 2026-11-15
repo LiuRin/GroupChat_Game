@@ -14,7 +14,7 @@ import gq.games.rogue_core + data/rogue_jokers.json，生成 tools/preview_vecto
    "jokers":[{"id","g":[...]}], "handLevels"?:{...}, "hands":int, "discards":int,
    "money":int, "deckLeft":int, "handTypeCounts"?:{...}, "curTarget"?:str|int,
    "boss"?:{id,name,desc,effect,param}, "blindTypes"?:[type...],
-   "want":{"handType","level"?:{chips,mult},"chips","mult","score"} | {"blocked":bool}}
+   "want":{"handType","level"?:{chips,mult},"chips","mult","bp","score"} | {"blocked":bool}}
 
 hands 字段 = 出牌前的剩余手数（服务端 play_hand 先扣 1 再算分，生成器内部同步扣）；
 handTypeCounts 不含本手（生成器内部对当前牌型 +1，与 rogue_core.play_hand 同序）。
@@ -82,7 +82,8 @@ def strip_random(jid):
 
 
 def mk_sess(hand, jokers, hands, discards, money, deckLeft,
-            counts=None, levels=None, boss=None, blind_types=None):
+            counts=None, levels=None, boss=None, blind_types=None,
+            rerolls=0, glass_broken=0, jokers_sold=0):
     sess = {
         "seed": 0,
         "phase": "blind",
@@ -90,6 +91,10 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         "hands": max(0, hands - 1),
         "discards": discards,
         "money": money,
+        # P8 会话累计计数（Flash Card / Glass Joker / Campfire）
+        "rerolls": rerolls,
+        "glassBroken": glass_broken,
+        "jokersSold": jokers_sold,
         "hand": list(hand),
         "deck": [{"r": 0, "s": 0}] * deckLeft,   # 只取 len（deck_left scaler）
         "jokers": [dict({"uid": i + 1, "id": j["id"], "g": list(j.get("g") or [])},
@@ -111,13 +116,17 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
 
 def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
              deckLeft=30, counts=None, levels=None, cur_target=None,
-             no_random=False, boss=None, blind_types=None):
+             no_random=False, boss=None, blind_types=None,
+             rerolls=0, glass_broken=0, jokers_sold=0):
     jokers = jokers or []
     played = [hand[i] for i in sel]
-    htype = RC.hand_type(played)[0]
+    # P8 Four Fingers：4 张同花/顺子在生成器里也要按同口径判型
+    ff = any((JCFG.get(j["id"]) or {}).get("four_fingers") for j in jokers)
+    htype = RC.hand_type(played, ff)[0]
     sess = mk_sess(hand, jokers, hands, discards, money, deckLeft,
                    counts=counts, levels=levels, boss=boss,
-                   blind_types=blind_types)
+                   blind_types=blind_types, rerolls=rerolls,
+                   glass_broken=glass_broken, jokers_sold=jokers_sold)
     # 服务端先计数再算分：当前牌型 +1（Supernova scaler 口径）
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     jcfg = dict(JCFG)
@@ -127,6 +136,8 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
     score, br, htype2, _scoring = RC.score_play(sess, jcfg, played, set(sel))
     assert htype2 == htype
     final = br[-1]["after"]
+    # P8 分数级乘区不变式：最终分 = chips × mult × score_bp // 10000（一次取整）
+    assert score == final["chips"] * final["mult"] * final["bp"] // 10000
     # T1 分解式（2026-11-14）：base = 牌型基础筹码（breakdown[0] hand 事件的 chips，
     # 含等级加成）；cardChips = 终态 chips − base（口径就是差值，小丑 chips 也落这里）。
     assert br[0]["kind"] == "hand"
@@ -139,8 +150,11 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
                    for j in jokers],
         "hands": hands, "discards": discards, "money": money,
         "deckLeft": deckLeft,
+        # P8：预览要吃会话累计计数（Flash Card / Glass Joker / Campfire）
+        "rerolls": rerolls, "glassBroken": glass_broken,
+        "jokersSold": jokers_sold,
         "want": {"handType": htype, "chips": final["chips"],
-                 "mult": final["mult"], "score": score,
+                 "mult": final["mult"], "bp": final["bp"], "score": score,
                  "base": br[0]["chips"],
                  "cardChips": final["chips"] - br[0]["chips"]},
     }
@@ -585,6 +599,63 @@ def main():
                                [C(6, 0), C(6, 1), C(10, 2), C(3, 3), C(2, 0)],
                                sel=[0, 1]))
 
+    # ---------- 十、P8 八张新卡（每张 ≥1 条；成长计数/4 张判定/Mime 重触发） ----------
+    V.append(run_case("P8·Bootstraps 每 $5 +2 倍率（$10 → +4）",
+                      junk5, [0, 2], [mk_jk("rg_bootstraps")], money=10))
+    V.append(run_case("P8·Flash Card 每重掷 +2 倍率（3 次 → +6）",
+                      junk5, [0, 2], [mk_jk("rg_flash_card")], rerolls=3))
+    V.append(run_case("P8·Glass Joker 碎 2 张 ×2.5 倍率",
+                      pair_h, [0, 1], [mk_jk("rg_glass_joker")],
+                      glass_broken=2))
+    V.append(run_case("P8·Campfire 卖 1 张 ×1.5 倍率",
+                      pair_h, [0, 1], [mk_jk("rg_campfire")], jokers_sold=1))
+    V.append(run_case("P8·Four Fingers 4 张同花（非 5 张）成立",
+                      [C(4, 1), C(7, 1), C(9, 1), C(11, 1), C(2, 0)],
+                      [0, 1, 2, 3], [mk_jk("rg_four_fingers")]))
+    V.append(run_case("P8·Four Fingers 4 张顺子成立",
+                      [C(5, 0), C(6, 1), C(7, 2), C(8, 3), C(2, 0)],
+                      [0, 1, 2, 3], [mk_jk("rg_four_fingers")]))
+    V.append(run_case("P8·Four Fingers 4 张同花顺成立",
+                      [C(5, 1), C(6, 1), C(7, 1), C(8, 1), C(2, 0)],
+                      [0, 1, 2, 3], [mk_jk("rg_four_fingers")]))
+    V.append(run_case("P8·The Tribe 同花 ×2 倍率",
+                      flush_h, [0, 1, 2, 3, 4], [mk_jk("rg_the_tribe")]))
+    V.append(run_case("P8·Baron 手中 2 张 K 逐张 ×1.5",
+                      [C(6, 0), C(6, 1), C(13, 2), C(13, 3), C(2, 0)],
+                      [0, 1], [mk_jk("rg_baron")]))
+    V.append(run_case("P8·Mime 重触发 Shoot the Moon（2 Q 各两次）",
+                      [C(6, 0), C(6, 1), C(12, 2), C(12, 3), C(2, 0)],
+                      [0, 1],
+                      [mk_jk("rg_shoot_the_moon"), mk_jk("rg_mime")]))
+    V.append(run_case("P8·Mime 重触发 Baron（2 K → mult 9）",
+                      [C(6, 0), C(6, 1), C(13, 2), C(13, 3), C(2, 0)],
+                      [0, 1], [mk_jk("rg_baron"), mk_jk("rg_mime")]))
+    V.append(run_case("P8·Mime 重触发 Steel（×1.5 两次）",
+                      [C(6, 0), C(6, 1), C(5, 2, enh="steel"), C(3, 3),
+                       C(2, 0)], [0, 1], [mk_jk("rg_mime")]))
+
+    # ---------- 十一、P8 反制 Boss 削弱（Goad/Head/Plant，≥3 条） ----------
+    boss_goad = {"id": "the_goad", "name": "The Goad", "desc": "",
+                 "effect": "debuff_suit", "param": {"suit": 0}}
+    boss_head = {"id": "the_head", "name": "The Head", "desc": "",
+                 "effect": "debuff_suit", "param": {"suit": 1}}
+    boss_plant = {"id": "the_plant", "name": "The Plant", "desc": "",
+                  "effect": "debuff_face", "param": {"min_ante": 4}}
+    spade_flush = [C(4, 0), C(5, 0), C(9, 0), C(11, 0), C(2, 0)]
+    heart_flush2 = [C(4, 1), C(5, 1), C(9, 1), C(11, 1), C(2, 1)]
+    V.append(run_case("P8·Goad ♠同花仍判同花但五张不计分",
+                      spade_flush, [0, 1, 2, 3, 4], None, boss=boss_goad))
+    V.append(run_case("P8·Goad 削弱牌不触发 card_scored（Wrathful 失效）",
+                      spade_flush, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_wrathful")], boss=boss_goad))
+    V.append(run_case("P8·Head ♥同花仍判同花但五张不计分",
+                      heart_flush2, [0, 1, 2, 3, 4], None, boss=boss_head))
+    V.append(run_case("P8·Head 非目标 ♠同花正常计分",
+                      spade_flush, [0, 1, 2, 3, 4], None, boss=boss_head))
+    V.append(run_case("P8·Plant 人头牌削弱（同花里非人头照常）",
+                      [C(13, 1), C(12, 1), C(11, 1), C(4, 1), C(6, 1)],
+                      [0, 1, 2, 3, 4], None, boss=boss_plant))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
@@ -597,7 +668,11 @@ def main():
                         "P7-3：consumableState 向量由真引擎 use_consumable 生成——"
                         "星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；"
                         "P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / "
-                        "黑洞全牌型 L2），预览照常对拍",
+                        "黑洞全牌型 L2），预览照常对拍；"
+                        "P8：新卡组带 rerolls/glassBroken/jokersSold 会话计数，"
+                        "Four Fingers 4 张判定、Baron/Mime held、Goad/Head/Plant "
+                        "削弱向量均由 rogue_core.score_play 生成；want.bp 为终态"
+                        "分数级乘区基点（初始 10000），score = chips×mult×bp//10000",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 

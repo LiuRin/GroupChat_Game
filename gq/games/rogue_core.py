@@ -59,6 +59,10 @@ SECRET 由调用方掺进 seed。牌 {r:2..14, s:0..3}（s：0♠摸鱼 1♥加�
   rerollCost        int    本店当前重掷价（$5 起，付费重掷每次 +$1；免费
                            重掷不推高价，换店重置）
   freeRerolls       int    本店剩余免费重掷次数（Chaos the Clown）
+  rerolls           int    P8 本局累计商店重掷次数（Flash Card scaler；免费
+                           重掷也计，随会话持久化）
+  glassBroken       int    P8 本局累计碎掉的玻璃牌张数（Glass Joker 乘区成长）
+  jokersSold        int    P8 本局累计卖出的小丑张数（Campfire 乘区成长）
   depth             int    已达最深盲注序号（与 st_max rogue_best_depth 同口径）
   over              bool   True = 手牌耗尽未击破，终局
   blindTouched      bool   本关已出过牌/弃过牌（P7-1：跳过只允许在未操作时；
@@ -110,9 +114,20 @@ Boss effect 词表（引擎全部认得的具体语义就这些，同小丑 trig
   water    本关 0 弃牌（effective_discards 直接清零）
   manacle  本关手牌上限 -1（effective_hand_size -1）
   tooth    每打出 1 张牌 -$1（夹到 0，不可为负）
+  debuff_suit   指定花色的牌被削弱（param.suit 0..3；The Goad ♠0 /
+                 The Head ♥1）。万能牌视为任意花色一并被削弱
+  debuff_face   人头牌被削弱（The Plant；param.min_ante=4 最低 Ante 限制）
   param.hp_mult  血量系数（默认 Boss=2× 已烘进曲线值；The Wall=4、
                  The Needle=1 整体替换后再乘 BLIND_MULT）
   param.hands    本关出牌手数（The Needle=1）
+  param.min_ante 词条最早出现的 Ante（The Plant=4；_pick_boss 过滤，
+                 未到 Ante 时该词条不进抽取池）
+
+「削弱」语义（P8 定稿，Balatro 同款）：debuffed 牌在出牌段与 held 段都
+不产生任何数值/触发——不加面值筹码、不触发版本/增强/蜡封/card_scored/
+chance，也不作为 held 类触发源（Steel/held_card/held_lowest_mult/关底
+黄金/蓝封都跳过）；但**仍计入牌型判定与 contains 条件**（The Goad 下
+♠ 同花仍是同花，只是五张都不计分）。
 
 P7-3 消耗品（星球/塔罗 ×2 槽 + 商店补充包；定义在 data/rogue_consumables.json，
 服务端开局整包传入 new_session(ccfg=…)，引擎只认 effect 词表与 param 键）：
@@ -207,6 +222,16 @@ jokers schema（定稿词表，超纲字段忽略）：
            （static 门）| no_discards_used（round_end 门）|
            discarded_face_ge:N（round_end 门，单次弃牌动作内）
   ops      [["chips",n]|["mult",n]|["xmult",n]|["money",n], ...]
+           —— P8：xmult 的 n 可为小数（Baron ×1.5）；换算成基点数（n×100）
+           后按分数级/整数级归类：100 的整数倍进 st["mult"]（×2/×3），
+           其余累积进 st["score_bp"]（×1.25/×1.5/×1.75…）
+  xgrowth  乘区成长（P8）：{on:"glass_broken"|"joker_sold", bp:n}——按会话
+           累计计数 n 把当前倍率乘 (100+bp*n) 基点（100+75n / 100+50n）；
+           n=0 时 ×1 不发事件
+  four_fingers true（P8 Four Fingers）：同花/顺子/同花顺可用 4 张成立；
+           4 张同花顺仍判同花顺；5 张判定不变
+  retrigger_held n（P8 Mime）：手中牌效果额外触发 n 次（Steel/held_card/
+           held_lowest_mult/关底黄金增强/蓝封都吃；多张 Mime 累加）
   growth   数组，每项 {on:"hand_played"|"hand_contains"|"discard"|
            "round_end", cond?, op:["chips"|"mult",n], reset_on?:"face_scored"}
            —— 同一小丑的各 item 独立计数（g 数组逐项），同 id 两张实例独立；
@@ -232,7 +257,8 @@ jokers schema（定稿词表，超纲字段忽略）：
   held_lowest_mult n（Raised Fist：手中最小点数 r ×n 计入倍率，A=14→+28，
            同点取最左）
   key      scaler 取值键：hands_left|discards_left|money|joker_count（含自身）|
-           deck_left|hand_type_plays（本局当前牌型已打次数，Supernova）
+           deck_left|hand_type_plays（本局当前牌型已打次数，Supernova）|
+           rerolls（P8 本局累计商店重掷次数，Flash Card）
   div      scaler 步长（Blue Joker div:2 → 每 2 张计一次）
   per      round_end money 按剩余弃牌数计（Delayed Gratification per:"discards"）
 """
@@ -401,9 +427,36 @@ def _exmult(sess, kind, eid, default=1.0):
         return default
 
 
+def _xmul_bp(mult, pct):
+    """P8 乘区基点数整数运算：mult × pct/100，向下取整。
+    例：_xmul_bp(2, 175) = 2×175//100 = 3（×1.75）；_xmul_bp(15000, 150) = 22500。
+    分数级乘区用它累积 st["score_bp"]（全整数不变量）。"""
+    return int(mult) * int(pct) // 100
+
+
+def _xmul_pct(x):
+    """倍率 → 基点数（1.5 → 150，2 → 200）；小数统一四舍五入到整数基点。"""
+    return int(round(float(x) * 100))
+
+
+def _apply_xmult(st, pct):
+    """P8 乘区落点（全整数）：
+    - pct % 100 == 0（×2/×3 这类整数倍率）→ st["mult"] *= pct // 100，
+      显示口径仍是整数倍率；
+    - 其余分数级倍率（×1.5/×1.25/×1.75…）→ 累积进 st["score_bp"]
+      （初始 10000 = ×1.0），最终分只取整一次。
+    返回 "mult"/"bp" 表示落在哪一侧（调用方发事件用，可选）。"""
+    pct = int(pct)
+    if pct % 100 == 0:
+        st["mult"] *= pct // 100
+        return "mult"
+    st["score_bp"] = _xmul_bp(st.setdefault("score_bp", 10000), pct)
+    return "bp"
+
+
 def _xmult_int(mult, x):
-    """整数倍率乘 ×x（1.5 类浮点向下取整），保持全整数不变量。"""
-    return int(mult * x)
+    """整数倍率乘 ×x（1.5 类浮点换算成基点后向下取整），保持全整数不变量。"""
+    return _xmul_bp(mult, _xmul_pct(x))
 
 
 
@@ -622,11 +675,41 @@ def _boss_msg(fx, text):
     return "%s：%s" % (fx.get("name") or "Boss 词条", text)
 
 
+def _is_debuffed(sess, c):
+    """P8 削弱判定（Balatro 语义）：Goad/Head 按花色、Plant 按人头牌。
+    石头牌无点数无花色 = 永不被削；万能牌视为任意花色 → 被任一花色词条削。
+    削弱只影响数值/触发，不影响牌型判定（hand_type 不看本函数）。"""
+    fx = _boss_fx(sess)
+    eff = fx.get("effect")
+    if eff == "debuff_face":
+        return (not _is_stone(c)) and c["r"] in FACE_RANKS
+    if eff == "debuff_suit":
+        if _is_stone(c):
+            return False
+        try:
+            suit = int((fx.get("param") or {}).get("suit", -1))
+        except (TypeError, ValueError):
+            return False
+        return _is_wild(c) or int(c["s"]) == suit
+    return False
+
+
 def _pick_boss(sess):
     """抽本 ante 的 Boss 词条：seed + blindIndex 派生（不读系统随机）；
     同一词条不重复出现直到池内其他词条都出过（exhaustion，bossSeen 记已出
-    列表，池轮完清空重抽）。无池（bcfg 未传 / 旧会话）返回 ""。"""
-    pool = sorted((sess.get("bossDefs") or {}).keys())
+    列表，池轮完清空重抽）。P8：param.min_ante 限制词条最早出现的 Ante
+    （The Plant=4；未到 Ante 时该词条不进候选，也不进 exhaustion 计数）。
+    无池（bcfg 未传 / 旧会话）返回 ""。"""
+    defs = sess.get("bossDefs") or {}
+    ante = int(sess.get("ante") or 1)
+    pool = []
+    for bid in sorted(defs):
+        try:
+            min_ante = int((defs[bid].get("param") or {}).get("min_ante", 0) or 0)
+        except (TypeError, ValueError, AttributeError):
+            min_ante = 0
+        if ante >= min_ante:
+            pool.append(bid)
     if not pool:
         return ""
     seen = [b for b in (sess.get("bossSeen") or []) if b in pool]
@@ -894,30 +977,36 @@ def gain_tag(sess, tid, salt=0):
     return tid
 
 
-def hand_type(cards):
+def hand_type(cards, four_fingers=False):
     """判定出牌牌型。返回 (type, scoring 索引列表)：只有组成牌型的牌计牌面
     筹码与 card_scored 触发（Splash 在算分层另行放开为全部）。**石头牌
     (enh=stone) 无点数无花色，不参与任何组合**（顺子/同花/对子/三条…），
     但打出必计分 +50 筹码（算分层把它的下标并入 scoring）。万能牌
     (enh=wild) 视为任意花色：参与同花判定与花色条件，点数照常参与组合。
-    A 可作 14 或顺子里的 1（10JQKA 与 A2345 都判顺）。"""
+    A 可作 14 或顺子里的 1（10JQKA 与 A2345 都判顺）。
+
+    P8 Four Fingers（four_fingers=True）：恰好 4 张时，同花/顺子/同花顺
+    也可成立（4 张同花顺判同花顺）；4 张 A234 记 A 低顺。5 张判定完全不变
+    （5 张仍按原规则；4 张 + 石头不成立——石头不参与组合）。"""
     n = len(cards)
     live_pos = [i for i, c in enumerate(cards) if not _is_stone(c)]
     live = [cards[i] for i in live_pos]
     nlive = len(live)
+    four = bool(four_fingers and n == 4 and nlive == 4)
     is_flush = False
-    if n == 5 and nlive == 5:
+    if (n == 5 and nlive == 5) or four:
         common = set(_card_suits(live[0]))
         for c in live[1:]:
             common &= set(_card_suits(c))
         is_flush = bool(common)          # 万能可补任意花色，石头直接破同花
     rs = sorted(c["r"] for c in live)
     is_straight = False
-    if n == 5 and nlive == 5 and len(set(rs)) == 5:
-        if rs[-1] - rs[0] == 4:
+    if ((n == 5 and nlive == 5 and len(set(rs)) == 5)
+            or (four and len(set(rs)) == 4)):
+        if (len(rs) == 5 and rs[-1] - rs[0] == 4) or (four and rs[-1] - rs[0] == 3):
             is_straight = True
-        elif rs == [2, 3, 4, 5, 14]:      # A 低顺
-            is_straight = True
+        elif rs == [2, 3, 4, 5, 14] or (four and rs == [2, 3, 4, 14]):
+            is_straight = True            # A 低顺（4 张 A234 同样成立）
     counts = {}
     for c in live:
         counts[c["r"]] = counts.get(c["r"], 0) + 1
@@ -925,17 +1014,18 @@ def hand_type(cards):
     by_rank = {}
     for pos, c in zip(live_pos, live):
         by_rank.setdefault(c["r"], []).append(pos)
+    all_idx = list(range(n))
 
     if is_straight and is_flush:
-        return "straight_flush", [0, 1, 2, 3, 4]
+        return "straight_flush", all_idx
     if groups and groups[0] == 4:
         return "quads", by_rank[[r for r, v in counts.items() if v == 4][0]]
     if groups == [3, 2]:
-        return "full_house", [0, 1, 2, 3, 4]
+        return "full_house", all_idx
     if is_flush:
-        return "flush", [0, 1, 2, 3, 4]
+        return "flush", all_idx
     if is_straight:
-        return "straight", [0, 1, 2, 3, 4]
+        return "straight", all_idx
     if groups and groups[0] == 3:
         return "trips", by_rank[[r for r, v in counts.items() if v == 3][0]]
     if sum(1 for v in counts.values() if v >= 2) >= 2:   # 两对（5 张时 groups=[2,2,1]）
@@ -983,9 +1073,11 @@ def card_match(c, cond):
     return False
 
 
-def contains(cards, cond):
+def contains(cards, cond, four_fingers=False):
     """hand_contains / static cond：出的牌里是否含该牌型（≤5 张口）。
-    P7-4：石头牌不参与点数组合（cards_le 仍按打出张数算）。"""
+    P7-4：石头牌不参与点数组合（cards_le 仍按打出张数算）。
+    P8：four_fingers=True 时 4 张同花/顺子/同花顺也算含该牌型（与
+    hand_type(cards, True) 同一口径；full_house 仍要 5 张）。"""
     if cond is None:
         return True
     if cond.startswith("cards_le:"):
@@ -1003,9 +1095,7 @@ def contains(cards, cond):
     if cond == "quads":
         return any(v >= 4 for v in counts.values())
     if cond in ("straight", "flush", "full_house", "straight_flush"):
-        if len(cards) < 5:
-            return False
-        t, _ = hand_type(cards)
+        t, _ = hand_type(cards, four_fingers)
         return t == cond or (cond in ("straight", "flush") and t == "straight_flush")
     return False
 
@@ -1046,6 +1136,33 @@ def _can_add_joker(sess, ed=""):
     """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。"""
     occupied = len(sess.get("jokers") or []) - _negative_count(sess)
     return occupied <= (MAX_JOKERS if ed == "negative" else MAX_JOKERS - 1)
+
+
+def _four_fingers(sess, jcfg):
+    """P8 Four Fingers 是否在场（4 张同花/顺子/同花顺成立）。"""
+    return any(jcfg.get(j["id"], {}).get("four_fingers")
+               for j in (sess.get("jokers") or []))
+
+
+def _held_retrigger(sess, jcfg):
+    """P8 Mime：手中牌效果额外触发次数（多张累加）。"""
+    n = 0
+    for j in (sess.get("jokers") or []):
+        try:
+            n += int(jcfg.get(j["id"], {}).get("retrigger_held") or 0)
+        except (TypeError, ValueError):
+            pass
+    return max(0, n)
+
+
+def _xgrowth_count(sess, xg):
+    """P8 乘区成长计数：on=glass_broken / joker_sold 读会话累计值。"""
+    on = (xg or {}).get("on")
+    if on == "glass_broken":
+        return int(sess.get("glassBroken") or 0)
+    if on == "joker_sold":
+        return int(sess.get("jokersSold") or 0)
+    return 0
 
 
 def _new_joker(jid, jdef, uid, ed=""):
@@ -1113,6 +1230,10 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "extraCards": [],
         "rerollCost": REROLL_BASE,
         "freeRerolls": 0,
+        # P8 会话累计计数（Flash Card / Glass Joker / Campfire 成长；跨关持久）
+        "rerolls": 0,
+        "glassBroken": 0,
+        "jokersSold": 0,
         "depth": 1,
         "over": False,
         # P7-2 Boss 词条（会话快照；旧客户端/存档不读即忽略）
@@ -1238,7 +1359,9 @@ def _resolve_cards(sess, cards):
 def _emit(br, st, kind, ref, **fx):
     ev = {"kind": kind, "ref": ref}
     ev.update(fx)
-    ev["after"] = {"chips": st["chips"], "mult": st["mult"]}
+    bp = st["score_bp"]
+    ev["after"] = {"chips": st["chips"], "mult": st["mult"], "bp": bp,
+                   "score": st["chips"] * st["mult"] * bp // 10000}
     br.append(ev)
 
 
@@ -1253,7 +1376,9 @@ def _fire_ops(ops, sess, st, br, kind, ref, factor=1):
             st["mult"] += n
             _emit(br, st, kind, ref, mult=n)
         elif k == "xmult":
-            st["mult"] *= n
+            # P8：xmult 走基点数整数运算（1.5 → 150bp；2 → 200bp），
+            # factor 复跑语义保持不变（n 已乘 factor，再换算基点）。
+            _apply_xmult(st, _xmul_pct(n))
             _emit(br, st, kind, ref, xmult=op[1])
         elif k == "money":
             sess["money"] += n
@@ -1273,6 +1398,8 @@ def _scaler_val(sess, jdef, htype):
         return len(sess["deck"])
     if key == "hand_type_plays":
         return sess["handTypeCounts"].get(htype, 0)
+    if key == "rerolls":                      # P8 Flash Card：本局累计重掷
+        return int(sess.get("rerolls") or 0)
     return 0
 
 
@@ -1298,14 +1425,14 @@ def _has_scored_face(played, scoring):
                for i in scoring)
 
 
-def _growth_cond_ok(played, scoring, cond):
+def _growth_cond_ok(played, scoring, cond, four_fingers=False):
     if cond is None:
         return True
     if cond == "cards_eq:4":
         return len(played) == 4
     if cond == "no_face_scored":
         return not _has_scored_face(played, scoring)
-    return contains(played, cond)
+    return contains(played, cond, four_fingers)
 
 
 def _growth_resets_this_hand(jdef, played, scoring):
@@ -1315,13 +1442,13 @@ def _growth_resets_this_hand(jdef, played, scoring):
             and _has_scored_face(played, scoring))
 
 
-def _static_cond_ok(sess, played, cond):
+def _static_cond_ok(sess, played, cond, four_fingers=False):
     """static 触发的 cond 门：cards_le:N / discards_zero / 牌型 contains。"""
     if cond is None:
         return True
     if cond == "discards_zero":
         return sess["discards"] == 0
-    return contains(played, cond)
+    return contains(played, cond, four_fingers)
 
 
 def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
@@ -1330,8 +1457,10 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
     on 定位）与红封复跑都按次数同序复跑（含其 card_scored 小丑，chance 不重掷）。
     P7-4：增强/蜡封/版本都在这张牌的触发序列内，每张牌每次触发独立掷 Lucky。"""
     order = sorted(scoring)
-    first_face = None                     # face_first：首个计分人头牌（石头不算）
+    first_face = None                     # face_first：首个计分人头牌（石头/削弱不算）
     for i in order:
+        if _is_debuffed(sess, played[i]):
+            continue
         if not _is_stone(played[i]) and played[i]["r"] in FACE_RANKS:
             first_face = i
             break
@@ -1359,7 +1488,8 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
         elif eff in ("xmult", "glass"):
             x = float(p.get("xmult", 1))
             if x != 1:
-                st["mult"] = _xmult_int(st["mult"], x)
+                # 增强 Glass ×2 / 牌版本 Poly ×1.5 等统一按 pct 归类
+                _apply_xmult(st, _xmul_pct(x))
                 _emit(br, st, "card", ci, xmult=p.get("xmult", x),
                       src=prefix, enh=eid)
         elif eff == "stone":
@@ -1385,6 +1515,8 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
 
     def score_one(i, allow_first, step):
         c = played[i]
+        if _is_debuffed(sess, c):
+            return                        # P8 削弱：无面值/无增强/无触发
         if not _is_stone(c):              # 石头无面值，只吃增强 +50
             cv = chip_value(c["r"])
             st["chips"] += cv
@@ -1417,11 +1549,13 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
                 continue
             _fire_ops(jdef.get("ops"), sess, st, br, "joker", slot)
 
-    tgt_first = order[0] if order else None
+    tgt_first = next((i for i in order if not _is_debuffed(sess, played[i])), None)
     tgt_face = first_face
     for i, c in enumerate(played):
         if i not in scoring:
             continue
+        if _is_debuffed(sess, c):
+            continue                      # 削弱牌不触发红封/复跑/chance
         step = 0
         score_one(i, True, step)
         step += 1
@@ -1449,9 +1583,10 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
 
 
 
-def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m):
-    """小丑槽左→右：static / hand_contains / scaler / growth 现值 / random。
-    无 trigger 的机制位卡（growth-only）也在此贡献 growth。
+def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m,
+                four_fingers=False):
+    """小丑槽左→右：static / hand_contains / scaler / growth 现值 / random /
+    xgrowth。无 trigger 的机制位卡（growth-only/xgrowth-only）也在此贡献。
     P7-4：小丑携带的版本（foil/holo/poly）在它自己的槽位先结算，再跑该卡
     自身效果（Negative 只改槽位容量，无计分效果）。"""
     for slot, jk in enumerate(sess["jokers"]):
@@ -1474,15 +1609,15 @@ def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m):
             elif eff == "xmult":
                 x = float(p.get("xmult", 1))
                 if x != 1:
-                    st["mult"] = _xmult_int(st["mult"], x)
+                    _apply_xmult(st, _xmul_pct(x))
                     _emit(br, st, "joker", slot, xmult=p.get("xmult", x),
                           src="ed", ed=ed)
         trig = jdef.get("trigger")
         if trig == "static":
-            if _static_cond_ok(sess, played, jdef.get("cond")):
+            if _static_cond_ok(sess, played, jdef.get("cond"), four_fingers):
                 _fire_ops(jdef.get("ops"), sess, st, br, "joker", slot)
         elif trig == "hand_contains":
-            if contains(played, jdef.get("cond")):
+            if contains(played, jdef.get("cond"), four_fingers):
                 _fire_ops(jdef.get("ops"), sess, st, br, "joker", slot)
         elif trig == "scaler":
             val = _scaler_val(sess, jdef, htype)
@@ -1504,6 +1639,18 @@ def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m):
                 else:
                     st["mult"] += v
                     _emit(br, st, "joker", slot, mult=v)
+        xg = jdef.get("xgrowth")
+        if xg:
+            # P8 乘区成长：分数级倍率累积进 score_bp（整数倍时落回 mult）。
+            n = _xgrowth_count(sess, xg)
+            try:
+                bp = int(xg.get("bp") or 0)
+            except (TypeError, ValueError):
+                bp = 0
+            pct = 100 + bp * n
+            if pct > 100:
+                _apply_xmult(st, pct)
+                _emit(br, st, "joker", slot, xmult=pct / 100.0, xgrowth=n)
         rnd = jdef.get("random")
         if rnd:
             lo, hi = rnd.get("lo", 0), rnd.get("hi", 0)
@@ -1521,37 +1668,47 @@ def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m):
 def _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br):
     """held 类（每手，红队定稿在 joker 段之后）：先结算钢铁增强（持有牌逐张
     ×1.5 倍率，手牌左→右），再 held_card / held_lowest_mult 按小丑槽左→右。
+    P8：削弱牌在 held 段完全不触发（Steel/held_card/held_lowest_mult 都跳过）；
+    Mime（retrigger_held）让每个 held 触发额外执行 n 次（多张累加）。
     （retrigger 归出牌段；chance:on held 归关底。）"""
     hand = sess["hand"]
     held = [i for i in range(len(hand)) if i not in played_hand_idx]
-    for i in held:                        # P7-4：钢铁牌持有 ×1.5（向下取整）
+    held_live = [i for i in held if not _is_debuffed(sess, hand[i])]
+    times = 1 + _held_retrigger(sess, jcfg)
+    for i in held_live:                   # P7-4：钢铁牌持有 ×1.5（向下取整）
         c = hand[i]
         if (c.get("enh") or "") != "steel":
             continue
         x = _exmult(sess, "enhancements", "steel", 1.5)
         if x != 1:
-            st["mult"] = _xmult_int(st["mult"], x)
-            _emit(br, st, "held", i, xmult=x, src="enh", enh="steel")
+            for _ in range(times):        # P8 Mime：额外触发
+                _apply_xmult(st, _xmul_pct(x))
+                _emit(br, st, "held", i, xmult=x, src="enh", enh="steel")
     for slot, jk in enumerate(sess["jokers"]):
         jdef = jcfg.get(jk["id"], {})
         if jdef.get("trigger") == "held_card":
-            for i in held:
+            for i in held_live:
                 if card_match(hand[i], jdef.get("cond")):
-                    _fire_ops(jdef.get("ops"), sess, st, br, "held", i)
+                    for _ in range(times):
+                        _fire_ops(jdef.get("ops"), sess, st, br, "held", i)
         if "held_lowest_mult" in jdef:
-            if held:
-                mi = min(held, key=lambda i: (hand[i]["r"], i))
+            if held_live:
+                mi = min(held_live, key=lambda i: (hand[i]["r"], i))
                 v = jdef["held_lowest_mult"] * hand[mi]["r"]   # 点数 r，A=14→+28
-                st["mult"] += v
-                _emit(br, st, "held", mi, mult=v)
+                for _ in range(times):
+                    st["mult"] += v
+                    _emit(br, st, "held", mi, mult=v)
 
 
 def score_play(sess, jcfg, played, played_hand_idx):
     """§5 冻结顺序算一手。返回 (score, breakdown, htype, scoring集合)。全整数。
-    played_hand_idx = 出的牌在手牌里的下标集合（held 段判定手中剩余牌用）。"""
-    st = {"chips": 0, "mult": 0}
+    played_hand_idx = 出的牌在手牌里的下标集合（held 段判定手中剩余牌用）。
+    P8 分数级乘区：st["score_bp"] 从 10000（×1.0）起累积，最终
+    chips × mult × bp // 10000 只取整一次。"""
+    st = {"chips": 0, "mult": 0, "score_bp": 10000}
     br = []
-    htype, scoring_idx = hand_type(played)
+    ff = _four_fingers(sess, jcfg)
+    htype, scoring_idx = hand_type(played, ff)
     lvl = dict(sess["handLevels"][htype])
     eff = _boss_fx(sess).get("effect")
     if eff == "arm":
@@ -1575,9 +1732,9 @@ def score_play(sess, jcfg, played, played_hand_idx):
     rng_c = _Rng(sess["seed"], "chance", sess["playCount"])
     rng_m = _Rng(sess["seed"], "misprint", sess["playCount"])
     _card_pass(sess, jcfg, played, scoring, st, br, rng_c)
-    _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m)
+    _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m, ff)
     _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br)
-    return st["chips"] * st["mult"], br, htype, scoring
+    return st["chips"] * st["mult"] * st["score_bp"] // 10000, br, htype, scoring
 
 
 # ---------- 目标（To Do List / Mail-In Rebate：每关由 seed 换） ----------
@@ -1621,7 +1778,7 @@ def play_hand(sess, jcfg, cards):
     idxs = _resolve_cards(sess, cards)
     played_hand_idx = set(idxs)
     played = [sess["hand"][i] for i in idxs]
-    htype, _ = hand_type(played)
+    htype, _ = hand_type(played, _four_fingers(sess, jcfg))
     blind_types = sess.setdefault("blindTypes", [])
     if eff == "eye" and htype in blind_types:     # The Eye：每种牌型只许一次
         raise ValueError(_boss_msg(fx, "本关每种牌型只能打一次（%s 已打过）"
@@ -1656,6 +1813,8 @@ def play_hand(sess, jcfg, cards):
                 sess["playCount"], i) % denom == 0:
             broken.add(i)
             _remove_card_forever(sess, c)    # 永久移出牌组（重洗不再出现）
+    if broken:                           # P8 Glass Joker：碎玻璃累计（会话持久）
+        sess["glassBroken"] = int(sess.get("glassBroken") or 0) + len(broken)
     kept = [c for i, c in enumerate(played) if i not in broken]
 
     # 牌进弃牌堆（破碎的玻璃牌直接消失），补手牌
@@ -1681,12 +1840,13 @@ def play_hand(sess, jcfg, cards):
 def _after_play(sess, jcfg, played, scoring, htype):
     """本手结算后的计数器推进（growth on:hand_played / hand_contains /
     reset_on）与目标钱（To Do List）。增长发生在计分之后，下一手才吃到。"""
+    ff = _four_fingers(sess, jcfg)
     for jk in sess["jokers"]:
         jdef = jcfg.get(jk["id"], {})
         g = jdef.get("growth") or []
         for gi, item in enumerate(g):
             if item.get("on") in ("hand_played", "hand_contains"):
-                if _growth_cond_ok(played, scoring, item.get("cond")):
+                if _growth_cond_ok(played, scoring, item.get("cond"), ff):
                     jk["g"][gi] += item["op"][1]
             if item.get("reset_on") == "face_scored" and _has_scored_face(played, scoring):
                 jk["g"][gi] = 0
@@ -1978,6 +2138,8 @@ def _settle_blind(sess, jcfg):
     chance held + destroy → 本关入账当场进钱并记 lastGain 明细。进商店时钱已到账。
     P7-1：Boss 关结算时投资标签每张 +param.money（持久标签，不消耗；在入账
     之后加，不参与本关利息计算）。"""
+    if sess.get("blindNo") == 2:              # P8：Campfire 乘区成长在 Boss 击败后重置
+        sess["jokersSold"] = 0
     _round_end(sess, jcfg)
     gain = _payout(sess)
     sess["money"] += gain["total"]
@@ -2059,6 +2221,7 @@ def shop_action(sess, jcfg, action, arg=None):
                 raise ValueError("钱不够")
             sess["money"] -= sess["rerollCost"]
             sess["rerollCost"] += REROLL_STEP
+        sess["rerolls"] = int(sess.get("rerolls") or 0) + 1   # P8 Flash Card
         sess["shopNo"] += 1
         sess["shopJokers"] = _shop_pair(sess, jcfg)
         sess["shopEds"] = _shop_eds(sess)
@@ -2071,6 +2234,7 @@ def shop_action(sess, jcfg, action, arg=None):
             raise ValueError("没有这张小丑")
         sess["money"] += sell_value(jcfg.get(slot["id"], {}))
         sess["jokers"].remove(slot)
+        sess["jokersSold"] = int(sess.get("jokersSold") or 0) + 1   # P8 Campfire
     elif action in ("next", "cashout"):
         # next = 旧「兑现」动词（2026-11-14 重构）：钱已在进店时结清，这里只推进。
         # cashout 保留为兼容别名（不再发钱）。P7-3：补充包买了必须选完才能走。
@@ -2322,15 +2486,24 @@ def _round_end(sess, jcfg):
     """关底结算：P7-4 黄金增强（仍在手每张 +$3）与蓝封（逐张生成本关最终
     牌型的星球卡，槽满则弃）→ round_end 钱（Golden / Delayed Gratification /
     Faceless）→ chance on:held 关底一次（红队 pin）→ growth on:round_end
-    （Popcorn，从买入后的下一个关底起算）→ destroy 1/denom 自毁。"""
+    （Popcorn，从买入后的下一个关底起算）→ destroy 1/denom 自毁。
+    P8：削弱牌不产生关底持有效果（黄金/蓝封跳过）；Mime 让黄金/蓝封额外
+    触发 n 次（retrigger_held 累加）。"""
     hand = sess.get("hand") or []
+    times = 1 + _held_retrigger(sess, jcfg)
     for c in hand:                        # 黄金增强：关底仍在手 +$3
+        if _is_debuffed(sess, c):
+            continue
         if (c.get("enh") or "") == "gold":
-            sess["money"] += _eparam(sess, "enhancements", "gold", "money", 3)
+            gain = _eparam(sess, "enhancements", "gold", "money", 3)
+            sess["money"] += gain * times
     last_ht = sess.get("lastHandType") or ""
     for c in hand:                        # 蓝封：本关最终牌型的星球卡（需槽位）
+        if _is_debuffed(sess, c):
+            continue
         if (c.get("seal") or "") == "blue":
-            _give_consumable(sess, _planet_for(sess, last_ht))
+            for _ in range(times):
+                _give_consumable(sess, _planet_for(sess, last_ht))
     for jk in sess["jokers"]:
         jdef = jcfg.get(jk["id"], {})
         if jdef.get("trigger") == "round_end":
@@ -2351,6 +2524,8 @@ def _round_end(sess, jcfg):
         if ch and ch.get("on") == "held":     # 关底一次：对当时手中匹配牌掷
             rng = _Rng(sess["seed"], "heldchance", sess["blindIndex"], jk["uid"])
             for c in sess["hand"]:
+                if _is_debuffed(sess, c):
+                    continue                  # P8：削弱牌不参与关底 held 判定
                 if ch.get("cond") and not card_match(c, ch["cond"]):
                     continue
                 if rng.draw() % ch["denom"] == 0:

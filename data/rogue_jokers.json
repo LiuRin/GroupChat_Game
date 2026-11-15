@@ -1,8 +1,8 @@
 {
   "meta": {
-    "source": "Balatro Common 61 张之 51 张（排除依赖未实现机制 9 张 + Fortune Teller），数值逐字照抄 balatrowiki.org 2026-11-13 版；效果与数值不许改，只换梗名与牌面",
+    "source": "Balatro Common 61 张之 51 张（排除依赖未实现机制 9 张 + Fortune Teller）+ P8 批 8 张 Uncommon/Rare（Bootstraps/Flash Card/Glass Joker/Campfire/Four Fingers/The Tribe/Baron/Mime），数值逐字照抄 balatrowiki.org；效果与数值不许改，只换梗名与牌面",
     "suits": {"0": "摸鱼", "1": "电动", "2": "复读", "3": "下班"},
-    "schema": "docs/ROGUE-PLAN.md §5（2026-11-14 定稿版，含 growth 数组 / chance / target / random / score_all / free_rerolls / destroy / retrigger / held_lowest_mult / scaler.div / round_end.per）",
+    "schema": "docs/ROGUE-PLAN.md §5（2026-11-14 定稿版）+ P8 扩展：xgrowth（乘区基点数成长）/ four_fingers / retrigger_held；scaler.key 增 rerolls；xmult op 允许 1.5 类小数——pct%100==0 的整数倍率进 mult，分数级倍率累积 score_bp（最终 chips×mult×bp//10000 一次取整）",
     "naming": "游戏名与花色阵营名为施工占位，正式名待用户从晨报 3 套候选中挑选后全局替换"
   },
   "jokers": [
@@ -158,6 +158,30 @@
      "note": "复读=重触发"},
     {"id": "rg_shoot_the_moon", "sticker": "45", "cost": 5, "trigger": "held_card", "cond": "rank:12", "ops": [["mult", 13]],
      "name": "暴论家", "desc": "手中每张 Q +13 倍率——潜水三个月，开口就是暴论",
-     "note": "憋大招的 Q=Queen"}
+     "note": "憋大招的 Q=Queen"},
+    {"id": "rg_bootstraps", "sticker": "65", "cost": 7, "trigger": "scaler", "key": "money", "div": 5, "ops": [["mult", 2]],
+     "name": "微笑领带", "desc": "每持有 $5 +2 倍率——她笑的时候最好别接话，钱越多笑得越贵",
+     "note": "钱越多气场越贵=每 $5 一档（wiki Bootstraps，Uncommon $7）"},
+    {"id": "rg_flash_card", "sticker": "52", "cost": 5, "trigger": "scaler", "key": "rerolls", "ops": [["mult", 2]],
+     "name": "桌沿打歌", "desc": "商店每重掷一次 +2 倍率——排队时手指在桌沿打歌，越刷越快",
+     "note": "重掷节奏=打歌手指，本局累计（wiki Flash Card，Uncommon $5）"},
+    {"id": "rg_glass_joker", "sticker": "51", "cost": 6, "xgrowth": {"on": "glass_broken", "bp": 75},
+     "name": "滤镜碎", "desc": "每碎一张玻璃牌 ×0.75 倍率——一开口，天使滤镜当场碎",
+     "note": "玻璃碎=天使滤镜碎，碎一张叠一次（wiki Glass Joker，Uncommon $6）"},
+    {"id": "rg_campfire", "sticker": "61", "cost": 9, "xgrowth": {"on": "joker_sold", "bp": 25},
+     "name": "压低帽檐", "desc": "每卖出一张牌 ×0.25 倍率；击败 Boss 后重置——帽檐一压低就是要开始阴阳了",
+     "note": "阴阳烧队友=卖小丑点火（wiki Campfire：Rare $9，X0.25/张卖出，Boss 击败后重置——重置逻辑硬编码在引擎 _settle_blind；本游戏无牌张买卖，卖出=卖小丑）"},
+    {"id": "rg_four_fingers", "sticker": "55", "cost": 7, "four_fingers": true,
+     "name": "练了三天手势", "desc": "同花/顺子只需 4 张就能成立——打招呼的手势练了三天，四根手指刚好",
+     "note": "四指手势=4 张成牌（wiki Four Fingers，Uncommon $7）"},
+    {"id": "rg_the_tribe", "sticker": "60", "cost": 8, "trigger": "hand_contains", "cond": "flush", "ops": [["xmult", 2]],
+     "name": "全群壁纸", "desc": "打同花时 ×2 倍率——一到花季，全群壁纸都换成同一个色系",
+     "note": "全群同色=同花部落（wiki The Tribe，Rare $8）"},
+    {"id": "rg_baron", "sticker": "53", "cost": 8, "trigger": "held_card", "cond": "rank:13", "ops": [["xmult", 1.5]],
+     "name": "王冠是真的", "desc": "手中每张 K ×1.5 倍率——王冠是真的，国是假的，K 也是真的",
+     "note": "王冠=K，逐张乘区向下取整（wiki Baron，Rare $8）"},
+    {"id": "rg_mime", "sticker": "74", "cost": 5, "retrigger_held": 1,
+     "name": "面具挪半寸", "desc": "手中牌的效果额外触发 1 次——面具挪了半寸，露出另一半脸",
+     "note": "模仿/重演=重触发 held 效果（wiki Mime，Uncommon $5）"}
   ]
 }

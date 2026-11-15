@@ -36,7 +36,8 @@ function rgMsg(msg,isErr){ roomStatus('rgStatus',msg,isErr); }
 /* ---------- API 层：形状与 §5 契约一一对应 ----------
  * play  → {score, handType, breakdown, state, blindCleared?, over?, gain?}
  * discard → {state}；shop → {state, shop?}；state(GET) → {state, shop?}
- * breakdown：[{kind:"hand"|"card"|"joker"|"held", ref, chips?, mult?, xmult?, after:{chips,mult}}]
+ * breakdown：[{kind:"hand"|"card"|"joker"|"held", ref, chips?, mult?, xmult?,
+ *            after:{chips,mult,bp,score}}]（bp 缺省 10000，分数级乘区累积在 bp）
  * ref 语义（B.4）：card/held = 出牌序列 0 起下标；joker = 小丑槽槽位下标；hand = 牌型 type 串 */
 function rgPost(path, body, cb){
   if(!LIVE){
@@ -834,7 +835,7 @@ function rgCalcInner(){
     +'<div class="rg2-eq">'+chipsBox
     +'<i>×</i><b class="rg-mult rg2-mult" id="rgMult" data-v="'+pm+'">'+pm+'</b></div>'
     +'<div class="rg2-eqtotal'+(scoring?' scoring':'')+'">'
-    +(pv?'<b>'+pv.chips*pv.mult+'</b>':'')+'<i id="rgEqNote">'+note+'</i></div>';
+    +(pv?'<b>'+pv.score+'</b>':'')+'<i id="rgEqNote">'+note+'</i></div>';
 }
 function rgPaintCalc(){
   var c=$('rgCount'); if(c) c.innerHTML=rgCalcInner();
@@ -1410,6 +1411,13 @@ function rgChipsSync(total){
   }
   if(chips) chips.dataset.v=total;
 }
+/* P8：after 快照的当前总分 = chips × mult × bp // 10000（bp 缺省 10000，
+ * 分数级乘区累积在 bp，整数倍率仍在 mult；与服务端 score_play 同口径）。 */
+function rgAfterScore(a){
+  if(!a) return 0;
+  return Math.floor(Number(a.chips||0)*Number(a.mult||0)
+    *Number(a.bp!=null?a.bp:10000)/10000);
+}
 /* breakdown 单事件（A5/A6/A7/A8/A10；播放序 = §5 冻结算分序 = 数组序） */
 function rgStepFx(ev){
   var chips=$('rgChips'), mult=$('rgMult'), line=$('rgCount');
@@ -1493,7 +1501,7 @@ function rgStepFx(ev){
     if(mult) rgCountTo(mult, ev.after.mult, 220);             /* 红计 = 当前累计 */
     /* 总分随 breakdown 逐段揭晓（预览已含确定性小丑；服务端回包仍是对账权威） */
     var tot=line?line.querySelector('.rg2-eqtotal b'):null;
-    if(tot) rgCountTo(tot, ev.after.chips*ev.after.mult, 220);
+    if(tot) rgCountTo(tot, rgAfterScore(ev.after), 220);
   }
 }
 /* T1：eqtotal 下「基础 N · 牌面 N」明细小字随事件原地刷新（小丑筹码出现时补尾注） */
@@ -1539,8 +1547,9 @@ function rgRunPlayFx(d,playedCards){
   RG.playBase=(first&&first.after)?{
     handType:d.handType, level:{chips:first.after.chips,mult:first.after.mult},
     chips:first.after.chips, mult:first.after.mult,
+    bp:(first.after.bp!=null?first.after.bp:10000),
     base:first.after.chips, cardChips:0,
-    score:first.after.chips*first.after.mult, notes:[]
+    score:rgAfterScore(first.after), notes:[]
   }:null;
   function finish(){
     RG.hold=null; RG.played=null; RG.anim=false; RG.playBase=null; RG.jokerChips=0; RG.refMap=null;

@@ -5,7 +5,7 @@
  * 用法：node tools/preview_conformance.js    全对拍通过 exit 0；任何不一致 exit 1 并打印差异。
  *
  * 实现：以 data/rogue_jokers.json 的结构化条目作 eff，按向量拼 rgPreview 的 state
- * 片段，逐条对拍 handType/chips/mult/score（含升级 level 向量）。本文件本体走
+ * 片段，逐条对拍 handType/chips/mult/bp/score（含升级 level 向量）。本文件本体走
  * CommonJS（require + 动态 import），js/rogue_preview.js 是 ESM——由 node 的
  * module 语法检测按文件区分，保证「node 直接 import 预览模块」这一 G7 前提。
  */
@@ -57,6 +57,10 @@ async function main() {
       deckLeft: v.deckLeft,
       handTypeCounts: v.handTypeCounts || {},
       curTarget: v.curTarget,
+      /* P8：会话累计计数（Flash Card / Glass Joker / Campfire 成长） */
+      rerolls: v.rerolls || 0,
+      glassBroken: v.glassBroken || 0,
+      jokersSold: v.jokersSold || 0,
       /* P7-2：Boss 词条与本关已打牌型（预览吃词条修正 + 入口拒绝判定） */
       boss: v.boss || null,
       blindTypes: v.blindTypes || []
@@ -92,6 +96,9 @@ async function main() {
         diff.push('chips: 出 ' + out.chips + ' / 期望 ' + w.chips);
       if (out.mult !== w.mult)
         diff.push('mult: 出 ' + out.mult + ' / 期望 ' + w.mult);
+      /* P8：分数级乘区基点 bp（缺省 10000）+ 一次取整后的 score 一起照拍 */
+      if (w.bp != null && out.bp !== w.bp)
+        diff.push('bp: 出 ' + out.bp + ' / 期望 ' + w.bp);
       if (out.score !== w.score)
         diff.push('score: 出 ' + out.score + ' / 期望 ' + w.score);
       /* T1 分解式（2026-11-14）：base/cardChips 与 chips/mult/score 一起照拍 */
