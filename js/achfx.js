@@ -11,11 +11,19 @@
 import { esc } from './core.js';
 import { toastHtml } from './ui.js';
 
-/* 铭牌（稀有役）id：与 gq/points.py 的 NAMEPLATE_IDS 逐个对应（共 13 个），
- * 改一处必须同步另一处——这里决定走「揭幕大卡」还是「右下角小卡」。 */
+/* 铭牌（稀有成就）id：与 gq/points.py 的 NAMEPLATE_IDS、js/boot.js 的 NP_ACH
+ * 三处逐个对应（共 14 个），改一处必须同步另两处——这里决定走「揭幕大卡」还是
+ * 「右下角小卡」。 */
 var NP = ['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
   'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou',
-  'gkai_d5_white'];
+  'gkai_d5_white','rg_hand1e14'];
+/* 铭牌炫耀文案按 id 识别游戏（原来写死「璃魂麻将稀有役」，肉鸽/五子棋铭牌会说错） */
+function plaqueGame(id){
+  id = String(id || '');
+  if (id.indexOf('rg_') === 0) return '肉鸽牌局';
+  if (id.indexOf('gkai_') === 0) return '五子棋';
+  return '璃魂麻将';
+}
 /* seen 的存储键前缀；数据形状变了就升 v2，否则旧数据会被当新格式误读 */
 var KEY = 'gq-ach-seen-v1';
 var queue = [], busy = false, mask = null;
@@ -83,7 +91,7 @@ function unveil(a, done){
   m.setAttribute('aria-modal', 'true');
   m.setAttribute('aria-label', '解锁铭牌「' + a.name + '」');
   m.innerHTML = '<div class="achfx-card">'
-    + '<div class="achfx-kicker">铭牌 · 稀有役</div>'
+    + '<div class="achfx-kicker">铭牌 · 稀有成就</div>'
     + '<div class="achfx-seal" aria-hidden="true">✦</div>'
     + '<div class="achfx-name">' + esc(a.name) + '</div>'
     + '<div class="achfx-desc">' + esc(a.desc || '') + '</div>'
@@ -95,7 +103,7 @@ function unveil(a, done){
   document.body.appendChild(m);
   mask = m;
 
-  var txt = '【群内战绩】我拿下了铭牌「' + a.name + '」· 璃魂麻将稀有役 ✦';
+  var txt = '【群内战绩】我拿下了铭牌「' + a.name + '」· ' + plaqueGame(a.id) + ' ✦';
   var copyBtn = m.querySelector('[data-achfx="copy"]');
   copyBtn.onclick = function (e) {
     e.stopPropagation();
@@ -174,7 +182,7 @@ try {
   var _q = new URLSearchParams(location.search);
   var q = _q.get('achfx');
   if (q) setTimeout(function () {
-    unveil({ id: 'preview', name: q, desc: '铭牌 · 稀有役（动效预览）' }, function () {});
+    unveil({ id: 'preview', name: q, desc: '铭牌 · 稀有成就（动效预览）' }, function () {});
   }, 700);
   var tq = _q.get('achticker');
   if (tq) setTimeout(function () {
