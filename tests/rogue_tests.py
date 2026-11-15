@@ -1986,6 +1986,15 @@ def t_spectrals():
     RC.use_consumable(s2, JCFG, 1, [1])
     RC.use_consumable(s2, JCFG, 2, [3])
     eq(RC.deck_total(s2), 56, "spectral/cryptid 连续复制同一张牌组 56")
+    # 2026-11-15 平衡：手牌硬上限 MAX_HAND=20（否则 Baron/Mime/钢 K 无限叠）
+    s3 = mk_cons([C(2, 0)] + [C(13, 0)] * 19, ids=["cryptid"])
+    msg = raises_ve(RC.use_consumable, s3, JCFG, 1, [0])
+    rec("spectral/cryptid 手牌 20 张拒绝复制",
+        msg is not None and "20" in msg, str(msg))
+    eq(len(s3["hand"]), 20, "cryptid 拒绝后手牌不变")
+    s4 = mk_cons([C(2, 0)] + [C(13, 0)] * 17, ids=["cryptid"])
+    RC.use_consumable(s4, JCFG, 1, [0])
+    eq(len(s4["hand"]), 20, "cryptid 18→20 可复制")
     for bad, why in ((None, "无选牌"), ([0, 1], "多选")):
         try:
             RC.use_consumable(mk_cons([C(2, 0), C(3, 1)], ids=["cryptid"]),

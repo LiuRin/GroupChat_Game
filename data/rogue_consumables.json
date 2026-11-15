@@ -327,7 +327,7 @@
     {
       "id": "cryptid",
       "name": "隐生",
-      "desc": "复制 1 张选中手牌 2 份，直接加入手牌（牌组允许超 52 张）",
+      "desc": "复制 1 张选中手牌 2 份，直接加入手牌（手牌最多 20 张，牌组允许超 52 张）",
       "kind": "spectral",
       "effect": "copy_card",
       "param": { "copies": 2, "max": 1 },

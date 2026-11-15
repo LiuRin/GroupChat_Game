@@ -359,6 +359,9 @@ START_MONEY = 4
 HANDS_PER_BLIND = 4
 BASE_DISCARDS = 3
 BASE_HAND_SIZE = 8
+# 2026-11-15 平衡：隐生（copy_card）复制后的手牌硬上限。Baron/Mime/钢 K + 无限
+# 复制会指数叠乘区（实测 48 张手牌可到 10^54+）；封顶 20 = 基础 8 + 12 个副本位。
+MAX_HAND = 20
 BLIND_REWARD = (3, 4, 5)     # 小盲注/大盲注/Boss 过关奖励
 INTEREST_STEP = 5            # 每 $5 得 $1
 INTEREST_CAP = 5             # 单关利息上限 $5
@@ -2779,6 +2782,8 @@ def use_consumable(sess, jcfg, uid, cards=None):
         # 记入 extraCards，之后每关重洗都会并回牌组（牌组允许 >52）。
         src = sess["hand"][idxs[0]]
         copies = max(1, int(param.get("copies", 2)))
+        if len(sess["hand"]) + copies > MAX_HAND:
+            raise ValueError("手牌最多 %d 张，先打出/弃掉一些再复制" % MAX_HAND)
         for _ in range(copies):
             sess["hand"].append(dict(src))
             sess.setdefault("extraCards", []).append(
