@@ -161,6 +161,12 @@
 - 接口：复用 `POST /api/rogue/use`，带 `sell:true`；回包 `{state, shop?, sold, detail}`。state 的 consumables 每张补 `sellV`（服务端算价，前端只显示）。
 - UI：消耗品详情弹层底部「卖 $1 / 使用」双按钮；卖出=（危险语义红边），使用=主按钮；卖后关弹层、Toast「已卖出 X · +$N」。
 
+### P7-3.7 旧会话补牌型等级键（2026-11-15 线上 500）
+
+- 现象：`f690ddb` 加 3 个秘密牌型后，重启前创建的旧会话 `handLevels` 只有 9 键；玩家用星球升级秘密牌型或打出五条时 `_gain_hand_level` / `score_play` 直接下标 `KeyError: 'five_of_a_kind'` → 500。
+- 修法：`rogue_core.ensure_hand_levels(sess)` 补齐缺失牌型（现值=基础值，`handLevelNums` 补 1）；`rogue.py:_sessions()` 每次载入统一调用，`_gain_hand_level` / `score_play` 再各自兜底一层。老会话不需要迁移 state。
+- 验收：`t_hand_levels_compat` 锁三条路径（载入补齐、不经过载入直接打五条、直接升级同花葫芦）；rogue 982 / scenario 140 / G7 194 / regress 201 / validate 全绿。
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。

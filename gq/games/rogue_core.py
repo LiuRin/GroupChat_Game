@@ -43,7 +43,7 @@ SECRET 由调用方掺进 seed。牌 {r:2..14, s:0..3}（s：0♠摸鱼 1♥加�
                     序即左右序）；uid 实例号（同 id 两张计数独立）；g =
                     各 growth 项现值（无 growth 的卡为 []）
   jokerSeq          int    下一个 uid（买入自增）
-  handLevels        {type:{chips,mult}}  9 牌型现值（含升级加成）
+  handLevels        {type:{chips,mult}}  12 牌型现值（含升级加成；旧会话载入时补齐）
   handTypeCounts    {type:int}  本局各牌型已打次数（hand_type_plays 用）
   playCount         int    全局出牌序号（chance/misprint 随机流锚点）
   shopJokers        [id..] 当前商店在售小丑 id（≤2；买走即移除）
@@ -558,6 +558,24 @@ def hand_levels_initial():
     return {t: {"chips": c, "mult": m} for t, (c, m) in HAND_TABLE.items()}
 
 
+def ensure_hand_levels(sess):
+    """旧会话兼容：HAND_TABLE 扩牌型后，老会话的 handLevels/handLevelNums
+    只有旧键（2026-11-15 线上实测：f690ddb 加五条等秘密牌型后，旧会话打出
+    五条/用星球升级会 KeyError 500）。会话载入时补缺失键——现值=基础值、
+    等级号=1——保证所有直接下标访问都有兜底。返回 sess 便于链式调用。"""
+    levels = sess.get("handLevels")
+    if not isinstance(levels, dict):
+        levels = sess["handLevels"] = hand_levels_initial()
+    for t, lv in hand_levels_initial().items():
+        if not isinstance(levels.get(t), dict):
+            levels[t] = dict(lv)
+    nums = sess.get("handLevelNums")
+    if isinstance(nums, dict):
+        for t in TYPE_KEYS:
+            nums.setdefault(t, 1)
+    return sess
+
+
 # ---------- seed 派生随机（splitmix64 + 标签哈希；非系统随机） ----------
 
 def _mix64(x):
@@ -1051,6 +1069,7 @@ def _give_random_tarot(sess):
 def _gain_hand_level(sess, t, chips, mult, levels=1):
     """升 t 牌型 levels 级：handLevels 加数值、handLevelNums 加 levels
     （等级号权威；星球逐型步长不同，不能再用 chips 反推）。"""
+    ensure_hand_levels(sess)                 # 旧会话缺新牌型键时先补齐
     sess["handLevels"][t]["chips"] += chips
     sess["handLevels"][t]["mult"] += mult
     nums = _level_nums(sess)
@@ -2027,6 +2046,7 @@ def score_play(sess, jcfg, played, played_hand_idx):
     sm = _smeared(sess, jcfg)
     sc = _shortcut(sess, jcfg)
     htype, scoring_idx = hand_type(played, ff, sm, sc)
+    ensure_hand_levels(sess)                 # 旧会话缺秘密牌型键时先补齐
     lvl = dict(sess["handLevels"][htype])
     eff = _boss_fx(sess).get("effect")
     if eff == "arm":

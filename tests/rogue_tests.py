@@ -2340,6 +2340,42 @@ def t_shop_chrome():
         "export function rgShopChrome" in prev)
 
 
+def t_hand_levels_compat():
+    """2026-11-15 线上 KeyError：f690ddb 加秘密牌型后，旧会话 handLevels
+    只有 9 键；打出五条/星球升级直接下标崩 500。载入与核心访问都要自愈。"""
+    secret = ("five_of_a_kind", "flush_house", "flush_five")
+    s = mk([C(9, 0), C(9, 1), C(9, 2), C(9, 3), C(9, 0)])
+    for t in secret:
+        s["handLevels"].pop(t, None)
+        s["handLevelNums"].pop(t, None)
+    from gq.games import rogue as RG
+    out = RG._sessions({"rogue": {"sessions": {"tok": s}}})["tok"]
+    eq(sorted(out["handLevels"]), sorted(RC.TYPE_KEYS),
+       "compat 载入补齐 12 牌型 handLevels")
+    eq(out["handLevels"]["five_of_a_kind"], {"chips": 120, "mult": 12},
+       "compat 五条补基础值 120×12")
+    eq(out["handLevelNums"]["five_of_a_kind"], 1,
+       "compat 五条等级号补 1")
+    RC._gain_hand_level(out, "five_of_a_kind", 15, 1, 1)
+    eq(out["handLevels"]["five_of_a_kind"], {"chips": 135, "mult": 13},
+       "compat 补键后可正常升级五条")
+    # score_play 不经过 _sessions 也要自愈（直接打五条）
+    s2 = mk([C(9, 0), C(9, 1), C(9, 2), C(9, 3), C(9, 0)])
+    for t in secret:
+        s2["handLevels"].pop(t, None)
+        s2["handLevelNums"].pop(t, None)
+    r = play(s2)
+    eq((r["handType"], r["score"]), ("five_of_a_kind", (120 + 9 * 5) * 12),
+       "compat 旧会话直接打五条不再 KeyError")
+    # _gain_hand_level 不经过载入层也自愈
+    s3 = mk([C(9, 0)])
+    s3["handLevels"].pop("flush_house", None)
+    s3["handLevelNums"].pop("flush_house", None)
+    RC._gain_hand_level(s3, "flush_house", 10, 1, 1)
+    eq(s3["handLevels"]["flush_house"], {"chips": 150, "mult": 15},
+       "compat 旧会话直接升同花葫芦不再 KeyError")
+
+
 def t_consumable_compat():
     """旧会话（P7-3 上线前开的局）无 cdefs/consumables 字段：商店/推进/拒绝都干净。"""
     s = RC.new_session(42, "t", JCFG)
@@ -4255,6 +4291,7 @@ def main():
     t_rogue_tarot_targets()
     t_owned_filter()
     t_shop_chrome()
+    t_hand_levels_compat()
     t_consumable_compat()
     t_enhancements()
     t_editions()
