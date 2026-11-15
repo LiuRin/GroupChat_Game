@@ -2291,7 +2291,8 @@ def play_hand(sess, jcfg, cards):
         sess["over"] = True
         over = True
     return {"score": score, "handType": htype, "breakdown": br,
-            "state": sess, "blindCleared": cleared, "over": over}
+            "state": sess, "blindCleared": cleared, "over": over,
+            "played": [dict(c) for c in played]}
 
 
 def _after_play(sess, jcfg, played, scoring, htype):

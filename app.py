@@ -914,6 +914,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif board == "rogue" and st.get("rogue_best_depth") is not None:
                         # 肉鸽牌局榜：最深层数（st_max rogue_best_depth，§0 积分口径拍板）
                         rows.append({"name": nm, "depth": st["rogue_best_depth"]})
+                    elif board == "rogue_hand" and st.get("rogue_max_hand") is not None:
+                        # 肉鸽单次出牌最高伤害榜；hl=本人最佳一手的构筑快照
+                        rows.append({"name": nm, "score": st["rogue_max_hand"],
+                                     "hl": st.get("rogue_max_hand_hl")})
                     elif board == "luck":
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
@@ -939,6 +943,8 @@ class Handler(BaseHTTPRequestHandler):
                     rows.sort(key=lambda x: -x["firsts"])
                 elif board == "rogue":
                     rows.sort(key=lambda x: -x["depth"])
+                elif board == "rogue_hand":
+                    rows.sort(key=lambda x: -int(x.get("score") or 0))
                 else:
                     rows.sort(key=lambda x: -x["wins"])
             self._json({"rows": rows[:10] if board == "pts" else rows[:8]})

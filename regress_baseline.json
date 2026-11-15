@@ -1526,6 +1526,17 @@
   }
  },
  {
+  "m": "GET",
+  "p": "/api/leaderboard?board=rogue_hand",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
   "m": "POST",
   "p": "/api/gomoku/create",
   "status": 403,
@@ -2152,6 +2163,8 @@
    },
    "me": {
     "bestDepth": "num",
+    "bestHand": "num",
+    "bestHandHl": "null",
     "gate": "bool",
     "need": "num",
     "owned": "num",

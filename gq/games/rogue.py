@@ -161,6 +161,7 @@ gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
 自然回收（与 gomokuai 同口径），未入账的 earned 随会话消失，这是有意的：
 rogue 局可断线恢复（B.7.1），没有「离开即结算」的锚点。
 """
+import copy
 import hashlib
 import json
 import os
@@ -559,8 +560,12 @@ def _settle_over(data, s):
     if pid and registered_pass(data, pid):
         rec = pass_record(data, pid)
         gain = grant_solo(data, pid, int(s.get("earned", 0)))
+        mx_hand = int(s.get("maxHand") or 0)
+        old_hand = int((rec.get("st") or {}).get("rogue_max_hand") or 0)
+        if mx_hand > old_hand and s.get("maxHandHl"):
+            rec.setdefault("st", {})["rogue_max_hand_hl"] = s["maxHandHl"]
         st_max(rec, "rogue_best_depth", depth)
-        st_max(rec, "rogue_max_hand", int(s.get("maxHand") or 0))
+        st_max(rec, "rogue_max_hand", mx_hand)
         if s.get("cleared3"):
             st_max(rec, "rogue_clear3", 1)
         check_ach(data, pid, rec)          # rg_ 三枚：掀桌 / 不下班 / 爆分
@@ -626,6 +631,44 @@ def rogue_new(h, payload):
     return
 
 
+def _make_hand_highlight(s, res, pre):
+    """一手「精彩操作」快照（单次出牌最高分用）：出牌前的小丑/等级/牌组
+    + 本手实际打出的牌 + 服务端 breakdown。只存展示所需字段，不存 seed。"""
+    htype = str(res.get("handType") or "")
+    lv = (pre.get("levels") or {}).get(htype) or {}
+    base = rogue_core.HAND_TABLE.get(htype, (0, 0))
+    nums = pre.get("nums") or {}
+    jokers = []
+    for j in (pre.get("jokers") or []):
+        jid = str(j.get("id") or "")
+        jd = _JCFG.get(jid) or {}
+        jokers.append({"id": jid,
+                       "name": jd.get("name") or jid,
+                       "sticker": str(jd.get("sticker") or ""),
+                       "ed": str(j.get("ed") or ""),
+                       "g": [int(x) for x in (j.get("g") or [])]})
+    deck = pre.get("deck") or {}
+    br = list(res.get("breakdown") or [])
+    if len(br) > 40:                       # 极端触发链只留前 39 + 最后一笔
+        br = br[:39] + [br[-1]]
+    return {"score": int(res.get("score") or 0),
+            "handType": htype,
+            "cards": [dict(c) for c in (res.get("played") or [])],
+            "jokers": jokers,
+            "deck": {"id": str(deck.get("id") or "normal"),
+                     "name": str(deck.get("name") or "普通牌组"),
+                     "desc": str(deck.get("desc") or ""),
+                     "color": str(deck.get("color") or "#8B998F")},
+            "level": {"num": int(nums.get(htype, 1)),
+                      "chips": int(lv.get("chips", base[0])),
+                      "mult": int(lv.get("mult", base[1]))},
+            "ante": int(pre.get("ante") or 1),
+            "blindNo": int(pre.get("blindNo") or 0),
+            "depth": int(pre.get("depth") or 0),
+            "breakdown": br,
+            "ts": int(time.time())}
+
+
 def rogue_play(h, payload):
     """打一手（1–5 张，手牌下标 0 起）。服务端权威结算；过关/终局在此结算 gain。"""
     token = str(payload.get("token", ""))
@@ -636,15 +679,26 @@ def rogue_play(h, payload):
             h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
             return
         s["activity"] = time.time()
+        pre = {"jokers": copy.deepcopy(s.get("jokers") or []),
+               "levels": copy.deepcopy(s.get("handLevels") or {}),
+               "nums": dict(s.get("handLevelNums") or {}),
+               "deck": copy.deepcopy(rogue_core.deck_info(s)),
+               "ante": int(s.get("ante") or 1),
+               "blindNo": int(s.get("blindNo") or 0),
+               "depth": int(s.get("depth") or 0)}
         try:
             res = rogue_core.play_hand(s, _JCFG, payload.get("cards"))
         except ValueError as e:
             h._json({"error": str(e)}, 400)
             return
-        # 成就「爆分选手」：记录本局单次出牌最高分（终局 st_max rogue_max_hand）
+        # 成就「爆分选手」：记录本局单次出牌最高分；同时留一手构筑快照
         score = int(res.get("score") or 0)
         if score > int(s.get("maxHand") or 0):
             s["maxHand"] = score
+            try:
+                s["maxHandHl"] = _make_hand_highlight(s, res, pre)
+            except Exception:
+                pass                       # 快照失败不许影响出牌回包
         out = {"score": res["score"], "handType": res["handType"],
                "breakdown": res["breakdown"], "state": public_state(s)}
         if res["blindCleared"]:
@@ -934,7 +988,8 @@ def rogue_dex(h, payload=None):
         data = load_state()
         dex = [str(x) for x in (data.get("rogue", {}).get("dex", {}).get(pid) or [])]
         rec = data.get("passes", {}).get(pid) or {}
-        best = int((rec.get("st") or {}).get("rogue_best_depth") or 0)
+        st = rec.get("st") or {}
+        best = int(st.get("rogue_best_depth") or 0)
         owned = sorted({str(x) for x in (rec.get("owned") or [])})
         all_cards = [{"id": jd["id"], "sticker": jd.get("sticker", ""),
                       "name": jd.get("name", jd["id"]),
@@ -944,7 +999,10 @@ def rogue_dex(h, payload=None):
                       "rarity": jd.get("rarity", "common")}
                      for jd in _JCFG.values()]
         # P7-6：入口页门槛提示走本回包（owned/need/gate/poolN），不新增轻量接口
-        me = {"bestDepth": best, "owned": len(owned),
+        me = {"bestDepth": best,
+              "bestHand": int(st.get("rogue_max_hand") or 0),
+              "bestHandHl": st.get("rogue_max_hand_hl") or None,
+              "owned": len(owned),
               "need": ROGUE_MIN_OWNED, "gate": _gate_enabled(),
               "poolN": len(_joker_pool_for(owned))}
         h._json({"dex": dex, "all": all_cards, "me": me})

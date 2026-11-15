@@ -73,7 +73,7 @@ API_PATHS = [
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "ddz", "mj", "rx", "pts", "luck",
                       "luck&side=chou",
                       "chimp", "num", "seq", "mines", "mines&diff=beg", "mines&diff=exp",
-                      "rogue"]
+                      "rogue", "rogue_hand"]
 
 # 静态白名单 + 安全金丝雀：这些必须保持原状（重构不许碰到静态服务）
 STATIC_PATHS = ["/", "/index.html", "/state.json", "/app.py", "/regress.py",
