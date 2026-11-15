@@ -86,6 +86,7 @@
 | `gq/games/liar.py` + `js/liar.js` | 骗子酒馆经典扑克牌：服务端规则与私密视图、前端独立牌桌 |
 | `tests/liar_tests.py` | 骗子酒馆规则、2/3/4 人完整模拟、隐私、鉴权与隔离 HTTP 联机 |
 | `tests/liar_frontend_tests.py` | 本机 Chrome 实测邀请、选牌、质疑、暂离续座、窄屏与完整终局，状态和日志使用临时实例 |
+| `tests/honor_tests.py` | 荣誉标识底座：颜色/符号白名单、非法令牌丢弃与拒绝、称号清洗裁剪、部分更新与 `--clear` 语义、`honor_of` 全空返回 None |
 
 ### `validate.py`（题库自检）
 

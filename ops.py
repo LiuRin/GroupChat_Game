@@ -11,6 +11,11 @@
   python3 ops.py recheck                 补发成就：全通行证重跑 check_ach（新成就上线后用）
   python3 ops.py plays [天数]            游玩日志统计（读 plays.db，只读，服务运行中随时可看）
   python3 ops.py hands [天数] [--ym]     麻将牌谱（--ym 只看役满级炸裂局）
+  python3 ops.py honor <uid|pid|名字> [--color amber|violet|mint|sky|rose]
+                          [--pre star|spark|crown|fire|flask|heart|leaf|note|gear|flag]
+                          [--post 同上] [--title 称号(≤8字)] [--clear]
+                                         荣誉表标识（名字颜色/前后缀/称号，后台专属）
+  python3 ops.py honor --list            列出所有带荣誉标识的人
 
 铁律：show/grant/resetpw/top/recheck 必须先 systemctl stop group-quiz，跑完再 start。
 服务运行时改 state.json 会被下次 save_state 覆盖（docs/RULES.md 第 5 节）。
@@ -25,6 +30,7 @@ import sys
 from collections import Counter
 
 import app
+from gq.points import HONOR_COLORS, HONOR_SYMBOLS, honor_text, set_honor
 
 
 def find_pass(data, key):
@@ -284,10 +290,65 @@ def cmd_hands(data, args):
     return 0
 
 
+def cmd_honor(data, args):
+    """后台授予荣誉标识（名字颜色 / 前缀 / 后缀 / 称号）。
+
+    用户侧接口不开放这个字段，只有这里和直接改 state.json 两条路 —— 这就是
+    「只有后台改数据才能有」的口径。停服后跑（同 grant/resetpw 的写操作流程）。
+    """
+    if args and args[0] in ("--list", "list"):
+        rows = [(pid, rec) for pid, rec in data.get("passes", {}).items() if (rec or {}).get("honor")]
+        if not rows:
+            print("还没有人带荣誉标识")
+            return 0
+        for pid, rec in sorted(rows, key=lambda kv: (kv[1].get("honor") or {}).get("t") or ""):
+            print("%-14s %s  %s" % (rec.get("name") or "(空)", pid, honor_text(rec)))
+        return 0
+
+    key = args[0]
+    opts = {"color": None, "pre": None, "post": None, "title": None}
+    clear = False
+    i = 1
+    while i < len(args):
+        a = args[i]
+        if a == "--clear":
+            clear = True
+            i += 1
+            continue
+        if a.startswith("--") and "=" in a:
+            k, v = a[2:].split("=", 1)
+        elif a.startswith("--") and i + 1 < len(args):
+            k, v = a[2:], args[i + 1]
+            i += 1
+        else:
+            print("看不懂参数：%s（用法见文件头）" % a)
+            return 2
+        if k not in opts:
+            print("不支持的选项：--%s（可用 color / pre / post / title / clear）" % k)
+            return 2
+        opts[k] = v
+        i += 1
+
+    pid, rec = find_pass(data, key)
+    if not rec:
+        print("没找到：%s" % key)
+        return 1
+    before = honor_text(rec)
+    ok, msg = set_honor(rec, clear=clear, **opts)
+    if not ok:
+        print(msg)
+        return 2
+    app.save_state(data)
+    print("%s（%s）荣誉：%s -> %s" % (rec.get("name") or pid, pid, before, honor_text(rec)))
+    print(msg)
+    return 0
+
+
 COMMANDS = {
     "show": (cmd_show, 1),
     "grant": (cmd_grant, 2),
     "resetpw": (cmd_resetpw, 2),
+    "honor": (cmd_honor, 1),
     "top": (cmd_top, 0),
     "scan": (cmd_scan, 0),
     "recheck": (cmd_recheck, 0),

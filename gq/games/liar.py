@@ -4,7 +4,7 @@ import random
 import time
 
 from gq.playlog import log_play
-from gq.points import (add_report, avatar_of, check_ach, grant_daily, nameplate_of,
+from gq.points import (add_report, avatar_of, check_ach, grant_daily, honor_of, nameplate_of,
                        pass_record, st_inc, st_max)
 from gq.registry import register
 from gq.rooms import (PRESENCE, beat, ensure_host, find_player, live_shared_room,
@@ -210,6 +210,7 @@ def liar_view(room, code, token, now=None, data=None):
     started = room["status"] == "playing"
     players = [{"Seat": i, "Name": p["name"], "Avatar": avatar_of(data, p.get("pass")),
                 "Pid": p.get("pass"), "Nameplate": nameplate_of(data, p.get("pass")),
+                "Honor": honor_of(data, p.get("pass")),
                 "Here": p["token"] in members, "Left": bool(p.get("left")),
                 "Alive": p["alive"] if started else True,
                 "Shots": p["shots"] if started else 0,

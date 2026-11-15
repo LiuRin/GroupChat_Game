@@ -8,7 +8,7 @@ state_fn 自定义 GET state（gomoku/duel/spy/draw 有各自的结算/清理逻
 import random, time, uuid
 from gq.auth import pass_id
 from gq.playlog import log_play
-from gq.points import avatar_of, nameplate_of, add_report, check_ach, grant_daily, pass_record, st_inc
+from gq.points import avatar_of, nameplate_of, honor_of, add_report, check_ach, grant_daily, pass_record, st_inc
 from gq.registry import register
 from gq.rooms import MAX_NAME, PRESENCE, _clean_nick, alloc_code, beat, clean_game_rooms, ensure_host, find_player, game_rooms, heartbeat_stale, is_gone, live_shared_room, prune_members, resume_player, settle_shared_room
 from gq.store import LOCK, load_state, load_words, save_state
@@ -198,7 +198,8 @@ def spy_view(r, code, token, data=None):
           "players": [], "desc": [], "serverNow": int(time.time() * 1000)}
     for i, p in enumerate(r["players"]):
         row = {"num": i, "name": p["name"], "av": avatar_of(data, p.get("pass")), "pid": p.get("pass") or None,
-               "np": nameplate_of(data, p.get("pass")), "alive": p["alive"], "here": p["token"] in members,
+               "np": nameplate_of(data, p.get("pass")), "h": honor_of(data, p.get("pass")),
+               "alive": p["alive"], "here": p["token"] in members,
                "left": bool(p.get("left")),
                "submitted": (p["token"] in r.get("desc", {})) if r.get("phase") == "describe" else None,
                "voted": (p["token"] in r.get("votes", {})) if r.get("phase") == "vote" else None,

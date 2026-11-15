@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 from gq.auth import pass_id
 from gq.playlog import log_play
 from gq.points import (add_report, avatar_of, check_ach, grant_daily,
-                       nameplate_of, pass_record, st_inc)
+                       nameplate_of, honor_of, pass_record, st_inc)
 from gq.registry import register
 from gq.rooms import (MAX_NAME, PRESENCE, alloc_code, beat, clean_game_rooms,
                       ensure_host, find_player, game_rooms, is_gone,
@@ -400,6 +400,7 @@ def lianli_view(r, code, token, now=None, data=None):
           "players": [{"name": p["name"], "av": avatar_of(data, p.get("pass")),
                        "pid": p.get("pass") or None,
                        "np": nameplate_of(data, p.get("pass")),
+                       "h": honor_of(data, p.get("pass")),
                        "here": p["token"] in members, "left": bool(p.get("left")),
                        "score": p.get("score", 0), "rank": p.get("rank"),
                        "isTurn": bool(cur and cur["token"] == p["token"])}

@@ -29,6 +29,100 @@ NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuu
                            "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou",
                            "gkai_d5_white", "rg_hand1e14"))
 
+# ---- 荣誉标识（2026-11-15 用户拍板：表彰积极测试的群友）----
+# 定位：**后台专属**装饰——只能 ops.py / 直接改 state.json 授予，用户侧
+# /api/pass/appearance 不开放这个字段（这就是「只有后台改数据才有」的实现）。
+# 四项可独立组合：名字颜色 c / 前缀符号 pre / 后缀符号 post / 称号 t。
+# 安全口径：颜色与符号都是**令牌白名单**，服务端只下发字典内的字符（前端仍会 esc，
+# 双保险）；符号用单字符 glyph 而非 emoji——跨端宽度稳定，不会把座位名撑开。
+# 数据库形状：passes[pid]["honor"] = {"c":"violet","pre":"star","post":"crown","t":"内测老兵"}
+HONOR_COLORS = ("amber", "violet", "mint", "sky", "rose")
+HONOR_SYMBOLS = {
+    "star": "✦", "spark": "✧", "crown": "♛", "fire": "⚡", "flask": "⚗",
+    "heart": "♥", "leaf": "❀", "note": "♪", "gear": "⚙", "flag": "⚑",
+}
+HONOR_TITLE_MAX = 8
+
+
+def _honor_title(raw):
+    """称号清洗：只留可打印字符、去尖括号、裁到 8 字（防注入 + 防撑破座位名）。"""
+    return "".join(ch for ch in str(raw or "")
+                   if ch.isprintable() and ch not in "<>")[:HONOR_TITLE_MAX].strip()
+
+
+def honor_of(data, pid):
+    """读取荣誉标识 → {"c","pre","post","t"}；没有或全非法返回 None。
+
+    只读、只回显白名单内的值（非法 token 直接丢弃，不猜）；pre/post 下发的是
+    HONOR_SYMBOLS 里的字符本身，前端拿到后仍需 esc。
+    """
+    if not pid:
+        return None
+    rec = (data.get("passes") or {}).get(pid)
+    h = rec.get("honor") if isinstance(rec, dict) else None
+    if not isinstance(h, dict):
+        return None
+    color = h.get("c") if h.get("c") in HONOR_COLORS else ""
+    pre = HONOR_SYMBOLS.get(str(h.get("pre") or ""), "")
+    post = HONOR_SYMBOLS.get(str(h.get("post") or ""), "")
+    title = _honor_title(h.get("t"))
+    if not (color or pre or post or title):
+        return None
+    return {"c": color, "pre": pre, "post": post, "t": title}
+
+
+def set_honor(rec, color=None, pre=None, post=None, title=None, clear=False):
+    """后台授予/修改荣誉标识 → (ok, msg)。clear=True 先清空再按参数写。
+
+    未提供的项保持原值（方便只换颜色）；传空串表示清掉该项；非法颜色/符号直接拒绝，
+    不做静默降级——后台命令打错了要能看出来。
+    """
+    if clear:
+        rec.pop("honor", None)
+        if color is None and pre is None and post is None and title is None:
+            return True, "已清空荣誉标识"
+    h = dict(rec.get("honor") or {})
+    if color is not None:
+        if color and color not in HONOR_COLORS:
+            return False, "颜色只能是：%s" % " / ".join(HONOR_COLORS)
+        h["c"] = color
+    if pre is not None:
+        if pre and pre not in HONOR_SYMBOLS:
+            return False, "前缀符号只能是：%s" % " / ".join(HONOR_SYMBOLS)
+        h["pre"] = pre
+    if post is not None:
+        if post and post not in HONOR_SYMBOLS:
+            return False, "后缀符号只能是：%s" % " / ".join(HONOR_SYMBOLS)
+        h["post"] = post
+    if title is not None:
+        t = _honor_title(title)
+        if title and not t:
+            return False, "称号不能只有控制字符（最多 %d 字）" % HONOR_TITLE_MAX
+        h["t"] = t
+    h = {k: v for k, v in h.items() if v}
+    if h:
+        rec["honor"] = h
+        return True, "已设置荣誉标识 %s" % h
+    rec.pop("honor", None)
+    return True, "已清空荣誉标识"
+
+
+def honor_text(rec):
+    """给 ops.py 打印用的一行摘要。"""
+    h = (rec or {}).get("honor") or {}
+    if not h:
+        return "(无)"
+    bits = []
+    if h.get("c"):
+        bits.append("颜色=%s" % h["c"])
+    if h.get("pre"):
+        bits.append("前缀=%s(%s)" % (h["pre"], HONOR_SYMBOLS.get(h["pre"], "?")))
+    if h.get("post"):
+        bits.append("后缀=%s(%s)" % (h["post"], HONOR_SYMBOLS.get(h["post"], "?")))
+    if h.get("t"):
+        bits.append("称号=%s" % h["t"])
+    return "、".join(bits)
+
 
 def avatar_of(data, pid):
     """玩家头像贴纸 id（I-03）：未登录 / 未设置返回 ""，前端兜底昵称首字。"""

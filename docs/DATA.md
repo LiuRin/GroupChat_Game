@@ -76,7 +76,18 @@
 | `quiz_card` | 最近一次小测结果卡 id，**每次完成都覆盖**（重测以最近一次为准），`null` = 没测过 |
 | `ach` | 已解锁成就 id 列表 |
 | `cosmetics` | 装扮 / 佩戴槽字典（I-02 槽位模型，I-12 扩到三槽）：`{avatar, nameplate, badge}`——头像贴纸 id / 戴着的铭牌成就 id / 戴着的普通成就 id，缺项 = 没戴。老记录 `setdefault` 自愈补空表；佩戴值必须是**已解锁**成就，校验在 `points.set_appearance` |
+| `honor` | **荣誉标识**（2026-11-15 荣誉底座）：`{"c":"violet","pre":"star","post":"crown","t":"内测老兵"}`——名字颜色 / 前缀符号 / 后缀符号 / 称号，四项独立可缺。**只能后台写**（`ops.py honor`），用户侧 `/api/pass/appearance` 不开放；缺项或不合法一律不下发，全部为空时按"没荣誉"处理。校验与清洗在 `points.set_honor` / `points.honor_of`，白名单与清洗口径见下 |
 | `st` | **生涯累计**，见下 |
+
+`honor`（荣誉标识）细节，2026-11-15：
+
+- 四个键：`c` 颜色令牌、`pre` 前缀符号令牌、`post` 后缀符号令牌、`t` 称号文本（最多 8 字）。
+- 颜色白名单 `HONOR_COLORS` = `amber` / `violet` / `mint` / `sky` / `rose`（对应前端 `.nmc-<token>` 类）。
+- 符号白名单 `HONOR_SYMBOLS` = `star ✦` / `spark ✧` / `crown ♛` / `fire ⚡` / `flask ⚗` / `heart ♥` / `leaf ❀` / `note ♪` / `gear ⚙` / `flag ⚑`。**存的是令牌**（`"pre":"star"`），下发给前端时才是字符（`"pre":"✦"`）；用单字符 glyph 而非 emoji，跨端宽度稳定不会撑开座位名。
+- 称号清洗：只留可打印字符、去掉 `<` `>`、裁到 8 字，防注入 + 防撑破座位名。
+- **写入口只有一个**：`ops.py honor <key> --color/--pre/--post/--title/--clear`。`set_honor` 对非法颜色/符号**直接拒绝**（不静默降级），后台打错命令要能看出来。
+- 下发位置（都是 `honor_of` 的出参，前端 `js/room.js:nameHtml` 渲染）：留言/评论行 `h`、`/api/reports` 行 `h`、`/api/leaderboard` 行 `h`、`/api/rooms` 数组 `hons`、`/api/pass/boot` 的 `honor`（自己）、`/api/pass/profile` 与 `/api/pass/pub` 的 `honor`（档案/群友）。各游戏视图里玩家 dict 也带 `h`（gomoku 为 `blackH` / `whiteH`）。
+- 装饰规则：荣誉颜色**优先于**铭牌金色；颜色只染名字本身，不整行染色；不单靠颜色表达身份（颜色总与前后缀符号或称号 tooltip 同时出现）。
 
 `st`（只增不减的终身统计，成就和段位都从这里算）：
 

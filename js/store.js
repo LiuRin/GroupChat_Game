@@ -11,6 +11,9 @@ export const S = {
    * PTS 以服务端为准：只在拿到接口返回的 pts 后由 room.js 的 ptsSet 写入，
    * 本地任何地方都不要自增，否则会和下一拍响应打架。 */
   PASS:null, PTS:0,
+  /* 荣誉标识（后台专属，2026-11-15）：{c:颜色令牌,pre:前缀,post:后缀,t:称号}；
+   * 由 /api/pass/boot 下发，只在「自己的名字」场景用（顶栏弹窗/档案），别人的荣誉在各自 view 的 h 字段里。 */
+  HONOR:null,
   /* boot 自愈标记（2026-11-08）：passBoot 失败时置 true——不改写 PASS（本地身份照常用），
    * hbLoop 见 true 就每 10s 重试 boot，成功后复位。服务端一抖不再把人踢回登录页。 */
   bootFailed:false,

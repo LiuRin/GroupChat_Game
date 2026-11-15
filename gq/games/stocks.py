@@ -46,7 +46,7 @@ from urllib.parse import parse_qs, urlparse
 
 from gq.auth import pass_id
 from gq.playlog import log_play, plays_hourly_event, plays_hourly_pid_rows, plays_hourly_pids
-from gq.points import (add_report, check_ach, curve_award, nameplate_of,
+from gq.points import (add_report, check_ach, curve_award, honor_of, nameplate_of,
                        pass_display, pass_record, st_inc, st_max)
 from gq.registry import GAMES, register
 from gq.store import LOCK, ROOT, load_state, registered_pass, save_state
@@ -406,7 +406,8 @@ def stocks_view(data, pid):
             st_max(rec, "sk_peak", int(total))
             me = {"pts": round(rec.get("pts", 0), 2), "holdings": holdings, "shorts": shorts,
                   "total": total, "realized": round(port.get("realized", 0.0), 2),
-                  "trades": port.get("trades", 0), "np": nameplate_of(data, pid)}
+                  "trades": port.get("trades", 0), "np": nameplate_of(data, pid),
+                  "h": honor_of(data, pid)}
     # 排行榜 = 股市净盈亏（2026-11-14 用户拍板：与积分余额脱钩——其他渠道加减分
     # 不污染股市榜）。净盈亏 = 已实现 + 浮动盈亏；百分比 = 净盈亏 / 累计投入本金。
     rows = []
@@ -421,6 +422,7 @@ def stocks_view(data, pid):
                      "pct": round(net / invested * 100, 2) if invested > 0 else None})
     rows.sort(key=lambda r: -r["net"])
     top = [{"name": r["name"], "np": nameplate_of(data, r["pid"]),
+            "h": honor_of(data, r["pid"]),
             "net": r["net"], "pct": r["pct"]} for r in rows[:10]]
     return {"market": market, "me": me, "top": top,
             "feeRate": E("feeRate"), "feeMin": E("feeMin"),
