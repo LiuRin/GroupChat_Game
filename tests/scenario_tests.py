@@ -1254,6 +1254,21 @@ def http_rx_week(sv):
         "rows=%r" % (all_rows,))
 
 
+def http_rogue_board(sv):
+    """P2/P11：肉鸽榜 board=rogue 按 st.rogue_best_depth 降序；没有纪录的通行证不占位。"""
+    _edit_state(sv, lambda data: data["passes"].update({
+        "p_rb_low": {"name": "RbLow", "st": {"rogue_best_depth": 4}},
+        "p_rb_high": {"name": "RbHigh", "st": {"rogue_best_depth": 15}},
+        "p_rb_mid": {"name": "RbMid", "st": {"rogue_best_depth": 9}},
+        "p_rb_none": {"name": "RbNone", "st": {}},
+    }))
+    st, d = sv.get("/api/leaderboard?board=rogue")
+    rows = [(r["name"], r["depth"]) for r in d.get("rows", [])]
+    rec("P2 HTTP 肉鸽榜按最深层数降序、无纪录不占位",
+        st == 200 and rows == [("RbHigh", 15), ("RbMid", 9), ("RbLow", 4)],
+        "rows=%r" % (rows,))
+
+
 def http_gacha_double_click(sv):
     """P3：同一请求连发两次只扣一次；1 秒后窗过期可继续抽。"""
     _acc(sv, "gd_seed", "gdSeed")
@@ -1627,7 +1642,7 @@ def test_http_batch3():
                    http_spy_ghost_seat, http_spy_desc_retry, http_spy_skip_vote,
                    http_spy_tie_end, http_gomoku_offline_resign, http_gomoku_present_resign,
                    http_gomoku_swap_then_resign, http_gomoku_rematch_then_resign,
-                   http_gacha_double_click, http_rx_week):
+                   http_gacha_double_click, http_rx_week, http_rogue_board):
             try:
                 fn(sv)
             except Exception:

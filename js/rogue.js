@@ -6,7 +6,7 @@
  * 联调开关：下面 LIVE 一行——P2 服务端就绪后改 true 即切真接口，其余零改动。 */
 import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
-import { roomStatus } from './room.js';
+import { roomStatus, loadLeaderboard } from './room.js';
 import { gjson, apiPost } from './http.js';
 import { rgPreview, rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked, rgShopChrome } from './rogue_preview.js';
 
@@ -1112,6 +1112,7 @@ function rgPaintOver(){
     +'<div class="rg2-depth">最深抵达 <b>第 '+st.depth+' 层</b></div>'
     +'<p>积分已按「每过一关 +5、通关三章 +25、无尽每层 +10」自动入账，榜单按最深层数</p>'
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">再来一局</button>'
+    +'<button type="button" class="btn" data-rgact="lbhome">看排行榜</button>'
     +'<button type="button" class="btn" data-go="home">回首页</button></div></div></div>');
 }
 /* 开局页（B.3.6）：标题 + 一句话玩法 + 折叠规则 + 开局按钮 */
@@ -1147,21 +1148,55 @@ function rgPaintHome(){
     +'</ol></details>'
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div>'
+    +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
+    +'<div class="lb rg2-lb"><div class="lb-head"><b>最深抵达 · 排行榜</b><span>前 8 名</span></div>'
+    +'<div id="rgLbRows"><div class="hint">榜单加载中…</div></div></div>'
     +'</div>');
   if(RG.dexData&&RG.dexData.me){
     var host=document.querySelector('#rgHost .rg-home');
     if(host){
+      var meta=host.querySelector('#rgHomeMeta')||host;
       if(RG.dexData.me.bestDepth){
         var ml=document.createElement('p');
         ml.className='rg-meline rg2-meline';
         ml.innerHTML='最深抵达 <b>第 '+RG.dexData.me.bestDepth+' 层</b> · 已收藏 '
           +(RG.dexData.dex||[]).length+' / '+(RG.dexData.all||[]).length;
-        host.appendChild(ml);
+        meta.appendChild(ml);
       }
       var gh=rgGateHtml(RG.dexData.me);
-      if(gh) host.insertAdjacentHTML('beforeend',gh);
+      if(gh) meta.insertAdjacentHTML('beforeend',gh);
     }
   }
+  rgLoadLb();
+}
+
+/* 肉鸽排行榜（2026-11-15 用户实报「还差个排行榜」）：服务端
+   /api/leaderboard?board=rogue 已按 st.rogue_best_depth 排好（ROGUE-PLAN P2-3），
+   前端只负责画；空/失败状态由 loadLeaderboard 统一兜底。 */
+function rgLoadLb(){
+  var top=0;
+  loadLeaderboard('rogue','rgLbRows',function(x,i){
+    var d=Number(x.depth)||0;
+    if(i===0) top=Math.max(1,d);
+    var w=Math.max(8,Math.round(d*100/top));
+    return '<div class="lb-row"><span class="lb-rank">'+(i<9?'0'+(i+1):(i+1))+'</span>'
+      +'<span class="lb-name">'+esc(x.name||'群友')+'</span>'
+      +'<span class="lb-track"><span class="lb-bar" style="width:'+w+'%"></span></span>'
+      +'<span class="lb-ms">'+d+'<small>层</small></span></div>';
+  });
+}
+/* 终局屏「看排行榜」：回肉鸽开局页（那里有最深抵达榜）。本地先把本局
+   深度并进缓存的个人纪录，保证首帧就有「最深抵达」；dex 仍 force 重拉，
+   补上本局新买的小丑收藏进度。 */
+function rgShowHome(){
+  var depth=(RG.st&&RG.st.depth)||0;
+  if(RG.dexData&&RG.dexData.me)
+    RG.dexData.me.bestDepth=Math.max(Number(RG.dexData.me.bestDepth)||0,depth);
+  rgClear(); RG.token=null; RG.st=null; RG.shop=null; RG.sel=[];
+  RG.played=null; RG.anim=false; RG.modal=null; RG.typeOpen=null;
+  RG.useMode=null; RG.pack=null; RG.consUid=null;
+  rgPrefetchDex(true);
+  rgPaintHome();
 }
 
 /* ==================================================================
@@ -1428,8 +1463,8 @@ function rgPaintDex(){
            :'<p class="rg-tnote">这一档还没有卡。</p>'));
 }
 /* 局外首屏战绩（P6-5）：进视图后台拉一次 dex，回包后局部补 bestDepth 行（零轮询） */
-function rgPrefetchDex(){
-  if(RG.dexData) return;
+function rgPrefetchDex(force){
+  if(RG.dexData&&!force) return;
   if(LIVE&&!(S.PASS&&S.PASS.id)) return;   /* 匿名 403 静默：局外不拉、不弹注册门 */
   rgDexFetch(function(err,d){
     if(err||!d||!d.all) return;
@@ -2452,6 +2487,7 @@ document.addEventListener('click',function(e){
   else if(act==='play') rgPlay();
   else if(act==='discard') rgDiscard();
   else if(act==='new') rgNew();
+  else if(act==='lbhome') rgShowHome();
   else if(act==='types'||act==='deckmx') rgOpenModal(act);   /* P6-2/P6-4 弹层 */
   else if(act==='dex') rgOpenDex();                          /* P6-3 收藏图鉴 */
   else if(act==='closemodal'){ RG.pack=null; RG.modal=null; rgPaintModal(); }
