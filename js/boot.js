@@ -777,6 +777,8 @@ function statRowsHtml(st){
     c('扫雷','初 '+(st.mines_best_beg!=null?st.mines_best_beg+'s':'—')
       +' · 中 '+(st.mines_best_inter!=null?st.mines_best_inter+'s':'—')
       +' · 高 '+(st.mines_best_exp!=null?st.mines_best_exp+'s':'—')+' · '+mines,1),
+    c('肉鸽牌局',st.rogue_best_depth
+      ?('最深抵达第 '+st.rogue_best_depth+' 层'):'还没开过局',1),
     c('斗地主',(dzW+dzF)
       ?('地主胜 '+dzW+' · 农民胜 '+dzF+' · 春天 '+dzS):'还没上过牌桌',1),
     c('璃魂麻将',mjN
