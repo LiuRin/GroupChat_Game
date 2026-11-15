@@ -65,6 +65,12 @@ SECRET 由调用方掺进 seed。牌 {r:2..14, s:0..3}（s：0♠摸鱼 1♥加�
   jokersSold        int    P8 本局累计卖出的小丑张数（Campfire 乘区成长）
   luckyTriggers     int    P9 本局累计 Lucky 增强成功触发次数（Lucky Cat 乘区成长；
                            +倍率与 +$ 各算一次，跨关累计）
+  packsSkipped      int    P10a 本局跳过补充包次数（Red Card scaler）
+  tarotsUsed        int    P10a 本局使用塔罗次数（Fortune Teller scaler；
+                           按消耗品自身 kind='tarot' 计数，愚者也计）
+  makeSeq           int    P10a 造卡随机流序号（8 Ball/Superposition/
+                           Hallucination/Riff-Raff/Cartomancer 共用；只有真正
+                           生成成功才 +1，槽满不消耗随机流）
   depth             int    已达最深盲注序号（与 st_max rogue_best_depth 同口径）
   over              bool   True = 手牌耗尽未击破，终局
   blindTouched      bool   本关已出过牌/弃过牌（P7-1：跳过只允许在未操作时；
@@ -225,7 +231,7 @@ jokers schema（定稿词表，超纲字段忽略）：
            discarded_face_ge:N（round_end 门，单次弃牌动作内）|
            boss_blind（P9 static 门：当前盲注是 Boss 关）|
            four_suits（P9：打出的牌含 ♠♥♣♦ 四种花色；wild 算任意、stone
-           无花色不计）
+           无花色不计）| enh:<id>（P10a：牌面增强 id 匹配，如 enh:gold）
   ops      [["chips",n]|["mult",n]|["xmult",n]|["money",n], ...]
            —— P8：xmult 的 n 可为小数（Baron ×1.5）；换算成基点数（n×100）
            后按分数级/整数级归类：100 的整数倍进 st["mult"]（×2/×3），
@@ -251,10 +257,21 @@ jokers schema（定稿词表，超纲字段忽略）：
            ops 同 kind 之和 + Σg ≥ 0，Ice Cream/Popcorn 衰到 0 为止），
            归零占槽不消失；popcorn 衰减从买入后的下一个关底起算。
   mod      {hand_size?:n, discards?:n}
-  chance   {denom:n, money:n, on:"card_scored"|"held", cond?}（无需 trigger）
+  chance   {denom:n, money:n?, on:"card_scored"|"held", cond?, make?}（无需 trigger）
            —— on:"card_scored" 每张计分匹配牌掷一次（复跑不重掷）；
               on:"held" 关底一次：cashout 时对当时手中每张匹配牌掷一次
-              （红队 pin：不做每手）。
+              （红队 pin：不做每手）。P10a：make:"tarot" = 命中时生成一张随机
+              塔罗进消耗品槽（槽满不生成）；money 仍可同时给（8 Ball）。
+  held_cond cond（P10a Superposition）：hand_contains 触发时，手中剩余牌必须
+           至少一张满足该条件才生效（A 持在手里才造塔罗）
+  make     "tarot"（P10a）：hand_contains 类触发命中后生成一张随机塔罗
+  pack_chance {denom:n, make:"tarot"}（P10a Hallucination）：open_pack 时每张
+           该小丑掷一次，命中生成一张塔罗（槽满不生成；选牌与跳过都算开包）
+  blind_start {tarot?:n, jokers?:n, rarity?:"common"|"uncommon"|"rare"}
+           （P10a）：新盲注开始（new_session/_advance_blind）时造卡——
+           tarot=n 生成 n 张塔罗；jokers=n 从该稀有度池随机造 n 张小丑
+           （槽满即停；已拥有/本局池过滤，造出的卡记入 jokerSeen 无放回）
+  rarity   "common"|"uncommon"|"rare"（P10a，仅 Riff-Raff 造卡选池用）
   target   {kind:"hand_type"|"rank", money:n, per?:"discarded"}（每关 seed 换）
   random   {op:"mult", lo:n, hi:n}（每手由 seed 派生，闭区间，Misprint）
   score_all true（Splash）
@@ -268,7 +285,9 @@ jokers schema（定稿词表，超纲字段忽略）：
   key      scaler 取值键：hands_left|discards_left|money|joker_count（含自身）|
            deck_left|hand_type_plays（本局当前牌型已打次数，Supernova）|
            rerolls（P8 本局累计商店重掷次数，Flash Card）|
-           cards_removed（P9 已永久销毁的牌张数，Erosion）
+           cards_removed（P9 已永久销毁的牌张数，Erosion）|
+           packs_skipped（P10a 本局跳过补充包次数，Red Card）|
+           tarots_used（P10a 本局使用塔罗次数，Fortune Teller）
   div      scaler 步长（Blue Joker div:2 → 每 2 张计一次）
   per      round_end money 按剩余弃牌数计（Delayed Gratification per:"discards"）
            或按全牌组现存 9 的张数计（P9 Cloud 9 per:"nines"）
@@ -936,6 +955,19 @@ def _give_consumable(sess, cid):
     return True
 
 
+def _give_random_tarot(sess):
+    """P10a：seed 派生一张随机塔罗进消耗品槽。槽满 / 无塔罗池 → 不生成。
+    只有真正生成成功才推进 makeSeq（槽满不消耗随机流，同局面可重放）。"""
+    if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+        return False
+    pool = _tarot_pool(sess)
+    if not pool:
+        return False
+    sess["makeSeq"] = int(sess.get("makeSeq") or 0) + 1
+    cid = pool[rand(sess["seed"], "make_tarot", sess["makeSeq"], 0) % len(pool)]
+    return _give_consumable(sess, cid)
+
+
 def _gain_hand_level(sess, t, chips, mult, levels=1):
     """升 t 牌型 levels 级：handLevels 加数值、handLevelNums 加 levels
     （等级号权威；星球逐型步长不同，不能再用 chips 反推）。"""
@@ -1116,6 +1148,8 @@ def card_match(c, cond):
         return r in tuple(int(x) for x in cond[5:].split(",") if x != "")
     if cond.startswith("suit:"):
         return _is_wild(c) or c["s"] == int(cond[5:])
+    if cond.startswith("enh:"):              # P10a Golden Ticket：增强 id 匹配
+        return (c.get("enh") or "") == cond[4:]
     return False
 
 
@@ -1303,6 +1337,10 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "jokersSold": 0,
         # P9 会话累计计数（Lucky Cat 乘区成长；跨关持久）
         "luckyTriggers": 0,
+        # P10a 会话累计计数（Red Card / Fortune Teller）与造卡随机流序号
+        "packsSkipped": 0,
+        "tarotsUsed": 0,
+        "makeSeq": 0,
         "depth": 1,
         "over": False,
         # P7-2 Boss 词条（会话快照；旧客户端/存档不读即忽略）
@@ -1336,6 +1374,7 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     }
     sess["deck"] = _new_deck(sess, 1)
     _deal(sess, jcfg)
+    _blind_start_make(sess, jcfg)        # P10a：Riff-Raff/Cartomancer 开局造卡
     return sess
 
 
@@ -1471,6 +1510,10 @@ def _scaler_val(sess, jdef, htype):
         return int(sess.get("rerolls") or 0)
     if key == "cards_removed":                # P9 Erosion：本局累计销毁牌数
         return cards_removed(sess)
+    if key == "packs_skipped":                # P10a Red Card：本局跳过补充包次数
+        return int(sess.get("packsSkipped") or 0)
+    if key == "tarots_used":                  # P10a Fortune Teller：本局用塔罗次数
+        return int(sess.get("tarotsUsed") or 0)
     return 0
 
 
@@ -1658,17 +1701,24 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
                 if ch.get("cond") and not card_match(c, ch["cond"]):
                     continue
                 if rng_c.draw() % ch["denom"] == 0:
-                    sess["money"] += ch["money"]
+                    if ch.get("make") == "tarot":     # P10a 8 Ball
+                        _give_random_tarot(sess)
+                    money = int(ch.get("money") or 0)
+                    if money:
+                        sess["money"] += money
 
 
 
 def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m,
-                four_fingers=False, smeared=False, shortcut=False):
+                four_fingers=False, smeared=False, shortcut=False,
+                held_cards=None):
     """小丑槽左→右：static / hand_contains / scaler / growth 现值 / random /
     xgrowth。无 trigger 的机制位卡（growth-only/xgrowth-only）也在此贡献。
     P7-4：小丑携带的版本（foil/holo/poly）在它自己的槽位先结算，再跑该卡
     自身效果（Negative 只改槽位容量，无计分效果）。
-    P9：smeared/shortcut 透传给 contains（Smeared 同花 / Shortcut 跳点顺子）。"""
+    P9：smeared/shortcut 透传给 contains（Smeared 同花 / Shortcut 跳点顺子）。
+    P10a：held_cards = 本手未打出的手牌；hand_contains 卡可带 held_cond 门
+    （Superposition：手里留 A）+ make:"tarot" 造塔罗。"""
     for slot, jk in enumerate(sess["jokers"]):
         jdef = jcfg.get(jk["id"], {})
         ed = jk.get("ed") or ""
@@ -1700,7 +1750,12 @@ def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m,
         elif trig == "hand_contains":
             if contains(played, jdef.get("cond"), four_fingers, smeared,
                         shortcut):
-                _fire_ops(jdef.get("ops"), sess, st, br, "joker", slot)
+                hc = jdef.get("held_cond")
+                if hc is None or any(card_match(c, hc)
+                                     for c in (held_cards or [])):
+                    _fire_ops(jdef.get("ops"), sess, st, br, "joker", slot)
+                    if jdef.get("make") == "tarot":  # P10a：造塔罗（槽满不生成）
+                        _give_random_tarot(sess)
         elif trig == "scaler":
             val = _scaler_val(sess, jdef, htype)
             if jdef.get("cond") == "discards_zero":
@@ -1815,8 +1870,11 @@ def score_play(sess, jcfg, played, played_hand_idx):
         scoring = set(range(len(played)))
     rng_c = _Rng(sess["seed"], "chance", sess["playCount"])
     rng_m = _Rng(sess["seed"], "misprint", sess["playCount"])
+    held_cards = [c for i, c in enumerate(sess["hand"])
+                  if i not in played_hand_idx]
     _card_pass(sess, jcfg, played, scoring, st, br, rng_c)
-    _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m, ff, sm, sc)
+    _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m, ff, sm, sc,
+                held_cards)
     _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br)
     return st["chips"] * st["mult"] * st["score_bp"] // 10000, br, htype, scoring
 
@@ -2006,6 +2064,63 @@ def joker_pool_left(sess, jcfg):
     owned = {j["id"] for j in (sess.get("jokers") or [])}
     return sum(1 for x in joker_pool_ids(sess, jcfg)
                if x not in seen and x not in owned)
+
+
+def _rarity_of(jdef):
+    return str((jdef or {}).get("rarity") or "common")
+
+
+def _give_random_joker(sess, jcfg, rarity="common"):
+    """P10a Riff-Raff：从本局池的指定稀有度随机造一张小丑入槽。
+    槽满 / 池内无可选（已拥有、无映射）→ 不生成。造出的卡记入 jokerSeen
+    （P7-6 无放回口径：卖出后也不会再出现在商店）。"""
+    if not _can_add_joker(sess):
+        return False
+    owned = {j["id"] for j in (sess.get("jokers") or [])}
+    pool = [jid for jid in joker_pool_ids(sess, jcfg)
+            if jid not in owned and _rarity_of(jcfg.get(jid)) == rarity]
+    if not pool:
+        return False
+    sess["makeSeq"] = int(sess.get("makeSeq") or 0) + 1
+    jid = pool[rand(sess["seed"], "make_joker", sess["makeSeq"], 0) % len(pool)]
+    jdef = jcfg.get(jid, {})
+    sess["jokers"].append(_new_joker(jid, jdef, sess.get("jokerSeq", 1)))
+    sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
+    seen = sess.setdefault("jokerSeen", [])
+    if jid not in seen:
+        seen.append(jid)
+    return True
+
+
+def _blind_start_make(sess, jcfg):
+    """P10a：选盲注时造卡（new_session/_advance_blind 都调）。
+    按小丑槽序处理 blind_start：tarot=n 造 n 张塔罗（Cartomancer），
+    jokers=n 从指定稀有度池造 n 张（Riff-Raff）。槽满即停，不报错。"""
+    for jk in list(sess.get("jokers") or []):
+        spec = (jcfg.get(jk["id"], {}) or {}).get("blind_start") or {}
+        for _ in range(int(spec.get("tarot") or 0)):
+            _give_random_tarot(sess)
+        for _ in range(int(spec.get("jokers") or 0)):
+            _give_random_joker(sess, jcfg, str(spec.get("rarity") or "common"))
+
+
+def _pack_chance(sess, jcfg):
+    """P10a Hallucination：开补充包（选牌或跳过）后逐张小丑掷一次
+    pack_chance；命中生成一张塔罗（槽满不生成）。锚点 = shopNo + 槽位。"""
+    if not jcfg:
+        return
+    for slot, jk in enumerate(sess.get("jokers") or []):
+        spec = (jcfg.get(jk["id"], {}) or {}).get("pack_chance") or {}
+        if not spec:
+            continue
+        try:
+            denom = max(1, int(spec.get("denom", 1)))
+        except (TypeError, ValueError):
+            continue
+        if rand(sess["seed"], "packchance", int(sess.get("shopNo") or 0),
+                slot) % denom == 0:
+            if spec.get("make") == "tarot":
+                _give_random_tarot(sess)
 
 
 def _shop_pair(sess, jcfg):
@@ -2541,20 +2656,31 @@ def use_consumable(sess, jcfg, uid, cards=None):
         raise ValueError("消耗品效果未知：%s" % eff)
     slots.remove(slot)
     sess["consUseNo"] = use_no          # 成功使用才推进轮盘随机流
+    if (d0.get("kind") or "") == "tarot":  # P10a Fortune Teller：按塔罗自身计数
+        sess["tarotsUsed"] = int(sess.get("tarotsUsed") or 0) + 1
     if eff0 != "copy_last":                               # 愚者不覆盖上张记录
         sess["lastConsumable"] = cid
     return {"id": cid, "effect": eff, "source": source,
             "detail": detail, "cards": idxs}
 
 
-def open_pack(sess, idx):
+def open_pack(sess, idx=None, jcfg=None):
     """从已购补充包 3 张里选 1 进消耗品槽（其余弃掉，不留存）。
-    返回 {id}；idx = 0..len-1（服务端校验）。"""
+    idx = 0..len-1（服务端校验）；idx=None = 跳过这包（P10a Red Card：
+    packsSkipped+1，不拿卡，槽满也能跳）。返回 {id} 或 {id:"", skipped:True}。
+    jcfg = 小丑配置（P10a Hallucination：开包后掷 pack_chance）。"""
     if sess.get("phase") != "shop":
         raise ValueError("当前不在商店阶段")
     pending = list(sess.get("pendingPack") or [])
     if not pending:
         raise ValueError("没有待选的补充包")
+    if idx is None or idx == -1 or (
+            isinstance(idx, str) and idx.lower() in ("skip", "-1")):
+        sess["pendingPack"] = []
+        sess["pendingPackKind"] = ""
+        sess["packsSkipped"] = int(sess.get("packsSkipped") or 0) + 1
+        _pack_chance(sess, jcfg)                 # 跳过也算开包（Hallucination）
+        return {"id": "", "skipped": True}
     if isinstance(idx, bool) or not isinstance(idx, int) or not (0 <= idx < len(pending)):
         raise ValueError("选择补充包里的哪一张？")
     if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
@@ -2567,6 +2693,7 @@ def open_pack(sess, idx):
     sess["consumableSeq"] = sess.get("consumableSeq", 1) + 1
     sess["pendingPack"] = []                              # 其余弃掉
     sess["pendingPackKind"] = ""
+    _pack_chance(sess, jcfg)                 # P10a Hallucination（选中后结算）
     return {"id": cid}
 
 
@@ -2662,7 +2789,6 @@ def _advance_blind(sess, jcfg):
     sess["discardsUsed"] = 0
     sess["maxDiscardFaces"] = 0
     sess["hands"] = px.get("hands") or HANDS_PER_BLIND   # The Needle：只有 1 手
-    sess["discards"] = effective_discards(sess, jcfg)    # The Water 在此清零
     sess["blindTypes"] = []
     sess["blindTouched"] = False             # P7-1：新关重新可用跳过
     # P7-1 杂耍标签：进入下一关时消费，整关有效（handBonus 只活这一关）
@@ -2670,6 +2796,10 @@ def _advance_blind(sess, jcfg):
     tid, _ = _consume_tag_effect(sess, "hand_size")
     if tid:
         sess["handBonus"] = _tag_param(sess, tid, "amount", 3)
+    # P10a：Riff-Raff/Cartomancer 在盲注开始造卡；先造卡再算弃牌/手牌，
+    # 让随机生成的 Drunkard/Juggler 本关立即生效。
+    _blind_start_make(sess, jcfg)
+    sess["discards"] = effective_discards(sess, jcfg)    # The Water 在此清零
     sess["deck"] = _new_deck(sess, bi)     # P7-4：重洗后重新贴上持久化强化
     sess["discardPile"] = []          # P7-3.5：弃牌堆随盲注重置
     sess["reshuffleNo"] = 0

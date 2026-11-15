@@ -18,7 +18,7 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
   POST /api/rogue/shop           → {state, shop?, gain?, pack?}   action: buy|buy_pack|upgrade|reroll|sell|next(cashout=兼容别名)
   POST /api/rogue/use            → {state, shop?, used, detail}    使用消耗品（P7-3）
-  POST /api/rogue/open_pack      → {state, shop?, picked}         补充包 3 选 1（P7-3）
+  POST /api/rogue/open_pack      → {state, shop?, picked?, skipped?}  补充包 3 选 1 / 跳过（P7-3/P10a）
   GET  /api/rogue/state?token=   → {state, shop?}          断线恢复；rogue 无轮询，进视图拉一次
   dex  /api/rogue/dex?pass&sig   → {dex, all, me}          收藏图鉴（P6-3，见下「动词注」）
 
@@ -465,6 +465,9 @@ def public_state(s):
         # P9 会话累计计数（预览同口径；Erosion / Lucky Cat 用）
         "cardsRemoved": rogue_core.cards_removed(s),
         "luckyTriggers": int(s.get("luckyTriggers") or 0),
+        # P10a 会话累计计数（预览同口径；Red Card / Fortune Teller 用）
+        "packsSkipped": int(s.get("packsSkipped") or 0),
+        "tarotsUsed": int(s.get("tarotsUsed") or 0),
         # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
         # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
@@ -697,9 +700,13 @@ def rogue_use(h, payload):
 
 def rogue_open_pack(h, payload):
     """补充包 3 选 1（P7-3）：{token, arg}（arg = 0..2）→ {state, shop?, picked}。
-    选中的进消耗品槽，其余弃掉；槽满/待选包不存在/下标非法 → 400。"""
+    选中的进消耗品槽，其余弃掉；槽满/待选包不存在/下标非法 → 400。
+    P10a：{token, skip:true}（或 arg="skip"/null）= 跳过这包（Red Card 计数），
+    回包带 skipped:true、不带 picked；槽满也能跳。"""
     token = str(payload.get("token", ""))
     idx = payload.get("arg", payload.get("idx"))
+    if payload.get("skip") or idx in (None, "skip", "skip_pack"):
+        idx = None
     with LOCK:
         data = load_state()
         s = _sessions(data).get(token)
@@ -708,12 +715,15 @@ def rogue_open_pack(h, payload):
             return
         s["activity"] = time.time()
         try:
-            res = rogue_core.open_pack(s, idx)
+            res = rogue_core.open_pack(s, idx, _JCFG)
         except ValueError as e:
             h._json({"error": str(e)}, 400)
             return
-        out = {"state": public_state(s),
-               "picked": _consumable_pub(s, {"id": res["id"]})}
+        out = {"state": public_state(s)}
+        if res.get("skipped"):
+            out["skipped"] = True
+        else:
+            out["picked"] = _consumable_pub(s, {"id": res["id"]})
         if s["phase"] == "shop":
             out["shop"] = _shop_obj(s)
         save_state(data)
