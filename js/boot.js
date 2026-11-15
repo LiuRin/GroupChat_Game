@@ -713,13 +713,13 @@ function cmtDel(id){
     }
   });
 }
-/* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_/liar_）→ 其它。铭牌 id 必须与服务端
-   gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（国士/九莲/四暗刻的双倍版：国士十三面
-   2026-11-07 拍板单独成条，九莲/四暗刻双倍版仍共用一条）；
-   2026-11-13 追加 gkai_d5_white（执白掀翻必胜级 AI，五子棋侧首枚金铭牌）。 */
+/* 成就展示：铭牌（稀有成就）→ 牌桌（dz_/mj_/liar_）→ 其它。铭牌 id 必须与
+   服务端 gq/points.py::NAMEPLATE_IDS、js/achfx.js 的 NP 三处一致；
+   2026-11-13 追加 gkai_d5_white（执白掀翻必胜级 AI，五子棋侧首枚金铭牌）；
+   2026-11-15 追加 rg_hand1e14（肉鸽单手 100 万亿，肉鸽侧首枚金铭牌）。 */
 var NP_ACH=['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
   'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou',
-  'gkai_d5_white'];
+  'gkai_d5_white','rg_hand1e14'];
 function achTileHtml(a,cls,wear,wn){
   /* wear=个人资料页才给佩戴按钮（群友档案只读）；wn=这张正戴着 */
   var btn=(wear&&a.unlocked)?('<button class="ach-wear'+(wn?' on':'')+'" data-wear="'+esc(a.id)+'" '
@@ -758,7 +758,7 @@ function achSectionHtml(achs,showAll,worn){
     return '<div class="rc-label" style="margin:'+(first?'0':'16')+'px 0 8px">'+head+'</div>'
       +'<div class="ach-grid">'+l.map(function(a){ return achTileHtml(a,cls,!!worn,isWorn(a)); }).join('')+'</div>';
   };
-  return block('铭牌 · 稀有役',np,true,'np')+block('牌桌 · 斗地主 / 麻将 / 骗子酒馆',t,!np.length)+block('其它成就',o,false);
+  return block('铭牌 · 稀有成就',np,true,'np')+block('牌桌 · 斗地主 / 麻将 / 骗子酒馆',t,!np.length)+block('其它成就',o,false);
 }
 /* 手速纪录口径标记（2026-11-07）：rt=本地反应时（不含网络），arrival=到包值（含网络）。
    服务端对缺 *_cal 的老纪录按 arrival 下发，所以这里只认 rt 与否即可。 */

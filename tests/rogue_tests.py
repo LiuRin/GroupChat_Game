@@ -4087,7 +4087,7 @@ def t_rogue_concede():
     data = load_state()
     s2 = data["rogue"]["sessions"][tok2]
     s2["depth"] = 18
-    s2["maxHand"] = 6000
+    s2["maxHand"] = 100_000_000_000_000
     s2["cleared3"] = True
     s2["earned"] = 50
     save_state(data)
@@ -4095,10 +4095,11 @@ def t_rogue_concede():
     RG.rogue_concede(h5, {"token": tok2})
     data = load_state()
     ach = set((data["passes"]["conc2"].get("ach") or []))
-    rec("高局终局解锁三枚肉鸽成就",
-        {"rg_clear3", "rg_endless5", "rg_hand5000"} <= ach, "ach=%r" % sorted(ach))
-    eq((data["passes"]["conc2"].get("st") or {}).get("rogue_max_hand"), 6000,
-       "终局落 st 单手最高分")
+    rec("高局终局解锁四枚肉鸽成就（含金铭牌）",
+        {"rg_clear3", "rg_endless5", "rg_hand5000", "rg_hand1e14"} <= ach,
+        "ach=%r" % sorted(ach))
+    eq((data["passes"]["conc2"].get("st") or {}).get("rogue_max_hand"),
+       100_000_000_000_000, "终局落 st 单手最高分")
 
 
 def t_rogue_achievements():
@@ -4111,6 +4112,16 @@ def t_rogue_achievements():
     play(s, [0, 1])
     rec("成就：打穿第 3 章 Boss 置 cleared3", s.get("cleared3") is True,
         "cleared3=%r phase=%r" % (s.get("cleared3"), s.get("phase")))
+
+
+def t_rogue_gold_nameplate():
+    """金铭牌三处清单一致：points NAMEPLATE_IDS / boot.js NP_ACH / achfx.js NP。"""
+    from gq.points import NAMEPLATE_IDS
+    boot = open(os.path.join(ROOT, "js", "boot.js"), encoding="utf-8").read()
+    fx = open(os.path.join(ROOT, "js", "achfx.js"), encoding="utf-8").read()
+    rec("金铭牌 rg_hand1e14 三处清单一致",
+        "rg_hand1e14" in NAMEPLATE_IDS and "'rg_hand1e14'" in boot
+        and "'rg_hand1e14'" in fx)
 
 
 def main():
@@ -4161,6 +4172,7 @@ def main():
     t_rogue_gate()
     t_rogue_concede()
     t_rogue_achievements()
+    t_rogue_gold_nameplate()
     t_owned_filter()
     t_shop_chrome()
     t_consumable_compat()

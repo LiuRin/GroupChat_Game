@@ -21,13 +21,13 @@ from gq.store import STICKER_IDS, registered_pass, today
 # I-12 加两个佩戴槽：nameplate=铭牌（稀有役成就），badge=普通成就。
 APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
 
-# 铭牌清单：与 gq/games/mj.py 的 MJ_PLAQUE_YAKU.values()、前端 boot.js 的 NP_ACH 三处必须一致。
+# 铭牌清单：前端 boot.js 的 NP_ACH 与 achfx.js 的 NP 必须同步（三处一致）。
 # 系统层不能 import 游戏层（validate.py 的架构卫生只管单向，反向依赖同样不许），所以在这里显式列；
 # 一致性由 .tmp 单测与 docs 兜住（改动任一处都要同步另两处）。
 NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren", "mj_chinroto",
                            "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
                            "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou",
-                           "gkai_d5_white"))
+                           "gkai_d5_white", "rg_hand1e14"))
 
 
 def avatar_of(data, pid):
@@ -293,6 +293,8 @@ ACH_DEFS = [
     ("rg_clear3", "第一次掀桌", "第一次打穿三章（击败第 3 章 Boss）"),
     ("rg_endless5", "不下班的人", "无尽层打到第 5 层（总第 14 层）"),
     ("rg_hand5000", "爆分选手", "单次出牌得分达到 5000"),
+    # 金铭牌 · 超高伤害（2026-11-15 用户拍板 100 万亿；理论无上限，详见 ROGUE-PLAN）
+    ("rg_hand1e14", "百万亿俱乐部", "单次出牌得分达到 100 万亿"),
 ]
 
 _ACH_NAME = {key: name for key, name, _desc in ACH_DEFS}   # 铭牌 id → 显示名（nameplate_of 用）
@@ -509,6 +511,7 @@ def check_ach(data, pid, rec):
         "rg_clear3": st.get("rogue_clear3", 0) >= 1 or st.get("rogue_best_depth", 0) >= 10,
         "rg_endless5": st.get("rogue_best_depth", 0) >= 14,
         "rg_hand5000": st.get("rogue_max_hand", 0) >= 5000,
+        "rg_hand1e14": st.get("rogue_max_hand", 0) >= 100_000_000_000_000,
     }
     news = []
     for key, name, desc in ACH_DEFS:
