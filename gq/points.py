@@ -289,6 +289,10 @@ ACH_DEFS = [
     ("mj_suuankou_tanki", "四暗刻単騎", "和出四暗刻単騎（二倍役满，单骑听对子）"),
     ("mj_tenhou", "天和", "亲家起手配牌天听即和"),
     ("mj_chiihou", "地和", "子家第一巡一发和牌"),
+    # 肉鸽牌局（2026-11-15 用户拍板：更皮版命名，三枚普通成就）
+    ("rg_clear3", "第一次掀桌", "第一次打穿三章（击败第 3 章 Boss）"),
+    ("rg_endless5", "不下班的人", "无尽层打到第 5 层（总第 14 层）"),
+    ("rg_hand5000", "爆分选手", "单次出牌得分达到 5000"),
 ]
 
 _ACH_NAME = {key: name for key, name, _desc in ACH_DEFS}   # 铭牌 id → 显示名（nameplate_of 用）
@@ -499,6 +503,12 @@ def check_ach(data, pid, rec):
         "mj_suuankou_tanki": st.get("mj_suuankou_tanki", 0) >= 1,
         "mj_tenhou": st.get("mj_tenhou", 0) >= 1,
         "mj_chiihou": st.get("mj_chiihou", 0) >= 1,
+        # 肉鸽牌局：首胜优先看 cleared3（击败第 3 章 Boss 时落会话），老局用
+        # best_depth>=10（进了无尽层）兜底；无尽 5 层 = 总第 14 层；
+        # 单手最高分由终局 st_max rogue_max_hand 写入
+        "rg_clear3": st.get("rogue_clear3", 0) >= 1 or st.get("rogue_best_depth", 0) >= 10,
+        "rg_endless5": st.get("rogue_best_depth", 0) >= 14,
+        "rg_hand5000": st.get("rogue_max_hand", 0) >= 5000,
     }
     news = []
     for key, name, desc in ACH_DEFS:

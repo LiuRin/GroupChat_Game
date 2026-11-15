@@ -511,7 +511,10 @@ def _settle_over(data, s):
         rec = pass_record(data, pid)
         gain = grant_solo(data, pid, int(s.get("earned", 0)))
         st_max(rec, "rogue_best_depth", depth)
-        check_ach(data, pid, rec)          # rg_ 成就 P4-4 未定，先挂全量评估位
+        st_max(rec, "rogue_max_hand", int(s.get("maxHand") or 0))
+        if s.get("cleared3"):
+            st_max(rec, "rogue_clear3", 1)
+        check_ach(data, pid, rec)          # rg_ 三枚：掀桌 / 不下班 / 爆分
         # 战报包 try/except（7aa6585 教训）：播报出错不许连累结算
         try:
             add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层".format(name, depth), pid)
@@ -520,7 +523,8 @@ def _settle_over(data, s):
     log_play("rogue", pid, name, "over", depth,
              extra={"ante": s.get("ante", 1), "endless": bool(s.get("endless")),
                     "depth": depth, "earned": int(s.get("earned", 0)),
-                    "clear3": bool(s.get("endless"))})
+                    "clear3": bool(s.get("cleared3") or s.get("endless")),
+                    "max_hand": int(s.get("maxHand") or 0)})
     return gain
 
 
@@ -573,6 +577,10 @@ def rogue_play(h, payload):
         except ValueError as e:
             h._json({"error": str(e)}, 400)
             return
+        # 成就「爆分选手」：记录本局单次出牌最高分（终局 st_max rogue_max_hand）
+        score = int(res.get("score") or 0)
+        if score > int(s.get("maxHand") or 0):
+            s["maxHand"] = score
         out = {"score": res["score"], "handType": res["handType"],
                "breakdown": res["breakdown"], "state": public_state(s)}
         if res["blindCleared"]:
