@@ -382,6 +382,34 @@ CONSUMABLE_COST = 3          # 商店单张消耗品（星球/塔罗）定价
 SPECTRAL_COST = 4             # 幻灵基础价（Balatro 同款；卖价 = 基础价÷2）
 PACK_COST = 4                # 补充包定价（开启后 3 选 1）
 PACK_SIZE = 3                # 补充包内容张数
+# 牌组选择 v1（2026-11-15）：六套牌组定义在 data/rogue_decks.json，引擎只认
+# effect=deck_stats 与 param 键；普通牌组是旧会话/未选牌组的兜底。
+DEFAULT_DECK = {"id": "normal", "name": "普通牌组",
+                "desc": "标准 52 张，无额外效果", "effect": "deck_stats",
+                "param": {}, "color": "#8B998F"}
+
+
+def deck_param(sess, key, default=0):
+    """当前牌组的数值修正（hands/discards/hand_size/joker_slots/money_start）。
+    旧会话无 deckDef = 普通牌组 = 全 0。"""
+    d = sess.get("deckDef")
+    if not isinstance(d, dict):
+        return default
+    try:
+        return int((d.get("param") or {}).get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def deck_info(sess):
+    """下发/展示用牌组快照；旧会话没有 deckDef 时回普通牌组。"""
+    d = sess.get("deckDef")
+    if not isinstance(d, dict):
+        return dict(DEFAULT_DECK)
+    out = dict(DEFAULT_DECK)
+    out.update(d)
+    out["param"] = dict(d.get("param") or {})
+    return out
 # P7-5 补充包三类型（key, 展示名, 消耗品 kind）：seed 派生选类型，内容只从该
 # kind 的池里取；幻灵只从幻灵包出。池不足 PACK_SIZE 的类型不进候选。
 PACK_KINDS = (("arcane", "奥术包", "tarot"),
@@ -1345,18 +1373,19 @@ def _hands_mod(sess, jcfg):
 
 
 def effective_hands(sess, jcfg):
-    """本关出牌手数 = 基础 4 + mod.hands；The Needle 的 param.hands 整体
-    替换基础值后再叠加 mod，夹到 ≥1（0 手无法开局，取保底 1）。"""
+    """本关出牌手数 = 基础 4 + 牌组修正 + mod.hands；The Needle 的 param.hands
+    整体替换基础值后再叠加牌组/小丑修正，夹到 ≥1（0 手无法开局，取保底 1）。"""
     px = _boss_fx(sess).get("param") or {}
     try:
         base = int(px.get("hands") or HANDS_PER_BLIND)
     except (TypeError, ValueError):
         base = HANDS_PER_BLIND
-    return max(1, base + _hands_mod(sess, jcfg))
+    return max(1, base + deck_param(sess, "hands") + _hands_mod(sess, jcfg))
 
 
 def effective_hand_size(sess, jcfg):
     n = (BASE_HAND_SIZE
+         + deck_param(sess, "hand_size")
          + int(sess.get("handBonus") or 0)
          + sum(
              (jcfg.get(j["id"], {}).get("mod") or {}).get("hand_size", 0)
@@ -1369,16 +1398,19 @@ def effective_hand_size(sess, jcfg):
 def effective_discards(sess, jcfg):
     if _boss_fx(sess).get("effect") == "water":
         return 0                     # The Water：本关 0 弃牌（mod 加成一并无效）
-    return BASE_DISCARDS + sum(
-        (jcfg.get(j["id"], {}).get("mod") or {}).get("discards", 0)
-        for j in sess["jokers"])
+    return (BASE_DISCARDS
+            + deck_param(sess, "discards")
+            + sum(
+                (jcfg.get(j["id"], {}).get("mod") or {}).get("discards", 0)
+                for j in sess["jokers"]))
 
 
 def effective_joker_slots(sess):
-    """P7-4 负片：有效小丑槽 = 5 + 负片小丑数量。负片自身不占槽（len 含它、
-    capacity 也 +1，等价于它白占一格容量）。"""
-    return MAX_JOKERS + sum(1 for j in sess.get("jokers") or []
-                            if j.get("ed") == "negative")
+    """P7-4 负片：有效小丑槽 = 5 + 牌组修正 + 负片小丑数量。负片自身不占槽
+    （len 含它、capacity 也 +1，等价于它白占一格容量）。"""
+    return (MAX_JOKERS + deck_param(sess, "joker_slots")
+            + sum(1 for j in sess.get("jokers") or []
+                  if j.get("ed") == "negative"))
 
 
 def _negative_count(sess):
@@ -1386,9 +1418,11 @@ def _negative_count(sess):
 
 
 def _can_add_joker(sess, ed=""):
-    """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。"""
+    """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。
+    牌组可改基础槽数（黑 +1 / 彩绘 -1）。"""
+    base = MAX_JOKERS + deck_param(sess, "joker_slots")
     occupied = len(sess.get("jokers") or []) - _negative_count(sess)
-    return occupied <= (MAX_JOKERS if ed == "negative" else MAX_JOKERS - 1)
+    return occupied <= (base if ed == "negative" else base - 1)
 
 
 def _four_fingers(sess, jcfg):
@@ -1444,18 +1478,34 @@ def _new_joker(jid, jdef, uid, ed=""):
 
 
 def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
-                ecfg=None, pool=None):
-    """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌。
+                ecfg=None, pool=None, dcfg=None, deck=None):
+    """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌（牌组可修正）。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
     {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
     tcfg = data/rogue_tags.json 的 {id: def} 整包（P7-1，可选）：同上定格标签池。
     ccfg = data/rogue_consumables.json 整包或平铺列表（P7-3，可选）：定格消耗品
-    池（{id:{name,desc,kind,effect,param,icon}}）；旧存档无此字段 = 商店不卖消耗品。
+    池（{id:{name,desc,kind,effect,param,icon}}）；旧存档无该字段 = 商店不卖消耗品。
     ecfg = data/rogue_enhancements.json 整包（P7-4，可选）：定格增强/版本/蜡封池
     （{enhancements,editions,seals}）；None = 引擎内建 ENH_DEFAULTS 兜底。
     pool = P7-6 本局小丑池 id 列表（服务端按「拥有贴纸 ∩ 映射表」算好传入）；
-    None/缺省 = 不限制（引擎单测/旧会话），空列表 = 池空、商店无小丑。"""
+    None/缺省 = 不限制（引擎单测/旧会话），空列表 = 池空、商店无小丑。
+    dcfg/deck = 牌组选择（2026-11-15）：dcfg={id:def}，deck=选中的 id；
+    缺省/未知 = 普通牌组（旧客户端兼容）。"""
     jcfg = jcfg or {}
+    deck_id = str(deck or "normal")
+    d0 = (dcfg or {}).get(deck_id) if isinstance(dcfg, dict) else None
+    if not isinstance(d0, dict):
+        d0 = dict(DEFAULT_DECK)
+    ddef = {"id": str(d0.get("id") or "normal"),
+            "name": str(d0.get("name") or "普通牌组"),
+            "desc": str(d0.get("desc") or ""),
+            "effect": str(d0.get("effect") or "deck_stats"),
+            "param": dict(d0.get("param") or {}),
+            "color": str(d0.get("color") or DEFAULT_DECK["color"])}
+    try:
+        start_extra = int((ddef.get("param") or {}).get("money_start") or 0)
+    except (TypeError, ValueError):
+        start_extra = 0
     bdefs = {}
     for d in (bcfg or {}).values():
         if isinstance(d, dict) and d.get("id") and d.get("effect"):
@@ -1466,6 +1516,8 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "v": 1,
         "token": token,
         "seed": int(seed),
+        "deckId": ddef["id"],
+        "deckDef": ddef,
         "phase": "blind",
         "ante": 1,
         "blindNo": 0,
@@ -1473,7 +1525,7 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "blindIndex": 1,
         "blindReq": blind_req(1, 0),
         "roundScore": 0,
-        "money": START_MONEY,
+        "money": START_MONEY + start_extra,
         "hands": HANDS_PER_BLIND,
         "discards": BASE_DISCARDS,          # 起步无小丑；进新关时按 mod 重算
         "discardsUsed": 0,
@@ -1543,6 +1595,9 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "consUseNo": 0,
         "shopEds": {},
     }
+    # 牌组修正要在首关发牌前生效（红/蓝/黑的手数/弃牌、彩绘的手牌上限）
+    sess["hands"] = effective_hands(sess, jcfg)
+    sess["discards"] = effective_discards(sess, jcfg)
     sess["deck"] = _new_deck(sess, 1)
     _deal(sess, jcfg)
     _blind_start_make(sess, jcfg)        # P10a：Riff-Raff/Cartomancer 开局造卡

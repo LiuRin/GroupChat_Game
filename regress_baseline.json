@@ -1324,6 +1324,14 @@
  },
  {
   "m": "GET",
+  "p": "/api/rogue/decks",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/draw/word",
   "status": 404,
   "body": {
@@ -2157,6 +2165,24 @@
   "status": 404,
   "body": {
    "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/decks",
+  "status": 200,
+  "body": {
+   "decks": {
+    "list": {
+     "color": "#ID",
+     "desc": "标准 52 张，无额外效果",
+     "effect": "deck_stats",
+     "id": "normal",
+     "name": "普通牌组",
+     "param": {}
+    },
+    "len": 6
+   }
   }
  },
  {

@@ -2774,6 +2774,41 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-home .liar-rules li{margin:6px 0;line-height:1.65}
 .rg2-homebtns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
 .rg2-homebtns .btn{min-height:50px;min-width:150px;font-size:15px}
+/* 2026-11-15 牌组选择：开局页一行入口 + 弹层六宫格 */
+.rg2-deckpick{display:flex;align-items:center;gap:10px;width:100%;max-width:560px;
+  margin:14px auto 0;padding:10px 14px;border:1px solid rgba(190,222,205,.18);
+  border-radius:11px;background:rgba(255,255,255,.03);color:var(--rg2-ink);
+  cursor:pointer;text-align:left;min-height:52px}
+@media(hover:hover){.rg2-deckpick:hover{border-color:var(--rg2-amber);background:rgba(242,181,68,.06)}}
+.rg2-deckdot{width:12px;height:12px;border-radius:50%;background:var(--dc,#8B998F);
+  box-shadow:0 0 0 3px rgba(255,255,255,.06);flex:none}
+.rg2-deckpicktxt{display:flex;flex-direction:column;gap:2px;flex:none;min-width:70px}
+.rg2-deckpicktxt small{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--rg2-dim)}
+.rg2-deckpicktxt b{font-size:14px;color:#FDFDFB}
+.rg2-deckpick em{flex:1;min-width:0;font-style:normal;font-size:12px;color:var(--rg2-dim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rg2-deckpick i{font-style:normal;font-size:12px;color:var(--rg2-amber);white-space:nowrap}
+.rg2-deckintro{font-size:12.5px;line-height:1.7;color:var(--rg2-dim);margin:0 0 12px}
+.rg2-deckgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rg2-deckopt{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:108px;
+  padding:13px 13px 11px 17px;border:1px solid var(--line2);border-left:5px solid var(--dc,#8B998F);
+  border-radius:10px;background:rgba(255,255,255,.025);color:var(--rg2-ink);
+  text-align:left;cursor:pointer}
+@media(hover:hover){.rg2-deckopt:hover{border-color:var(--rg2-amber);border-left-color:var(--dc,#8B998F);
+  background:rgba(242,181,68,.05)}}
+.rg2-deckopt.sel{border-color:var(--rg2-amber);background:rgba(242,181,68,.09);
+  box-shadow:0 0 0 1px rgba(242,181,68,.35) inset}
+.rg2-deckopt b{font-size:15px;color:#FDFDFB}
+.rg2-deckopt span{font-size:12px;line-height:1.55;color:var(--rg2-dim)}
+.rg2-deckopt em{margin-top:auto;font-style:normal;font-size:11px;color:var(--rg2-amber)}
+.rg2-deckopt.sel em::before{content:'✓ '}
+@media(max-width:520px){.rg2-deckgrid{grid-template-columns:1fr}
+  .rg2-deckpick{gap:8px;padding:9px 11px}
+  .rg2-deckpick em{display:none}}
+.rg2-deckbadge{display:inline-flex;align-items:center;gap:5px;margin:-3px 0 7px;
+  font-family:var(--mono);font-size:10px;color:var(--rg2-dim)}
+.rg2-deckbadge i{width:7px;height:7px;border-radius:50%;background:var(--dc,#8B998F)}
+@media(max-width:760px){.rg2-deckbadge{margin:-2px 0 5px;font-size:9px}}
 /* 2026-11-15：肉鸽局外排行榜（复用全站 .lb-row；只换 rg2 暗绿底色与分隔线） */
 .rg2-homemeta{max-width:560px;margin:0 auto}
 .rg2-lb{max-width:560px;margin:24px auto 0;padding-top:18px;border-top:1px solid var(--rg2-line)}

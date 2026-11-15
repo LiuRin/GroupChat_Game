@@ -255,6 +255,7 @@
 | `rogue_tags.json` | 8 种跳关标签 |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
 | `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 4 |
+| `rogue_decks.json` | 开局牌组 6 套（普通/红/黄/蓝/黑/彩绘；effect=deck_stats） |
 
 - 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 与数值出处见 `docs/ROGUE-PLAN.md` §5 / 附录 A。
 - 都是 **import 期读一次**，改完必须重启；改数值前先跑 `tools/deck_sim.py` / `tools/rogue_math.py` 复验。

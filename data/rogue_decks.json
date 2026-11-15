@@ -1,0 +1,59 @@
+{
+  "meta": {
+    "source": "balatrowiki.org Decks 页（2026-11-15 拉取，牌组选择 v1 施工依据 docs/ROGUE-PLAN.md）",
+    "discipline": "引擎零知识：rogue_core 只认 effect=deck_stats 与 param 键（hands/discards/hand_size/joker_slots/money_start）；id/name/desc/color 是给人看的；数值照抄 Balatro 原版，禁自创",
+    "scope": "v1 六套：普通/红/黄/蓝/黑/彩绘。带 voucher、特殊牌堆构成、Double Tag、等离子算分的牌组依赖未实现机制，不进本批",
+    "version": "D1",
+    "date": "2026-11-15"
+  },
+  "decks": [
+    {
+      "id": "normal",
+      "name": "普通牌组",
+      "desc": "标准 52 张，无额外效果",
+      "effect": "deck_stats",
+      "param": {},
+      "color": "#8B998F"
+    },
+    {
+      "id": "red",
+      "name": "红牌组",
+      "desc": "每关 +1 次弃牌",
+      "effect": "deck_stats",
+      "param": { "discards": 1 },
+      "color": "#F0736F"
+    },
+    {
+      "id": "yellow",
+      "name": "黄牌组",
+      "desc": "开局 +$10",
+      "effect": "deck_stats",
+      "param": { "money_start": 10 },
+      "color": "#F2B544"
+    },
+    {
+      "id": "blue",
+      "name": "蓝牌组",
+      "desc": "每关 +1 次出牌",
+      "effect": "deck_stats",
+      "param": { "hands": 1 },
+      "color": "#4EA8F0"
+    },
+    {
+      "id": "black",
+      "name": "黑牌组",
+      "desc": "+1 个小丑槽，每关 -1 次出牌",
+      "effect": "deck_stats",
+      "param": { "joker_slots": 1, "hands": -1 },
+      "color": "#6B7280"
+    },
+    {
+      "id": "painted",
+      "name": "彩绘牌组",
+      "desc": "手牌上限 +2，小丑槽 -1",
+      "effect": "deck_stats",
+      "param": { "hand_size": 2, "joker_slots": -1 },
+      "color": "#D8A7CA"
+    }
+  ]
+}
