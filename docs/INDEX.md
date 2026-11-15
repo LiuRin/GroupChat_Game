@@ -60,6 +60,7 @@
 | `index.html` | head + CSS + 视图容器 + 两个 module 引用，**无业务 JS** | 加视图容器 / 改样式（CSS 全在这里，~920 行）；**加首页入口卡前必读 CSS「首页配色 v3」注释块**——卡色是推导光谱不是手挑色：步长 = 360°÷全页卡数、`--h0` 组间链式重推、`nth-child --i` 梯子要补到最大组卡数，规程与 18 色清单见 BRIEF 2026-11-12 v3.1 条 |
 | `js/store.js` | 共享状态 `S` 对象（view/PASS/PTS/数据列表/留言板交互态/常量） | 加跨模块共享字段时 |
 | `js/core.js` | `$` `esc` `tpl`（插值默认转义）/`raw`/`toast` | 加全站基础工具时 |
+| `js/ui.js` | **全站共享反馈层**：Toast（语义类型/同类去重/最多 3 条/`role=status`）、站内确认弹窗（焦点约束、Escape、锁滚、提交中防重复、失败行内错误）、行内错误与按钮 loading 态 | 改 Toast / Dialog / 行内反馈时；游戏专属交互别塞这里（`core.js` 的 toast 家族反向委托本文件，旧调用点零改动） |
 | `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
 | `js/boot.js` | 应用主体：`showView` 路由 + 小测/留言板/图鉴/红包 + 未拆游戏逻辑 | **多 agent 冲突面**——只加 import 行和 showView 分支，别大改 |
 | `js/num.js` | 验证码记忆：局次、展示与过场定时器、渲染和交卷 | 修验证码记忆时 |
@@ -67,7 +68,7 @@
 | `js/room.js` | 共享房壳前端：房间请求/座次条/邀请/暂离回桌/安全轮询（spy/draw/duel/ddz/mj/gomoku 六游戏共用） | 改牌桌共用行为时 |
 | `js/notice.js` | 官方公告 / bug 汇报（复用留言板模型，管理员白名单 `data/admins.json`） | 改公告/报障时 |
 | `js/achfx.js` | 成就解锁揭幕：profile 全量 ach 与 localStorage「已见集」做差，不碰后端协议 | 改成就弹幕时 |
-| `js/cover.js` | 全站游戏封面（纯展示层，往 view-head 插 .cv，色相沿用首页光谱） | 改封面视觉时 |
+| `js/cover.js` | 全站游戏封面（纯展示层，往 view-head 插 .cv，色相沿用首页光谱）；2026-11-15 起分「首次完整封面 / 回访与手机紧凑条 `.cv-mini`（可展开）」两态，`gq-cv-seen` 记已访问、`gq-view` 事件驱动 | 改封面视觉时 |
 | `js/<game>.js` | 已拆分的游戏（bug 驱动逐个外拆，见 ARCHITECTURE「修 bug 先拆分」规则） | 改该游戏的一切 |
 
 行号不写进表——**按函数名搜索**（`gApply` 里颜色以服务端 `you` 为准；`drwPostStroke` 是串行队列别改并发；`esc()` 是 XSS 防线，新渲染代码用 `tpl` 模板）。

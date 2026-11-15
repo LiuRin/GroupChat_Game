@@ -30,6 +30,7 @@
 |---|---|---|
 | `store.js` | 共享状态 `S`：view / PASS / PTS / FEED / MESSAGES / TYPES / owned / replyStk / RATES 等全部跨模块状态 | 加共享字段时；改前确认没有并行会话在动 |
 | `core.js` | `$` / `esc` / `tpl`（插值默认转义）/ `raw` / `toast` / `pad` | 基本冻结；加全站工具才动 |
+| `ui.js` | 全站反馈层：Toast / Dialog / 行内错误 / 按钮 loading（DESIGN §6 §7）；`core.js` 的 toast 家族反向委托给它 | 改全站反馈行为时；游戏专属表现不要在这里加 |
 | `http.js` | KINV 口令存取与自愈 / `gjson`（401 自动重进站，**2026-11-05 白屏修复热区，改动需回归删 cookie 场景**）/ `apiPost` | 请求层变化才动 |
 | `boot.js` | `showView` 路由 + 小测/留言板/图鉴/红包/**未拆游戏** | **公共冲突面**——守则见第四节 |
 | `num.js` | 验证码记忆的局次、展示与过场定时器、渲染及交卷 | 改验证码记忆时 |
@@ -47,6 +48,7 @@
 | 改小测/留言板/图鉴/红包/首页 | `js/boot.js` 对应函数（这些还在 boot 里） | `app.py` 对应分支 |
 | 加共享字段/常量 | `js/store.js` | — |
 | 改请求行为/gate 自愈 | `js/http.js` | `gq/auth.py` |
+| 改 Toast / 确认弹窗 / 行内错误 / 按钮 loading | `js/ui.js` + `index.html` 末尾「UI-FRAME」段的 `.ui-*` / `.btn.danger` | — |
 | 改视图结构/样式 | `index.html`（CSS 全在这） | — |
 | 加系统接口 | — | `app.py` if 链 |
 | 加新游戏 | 新 `js/<game>.js`（一开始就独立成文件） | 新 `gq/games/<game>.py` + `register()` |
