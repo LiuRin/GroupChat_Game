@@ -65,11 +65,15 @@ API_PATHS = [
     "/api/num/start", "/api/num/clear", "/api/num/end",
     "/api/seq/start", "/api/seq/clear", "/api/seq/end",
     "/api/mines/new", "/api/mines/click",
+    "/api/rogue/new", "/api/rogue/state", "/api/rogue/play", "/api/rogue/discard",
+    "/api/rogue/skip", "/api/rogue/shop", "/api/rogue/use", "/api/rogue/open_pack",
+    "/api/rogue/reorder", "/api/rogue/dex",
     "/api/draw/word",
 ]
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "ddz", "mj", "rx", "pts", "luck",
                       "luck&side=chou",
-                      "chimp", "num", "seq", "mines", "mines&diff=beg", "mines&diff=exp"]
+                      "chimp", "num", "seq", "mines", "mines&diff=beg", "mines&diff=exp",
+                      "rogue"]
 
 # 静态白名单 + 安全金丝雀：这些必须保持原状（重构不许碰到静态服务）
 STATIC_PATHS = ["/", "/index.html", "/state.json", "/app.py", "/regress.py",
@@ -340,6 +344,17 @@ def run_suite():
         ("/api/seq/end", {"token": "x"}),
         ("/api/mines/new", {"diff": "beg"}),
         ("/api/mines/click", {"token": "x", "x": 0, "y": 0}),
+        # 肉鸽：无会话/无凭证的确定性错误面（new 走注册门禁 403，其余 404）
+        ("/api/rogue/new", {}),
+        ("/api/rogue/state", {"token": "x"}),
+        ("/api/rogue/play", {"token": "x", "cards": []}),
+        ("/api/rogue/discard", {"token": "x", "cards": []}),
+        ("/api/rogue/skip", {"token": "x"}),
+        ("/api/rogue/shop", {"token": "x", "action": "reroll"}),
+        ("/api/rogue/use", {"token": "x", "uid": 1}),
+        ("/api/rogue/open_pack", {"token": "x", "arg": 0}),
+        ("/api/rogue/reorder", {"token": "x", "from": 0, "to": 1}),
+        ("/api/rogue/dex", {}),
     ]
     for p, extra in flows:
         st, raw = request(opener, "POST", p, payload(extra))

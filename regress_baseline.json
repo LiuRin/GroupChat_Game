@@ -1231,6 +1231,86 @@
  },
  {
   "m": "GET",
+  "p": "/api/rogue/new",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/state",
+  "status": 404,
+  "body": {
+   "error": "这一局不存在，或已经过期"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/play",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/discard",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/skip",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/shop",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/use",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/open_pack",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/reorder",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/dex",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/draw/word",
   "status": 404,
   "body": {
@@ -1405,6 +1485,17 @@
  {
   "m": "GET",
   "p": "/api/leaderboard?board=mines&diff=exp",
+  "status": 200,
+  "body": {
+   "rows": {
+    "list": null,
+    "len": 0
+   }
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/leaderboard?board=rogue",
   "status": 200,
   "body": {
    "rows": {
@@ -1943,6 +2034,107 @@
   "status": 400,
   "body": {
    "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/new",
+  "status": 403,
+  "body": {
+   "error": "注册后才能开始，注册后会自动回到这里",
+   "needRegister": "bool"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/state",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/play",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/discard",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/skip",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/shop",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/use",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/open_pack",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/reorder",
+  "status": 404,
+  "body": {
+   "error": "这一局不存在，或已经过期"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/dex",
+  "status": 200,
+  "body": {
+   "all": {
+    "list": {
+     "desc": "无条件 +4 倍率——再离谱的牌它都先应一声",
+     "id": "rg_joker",
+     "name": "哦璃璃",
+     "rarity": "common",
+     "sticker": "12"
+    },
+    "len": 84
+   },
+   "dex": {
+    "list": null,
+    "len": 0
+   },
+   "me": {
+    "bestDepth": "num",
+    "gate": "bool",
+    "need": "num",
+    "owned": "num",
+    "poolN": "num"
+   }
   }
  },
  {
