@@ -3406,6 +3406,177 @@ body.rg2-live #view-rogue{animation:none}
   .rg2-cashrows{margin-bottom:14px;gap:5px}
   .rg2-cashbtn{min-height:40px}
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   肉鸽牌局 · P11 新牌新系统信息层（2026-11-15）
+   ───────────────────────────────────────────────────────────────────────────
+   目标：84 张三档小丑 + P7~P10 新机制加进来后，界面仍只让玩家「看卡面就懂」。
+   ① 稀有度：档位由服务端下发（state/shop 走 eff.rarity，图鉴走 all[].rarity），
+      三档用 --rg2-rar 局部令牌，不占用全站 --amber / --mint 的业务语义；
+      不与 P7-4 版本描边抢 box-shadow（版本另有色），稀有度只走顶部细条/角标。
+   ② 卡面现值：引擎下发的 growth 现值 g[0] 显示成「+N筹 / +N倍」角标；
+      xgrowth / scaler 不做前端换算（口径归服务端），本局计数写进气泡。
+   ③ 规则改写：pareidolia / double_odds / 手牌上限等全局开关集中成一条，
+      只在生效时占位，避免玩家不知道规则被改过。
+   ④ 三系消耗品：星球=蓝、塔罗=紫、幻灵=玫紫，槽/商店/补充包/详情同一套。
+   ⑤ 商店长描述 3 行截断 + 卡片等高；图鉴按档筛选与分档进度。
+   放在样式表最末尾压过 P6.9 层；注释里禁止出现样式表闭合字面量。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 弹层挂在 #rgModalHost（与 .rg2-tbl 平级），--rg2-* 令牌在弹层里取不到：
+   实测「全部」筛选 chip 的 var(--rg2-amber) 失效 → 深底深字整颗隐形。
+   在弹层根节点补一份同值令牌，别在弹层规则里散写硬编码色。 */
+.rg2-modal{--rg2-amber:#F2B544;--rg2-dim:#93AC9F;--rg2-ink:#F3F7F2;
+  --rg2-mint:#62D6A8;--rg2-line:rgba(190,222,205,.13)}
+
+/* ① 稀有度：三档局部令牌（只给卡牌装饰用，不表达成功/失败） */
+.rg2-r-c{--rg2-rar:#9CAEC2;--rg2-rarbg:rgba(156,174,194,.16)}
+.rg2-r-u{--rg2-rar:#46D6B0;--rg2-rarbg:rgba(70,214,176,.16)}
+.rg2-r-r{--rg2-rar:#9B8CFA;--rg2-rarbg:rgba(155,140,250,.20)}
+
+/* 槽内小丑：顶部细色条 + 左上角单字档位 + 右下成长现值 */
+.rg2-jslot>.rg2-joker::before{content:'';position:absolute;left:9px;right:9px;top:0;height:3px;
+  border-radius:0 0 4px 4px;background:var(--rg2-rar,transparent);pointer-events:none}
+.rg2-jrar{position:absolute;left:3px;top:5px;display:flex;align-items:center;justify-content:center;
+  width:15px;height:15px;border-radius:5px;font-size:9px;font-weight:700;line-height:1;
+  color:#1B2A24;background:var(--rg2-rar,#9CAEC2);border:1px solid rgba(0,0,0,.18);
+  box-shadow:0 1px 2px rgba(0,0,0,.25);pointer-events:none;z-index:2}
+.rg2-jlive{position:absolute;right:3px;bottom:20px;padding:1px 4px;border-radius:5px;
+  font-family:var(--mono);font-size:9px;font-weight:700;line-height:1.25;
+  color:#0D3B31;background:#8BE9C8;border:1px solid rgba(13,59,49,.35);
+  box-shadow:0 1px 2px rgba(0,0,0,.2);pointer-events:none;z-index:2}
+.rg2-joker:has(.rg2-jlive) .rg-jname{padding-right:26px}
+/* 气泡 / 点击钉住框：档位标签与本局计数 */
+.rg2-jmeta,.rg2-tiprar{display:inline-block;margin:0 0 4px;padding:1px 6px;border-radius:5px;
+  font-family:var(--mono);font-size:9px;font-style:normal;font-weight:700;letter-spacing:.04em;
+  color:var(--rg2-rar,#9CAEC2);background:var(--rg2-rarbg,rgba(156,174,194,.16));
+  border:1px solid var(--rg2-rar,#9CAEC2)}
+.rg2-jmeta{display:block;width:-moz-fit-content;width:fit-content}
+.rg2-jcount,.rg2-tipcount{display:block;margin-top:5px;font-style:normal;font-size:10px;
+  color:var(--rg2-amber);border-top:1px dashed rgba(242,181,68,.28);padding-top:4px}
+.rg2-tiprar,.rg2-tipcount{margin:0}
+.rg2-tipcount{margin-top:5px}
+
+/* 商店商品：档位徽章（与右上价格对称）+ 顶部细条，不抢版本描边 */
+.rg2-rarity{position:absolute;top:-11px;left:-5px;padding:3px 7px;border-radius:7px;
+  font-size:10px;font-weight:700;line-height:1.2;color:#101C18;
+  background:var(--rg2-rar,#9CAEC2);border:1px solid rgba(0,0,0,.22);
+  box-shadow:0 2px 6px rgba(0,0,0,.32)}
+.rg2-shopcard.rg2-r-c::before,.rg2-shopcard.rg2-r-u::before,.rg2-shopcard.rg2-r-r::before{
+  content:'';position:absolute;left:12px;right:12px;top:0;height:3px;border-radius:0 0 4px 4px;
+  background:var(--rg2-rar);pointer-events:none}
+/* 长描述不再串行溢出：固定 3 行、名称单行省略、按钮始终贴底 */
+.rg2-shopcard b{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg2-shopdesc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;flex:0 0 auto;min-height:0;max-width:100%;max-height:3.1em}
+/* 触屏无 hover：点卡片空白处展开完整效果说明（纯 CSS 切换，零请求） */
+.rg2-shopcard[data-rgid]{cursor:pointer}
+.rg2-shopcard.expanded .rg2-shopdesc{display:block;-webkit-line-clamp:unset;
+  max-height:none;overflow:visible}
+.rg2-shopcard.expanded{z-index:3}
+.rg2-shopcard .rg2-buy{margin-top:auto}
+
+/* ② 图鉴：分档筛选 + 各档进度 + 卡片档位条 */
+.rg2-dexchips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:0 0 14px}
+.rg2-dexchip{min-height:32px;padding:5px 11px;border-radius:18px;cursor:pointer;
+  font-size:12px;color:var(--rg2-dim);background:rgba(255,255,255,.045);
+  border:1px solid var(--rg2-line);transition:.15s ease}
+.rg2-dexchip b{font-family:var(--mono);font-size:11px;font-weight:600;margin-left:3px;opacity:.85}
+.rg2-dexchip:hover:not(.on){border-color:var(--rg2-amber);color:var(--rg2-ink)}
+.rg2-dexchip.on{color:#0E1A16;background:var(--rg2-amber);border-color:var(--rg2-amber);font-weight:700}
+.rg2-dexchip.rg2-r-u.on{background:#46D6B0;border-color:#46D6B0}
+.rg2-dexchip.rg2-r-r.on{background:#9B8CFA;border-color:#9B8CFA;color:#170F2C}
+.rg2-dexchip.rg2-r-c.on{background:#9CAEC2;border-color:#9CAEC2}
+.rg2-dexcell{position:relative;border-left:3px solid var(--rg2-rar,#9CAEC2)}
+.rg2-dexrar{position:absolute;top:6px;right:7px;padding:1px 5px;border-radius:5px;
+  font-size:9px;font-weight:700;line-height:1.35;color:var(--rg2-rar,#9CAEC2);
+  background:var(--rg2-rarbg,rgba(156,174,194,.16));border:1px solid var(--rg2-rar,#9CAEC2)}
+.rg2-dexcell:not(.on) .rg2-dexrar{opacity:.8}
+.rg2-r-c .rg2-dexrar{opacity:.55}
+.rg2-dexcell b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ③ 规则改写条（仅生效时占位） */
+.rg2-rules{border-left:2px solid var(--rg2-amber);background:rgba(242,181,68,.055)}
+.rg2-rulelist{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:5px}
+.rg2-ruleitem{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;
+  font-size:10.5px;line-height:1.4;color:#F3DFB4;background:rgba(242,181,68,.10);
+  border:1px solid rgba(242,181,68,.25)}
+.rg2-ruleitem i{font-style:normal;font-size:11px;color:var(--rg2-amber)}
+/* Boss 词条分类标签：让红块读成「规则」而不是报错 */
+.rg2-bosskind{align-self:flex-start;margin-bottom:2px;padding:1px 6px;border-radius:5px;
+  font-style:normal;font-size:9px;font-weight:700;letter-spacing:.05em;
+  color:#F6C9C6;background:rgba(240,115,111,.16);border:1px solid rgba(240,115,111,.45)}
+
+/* ④ 三系消耗品：幻灵独立玫紫（塔罗深紫 / 星球深蓝 / 幻灵玫紫） */
+.rg2-cbtn.spectral{background:linear-gradient(165deg,#4A1F52,#200C2A);
+  border-color:rgba(242,154,168,.62);color:#FFE9F0}
+.rg2-cons-shop.spectral{background:linear-gradient(170deg,#3D173F,#170A1B);
+  border-color:rgba(242,154,168,.55)}
+.rg2-cons-shop.spectral .rg2-cicon.big{color:#FFD2DF}
+.rg2-packcard.spectral{background:linear-gradient(165deg,#4A1F52,#200C2A);
+  border-color:rgba(242,154,168,.6);color:#FFE9F0}
+.rg2-packcard.spectral span{color:#EBC6D6}
+.rg2-consdetail.spectral>.rg2-cicon.big{color:#FFC9DC}
+
+/* ⑤ 手机横屏矮视口：新面板一律单行收敛，保证操作区仍在首屏 */
+@media (orientation:landscape) and (max-height:500px){
+  .rg2-rules{padding:4px 7px}
+  .rg2-rulelist{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;gap:5px;margin-top:2px;
+    scrollbar-width:none}
+  .rg2-rulelist::-webkit-scrollbar{display:none}
+  .rg2-ruleitem{font-size:9px;padding:1px 5px}
+  .rg2-bossfx{padding:4px 7px;margin-bottom:4px;gap:0}
+  .rg2-bosskind{font-size:8px;padding:0 5px}
+  .rg2-bossname{font-size:10.5px}
+  .rg2-bossdesc{font-size:9.5px}
+  /* P7~P10 新面板（Boss 词条/规则改写/标签/消耗品）把左轨从 ~330px 撑到
+     528px，主操作被顶出 390 视口：主区锁视口高度，左轨自己滚（关键摘要
+     盲注/分数/计分仍在顶部），手牌与出牌按钮永远首屏可见。 */
+  /* 32px = 外层 tbl 的上下 padding+border(14) + 视口底部呼吸边 + 安全余量：
+     只减 12 时 tbl 实际 392px 仍会溢出 390，底部按钮被切 15px（探针量到
+     actions 371~405）。 */
+  .rg2-wrap{height:calc(100dvh - 32px);min-height:0;max-height:calc(100dvh - 32px);
+    overflow:hidden}
+  .rg2-rail{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:none}
+  .rg2-rail::-webkit-scrollbar{display:none}
+  /* 固定高度后 flex 默认会压扁子面板（实测盲注目标分/进度条整块消失）：
+     禁止收缩，内容超高才滚动，每个面板信息完整。 */
+  .rg2-rail>*{flex-shrink:0}
+  .rg2-jmove{margin-top:0}
+  .rg2-jm{height:14px;font-size:8px}
+  .rg2-cph,.rg2-cbtn{height:38px;min-height:38px}
+  .rg2-hand{padding-top:16px}
+  .rg2-stage{min-height:44px}
+  .rg2-actions .rg2-btn{min-height:34px}
+  /* 4 行 grid 实测总高 389 > main 358：1fr 舞台压不到下限，出牌按钮被挤出
+     容器。横屏收三处：舞台下限 36、小丑左右移按钮让位（排序在竖屏/PC 仍可
+     用）、牌堆图形收掉只留张数与文字——主操作必须留在首屏。 */
+  .rg2-main{height:100%;min-height:0;grid-template-rows:auto minmax(36px,1fr) auto auto}
+  .rg2-stage{min-height:36px}
+  .rg2-jmove{display:none}
+  .rg2-deckcard{display:none}
+  .rg2-deck{gap:2px}
+  .rg2-hand{min-height:0}
+  .rg2-rules .rg2-kicker,.rg2-tags .rg2-kicker{font-size:8px}
+  .rg2-rules{padding:3px 7px}
+  .rg2-tags{padding:3px 7px}
+  .rg2-tagbadge{min-height:24px}
+  .rg2-jrar{width:12px;height:12px;font-size:7.5px;top:4px;left:2px}
+  .rg2-jlive{font-size:8px;bottom:17px;right:2px;padding:0 3px}
+  .rg2-rarity{font-size:8.5px;padding:2px 5px;top:-8px}
+  .rg2-dexchips{gap:5px;margin-bottom:8px}
+  .rg2-dexchip{min-height:26px;padding:3px 8px;font-size:10px}
+  .rg2-shopdesc{-webkit-line-clamp:2}
+}
+/* 竖屏：规则条与图鉴筛选都不挤 */
+@media (max-width:759px) and (orientation:portrait){
+  .rg2-ruleitem{font-size:10px}
+  .rg2-dexgrid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+  .rg2-dexchip{font-size:11px;padding:4px 8px}
+}
+@media (prefers-reduced-motion:reduce){
+  .rg2-rarity,.rg2-jrar,.rg2-jlive,.rg2-dexchip{transition:none!important}
+}
 </style>
 </head>
 <body>
