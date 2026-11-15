@@ -59,8 +59,15 @@
    - `js/boot.js` 上允许的改动只有：加一行 import、showView 加一个分支、全局 resize/心跳里加一个接线点。**游戏逻辑留在 boot 里就是欠账，见第五节。**
    - `app.py` 上允许的改动只有：系统端点。游戏端点问题去 `gq/games/`。
    - 改公共文件前 `git log --oneline -1` + `git status` 再看一眼时间戳，确认没人正在动。
-4. **验收口径**（改动落地标准）：`py_compile` + `regress.py --check` 164 条全对 + `validate.py` 全绿 + 浏览器实流（涉及前端改动时：首屏 modCount=15、零 console 异常、改动链路点一遍）。**基线全对不等于没 bug**——基线没覆盖的路径必须实流补测（历史教训见 BRIEF 2026-11-06 架构批）。
+4. **验收口径**（改动落地标准）：`py_compile` + `regress.py --check` 176 条全对 + `validate.py` 全绿 + 浏览器实流（涉及前端改动时：首屏 modCount=15、零 console 异常、改动链路点一遍）。**基线全对不等于没 bug**——基线没覆盖的路径必须实流补测（历史教训见 BRIEF 2026-11-06 架构批）。
 5. **提交纪律**：一个游戏/一个关注点一个 commit，message 写实测了什么；公共文件与游戏文件分开提交，回滚时游戏文件可单独回。
+6. **门禁命令**（每单必跑）：`python validate.py`｜`python tests/<模块>_tests.py`｜`python tests/scenario_tests.py`｜引擎改动：`python tools/gen_vectors.py && node tools/preview_conformance.js`｜`python regress.py`（形状变化 `--save --force`，CRLF 假 diff）。
+7. **隔离实例**：子进程必须传 `PORT=888x` + `GQ_STATE=.tmp/...json` + `GQ_PLAYLOG=.tmp/...db`；跑完按端口杀进程、清 `.tmp` 子目录。
+8. **冲突面清单**：`index.html`、`js/boot.js`、`js/store.js`、`app.py` 路由 if 链、`regress.py` 的 `COPY_FILES/COPY_DIRS`（新增运行必需文件必须同步，否则基线是假的）。
+9. **验收分工**：主 agent 验逻辑/数字/接口形状；动画观感/手感交用户。
+10. **本项目高频坑**：`classList.add` 带空格 SyntaxError；`.view` 动画 transform 让 fixed 弹窗错位；uid 字符串/数字两侧 `String()` 统一；`apiPost` 仅 403 重试带 pass/sig；改前端 JS 后旧 tab 硬刷新。
+
+> 通用编排方法论（拆单/发单/验收三层/门禁四原则/交接骨架）在 `~/AGENTS.md` 第八节；本节只记本项目落地值。
 
 ## 五、修游戏 bug 先拆分（2026-11-06 用户拍板）
 
