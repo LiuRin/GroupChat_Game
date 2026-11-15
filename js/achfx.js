@@ -81,21 +81,21 @@ function next(){
 }
 
 /* 同屏只允许一个揭幕：mask 还在就直接 done()，不叠层（预览态也会占住它）。
- * name/desc 进 innerHTML 前已 esc；aria-label 走 setAttribute，不拼 HTML 所以不用转义。
+ * o 里的文本一律当**纯文本**处理：这里统一 esc，调用方别自己转义（会把 &amp; 二次转义）。
  * 自动收：常规 5.2s、减少动效时 6.5s；点遮罩空白 / Esc / 「收下」都会提前结束。 */
-function unveil(a, done){
+function showCard(o, done){
   if (mask) return done();                 // 已有揭幕在播（例如预览态），不叠层
   var m = document.createElement('div');
   m.className = 'achfx-mask';
   m.setAttribute('role', 'dialog');
   m.setAttribute('aria-modal', 'true');
-  m.setAttribute('aria-label', '解锁铭牌「' + a.name + '」');
-  m.innerHTML = '<div class="achfx-card">'
-    + '<div class="achfx-kicker">铭牌 · 稀有成就</div>'
-    + '<div class="achfx-seal" aria-hidden="true">✦</div>'
-    + '<div class="achfx-name">' + esc(a.name) + '</div>'
-    + '<div class="achfx-desc">' + esc(a.desc || '') + '</div>'
-    + '<div class="achfx-rule">已收入铭牌册 · 去个人资料戴上，牌桌和留言里都会亮金名</div>'
+  m.setAttribute('aria-label', o.label || '揭幕');
+  m.innerHTML = '<div class="achfx-card' + (o.cardClass ? ' ' + esc(o.cardClass) : '') + '">'
+    + '<div class="achfx-kicker">' + esc(o.kicker || '') + '</div>'
+    + '<div class="achfx-seal" aria-hidden="true">' + esc(o.seal || '✦') + '</div>'
+    + '<div class="achfx-name' + (o.nameClass ? ' ' + esc(o.nameClass) : '') + '">' + esc(o.name || '') + '</div>'
+    + '<div class="achfx-desc">' + esc(o.desc || '') + '</div>'
+    + '<div class="achfx-rule">' + esc(o.rule || '') + '</div>'
     + '<div class="achfx-acts">'
     + '<button class="btn small primary" type="button" data-achfx="copy">复制炫耀文案</button>'
     + '<button class="btn small" type="button" data-achfx="close">收下 ✓</button>'
@@ -103,12 +103,11 @@ function unveil(a, done){
   document.body.appendChild(m);
   mask = m;
 
-  var txt = '【群内战绩】我拿下了铭牌「' + a.name + '」· ' + plaqueGame(a.id) + ' ✦';
   var copyBtn = m.querySelector('[data-achfx="copy"]');
   copyBtn.onclick = function (e) {
     e.stopPropagation();
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(function () { copyBtn.textContent = '已复制 ✓'; },
+      navigator.clipboard.writeText(o.copyText || '').then(function () { copyBtn.textContent = '已复制 ✓'; },
         function () { copyBtn.textContent = '复制失败，手动截个图吧'; });
     } else copyBtn.textContent = '复制失败，手动截个图吧';
   };
@@ -129,6 +128,59 @@ function unveil(a, done){
     el.classList.add('out');
     setTimeout(function () { el.remove(); done(); }, reduce() ? 0 : 300);
   }
+}
+
+/* 铭牌（稀有成就）揭幕：走 showCard 的通用壳，文案是铭牌专属的那一套 */
+function unveil(a, done){
+  showCard({
+    kicker: '铭牌 · 稀有成就',
+    seal: '✦',
+    name: a.name,
+    desc: a.desc || '',
+    rule: '已收入铭牌册 · 去个人资料戴上，牌桌和留言里都会亮金名',
+    label: '解锁铭牌「' + a.name + '」',
+    copyText: '【群内战绩】我拿下了铭牌「' + a.name + '」· ' + plaqueGame(a.id) + ' ✦'
+  }, done);
+}
+
+/* ---------- 荣誉标识揭幕（2026-11-15） ----------
+ * 荣誉只能后台授予（ops.py honor），服务端每次 boot 都下发自己的 honor 对象。
+ * 这里沿用成就那套「全量下发 + 本地 seen 签名做差」，差出来就播一张揭幕大卡：
+ * - 只有本人 boot 时会调用，所以别人的荣誉不会在你屏幕上弹（不刷屏）
+ * - 首次见到（本地没记录）就弹：荣誉是全新的东西，不存在历史成就刷屏的问题
+ * - 换色 / 换称号 / 加符号（签名变了）再弹一次；签名一样就不弹
+ * - 管理员收走荣誉（honor 变空）只清记录，不弹「被摘掉」——没必要给人添堵
+ * - 弱网/隐私模式读不到 localStorage：宁可不弹，也不每次刷新都弹
+ */
+var HKEY = 'gq-honor-seen-v1';
+var HCOLOR = { amber: '琥珀金', violet: '紫罗兰', mint: '薄荷绿', sky: '天空蓝', rose: '玫红' };
+
+export function syncHonor(pass, honor){
+  var pid = (pass && pass.id) || '';
+  var key = HKEY + (pid ? ':' + pid : '');
+  var c = (honor && honor.c) || '', pre = (honor && honor.pre) || '';
+  var post = (honor && honor.post) || '', title = (honor && honor.t) || '';
+  var sig = c || pre || post || title ? [c, pre, post, title].join('|') : '';
+  var seen = null;
+  try { seen = localStorage.getItem(key); } catch (e) { return; }   // 读不到就不弹
+  if (!sig) { try { localStorage.removeItem(key); } catch (e) {} return; }
+  if (seen === sig) return;                                          // 没变化
+  try { localStorage.setItem(key, sig); } catch (e) {}
+  var sym = pre + post;
+  var bits = [];
+  if (c) bits.push(HCOLOR[c] || c);
+  if (sym) bits.push('符号 ' + sym);
+  var name = title || (pass && pass.name) || '荣誉标识';
+  showCard({
+    kicker: '荣誉标识 · 站主授予',
+    seal: pre || post || '✦',
+    name: name,
+    nameClass: c ? 'nmc-' + c : '',
+    desc: (bits.length ? '名字显示为' + bits.join(' + ') + '，' : '') + '座位、留言、榜单和档案里都能看到。',
+    rule: '手工授予的测试荣誉 · 不占成就与铭牌槽，只影响展示',
+    label: '荣誉标识「' + name + '」',
+    copyText: '【群内荣誉】我在群里的名字挂上了「' + name + '」' + sym
+  }, function () {});
 }
 
 /* ---------- 全站金色播报条 ----------
