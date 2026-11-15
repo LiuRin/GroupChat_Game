@@ -1,8 +1,8 @@
 {
  "meta": {
   "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
-  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / 黑洞全牌型 L2），预览照常对拍；P8：新卡组带 rerolls/glassBroken/jokersSold 会话计数，Four Fingers 4 张判定、Baron/Mime held、Goad/Head/Plant 削弱向量均由 rogue_core.score_play 生成；want.bp 为终态分数级乘区基点（初始 10000），score = chips×mult×bp//10000；P9：新卡组带 blindNo/cardsRemoved/luckyTriggers 状态，Smeared 跨组同花 / Shortcut 跳点顺子 / Flower Pot 四花色 / Erosion 销毁计数均由 rogue_core.score_play 生成",
-  "count": 156
+  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / 黑洞全牌型 L2），预览照常对拍；P8：新卡组带 rerolls/glassBroken/jokersSold 会话计数，Four Fingers 4 张判定、Baron/Mime held、Goad/Head/Plant 削弱向量均由 rogue_core.score_play 生成；want.bp 为终态分数级乘区基点（初始 10000），score = chips×mult×bp//10000；P9：新卡组带 blindNo/cardsRemoved/luckyTriggers 状态，Smeared 跨组同花 / Shortcut 跳点顺子 / Flower Pot 四花色 / Erosion 销毁计数均由 rogue_core.score_play 生成；P10a：新卡组带 packsSkipped/tarotsUsed 状态，Red Card 成长 / Fortune Teller / Golden Ticket 与造塔罗、选盲注造卡类向量均由 rogue_core.score_play 生成",
+  "count": 168
  },
  "vectors": [
   {
@@ -49,6 +49,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -100,6 +102,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -150,6 +154,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -200,6 +206,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -250,6 +258,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -304,6 +314,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -360,6 +372,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "two_pair",
     "chips": 52,
@@ -414,6 +428,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -470,6 +486,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "two_pair",
     "chips": 132,
@@ -525,6 +543,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "trips",
     "chips": 54,
@@ -580,6 +600,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "trips",
     "chips": 154,
@@ -637,6 +659,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 65,
@@ -694,6 +718,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 165,
@@ -751,6 +777,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -808,6 +836,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 156,
@@ -863,6 +893,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -919,6 +951,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -973,6 +1007,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 74,
@@ -1027,6 +1063,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1081,6 +1119,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1135,6 +1175,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -1189,6 +1231,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1240,6 +1284,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 45,
@@ -1298,6 +1344,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1352,6 +1400,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1406,6 +1456,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1458,6 +1510,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1510,6 +1564,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 47,
@@ -1562,6 +1618,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -1613,6 +1671,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1667,6 +1727,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -1724,6 +1786,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1778,6 +1842,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1837,6 +1903,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 95,
@@ -1893,6 +1961,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 74,
@@ -1949,6 +2019,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1996,6 +2068,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -2050,6 +2124,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 76,
@@ -2104,6 +2180,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2161,6 +2239,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2218,6 +2298,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2272,6 +2354,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -2330,6 +2414,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2386,6 +2472,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 26,
@@ -2443,6 +2531,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -2495,6 +2585,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -2545,6 +2637,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -2599,6 +2693,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -2657,6 +2753,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2711,6 +2809,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2765,6 +2865,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2821,6 +2923,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2873,6 +2977,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 25,
@@ -2925,6 +3031,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -2977,6 +3085,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 32,
@@ -3027,6 +3137,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3083,6 +3195,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 125,
@@ -3139,6 +3253,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 35,
@@ -3195,6 +3311,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -3253,6 +3371,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3311,6 +3431,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3358,6 +3480,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -3415,6 +3539,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "two_pair",
     "chips": 52,
@@ -3469,6 +3595,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3529,6 +3657,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 74,
@@ -3583,6 +3713,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 104,
@@ -3637,6 +3769,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -3694,6 +3828,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 55,
@@ -3761,6 +3897,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 122,
@@ -3806,6 +3944,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 12,
@@ -3855,6 +3995,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3906,6 +4048,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "two_pair",
     "chips": 52,
@@ -3956,6 +4100,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "trips",
     "chips": 54,
@@ -4008,6 +4154,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 65,
@@ -4060,6 +4208,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 55,
@@ -4112,6 +4262,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -4164,6 +4316,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "full_house",
     "chips": 75,
@@ -4216,6 +4370,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "quads",
     "chips": 100,
@@ -4268,6 +4424,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight_flush",
     "chips": 135,
@@ -4322,6 +4480,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 52,
@@ -4416,6 +4576,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 81,
@@ -4465,6 +4627,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 17,
@@ -4522,6 +4686,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 32,
@@ -4621,6 +4787,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -4678,6 +4846,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -4737,6 +4907,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -4801,6 +4973,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -5095,6 +5269,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 52,
@@ -5196,6 +5372,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 106,
@@ -5294,6 +5472,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -5425,6 +5605,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 22,
@@ -5558,6 +5740,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "trips",
     "chips": 74,
@@ -5693,6 +5877,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight_flush",
     "chips": 175,
@@ -5828,6 +6014,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -5905,6 +6093,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -5979,6 +6169,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 24,
@@ -6057,6 +6249,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 24,
@@ -6132,6 +6326,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 52,
@@ -6178,6 +6374,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6224,6 +6422,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6274,6 +6474,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6325,6 +6527,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -6364,6 +6568,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 105,
@@ -6417,6 +6623,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 68,
@@ -6475,6 +6683,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -6518,6 +6728,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 103,
@@ -6561,6 +6773,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 40,
@@ -6599,6 +6813,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6654,6 +6870,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -6709,6 +6927,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6764,6 +6984,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6819,6 +7041,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6865,6 +7089,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -6905,6 +7131,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 8,
@@ -6974,6 +7202,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -7050,6 +7280,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "quads",
     "chips": 88,
@@ -7124,6 +7356,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -7272,6 +7506,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -7326,6 +7562,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -7380,6 +7618,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7434,6 +7674,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7490,6 +7732,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -7546,6 +7790,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 56,
@@ -7602,6 +7848,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight_flush",
     "chips": 126,
@@ -7659,6 +7907,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -7713,6 +7963,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7771,6 +8023,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7829,6 +8083,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7884,6 +8140,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7936,6 +8194,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 35,
@@ -8003,6 +8263,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 35,
@@ -8065,6 +8327,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 35,
@@ -8127,6 +8391,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -8189,6 +8455,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 45,
@@ -8253,6 +8521,8 @@
    "blindNo": 2,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8307,6 +8577,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8361,6 +8633,8 @@
    "blindNo": 0,
    "cardsRemoved": 2,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8415,6 +8689,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8469,6 +8745,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 2,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8523,6 +8801,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8577,6 +8857,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 272,
@@ -8629,6 +8911,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "two_pair",
     "chips": 40,
@@ -8681,6 +8965,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "two_pair",
     "chips": 40,
@@ -8735,6 +9021,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8789,6 +9077,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -8846,6 +9136,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -8898,6 +9190,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -8955,6 +9249,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -9012,6 +9308,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 60,
@@ -9064,6 +9362,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -9121,6 +9421,8 @@
    "blindNo": 0,
    "cardsRemoved": 0,
    "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
    "want": {
     "handType": "straight",
     "chips": 65,
@@ -9129,6 +9431,688 @@
     "score": 260,
     "base": 30,
     "cardChips": 35
+   }
+  },
+  {
+   "name": "P10a·8 Ball 计分的 8 造塔罗（本手高牌 13 不变）",
+   "hand": [
+    {
+     "r": 8,
+     "s": 0
+    },
+    {
+     "r": 3,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    }
+   ],
+   "sel": [
+    0
+   ],
+   "jokers": [
+    {
+     "id": "rg_8_ball",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "high_card",
+    "chips": 13,
+    "mult": 1,
+    "bp": 10000,
+    "score": 13,
+    "base": 5,
+    "cardChips": 8
+   }
+  },
+  {
+   "name": "P10a·Superposition 顺子 + 手中 A（造塔罗，260 不变）",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0
+    },
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 6,
+     "s": 2
+    },
+    {
+     "r": 7,
+     "s": 3
+    },
+    {
+     "r": 8,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 2,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "jokers": [
+    {
+     "id": "rg_superposition",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "straight",
+    "chips": 65,
+    "mult": 4,
+    "bp": 10000,
+    "score": 260,
+    "base": 30,
+    "cardChips": 35
+   }
+  },
+  {
+   "name": "P10a·Superposition 无 A 对照（260 不变，不造）",
+   "hand": [
+    {
+     "r": 2,
+     "s": 0
+    },
+    {
+     "r": 5,
+     "s": 1
+    },
+    {
+     "r": 6,
+     "s": 2
+    },
+    {
+     "r": 7,
+     "s": 3
+    },
+    {
+     "r": 8,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 3,
+     "s": 2
+    },
+    {
+     "r": 4,
+     "s": 3
+    }
+   ],
+   "sel": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "jokers": [
+    {
+     "id": "rg_superposition",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "straight",
+    "chips": 65,
+    "mult": 4,
+    "bp": 10000,
+    "score": 260,
+    "base": 30,
+    "cardChips": 35
+   }
+  },
+  {
+   "name": "P10a·Hallucination 开包类不进本手分（对子 48）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_hallucination",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P10a·Red Card 跳过 3 个补充包 +9 倍率（264）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_red_card",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 3,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 11,
+    "bp": 10000,
+    "score": 242,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P10a·Red Card 跳过 0 次对照（48）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_red_card",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P10a·Golden Ticket 金增强计分（分 48，+$4 到账）",
+   "hand": [
+    {
+     "r": 7,
+     "s": 0,
+     "enh": "gold"
+    },
+    {
+     "r": 7,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_golden_ticket",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 24,
+    "mult": 2,
+    "bp": 10000,
+    "score": 48,
+    "base": 10,
+    "cardChips": 14
+   }
+  },
+  {
+   "name": "P10a·Golden Ticket 非金增强对照（分 48，不给钱）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_golden_ticket",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P10a·Riff-Raff 选盲注造卡类不进本手分（对子 48）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_riff_raff",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P10a·Fortune Teller 用过 2 张塔罗 +2 倍率（96）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_fortune_teller",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 2,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 4,
+    "bp": 10000,
+    "score": 88,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P10a·Fortune Teller 未用塔罗对照（48）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_fortune_teller",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P10a·Cartomancer 选盲注造塔罗类不进本手分（对子 48）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_cartomancer",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
    }
   }
  ]

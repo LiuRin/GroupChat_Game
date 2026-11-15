@@ -65,6 +65,9 @@ async function main() {
       blindNo: v.blindNo || 0,
       cardsRemoved: v.cardsRemoved || 0,
       luckyTriggers: v.luckyTriggers || 0,
+      /* P10a：Red Card / Fortune Teller 状态（预览同口径） */
+      packsSkipped: v.packsSkipped || 0,
+      tarotsUsed: v.tarotsUsed || 0,
       /* P7-2：Boss 词条与本关已打牌型（预览吃词条修正 + 入口拒绝判定） */
       boss: v.boss || null,
       blindTypes: v.blindTypes || []

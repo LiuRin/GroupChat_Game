@@ -29,6 +29,8 @@
  *     blindNo       当前盲注 0/1/2（P9 Matador 的 boss_blind cond）
  *     cardsRemoved  P9 本局已永久销毁牌数（Erosion scaler）
  *     luckyTriggers P9 本局累计 Lucky 成功触发次数（Lucky Cat 乘区成长）
+ *     packsSkipped  P10a 本局跳过补充包次数（Red Card scaler）
+ *     tarotsUsed    P10a 本局使用塔罗次数（Fortune Teller scaler）
  *     curTarget     当前关目标（target 类卡用：hand_type 为型串 / rank 为点数 int）
  *     boss          P7-2 当前 Boss 词条 {id,name,desc,effect,param}（非 Boss 关
  *                   null/缺省）：effect=arm/flint 修正本手计分的等级筹码与倍率；
@@ -312,6 +314,8 @@ function rgCardMatch(c, cond){
     return rgIntList(cond.slice(5)).indexOf(r) >= 0;
   if (cond.indexOf('suit:') === 0)
     return rgIsWild(c) || c.s === parseInt(cond.slice(5), 10);
+  if (cond.indexOf('enh:') === 0)                 /* P10a Golden Ticket */
+    return (c.enh || '') === cond.slice(4);
   return false;
 }
 function rgIntList(s){
@@ -393,6 +397,8 @@ function rgScalerVal(st, eff, htype, nJokers){
       return (((st.handTypeCounts || {})[htype]) || 0) + 1;
     case 'rerolls':         return st.rerolls || 0;        /* P8 Flash Card */
     case 'cards_removed':   return st.cardsRemoved || 0;   /* P9 Erosion */
+    case 'packs_skipped':   return st.packsSkipped || 0;   /* P10a Red Card */
+    case 'tarots_used':     return st.tarotsUsed || 0;     /* P10a Fortune Teller */
     default: return 0;
   }
 }
@@ -450,6 +456,8 @@ export function rgPreview(st, selIdx){
     (st.handLevels && st.handLevels[htype]) || { chips: base[0], mult: base[1] });
   var cur = { chips: lv.chips, mult: lv.mult, bp: 10000 };
   var notes = [];
+  var heldAll = [];
+  for (i = 0; i < hand.length; i++) if (!(i in sel)) heldAll.push(hand[i]);
 
   function effOf(jk){ return (jk && jk.eff) || null; }
 
@@ -525,6 +533,15 @@ export function rgPreview(st, selIdx){
         if (ci !== firstFace) continue;           /* 复跑同卡仍算首个（红队定稿） */
       } else if (!rgCardMatch(c, cond)) continue;
       rgFireOps(ef, cur);
+      /* P10a Golden Ticket：money 词表不进本手分，只提示到账 */
+      var opsM = ef.ops || [];
+      for (var om = 0; om < opsM.length; om++){
+        if (opsM[om][0] === 'money'){
+          var mnote = (jks[s].name || jks[s].id || ('槽位' + (s + 1)))
+            + ' +$' + opsM[om][1] + '（到账）';
+          if (notes.indexOf(mnote) < 0) notes.push(mnote);
+        }
+      }
     }
   }
   for (i = 0; i < played.length; i++){
@@ -576,8 +593,19 @@ export function rgPreview(st, selIdx){
       if (rgStaticCondOk(st, played, ef.cond, anyFF, anySM, anySC))
         rgFireOps(ef, cur);
     } else if (trig === 'hand_contains'){
-      if (rgContains(played, ef.cond, anyFF, anySM, anySC))
-        rgFireOps(ef, cur);
+      if (rgContains(played, ef.cond, anyFF, anySM, anySC)){
+        var hcOk = true;
+        if (ef.held_cond != null){
+          hcOk = false;
+          for (var hh = 0; hh < heldAll.length; hh++)
+            if (rgCardMatch(heldAll[hh], ef.held_cond)){ hcOk = true; break; }
+        }
+        if (hcOk){
+          rgFireOps(ef, cur);
+          if (ef.make === 'tarot')            /* P10a Superposition */
+            notes.push(nm + ' 顺子 + 手中 A → 造一张塔罗（需槽位）');
+        }
+      }
     } else if (trig === 'scaler'){
       var val = rgScalerVal(st, ef, htype, jks.length);
       if (ef.cond === 'discards_zero'){
@@ -698,6 +726,8 @@ export function rgPreview(st, selIdx){
     var jk3 = jks[i], ef3 = effOf(jk3);
     if (!ef3 || !ef3.chance) continue;
     var ch3 = ef3.chance, nm3 = jk3.name || jk3.id || ('槽位' + (i + 1));
+    if (ch3.make === 'tarot')             /* P10a 8 Ball */
+      notes.push(nm3 + ' 1/' + (ch3.denom || 1) + ' 概率造一张塔罗（需槽位）');
     if ((ch3.on || 'card_scored') === 'card_scored'){
       var m = 0;
       for (var q = 0; q < expectMoney.length; q++)
@@ -710,6 +740,21 @@ export function rgPreview(st, selIdx){
             && (!ch3.cond || rgCardMatch(hand[h2], ch3.cond))) hits++;
       var em = hits * (ch3.money || 0) / (ch3.denom || 1);
       if (em) notes.push(nm3 + ' 关底期望 +$' + rgRound1(em) + '（期望 ~）');
+    }
+  }
+  /* P10a 开包/选盲注造卡类（不进本手分，只提示） */
+  for (i = 0; i < jks.length; i++){
+    var efT = effOf(jks[i]);
+    if (!efT) continue;
+    var nmT = jks[i].name || jks[i].id || ('槽位' + (i + 1));
+    if (efT.pack_chance && efT.pack_chance.make === 'tarot')
+      notes.push(nmT + ' 开补充包 1/' + (efT.pack_chance.denom || 1)
+        + ' 概率造一张塔罗（需槽位）');
+    if (efT.blind_start){
+      var bt = efT.blind_start;
+      if (bt.tarot) notes.push(nmT + ' 选盲注时造 ' + bt.tarot + ' 张塔罗（需槽位）');
+      if (bt.jokers) notes.push(nmT + ' 选盲注时造 ' + bt.jokers + ' 张 '
+        + (bt.rarity === 'common' ? 'Common' : bt.rarity) + ' 小丑（需槽位）');
     }
   }
   /* target 类（money，出牌/弃牌后到账）：用 st.curTarget 判定（实测契约：

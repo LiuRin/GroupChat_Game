@@ -84,7 +84,8 @@ def strip_random(jid):
 def mk_sess(hand, jokers, hands, discards, money, deckLeft,
             counts=None, levels=None, boss=None, blind_types=None,
             rerolls=0, glass_broken=0, jokers_sold=0,
-            blind_no=0, cards_removed=0, lucky_hits=0, seed=0):
+            blind_no=0, cards_removed=0, lucky_hits=0, seed=0,
+            packs_skipped=0, tarots_used=0):
     sess = {
         "seed": int(seed),
         "phase": "blind",
@@ -98,6 +99,9 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         "jokersSold": jokers_sold,
         # P9 会话累计计数（Lucky Cat / Erosion 同口径）
         "luckyTriggers": lucky_hits,
+        # P10a 会话累计计数（Red Card / Fortune Teller 同口径）
+        "packsSkipped": packs_skipped,
+        "tarotsUsed": tarots_used,
         "cardMods": {"%d:0" % (2 + i): {"removed": True}
                      for i in range(int(cards_removed))},
         "blindNo": int(blind_no),
@@ -124,7 +128,8 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
              deckLeft=30, counts=None, levels=None, cur_target=None,
              no_random=False, boss=None, blind_types=None,
              rerolls=0, glass_broken=0, jokers_sold=0,
-             blind_no=0, cards_removed=0, lucky_hits=0, seed=0):
+             blind_no=0, cards_removed=0, lucky_hits=0, seed=0,
+             packs_skipped=0, tarots_used=0):
     jokers = jokers or []
     played = [hand[i] for i in sel]
     # P8 Four Fingers / P9 Smeared / Shortcut：生成器判型与服务端同口径
@@ -137,7 +142,8 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
                    blind_types=blind_types, rerolls=rerolls,
                    glass_broken=glass_broken, jokers_sold=jokers_sold,
                    blind_no=blind_no, cards_removed=cards_removed,
-                   lucky_hits=lucky_hits, seed=seed)
+                   lucky_hits=lucky_hits, seed=seed,
+                   packs_skipped=packs_skipped, tarots_used=tarots_used)
     # 服务端先计数再算分：当前牌型 +1（Supernova scaler 口径）
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     jcfg = dict(JCFG)
@@ -167,6 +173,8 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
         # P9：预览要吃会话累计计数与新 state（Erosion / Lucky Cat / Matador）
         "blindNo": blind_no, "cardsRemoved": cards_removed,
         "luckyTriggers": lucky_hits,
+        # P10a：预览要吃会话累计计数（Red Card / Fortune Teller）
+        "packsSkipped": packs_skipped, "tarotsUsed": tarots_used,
         "want": {"handType": htype, "chips": final["chips"],
                  "mult": final["mult"], "bp": final["bp"], "score": score,
                  "base": br[0]["chips"],
@@ -713,6 +721,41 @@ def main():
     V.append(run_case("P9·Shortcut A-3-5-7-9 A 低跳点顺",
                       alow_gap, [0, 1, 2, 3, 4], [mk_jk("rg_shortcut")]))
 
+    # ---------- 十三、P10a 八张补卡（每张 ≥1 条；含 Red Card 成长 /
+    # Fortune Teller / Golden Ticket；造塔罗/造卡类向量证明本手分不受污染） ----------
+    V.append(run_case("P10a·8 Ball 计分的 8 造塔罗（本手高牌 13 不变）",
+                      [C(8, 0), C(3, 1), C(5, 2)], [0],
+                      [mk_jk("rg_8_ball")]))
+    V.append(run_case("P10a·Superposition 顺子 + 手中 A（造塔罗，260 不变）",
+                      [C(14, 0), C(5, 1), C(6, 2), C(7, 3), C(8, 0),
+                       C(9, 1), C(2, 2), C(3, 3)], [1, 2, 3, 4, 5],
+                      [mk_jk("rg_superposition")]))
+    V.append(run_case("P10a·Superposition 无 A 对照（260 不变，不造）",
+                      [C(2, 0), C(5, 1), C(6, 2), C(7, 3), C(8, 0),
+                       C(9, 1), C(3, 2), C(4, 3)], [1, 2, 3, 4, 5],
+                      [mk_jk("rg_superposition")]))
+    V.append(run_case("P10a·Hallucination 开包类不进本手分（对子 48）",
+                      pair_h, [0, 1], [mk_jk("rg_hallucination")]))
+    V.append(run_case("P10a·Red Card 跳过 3 个补充包 +9 倍率（264）",
+                      pair_h, [0, 1], [mk_jk("rg_red_card")],
+                      packs_skipped=3))
+    V.append(run_case("P10a·Red Card 跳过 0 次对照（48）",
+                      pair_h, [0, 1], [mk_jk("rg_red_card")]))
+    V.append(run_case("P10a·Golden Ticket 金增强计分（分 48，+$4 到账）",
+                      [C(7, 0, enh="gold"), C(7, 1)], [0, 1],
+                      [mk_jk("rg_golden_ticket")], money=10))
+    V.append(run_case("P10a·Golden Ticket 非金增强对照（分 48，不给钱）",
+                      pair_h, [0, 1], [mk_jk("rg_golden_ticket")], money=10))
+    V.append(run_case("P10a·Riff-Raff 选盲注造卡类不进本手分（对子 48）",
+                      pair_h, [0, 1], [mk_jk("rg_riff_raff")]))
+    V.append(run_case("P10a·Fortune Teller 用过 2 张塔罗 +2 倍率（96）",
+                      pair_h, [0, 1], [mk_jk("rg_fortune_teller")],
+                      tarots_used=2))
+    V.append(run_case("P10a·Fortune Teller 未用塔罗对照（48）",
+                      pair_h, [0, 1], [mk_jk("rg_fortune_teller")]))
+    V.append(run_case("P10a·Cartomancer 选盲注造塔罗类不进本手分（对子 48）",
+                      pair_h, [0, 1], [mk_jk("rg_cartomancer")]))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
@@ -732,7 +775,10 @@ def main():
                         "分数级乘区基点（初始 10000），score = chips×mult×bp//10000；"
                         "P9：新卡组带 blindNo/cardsRemoved/luckyTriggers 状态，"
                         "Smeared 跨组同花 / Shortcut 跳点顺子 / Flower Pot 四花色 / "
-                        "Erosion 销毁计数均由 rogue_core.score_play 生成",
+                        "Erosion 销毁计数均由 rogue_core.score_play 生成；"
+                        "P10a：新卡组带 packsSkipped/tarotsUsed 状态，"
+                        "Red Card 成长 / Fortune Teller / Golden Ticket 与造塔罗、"
+                        "选盲注造卡类向量均由 rogue_core.score_play 生成",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 

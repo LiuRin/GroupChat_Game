@@ -9,7 +9,7 @@
   chance 卡段与关底 held、target、random、score_all、free_rerolls、mod、
   held_lowest_mult、retrigger、scaler 全家族、双 Ride the Bus 实例独立），
   期望值全部手算写死，不用实现算期望；
-  data/rogue_jokers.json（51 张 Common + P8 8 张 + P9 9 张 Uncommon/Rare）
+  data/rogue_jokers.json（51 张 Common + P8 8 张 + P9 9 张 + P10a 8 张）
   词表合法性校验 + 附录 A 数值抽查（28 张，给定手牌 + 该小丑 → 精确分）+ 逐张触发冒烟；
   洗牌确定性 / 商店确定性 / 利息上限 / 无尽层曲线 / 经济流。
 
@@ -2283,13 +2283,14 @@ def t_consumable_compat():
 TRIGGERS = {"static", "hand_contains", "card_scored", "held_card", "round_end", "scaler"}
 OP_KEYS = {"chips", "mult", "xmult", "money"}
 SCALER_KEYS = {"hands_left", "discards_left", "money", "joker_count",
-               "deck_left", "hand_type_plays", "rerolls", "cards_removed"}
+               "deck_left", "hand_type_plays", "rerolls", "cards_removed",
+               "packs_skipped", "tarots_used"}
 COND_EXACT = {"pair", "two_pair", "trips", "straight", "flush", "full_house",
               "quads", "straight_flush", "face", "face_first", "even", "odd",
               "discards_zero", "no_discards_used", "no_face_scored",
               "boss_blind", "four_suits"}
 COND_PREFIX = ("rank:", "rank_any:", "suit:", "cards_le:", "cards_eq:",
-               "discarded_face_ge:")
+               "discarded_face_ge:", "enh:")
 
 
 def _cond_ok(cond):
@@ -2298,7 +2299,7 @@ def _cond_ok(cond):
 
 
 # ================================================================
-# 6. data/rogue_jokers.json 词表校验 + 68 张逐张冒烟
+# 6. data/rogue_jokers.json 词表校验 + 76 张逐张冒烟
 # ================================================================
 
 # ================================================================
@@ -3224,6 +3225,276 @@ def t_p9_jokers():
         "n=%d uniq=%d" % (len(all_stickers), len(set(all_stickers))))
 
 
+def t_p10a_jokers():
+    """P10a：8 张补卡（7 Common + Cartomancer Uncommon），每张 ≥2 条
+    （生效/边界）+ 跳过补充包流程回归 + 造卡时机（槽满/过滤/确定性）。
+    期望值全部手算写死；随机类全部 seed 派生后精确断言。"""
+    if _need_file("P10a 新卡"):
+        return
+    tarot_pool = sorted(cid for cid, d in CCFG.items() if d.get("kind") == "tarot")
+    rec("P10a 塔罗池非空（%d 张）" % len(tarot_pool), bool(tarot_pool))
+
+    # ================= 8 Ball：计分的 8 每张 1/4 造塔罗（槽满不造） =================
+    hit = _scan_seed(lambda sd: RC.rand(sd, "chance", 1, 0) % 4 == 0)
+    miss = _scan_seed(lambda sd: RC.rand(sd, "chance", 1, 0) % 4 != 0)
+    one8 = [C(8, 0), C(3, 1), C(5, 2)]
+    s = mk(one8, jokers=["rg_8_ball"], ccfg=CCFG, seed=hit)
+    r = play(s, [0])
+    want_tarot = tarot_pool[RC.rand(hit, "make_tarot", 1, 0) % len(tarot_pool)]
+    eq([x["id"] for x in s["consumables"]], [want_tarot],
+       "P10a 8ball 命中 1/4 → 塔罗入槽（seed 派生精确）")
+    eq(r["score"], 13, "P10a 8ball 计分不变（高牌 8 = 13）")
+    eq(s["makeSeq"], 1, "P10a 8ball 造卡成功 makeSeq=1")
+    s = mk([C(8, 0), C(3, 1), C(5, 2)], jokers=["rg_8_ball"], ccfg=CCFG,
+           seed=miss)
+    play(s, [0])
+    eq(s["consumables"], [], "P10a 8ball 单张 8 未命中 → 不造塔罗")
+    s = mk(H_PAIR7, jokers=["rg_8_ball"], ccfg=CCFG, seed=hit)
+    play(s, [0, 1])
+    eq(s["consumables"], [], "P10a 8ball 非 8 不掷/不造")
+    s = mk_cons(one8, ids=["mercury", "venus"], jokers=["rg_8_ball"],
+                seed=hit)
+    play(s, [0])
+    eq([x["id"] for x in s["consumables"]], ["mercury", "venus"],
+       "P10a 8ball 槽满不生成（原有两张不动）")
+    eq(s["makeSeq"], 0, "P10a 8ball 槽满不消耗随机流")
+    s2 = mk(one8, jokers=["rg_8_ball"], ccfg=CCFG, seed=hit)
+    play(s2, [0])
+    eq([x["id"] for x in s2["consumables"]], [want_tarot],
+       "P10a 8ball 同 seed 同塔罗（确定性）")
+
+    # ================= Superposition：顺子 + 手中 A → 塔罗 =================
+    sup_hand = [C(14, 0), C(5, 1), C(6, 2), C(7, 3), C(8, 0),
+                C(9, 1), C(2, 2), C(3, 3)]
+    s = mk(sup_hand, jokers=["rg_superposition"], ccfg=CCFG)
+    r = play(s, [1, 2, 3, 4, 5])
+    eq(r["handType"], "straight", "P10a superposition 5-9 顺子")
+    eq(len(s["consumables"]), 1, "P10a superposition 手中 A + 顺子 → 塔罗")
+    eq(CCFG[s["consumables"][0]["id"]]["kind"], "tarot",
+       "P10a superposition 生成的是塔罗")
+    eq(r["score"], (30 + 5 + 6 + 7 + 8 + 9) * 4,
+       "P10a superposition 塔罗不影响本手分 260")
+    no_ace = [C(2, 0), C(5, 1), C(6, 2), C(7, 3), C(8, 0),
+              C(9, 1), C(3, 2), C(4, 3)]
+    s = mk(no_ace, jokers=["rg_superposition"], ccfg=CCFG)
+    play(s, [1, 2, 3, 4, 5])
+    eq(s["consumables"], [], "P10a superposition 手里没 A 不造")
+    ace_played = [C(14, 0), C(2, 1), C(3, 2), C(4, 3), C(5, 0),
+                  C(7, 1), C(8, 2), C(9, 3)]
+    s = mk(ace_played, jokers=["rg_superposition"], ccfg=CCFG)
+    r = play(s, [0, 1, 2, 3, 4])
+    eq(r["handType"], "straight", "P10a superposition A2345 低顺")
+    eq(s["consumables"], [], "P10a superposition A 打出不算「手中」不造")
+    s = mk(H_PAIR7, jokers=["rg_superposition"], ccfg=CCFG)
+    play(s, [0, 1])
+    eq(s["consumables"], [], "P10a superposition 非顺子不造")
+    s = mk_cons(sup_hand, ids=["mercury", "venus"],
+                jokers=["rg_superposition"])
+    play(s, [1, 2, 3, 4, 5])
+    eq(len(s["consumables"]), 2, "P10a superposition 槽满不造（仍 2）")
+
+    # ================= Hallucination：开包 1/2 造塔罗 =================
+    pack_hit = _scan_seed(lambda sd: RC.rand(sd, "packchance", 1, 0) % 2 == 0)
+    pack_miss = _scan_seed(lambda sd: RC.rand(sd, "packchance", 1, 0) % 2 != 0)
+
+    def _buy_and_open(seed, idx=0, ids=None):
+        s = mk([C(7, 0)], jokers=["rg_hallucination"], ccfg=CCFG,
+               money=100, seed=seed)
+        if ids:
+            s["consumables"] = [{"uid": i + 1, "id": cid}
+                                for i, cid in enumerate(ids)]
+            s["consumableSeq"] = len(ids) + 1
+        force_shop(s, JCFG)
+        RC.shop_action(s, JCFG, "buy_pack")
+        return s, RC.open_pack(s, idx, JCFG)
+
+    s, res = _buy_and_open(pack_hit, 0)
+    eq(len(s["consumables"]), 2, "P10a hallucination 命中 1/2 → 选 1 + 塔罗")
+    eq(CCFG[s["consumables"][1]["id"]]["kind"], "tarot",
+       "P10a hallucination 第二张是塔罗")
+    s, res = _buy_and_open(pack_miss, 0)
+    eq(len(s["consumables"]), 1, "P10a hallucination 未命中 → 只有选中的 1 张")
+    s, res = _buy_and_open(pack_hit, 0, ids=["mercury"])
+    eq(len(s["consumables"]), 2, "P10a hallucination 选中后槽满 → 塔罗不生成")
+    s, res = _buy_and_open(pack_hit, None)
+    eq(res.get("skipped"), True, "P10a hallucination 跳过开包也算开包")
+    eq(len(s["consumables"]), 1, "P10a hallucination 跳过时命中 → 塔罗入槽")
+    eq(CCFG[s["consumables"][0]["id"]]["kind"], "tarot",
+       "P10a hallucination 跳过生成的也是塔罗")
+
+    # ================= Red Card：跳过补充包 +3 倍率 =================
+    s = mk(H_PAIR7, jokers=["rg_red_card"], packsSkipped=0)
+    eq(play(s, [0, 1])["score"], 48, "P10a red_card 跳过 0 次 48")
+    s = mk(H_PAIR7, jokers=["rg_red_card"], packsSkipped=3)
+    eq(play(s, [0, 1])["score"], 24 * (2 + 9),
+       "P10a red_card 跳过 3 次 +9 倍率 264")
+    s = mk([C(7, 0)], jokers=["rg_red_card"], ccfg=CCFG, money=100)
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack")
+    eq(s["packsSkipped"], 0, "P10a red_card 买包不计数")
+    res = RC.open_pack(s, None, JCFG)
+    eq(res.get("skipped"), True, "P10a red_card 跳过返回 skipped")
+    eq(s["packsSkipped"], 1, "P10a red_card 跳过计数 +1")
+    eq(s["pendingPack"], [], "P10a red_card 跳过后待选清空")
+    eq(RC.shop_view(s, JCFG)["pendingPack"], [],
+       "P10a red_card 跳过后断线恢复不重开 3 选 1")
+    eq(raises_ve(RC.shop_action, s, JCFG, "next"), None,
+       "P10a red_card 跳过后可正常离店")
+    s["hand"] = [dict(c) for c in H_PAIR7]
+    s["deck"] = []
+    eq(RC.play_hand(s, JCFG, [0, 1])["score"], 24 * (2 + 3),
+       "P10a red_card 跳过 1 次后下一关对子 120")
+    s = mk([C(7, 0)], jokers=["rg_red_card"], ccfg=CCFG, money=100)
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack")
+    RC.open_pack(s, 0, JCFG)
+    eq(s["packsSkipped"], 0, "P10a red_card 选卡不计数")
+    s = mk_cons([C(7, 0)], ids=["mercury", "venus"],
+                jokers=["rg_red_card"], money=10)
+    s["phase"] = "shop"
+    s["pendingPack"] = ["the_star", "the_moon", "the_sun"]
+    s["pendingPackKind"] = "arcane"
+    RC.open_pack(s, None, JCFG)
+    eq(s["packsSkipped"], 1, "P10a red_card 消耗品槽满也能跳过")
+    s2 = mk([C(7, 0)], jokers=["rg_red_card"], ccfg=CCFG)
+    force_shop(s2, JCFG)
+    if raises_ve(RC.open_pack, s2, None, JCFG) is None:
+        rec("P10a red_card 无待选包跳过拒绝", False, "未抛错")
+    else:
+        rec("P10a red_card 无待选包跳过拒绝", True)
+
+    # ================= Golden Ticket：金增强计分每张 +$4 =================
+    s = mk([EC(7, 0, enh="gold"), C(7, 1), C(3, 2), C(5, 3), C(9, 0)],
+           jokers=["rg_golden_ticket"], money=10, ecfg=ECFG)
+    r = play(s, [0, 1])
+    eq((r["score"], s["money"]), (48, 14),
+       "P10a golden_ticket 1 张金牌计分 +$4")
+    s = mk([EC(7, 0, enh="gold"), EC(7, 1, enh="gold")],
+           jokers=["rg_golden_ticket"], money=10, ecfg=ECFG)
+    play(s, [0, 1])
+    eq((s["money"], s["consumables"]), (18, []),
+       "P10a golden_ticket 2 张金牌 +$8")
+    s = mk([C(7, 0), C(7, 1), EC(9, 2, enh="gold")],
+           jokers=["rg_golden_ticket"], money=10, ecfg=ECFG)
+    play(s, [0, 1])
+    eq(s["money"], 10, "P10a golden_ticket 金牌留在手里不计分不给钱")
+    s = mk(H_PAIR7, jokers=["rg_golden_ticket"], money=10, ecfg=ECFG)
+    play(s, [0, 1])
+    eq(s["money"], 10, "P10a golden_ticket 无金牌不给钱")
+    s = mk([EC(7, 0, enh="mult"), C(7, 1)], jokers=["rg_golden_ticket"],
+           money=10, ecfg=ECFG)
+    play(s, [0, 1])
+    eq(s["money"], 10, "P10a golden_ticket 非金增强不给钱")
+
+    # ================= Riff-Raff：选盲注造 2 张 Common =================
+    s = mk([C(7, 0)], jokers=["rg_riff_raff"], seed=777)
+    RC._advance_blind(s, JCFG)
+    riff_ids = [j["id"] for j in s["jokers"][1:]]
+    eq(len(s["jokers"]), 3, "P10a riff_raff 新盲注造 2 张（槽位够）")
+    eq(len(riff_ids), 2, "P10a riff_raff 恰好 2 张")
+    rec("P10a riff_raff 只造 Common",
+        all((JCFG.get(x) or {}).get("rarity") == "common" for x in riff_ids),
+        repr(riff_ids))
+    rec("P10a riff_raff 造卡无重复且非自身",
+        len(set(riff_ids)) == 2 and "rg_riff_raff" not in riff_ids,
+        repr(riff_ids))
+    eq([j["uid"] for j in s["jokers"][1:]], [2, 3],
+       "P10a riff_raff 造卡 uid 连续")
+    rec("P10a riff_raff 造出的卡记入 jokerSeen（无放回）",
+        all(x in (s.get("jokerSeen") or []) for x in riff_ids),
+        repr(s.get("jokerSeen")))
+    a = mk([C(7, 0)], jokers=["rg_riff_raff"], seed=777)
+    b = mk([C(7, 0)], jokers=["rg_riff_raff"], seed=777)
+    RC._advance_blind(a, JCFG)
+    RC._advance_blind(b, JCFG)
+    eq([j["id"] for j in a["jokers"]], [j["id"] for j in b["jokers"]],
+       "P10a riff_raff 同 seed 同两张（确定性）")
+    s = mk([C(7, 0)], jokers=["rg_riff_raff", "rg_joker", "rg_jolly",
+                              "rg_crazy", "rg_mad"], seed=777)
+    RC._advance_blind(s, JCFG)
+    eq(len(s["jokers"]), 5, "P10a riff_raff 槽满一张也造不下")
+    s = mk([C(7, 0)], jokers=["rg_riff_raff", "rg_joker", "rg_jolly",
+                              "rg_crazy"], seed=777)
+    RC._advance_blind(s, JCFG)
+    eq(len(s["jokers"]), 5, "P10a riff_raff 只剩 1 槽 → 只造 1 张")
+    s = mk([C(7, 0)], jokers=["rg_riff_raff", "rg_joker", "rg_jolly"],
+           seed=777)
+    s["jokerPool"] = ["rg_riff_raff", "rg_joker", "rg_jolly"]
+    RC._advance_blind(s, JCFG)
+    eq(len(s["jokers"]), 3, "P10a riff_raff 池内 Common 已拥有 → 不造")
+    s = mk([C(7, 0)], jokers=["rg_riff_raff"], seed=777)
+    s["jokerPool"] = ["rg_riff_raff", "rg_drunkard"]
+    RC._advance_blind(s, JCFG)
+    eq([j["id"] for j in s["jokers"]], ["rg_riff_raff", "rg_drunkard"],
+       "P10a riff_raff 池过滤后只造可用的 Drunkard")
+    eq(s["discards"], 4, "P10a riff_raff 造出的 Drunkard 本关立即 +1 弃牌")
+    s = mk([C(7, 0)], jokers=["rg_riff_raff"], seed=777)
+    s["jokerPool"] = ["rg_riff_raff", "rg_juggler"]
+    RC._advance_blind(s, JCFG)
+    eq(len(s["hand"]), 9, "P10a riff_raff 造出的 Juggler 本关手牌立即 +1")
+
+    # ================= Cartomancer：选盲注造 1 张塔罗 =================
+    s = mk([C(7, 0)], jokers=["rg_cartomancer"], ccfg=CCFG, seed=777)
+    RC._advance_blind(s, JCFG)
+    eq(len(s["consumables"]), 1, "P10a cartomancer 新盲注造 1 张消耗品")
+    eq(CCFG[s["consumables"][0]["id"]]["kind"], "tarot",
+       "P10a cartomancer 造的是塔罗")
+    s2 = mk([C(7, 0)], jokers=["rg_cartomancer"], ccfg=CCFG, seed=777)
+    RC._advance_blind(s2, JCFG)
+    eq([x["id"] for x in s2["consumables"]],
+       [x["id"] for x in s["consumables"]],
+       "P10a cartomancer 同 seed 同塔罗（确定性）")
+    s = mk_cons([C(7, 0)], ids=["mercury", "venus"],
+                jokers=["rg_cartomancer"])
+    RC._advance_blind(s, JCFG)
+    eq(len(s["consumables"]), 2, "P10a cartomancer 槽满不造（仍 2）")
+
+    # ================= Fortune Teller：每用 1 张塔罗 +1 倍率 =================
+    s = mk(H_PAIR7, jokers=["rg_fortune_teller"], tarotsUsed=0)
+    eq(play(s, [0, 1])["score"], 48, "P10a fortune_teller 未用塔罗 48")
+    s = mk(H_PAIR7, jokers=["rg_fortune_teller"], tarotsUsed=2)
+    eq(play(s, [0, 1])["score"], 24 * (2 + 2),
+       "P10a fortune_teller 用过 2 张 +2 倍率 96")
+    s = mk_cons(H_PAIR7, ids=["the_hermit"], jokers=["rg_fortune_teller"],
+                money=10)
+    RC.use_consumable(s, JCFG, 1)
+    eq(s["tarotsUsed"], 1, "P10a fortune_teller 用塔罗计数 +1")
+    eq(play(s, [0, 1])["score"], 24 * (2 + 1),
+       "P10a fortune_teller 用过 1 张后对子 72")
+    s = mk_cons(H_PAIR7, ids=["mercury"], jokers=["rg_fortune_teller"])
+    RC.use_consumable(s, JCFG, 1)
+    eq(s["tarotsUsed"], 0, "P10a fortune_teller 用星球不计数")
+    s = mk_cons(H_PAIR7, ids=["the_hermit"], jokers=["rg_fortune_teller"])
+    s["phase"] = "shop"
+    RC.use_consumable(s, JCFG, 1)
+    eq(s["tarotsUsed"], 1, "P10a fortune_teller 商店里用塔罗也计数")
+    s = mk_cons(H_PAIR7, ids=["the_fool", "the_hermit"],
+                jokers=["rg_fortune_teller"], money=10)
+    RC.use_consumable(s, JCFG, 2)          # 先用隐士，记录 lastConsumable
+    RC.use_consumable(s, JCFG, 1)          # 愚者复制隐士，本身仍是塔罗
+    eq(s["tarotsUsed"], 2, "P10a fortune_teller 愚者也按塔罗计数")
+
+    # ================= 贴纸映射（P7-6：抽到即进本局小丑池） =================
+    want = {"rg_8_ball": "21", "rg_superposition": "32",
+            "rg_hallucination": "78", "rg_red_card": "97",
+            "rg_golden_ticket": "91", "rg_riff_raff": "104",
+            "rg_fortune_teller": "43", "rg_cartomancer": "56"}
+    for jid, sid in sorted(want.items()):
+        eq(JCFG.get(jid, {}).get("sticker"), sid,
+           "P10a 贴纸映射 %s→%s" % (jid, sid))
+    got = set(RG._joker_pool_for(sorted(want.values())))
+    rec("P10a 抽卡池映射：8 张新卡贴纸全部接上", set(want) <= got,
+        "missing=%r" % sorted(set(want) - got))
+    rec("P10a 全池贴纸无重复（%d 张）" % len(FILE),
+        len({r.get("sticker") for r in FILE.values()}) == len(FILE),
+        "n=%d" % len(FILE))
+    rec("P10a 全部卡 rarity 字段合法",
+        all(r.get("rarity") in ("common", "uncommon", "rare")
+            for r in FILE.values()),
+        "bad=%r" % [jid for jid, r in FILE.items()
+                    if r.get("rarity") not in ("common", "uncommon", "rare")])
+
+
 def t_jokers_file():
     if FILE is None:
         skip("jokers.json 词表校验", "data/rogue_jokers.json 尚未产出")
@@ -3278,7 +3549,9 @@ def t_jokers_file():
                           "growth", "mod", "chance", "target", "random",
                           "score_all", "free_rerolls", "destroy", "retrigger",
                           "held_lowest_mult", "xgrowth", "four_fingers",
-                          "retrigger_held", "smeared", "shortcut"}
+                          "retrigger_held", "smeared", "shortcut",
+                          "rarity", "held_cond", "make", "pack_chance",
+                          "blind_start"}
         if extra:
             bad.append("%s 超纲字段 %r" % (jid, sorted(extra)))
         if r.get("per") is not None and r["per"] not in ("discards", "nines"):
@@ -3329,11 +3602,37 @@ def t_jokers_file():
             bad.append("%s mod=%r" % (jid, m))
         ch = r.get("chance")
         if ch is not None and (not isinstance(ch, dict)
-                               or set(ch) - {"denom", "money", "on", "cond"}
+                               or set(ch) - {"denom", "money", "on", "cond", "make"}
                                or ch.get("on") not in ("card_scored", "held")
                                or not isinstance(ch.get("denom"), int)
-                               or ch["denom"] < 1):
+                               or ch["denom"] < 1
+                               or ch.get("make") not in (None, "tarot")):
             bad.append("%s chance=%r" % (jid, ch))
+        rar = r.get("rarity")
+        if rar is not None and rar not in ("common", "uncommon", "rare"):
+            bad.append("%s rarity=%r" % (jid, rar))
+        hc = r.get("held_cond")
+        if hc is not None and not _cond_ok(hc):
+            bad.append("%s held_cond=%r" % (jid, hc))
+        mk = r.get("make")
+        if mk is not None and mk != "tarot":
+            bad.append("%s make=%r" % (jid, mk))
+        pc = r.get("pack_chance")
+        if pc is not None and (not isinstance(pc, dict)
+                               or set(pc) - {"denom", "make"}
+                               or not isinstance(pc.get("denom"), int)
+                               or pc["denom"] < 1
+                               or pc.get("make") not in (None, "tarot")):
+            bad.append("%s pack_chance=%r" % (jid, pc))
+        bs = r.get("blind_start")
+        if bs is not None and (not isinstance(bs, dict)
+                               or set(bs) - {"tarot", "jokers", "rarity"}
+                               or (not bs.get("tarot") and not bs.get("jokers"))
+                               or bs.get("rarity") not in
+                               (None, "common", "uncommon", "rare")
+                               or any(not isinstance(bs.get(k), int) or bs[k] < 1
+                                      for k in ("tarot", "jokers") if bs.get(k))):
+            bad.append("%s blind_start=%r" % (jid, bs))
         tg = r.get("target")
         if tg is not None and (not isinstance(tg, dict)
                                or set(tg) - {"kind", "money", "per"}
@@ -3454,6 +3753,7 @@ def main():
     t_p8_jokers()
     t_p8_bosses()
     t_p9_jokers()
+    t_p10a_jokers()
     t_jokers_file()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)

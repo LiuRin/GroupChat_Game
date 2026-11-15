@@ -912,9 +912,9 @@ function rgPaintShop(){
     var pn=(sh.pendingPackName||rgPackName(pkind));
     packCard='<div class="rg2-shopcard rg2-pack-shop" data-rgid="packpending" style="--rg2-i:3">'
       +'<span class="rg2-price">已购</span><div class="rg2-cicon big" aria-hidden="true">🎁</div>'
-      +'<b>'+esc(pn)+'待选</b><span class="rg2-shopdesc">'+pending.length+' 张'+esc(rgKindNoun(pkind))+'里选 1 张带走（其余弃掉）</span>'
+      +'<b>'+esc(pn)+'待选</b><span class="rg2-shopdesc">'+pending.length+' 张'+esc(rgKindNoun(pkind))+'里选 1 张带走（其余弃掉；槽满可跳过）</span>'
       +'<button type="button" class="rg2-buy" data-rgact="openpack"'
-      +((RG.pending||fullC)?' disabled':'')+'>'+(fullC?'消耗品槽已满':'继续选包 →')+'</button></div>';
+      +(RG.pending?' disabled':'')+'>'+(fullC?'槽满 · 可跳过':'继续选包 →')+'</button></div>';
   } else if(sh.pack){
     var poorP=st.money<sh.pack.cost;
     var pkName=sh.pack.name||rgPackName(sh.pack.kind);
@@ -1065,16 +1065,21 @@ function rgPaintPack(){
   var host=$('rgModalHost'); if(!host) return;
   var items=RG.pack||[];
   var pkName=rgPackName(((items[0]||{}).kind)||'');
+  var full=(RG.st&&(RG.st.consumables||[]).length>=2);
   var cards=items.map(function(c,i){
     return '<button type="button" class="rg2-packcard '+(c.kind==='planet'?'planet':'tarot')
-      +'" data-rgpack="'+i+'" aria-label="选择 '+esc(c.name)+'">'
+      +'" data-rgpack="'+i+'" aria-label="选择 '+esc(c.name)+'"'
+      +(full?' disabled':'')+'>'
       +'<span class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c))+'</span>'
       +'<b>'+esc(c.name)+'</b><span>'+esc(c.desc||'')+'</span>'
-      +'<i>选这张</i></button>';
+      +'<i>'+(full?'槽满':'选这张')+'</i></button>';
   }).join('');
+  /* P10a Red Card：3 选 1 界面可跳过这包（不拿卡，计数 +1；槽满也能跳） */
   host.innerHTML=rgModalShell(pkName+' · 3 选 1',
     '<p class="rg-tnote" style="margin:0 0 14px">买下的补充包已扣钱：从下面 3 张里选 1 张进消耗品槽，其余弃掉。</p>'
-    +'<div class="rg2-packgrid">'+cards+'</div>');
+    +'<div class="rg2-packgrid">'+cards+'</div>'
+    +'<div class="rg2-packskiprow"><button type="button" class="btn ghost" data-rgact="packskip">'
+    +'跳过这包 →</button><small>不拿卡；若场上有 Red Card，跳过会 +3 倍率</small></div>');
 }
 
 /* P7-1 标签获取弹层（Balatro 标签小卡）：图标 + 名 + 一句效果；
@@ -1881,14 +1886,33 @@ function rgOpenPack(items){
   if(!RG.st) return;
   var arr=items||((RG.shop&&RG.shop.pendingPack)||[]);
   if(!arr.length) return;
-  if((RG.st.consumables||[]).length>=2){ rgMsg('消耗品槽已满，先用掉一张再开包',true); return; }
+  /* P10a：槽满不再拦弹层——3 选 1 界面的「跳过这包」槽满也能用（Red Card） */
+  if((RG.st.consumables||[]).length>=2)
+    rgMsg('消耗品槽已满：可以跳过这包，或先用掉一张再回来选',true);
   RG.pack=arr.slice();
   rgPaintModal();
+}
+function rgSkipPack(){
+  if(RG.pending||RG.anim||!RG.pack) return;
+  RG.pending=true;
+  Array.prototype.forEach.call(
+    document.querySelectorAll('#rgModalHost [data-rgpack],#rgModalHost [data-rgact="packskip"]'),
+    function(b){ b.disabled=true; });
+  var skipped=RG.pack.length;
+  rgPost('open_pack',{token:RG.token,skip:true},function(err,d){
+    RG.pending=false;
+    if(err){ rgMsg(String(err.error||err),true); rgPaintModal(); return; }
+    if(d.state&&d.state.token!==RG.token){ rgPaintModal(); return; }
+    RG.pack=null; RG.st=d.state;
+    if(d.shop) RG.shop=d.shop;
+    rgSave(); rgPaint();
+    rgMsg('跳过补充包'+(skipped?'（'+skipped+' 张没拿）':'')+'：Red Card 会记一次');
+  });
 }
 function rgChoosePack(i){
   if(RG.pending||RG.anim||!RG.pack) return;
   RG.pending=true;
-  var btns=document.querySelectorAll('#rgModalHost [data-rgpack]');
+  var btns=document.querySelectorAll('#rgModalHost [data-rgpack],#rgModalHost [data-rgact="packskip"]');
   Array.prototype.forEach.call(btns,function(b){ b.disabled=true; });
   rgPost('open_pack',{token:RG.token,arg:i},function(err,d){
     RG.pending=false;
@@ -2208,6 +2232,7 @@ document.addEventListener('click',function(e){
   if(act==='useconfirm'){ rgUseConfirm(); return; }
   if(act==='usecancel'){ rgUseCancel(); return; }
   if(act==='openpack'){ rgOpenPack(); return; }
+  if(act==='packskip'){ rgSkipPack(); return; }
   if(act!=='skip'&&RG.skipConfirm) rgSkipReset();
   if(act==='skip') rgSkip();
   else if(act==='play') rgPlay();
