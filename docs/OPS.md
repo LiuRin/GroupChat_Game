@@ -26,6 +26,12 @@ systemctl start group-quiz           # 3. 起服
 > ```
 > 拦截面：注册表游戏的 GET `/api/{game}/state` 与 POST 动作都过 `_maint_check`（app.py 两处）。能对谁开由 ops.py 的硬编码白名单决定（`cmd_maint`：gomoku spy draw duel ddz mj）；`gq/registry.py` 的 ROOM_GAMES 实际是 spy/draw/duel/ddz/mj/lianli/liar 七个——lianli/liar 要拦得先把 ops.py 那行白名单补上；gomoku 虽不在 ROOM_GAMES（room_game=False）但在 ops.py 白名单里，`maint gomoku on` 照样拦它。单人玩法（gomokuai/mines/chimp/num/seq/stocks）/留言板/榜不受影响。
 
+> **例外二：荣誉标识（honor）加 `--live` 不用停服**（2026-11-15 实现）。原理：服务**每个请求都重新读盘**（没有内存常驻 state），所以改完立即生效；残余风险只是「服务先 load 了旧副本、我们写完之后它再 save」把改动冲掉，而 honor 是幂等写入（重写同一字段没有副作用）。`--live` 的写法 = 写完 0.25 秒读回确认，丢了就自动重写，最多试 4 次，4 次都抢不到会明确报失败（退出码 3），**绝不谎报成功**：
+> ```bash
+> python3 ops.py honor 小凛 --color violet --pre crown --title 站主 --live   # 服务不停，群友刷新即见
+> ```
+> 实测：20 线程并发刷 `/api/pass/boot`（每个请求都整份写盘）时热改仍然成功（`.tmp/honor-check/live-test.py` 8/8、`tests/honor_tests.py` 两条白盒用例锁住重试与失败语义）。**grant / resetpw 这类要在旧值基础上读改写的操作仍必须停服**——它们被冲掉就是真的丢分/丢密码。
+
 ## 二、ops.py 命令
 
 | 命令 | 干什么 | 例 |
@@ -38,9 +44,9 @@ systemctl start group-quiz           # 3. 起服
 | `python3 ops.py maint <game> off` | 恢复该游戏 | `python3 ops.py maint mj off` |
 | `python3 ops.py maint list` | 看哪些在维护中 | |
 | `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
-| `python3 ops.py honor <uid\|pid\|名字> [--color X] [--pre X] [--post X] [--title 文本]` | **荣誉标识**（名字颜色 / 前缀符号 / 后缀符号 / 称号，后台专属，用户侧改不了）。**要停服**（写 state.json） | `python3 ops.py honor 小凛 --color violet --pre star --title 站主` |
+| `python3 ops.py honor <uid\|pid\|名字> [--color X] [--pre X] [--post X] [--title 文本]` | **荣誉标识**（名字颜色 / 前缀符号 / 后缀符号 / 称号，后台专属，用户侧改不了）。**加 `--live` 不用停服**（写后读回确认 + 自动重试） | `python3 ops.py honor 小凛 --color violet --pre star --title 站主 --live` |
 | `python3 ops.py honor <key> --clear` | 摘掉荣誉标识（可只清某一项：`--color ""` 这类空串；什么都不带给清空全部） | `python3 ops.py honor 小凛 --clear` |
-| `python3 ops.py honor --list` | 列出所有带荣誉标识的人（只读，可停服跑也可直接看） | `python3 ops.py honor --list` |
+| `python3 ops.py honor --list` | 列出所有带荣誉标识的人（只读，服务运行中随时可跑） | `python3 ops.py honor --list` |
 
 uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂在账号上）。
 实现上它直接 `import app` 复用 `load_state` / `save_state` / `hash_pw`——数据格式和哈希方案永远跟主程序一致。
@@ -54,9 +60,10 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
   - `--pre` / `--post`：`star ✦` / `spark ✧` / `crown ♛` / `fire ⚡` / `flask ⚗` / `heart ♥` / `leaf ❀` / `note ♪` / `gear ⚙` / `flag ⚑`（存令牌，下发才是字符）
   - `--title`：称号，最多 8 字，`<>` 与控制字符自动清掉
 - **部分更新**：只给 `--color` 就只换颜色，其余保持；传空串（`--color ""`）清掉该项；`--clear` 清空全部。
+- **`--live` = 不停服热改**（2026-11-15 加）：服务每请求都重读 `state.json`，所以改完群友刷新（或等下一次轮询）就看到，**不用重启**。写入后 0.25 秒读回确认一次，万一被服务端的整份写盘冲掉会自动重写（最多 4 次）；4 次都没抢到会明确报失败、退出码 3。不带 `--live` 时按老规矩停服改（对 `grant`/`resetpw` 这类读改写**必须**停服，被冲掉就是真丢分）。
 - 完整用法与字段含义见 `docs/DATA.md` 的 `honor` 一节。
 - 展示位置：座位 / 大厅、留言与公告、积分榜与各类榜、个人档案与群友档案、通行证弹窗；荣誉颜色优先于铭牌金色，且颜色总与符号/称号同时出现（不单靠颜色表达身份）。
-- 典型场景：内测期帮忙试 bug 的群友 → `--color violet --pre star --post crown --title 内测老兵`。
+- 典型场景：内测期帮忙试 bug 的群友 → `--color violet --pre star --post crown --title 内测老兵 --live`。
 
 ## 二点五、访问记录（access.log）
 
