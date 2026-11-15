@@ -57,7 +57,7 @@ healGateCode();
 import { $, esc, pad, fmt, toastPts, toastGrant, restoreFocusAfter, notify } from './core.js';
 import { confirmAction, toastErr, toastOk, toastInfo } from './ui.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
-import { syncAch, renderTicker } from './achfx.js';
+import { syncAch, syncHonor, renderTicker } from './achfx.js';
 import { renderNotices } from './notice.js';
 
 function poolOf(lane){ return S.TYPES.filter(function(t){ return t.lane===lane; }); }
@@ -2449,6 +2449,7 @@ function passBoot(){
       S.PASS={id:d.pass,sig:d.sig,name:name,uid:uid,
               authed:!!(d.reg||(same&&p.authed)),reg:!!d.reg};
       S.HONOR=d.honor||null;   // 后台授予的荣誉标识（颜色/前后缀/称号），只用于「自己的名字」
+      syncHonor(S.PASS,S.HONOR);   // 本人首次见到 / 荣誉变了 → 主页弹一次揭幕卡（内部按签名去重）
       try{ localStorage.setItem('gq-pass',JSON.stringify(S.PASS)); }catch(e){}
       S.bootFailed=false;   // boot 成功：清自愈标记（hbLoop 见 false 不再重试）
       ptsSet(d.pts||0);
