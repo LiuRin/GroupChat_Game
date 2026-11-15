@@ -468,6 +468,8 @@ def public_state(s):
         # P10a 会话累计计数（预览同口径；Red Card / Fortune Teller 用）
         "packsSkipped": int(s.get("packsSkipped") or 0),
         "tarotsUsed": int(s.get("tarotsUsed") or 0),
+        # P10b 会话累计计数（预览同口径；Constellation 用）
+        "planetsUsed": int(s.get("planetsUsed") or 0),
         # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
         # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],

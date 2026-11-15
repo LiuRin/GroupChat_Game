@@ -1,8 +1,8 @@
 {
   "meta": {
-    "source": "Balatro Common 61 张之 51 张（v1 排除依赖未实现机制 9 张 + Fortune Teller）+ P8 批 8 张 Uncommon/Rare（Bootstraps/Flash Card/Glass Joker/Campfire/Four Fingers/The Tribe/Baron/Mime）+ P9 批 9 张 Uncommon/Rare（Matador/Erosion/Lucky Cat/Stuntman/Flower Pot/Cloud 9/Merry Andy/Smeared Joker/Shortcut）+ P10a 补卡 8 张（8 Ball/Superposition/Hallucination/Red Card/Golden Ticket/Riff-Raff/Fortune Teller/Cartomancer），全 76 张数值逐字照抄 balatrowiki.org；效果与数值不许改，只换梗名与牌面",
+    "source": "Balatro Common 61 张之 51 张（v1 排除依赖未实现机制 9 张 + Fortune Teller）+ P8 批 8 张 Uncommon/Rare（Bootstraps/Flash Card/Glass Joker/Campfire/Four Fingers/The Tribe/Baron/Mime）+ P9 批 9 张 Uncommon/Rare（Matador/Erosion/Lucky Cat/Stuntman/Flower Pot/Cloud 9/Merry Andy/Smeared Joker/Shortcut）+ P10a 补卡 8 张（8 Ball/Superposition/Hallucination/Red Card/Golden Ticket/Riff-Raff/Fortune Teller/Cartomancer）+ P10b 补卡 8 张（Blackboard/Hack/Oops! All 6s/Pareidolia/Space Joker/Troubadour/Seeing Double/Constellation），全 84 张数值逐字照抄 balatrowiki.org；效果与数值不许改，只换梗名与牌面",
     "suits": {"0": "摸鱼", "1": "电动", "2": "复读", "3": "下班"},
-    "schema": "docs/ROGUE-PLAN.md §5（2026-11-14 定稿版）+ P8 扩展：xgrowth（乘区基点数成长）/ four_fingers / retrigger_held；scaler.key 增 rerolls；xmult op 允许 1.5 类小数——pct%100==0 的整数倍率进 mult，分数级倍率累积 score_bp（最终 chips×mult×bp//10000 一次取整）。P9 扩展：cond 增 boss_blind / four_suits；scaler.key 增 cards_removed；xgrowth.on 增 lucky_triggers；round_end 的 per 增 nines；flag 增 smeared / shortcut；mod 支持负值。P10a 扩展：cond 增 enh:<id>；scaler.key 增 packs_skipped / tarots_used；chance 增 make:'tarot'；新增 held_cond / make / pack_chance / blind_start / rarity 字段",
+    "schema": "docs/ROGUE-PLAN.md §5（2026-11-14 定稿版）+ P8 扩展：xgrowth（乘区基点数成长）/ four_fingers / retrigger_held；scaler.key 增 rerolls；xmult op 允许 1.5 类小数——pct%100==0 的整数倍率进 mult，分数级倍率累积 score_bp（最终 chips×mult×bp//10000 一次取整）。P9 扩展：cond 增 boss_blind / four_suits；scaler.key 增 cards_removed；xgrowth.on 增 lucky_triggers；round_end 的 per 增 nines；flag 增 smeared / shortcut；mod 支持负值。P10a 扩展：cond 增 enh:<id>；scaler.key 增 packs_skipped / tarots_used；chance 增 make:'tarot'；新增 held_cond / make / pack_chance / blind_start / rarity 字段。P10b 扩展：cond 增 held_suits:<suits>（static 手中全花色门）与 contains 的 suit:<k>（hand_contains 含花色）；retrigger.on 增 card_match + cond；flag 增 pareidolia（全局人头）/ double_odds（全局概率翻倍）；新增 hand_upgrade_chance:{denom}；mod 增 hands；xgrowth.on 增 planets_used",
     "naming": "游戏名与花色阵营名为施工占位，正式名待用户从晨报 3 套候选中挑选后全局替换"
   },
   "jokers": [
@@ -241,6 +241,38 @@
     {"id": "rg_cartomancer", "sticker": "56", "cost": 6, "rarity": "uncommon",
      "blind_start": {"tarot": 1},
      "name": "半面纸牌师", "desc": "选盲注时生成一张塔罗（需空槽）——面具挡得住脸，挡不住她从袖口抽牌",
-     "note": "Cartomancer=纸牌占卜师；半面狐狸装神秘=袖口藏牌（wiki Cartomancer，Uncommon $6，选盲注造 1 张塔罗）"}
+     "note": "Cartomancer=纸牌占卜师；半面狐狸装神秘=袖口藏牌（wiki Cartomancer，Uncommon $6，选盲注造 1 张塔罗）"},
+    {"id": "rg_blackboard", "sticker": "69", "cost": 7, "rarity": "uncommon",
+     "trigger": "static", "cond": "held_suits:0,2", "ops": [["xmult", 3]],
+     "name": "被叫上黑板", "desc": "手中剩下的牌全是 ♠/♣ 时 ×3 倍率——全场唯一穿了件正经衣服的，被老师点名上台",
+     "note": "Blackboard=黑板；一号选手是全场唯一穿正经衣服的=被叫上黑板做题（wiki Blackboard，Uncommon $7，手中所有牌都是 ♠/♣ 时 ×3；wild 算任意花色、stone 无花色不计）"},
+    {"id": "rg_hack", "sticker": "94", "cost": 6, "rarity": "uncommon",
+     "retrigger": {"on": "card_match", "cond": "rank_any:2,3,4,5", "times": 1},
+     "name": "猫帽带刀", "desc": "打出的 2/3/4/5 每张额外触发 1 次——帽子是猫，刀是真的，2 到 5 一刀一个",
+     "note": "Hack=乱砍；猫帽带刀=帽子是猫刀是真的（wiki Hack，Uncommon $6，重触发每张打出的 2/3/4/5；与 Hanging Chad 同序，chance 不重掷）"},
+    {"id": "rg_oops_all_6s", "sticker": "77", "cost": 5, "rarity": "uncommon",
+     "double_odds": true,
+     "name": "张嘴就是一个 6", "desc": "所有概率翻倍（1/4→1/2、1/5→2/5）——张嘴就是一个「啊」，骰子全是 6",
+     "note": "Oops! All 6s=麦片梗；狮头张嘴一个啊=Oops 的嘴型（wiki Oops! All 6s，Uncommon $5，所有概率翻倍；本引擎走 _odds 统一入口：chance/lucky/玻璃/轮盘/自毁/开包/商店版本）"},
+    {"id": "rg_pareidolia", "sticker": "93", "cost": 5, "rarity": "uncommon",
+     "pareidolia": true,
+     "name": "看啥都是脸", "desc": "所有牌视为人头牌——方块眼一眯，每张牌都长出脸来",
+     "note": "Pareidolia=空想性错视（把东西看成脸）；方块眼手绘=画工有限气势到位，但脸是看出来的（wiki Pareidolia，Uncommon $5，所有牌视为人头牌；stone 无点数不在此列）"},
+    {"id": "rg_space_joker", "sticker": "101", "cost": 5, "rarity": "uncommon",
+     "hand_upgrade_chance": {"denom": 4},
+     "name": "太空船长", "desc": "打出牌型时 1/4 概率升 1 级——船长今天也不开船，只把航线升一级",
+     "note": "Space Joker=太空小丑；红帽船长不开船=在原地升级航线（wiki Space Joker，Uncommon $5，1/4 概率升级打出的牌型；seed 派生，算分后生效）"},
+    {"id": "rg_troubadour", "sticker": "80", "cost": 6, "rarity": "uncommon",
+     "mod": {"hand_size": 2, "hands": -1},
+     "name": "狮头只演一首", "desc": "手牌上限 +2，每关出牌 -1——行头穿好了，唱一首就收工",
+     "note": "Troubadour=行吟诗人/表演者；狮头红领带=年会表演行头（wiki Troubadour，Uncommon $6，手牌 +2、出牌 -1）"},
+    {"id": "rg_seeing_double", "sticker": "75", "cost": 6, "rarity": "uncommon",
+     "trigger": "hand_contains", "cond": "suit:2", "ops": [["xmult", 2]],
+     "name": "双子看对眼", "desc": "打出的牌里有 ♣ 时 ×2 倍率——双子一碰头，什么都得算两份",
+     "note": "Seeing Double=看花眼看成双；红翼双子动图=两张脸一起飞吻（wiki Seeing Double，Uncommon $6，打出含 ♣ 的牌 ×2）"},
+    {"id": "rg_constellation", "sticker": "71", "cost": 6, "rarity": "uncommon",
+     "xgrowth": {"on": "planets_used", "bp": 10},
+     "name": "樱花星座", "desc": "本局每用 1 张星球 ×0.1 倍率——花瓣掉一颗，天上多一颗星",
+     "note": "Constellation=星座；樱花眼镜动图=花瓣一直掉，一颗颗连成星座（wiki Constellation，Uncommon $6，每用 1 张星球卡 ×0.1 倍率）"}
   ]
 }

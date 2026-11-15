@@ -158,13 +158,47 @@ function rgBossEff(st){
   var b = st && st.boss;
   return (b && b.effect) ? b : null;
 }
+/* P10b 全局开关（与 rogue_core._pareidolia / _double_odds 同义）：任一在场
+ * 小丑的 eff 带 pareidolia / double_odds 即为真；不在场就是假（零污染）。 */
+function rgPareidolia(st){
+  var j = (st && st.jokers) || [];
+  for (var i = 0; i < j.length; i++){
+    var e = j[i] && j[i].eff;
+    if (e && e.pareidolia) return true;
+  }
+  return false;
+}
+function rgDoubleOdds(st){
+  var j = (st && st.jokers) || [];
+  for (var i = 0; i < j.length; i++){
+    var e = j[i] && j[i].eff;
+    if (e && e.double_odds) return true;
+  }
+  return false;
+}
+/* P10b 概率判定（与服务端 _odds 同义）：命中 = raw % den < num×(1|2)。
+ * 预览只用来算期望/展示，不掷真随机。 */
+function rgOddsHit(raw, num, den, dbl){
+  den = Math.max(1, Number(den) || 1);
+  num = Math.max(1, Number(num) || 1) * (dbl ? 2 : 1);
+  return (Number(raw) % den) < num;
+}
+function rgOddsTxt(den, dbl){
+  return (dbl ? '2/' : '1/') + Math.max(1, Number(den) || 1);
+}
+/* 人头牌判定（P10b Pareidolia：faceAll=true 时所有非石头牌都是人头） */
+function rgIsFace(c, faceAll){
+  if (faceAll && !rgIsStone(c)) return true;
+  return RG_FACE.indexOf(c.r) >= 0;
+}
 /* P8 削弱（与 rogue_core._is_debuffed 同义）：Goad/Head 按花色、Plant 按
- * 人头牌；石头永不削、万能视为任意花色被削。只影响数值/触发，不影响牌型。 */
+ * 人头牌；石头永不削、万能视为任意花色被削。只影响数值/触发，不影响牌型。
+ * P10b：Pareidolia 在场时 Plant 按「所有人头」削。 */
 function rgDebuffed(st, c){
   var boss = rgBossEff(st);
   if (!boss) return false;
   if (boss.effect === 'debuff_face')
-    return !rgIsStone(c) && RG_FACE.indexOf(c.r) >= 0;
+    return !rgIsStone(c) && rgIsFace(c, rgPareidolia(st));
   if (boss.effect === 'debuff_suit'){
     if (rgIsStone(c)) return false;
     var s = Number((boss.param || {}).suit);
@@ -301,11 +335,11 @@ function rgHandType(cards, fourFingers, smeared, shortcut){
 }
 
 /* ---------- 单牌 / 牌组条件（与 rogue_core.card_match / contains 同义） ---------- */
-function rgCardMatch(c, cond){
+function rgCardMatch(c, cond, faceAll){
   if (cond == null) return true;
   if (rgIsStone(c)) return false;               /* 石头无点数无花色 */
   var r = c.r;
-  if (cond === 'face')  return RG_FACE.indexOf(r) >= 0;
+  if (cond === 'face')  return rgIsFace(c, faceAll);
   if (cond === 'even')  return RG_EVEN.indexOf(r) >= 0;
   if (cond === 'odd')   return RG_ODD.indexOf(r) >= 0;
   if (cond.indexOf('rank_any:') === 0)
@@ -338,6 +372,11 @@ function rgContains(cards, cond, fourFingers, smeared, shortcut){
     }
     return !!(got[0] && got[1] && got[2] && got[3]);
   }
+  if (cond.indexOf('suit:') === 0){              /* P10b Seeing Double */
+    for (i = 0; i < live.length; i++)
+      if (rgCardMatch(live[i], cond)) return true;
+    return false;
+  }
   for (i = 0; i < live.length; i++)
     counts[live[i].r] = (counts[live[i].r] || 0) + 1;
   var r, two = 0, mx = 0;
@@ -354,10 +393,18 @@ function rgContains(cards, cond, fourFingers, smeared, shortcut){
   }
   return false;
 }
-function rgStaticCondOk(st, played, cond, fourFingers, smeared, shortcut){
+function rgStaticCondOk(st, played, cond, fourFingers, smeared, shortcut, heldCards){
   if (cond == null) return true;
   if (cond === 'discards_zero') return (st.discards || 0) === 0;
   if (cond === 'boss_blind') return Number(st.blindNo) === 2;   /* P9 Matador */
+  if (cond.indexOf('held_suits:') === 0){       /* P10b Blackboard */
+    var want = rgIntList(cond.slice(11)), hc = heldCards || [], i;
+    for (i = 0; i < hc.length; i++){
+      if (rgIsStone(hc[i]) || rgIsWild(hc[i])) continue;   /* 无花色/任意花色不计 */
+      if (want.indexOf(hc[i].s) < 0) return false;
+    }
+    return true;
+  }
   return rgContains(played, cond, fourFingers, smeared, shortcut);
 }
 
@@ -374,14 +421,15 @@ function rgGrowthContrib(jk, eff){
   if (v <= floor) return floor >= 0 ? null : [kind, floor];
   return v ? [kind, v] : null;
 }
-/* reset_on:"face_scored"：本手计分含人头牌 → 清零且当手不贡献（Ride the Bus） */
-function rgGrowthResets(eff, played, scoring){
+/* reset_on:"face_scored"：本手计分含人头牌 → 清零且当手不贡献（Ride the Bus）
+ * P10b：faceAll（Pareidolia）下所有非石头计分牌都算人头 → 每手都清零。 */
+function rgGrowthResets(eff, played, scoring, faceAll){
   var gdef = eff.growth || [], i, hasReset = false;
   for (i = 0; i < gdef.length; i++)
     if (gdef[i].reset_on === 'face_scored') hasReset = true;
   if (!hasReset) return false;
   for (i = 0; i < scoring.length; i++)
-    if (RG_FACE.indexOf(played[scoring[i]].r) >= 0) return true;
+    if (rgIsFace(played[scoring[i]], faceAll)) return true;
   return false;
 }
 
@@ -403,12 +451,14 @@ function rgScalerVal(st, eff, htype, nJokers){
   }
 }
 
-/* P8/P9 乘区成长计数（Glass Joker/Campfire/Lucky Cat）：state 里的会话累计值 */
+/* P8/P9/P10 乘区成长计数（Glass Joker/Campfire/Lucky Cat/Constellation）：
+ * state 里的会话累计值 */
 function rgXGrowthCount(st, xg){
   if (!xg) return 0;
   if (xg.on === 'glass_broken') return Number(st.glassBroken || 0);
   if (xg.on === 'joker_sold')   return Number(st.jokersSold || 0);
   if (xg.on === 'lucky_triggers') return Number(st.luckyTriggers || 0);
+  if (xg.on === 'planets_used') return Number(st.planetsUsed || 0);  /* P10b */
   return 0;
 }
 
@@ -440,6 +490,7 @@ export function rgPreview(st, selIdx){
 
   var played = order.map(function(x){ return hand[x]; });
   var jks = st.jokers || [];
+  var anyFace = rgPareidolia(st), anyDbl = rgDoubleOdds(st);   /* P10b 全局开关 */
   var anyFF = false, anySM = false, anySC = false;
   for (i = 0; i < jks.length; i++){
     var eFF = effOf(jks[i]);
@@ -484,14 +535,15 @@ export function rgPreview(st, selIdx){
   for (i = 0; i < scoring.length; i++){
     var c0 = played[scoring[i]];
     if (rgDebuffed(st, c0)) continue;          /* P8：削弱牌不算首个计分 */
-    if (!rgIsStone(c0) && RG_FACE.indexOf(c0.r) >= 0){ firstFace = scoring[i]; break; }
+    if (!rgIsStone(c0) && rgIsFace(c0, anyFace)){ firstFace = scoring[i]; break; }
   }
   var rts = [];
   for (i = 0; i < jks.length; i++){
     var eR = effOf(jks[i]);
     if (eR && eR.retrigger)
       rts.push({ slot: i, times: eR.retrigger.times || 1,
-                 on: eR.retrigger.on || 'first_scored' });
+                 on: eR.retrigger.on || 'first_scored',
+                 cond: eR.retrigger.cond || null });
   }
   var expectMoney = [];          /* chance 类期望进 notes，不进分 */
   var cardSum = 0;               /* 计分牌面合计（含复跑/增强/版本筹码；三段展示用） */
@@ -529,9 +581,9 @@ export function rgPreview(st, selIdx){
       if (!ef || ef.trigger !== 'card_scored') continue;
       var cond = ef.cond;
       if (cond === 'face_first'){
-        if (rgIsStone(c) || RG_FACE.indexOf(c.r) < 0) continue;
+        if (rgIsStone(c) || !rgIsFace(c, anyFace)) continue;
         if (ci !== firstFace) continue;           /* 复跑同卡仍算首个（红队定稿） */
-      } else if (!rgCardMatch(c, cond)) continue;
+      } else if (!rgCardMatch(c, cond, anyFace)) continue;
       rgFireOps(ef, cur);
       /* P10a Golden Ticket：money 词表不进本手分，只提示到账 */
       var opsM = ef.ops || [];
@@ -556,7 +608,9 @@ export function rgPreview(st, selIdx){
     }
     for (var t = 0; t < rts.length; t++){
       var rt = rts[t];
-      if (i !== (rt.on === 'first_scored' ? firstScored : firstFace)) continue;
+      if (rt.on === 'card_match'){                 /* P10b Hack */
+        if (!rgCardMatch(cE, rt.cond, anyFace)) continue;
+      } else if (i !== (rt.on === 'first_scored' ? firstScored : firstFace)) continue;
       for (var x = 0; x < rt.times; x++) scoreOne(i);
     }
     /* chance on card_scored：每张计分匹配牌掷一次（money，进期望 notes） */
@@ -565,9 +619,9 @@ export function rgPreview(st, selIdx){
       if (!ef2 || !ef2.chance) continue;
       var ch = ef2.chance;
       if ((ch.on || 'card_scored') !== 'card_scored') continue;
-      if (ch.cond && !rgCardMatch(played[i], ch.cond)) continue;
+      if (ch.cond && !rgCardMatch(played[i], ch.cond, anyFace)) continue;
       expectMoney.push({ slot: s2, name: jks[s2].name || jks[s2].id,
-                         money: (ch.money || 0) / (ch.denom || 1) });
+                         money: (ch.money || 0) * (anyDbl ? 2 : 1) / (ch.denom || 1) });
     }
   }
 
@@ -590,7 +644,7 @@ export function rgPreview(st, selIdx){
     }
     var trig = ef.trigger;
     if (trig === 'static'){
-      if (rgStaticCondOk(st, played, ef.cond, anyFF, anySM, anySC))
+      if (rgStaticCondOk(st, played, ef.cond, anyFF, anySM, anySC, heldAll))
         rgFireOps(ef, cur);
     } else if (trig === 'hand_contains'){
       if (rgContains(played, ef.cond, anyFF, anySM, anySC)){
@@ -598,7 +652,7 @@ export function rgPreview(st, selIdx){
         if (ef.held_cond != null){
           hcOk = false;
           for (var hh = 0; hh < heldAll.length; hh++)
-            if (rgCardMatch(heldAll[hh], ef.held_cond)){ hcOk = true; break; }
+            if (rgCardMatch(heldAll[hh], ef.held_cond, anyFace)){ hcOk = true; break; }
         }
         if (hcOk){
           rgFireOps(ef, cur);
@@ -629,7 +683,7 @@ export function rgPreview(st, selIdx){
     }
     /* growth 现值（无 trigger 的纯成长卡也在此贡献） */
     var gc = rgGrowthContrib(jk, ef);
-    if (gc && !rgGrowthResets(ef, played, scoring)){
+    if (gc && !rgGrowthResets(ef, played, scoring, anyFace)){
       if (gc[0] === 'chips') cur.chips += gc[1];
       else cur.mult += gc[1];
     }
@@ -678,7 +732,7 @@ export function rgPreview(st, selIdx){
     if (!ef2) continue;
     if (ef2.trigger === 'held_card'){
       for (var h = 0; h < heldLive.length; h++){
-        if (rgCardMatch(hand[heldLive[h]], ef2.cond)){
+        if (rgCardMatch(hand[heldLive[h]], ef2.cond, anyFace)){
           rgFireOps(ef2, cur);
           for (var ht = 1; ht < heldTimes; ht++) rgFireOps(ef2, cur);
         }
@@ -727,7 +781,8 @@ export function rgPreview(st, selIdx){
     if (!ef3 || !ef3.chance) continue;
     var ch3 = ef3.chance, nm3 = jk3.name || jk3.id || ('槽位' + (i + 1));
     if (ch3.make === 'tarot')             /* P10a 8 Ball */
-      notes.push(nm3 + ' 1/' + (ch3.denom || 1) + ' 概率造一张塔罗（需槽位）');
+      notes.push(nm3 + ' ' + rgOddsTxt(ch3.denom, anyDbl)
+        + ' 概率造一张塔罗（需槽位）');
     if ((ch3.on || 'card_scored') === 'card_scored'){
       var m = 0;
       for (var q = 0; q < expectMoney.length; q++)
@@ -737,10 +792,23 @@ export function rgPreview(st, selIdx){
       var hits = 0;
       for (var h2 = 0; h2 < hand.length; h2++)
         if (!rgDebuffed(st, hand[h2])
-            && (!ch3.cond || rgCardMatch(hand[h2], ch3.cond))) hits++;
-      var em = hits * (ch3.money || 0) / (ch3.denom || 1);
+            && (!ch3.cond || rgCardMatch(hand[h2], ch3.cond, anyFace))) hits++;
+      var em = hits * (ch3.money || 0) * (anyDbl ? 2 : 1) / (ch3.denom || 1);
       if (em) notes.push(nm3 + ' 关底期望 +$' + rgRound1(em) + '（期望 ~）');
     }
+  }
+  /* P10b：Space Joker 升级 / Pareidolia 全局人头 / Oops 概率翻倍提示 */
+  for (i = 0; i < jks.length; i++){
+    var efH = effOf(jks[i]);
+    if (!efH) continue;
+    var nmH = jks[i].name || jks[i].id || ('槽位' + (i + 1));
+    if (efH.hand_upgrade_chance)
+      notes.push(nmH + ' ' + rgOddsTxt(efH.hand_upgrade_chance.denom, anyDbl)
+        + ' 概率把「' + (RG_TYPE_CN[htype] || htype) + '」升 1 级（出牌后到账）');
+    if (efH.pareidolia)
+      notes.push(nmH + ' 所有牌视为人头牌（本手人头判定已按此计）');
+    if (efH.double_odds)
+      notes.push(nmH + ' 所有概率翻倍（本手概率已按 ×2 计）');
   }
   /* P10a 开包/选盲注造卡类（不进本手分，只提示） */
   for (i = 0; i < jks.length; i++){

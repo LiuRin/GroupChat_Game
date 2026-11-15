@@ -9,7 +9,8 @@
   chance 卡段与关底 held、target、random、score_all、free_rerolls、mod、
   held_lowest_mult、retrigger、scaler 全家族、双 Ride the Bus 实例独立），
   期望值全部手算写死，不用实现算期望；
-  data/rogue_jokers.json（51 张 Common + P8 8 张 + P9 9 张 + P10a 8 张）
+  data/rogue_jokers.json（51 张 Common + P8 8 张 + P9 9 张 + P10a 8 张 +
+  P10b 8 张）
   词表合法性校验 + 附录 A 数值抽查（28 张，给定手牌 + 该小丑 → 精确分）+ 逐张触发冒烟；
   洗牌确定性 / 商店确定性 / 利息上限 / 无尽层曲线 / 经济流。
 
@@ -2290,7 +2291,7 @@ COND_EXACT = {"pair", "two_pair", "trips", "straight", "flush", "full_house",
               "discards_zero", "no_discards_used", "no_face_scored",
               "boss_blind", "four_suits"}
 COND_PREFIX = ("rank:", "rank_any:", "suit:", "cards_le:", "cards_eq:",
-               "discarded_face_ge:", "enh:")
+               "discarded_face_ge:", "enh:", "held_suits:")
 
 
 def _cond_ok(cond):
@@ -3495,6 +3496,324 @@ def t_p10a_jokers():
                     if r.get("rarity") not in ("common", "uncommon", "rare")])
 
 
+def t_p10b_jokers():
+    """P10b：8 张 Uncommon 深度卡（Blackboard/Hack/Oops! All 6s/Pareidolia/
+    Space Joker/Troubadour/Seeing Double/Constellation），每张 ≥2 条（生效/
+    边界）+ 全局开关隔离性回归（无该卡的局口径逐位不变）。"""
+    if _need_file("P10b 新卡"):
+        return
+
+    # ================= Blackboard：手中全 ♠/♣ ×3（static held_suits 门） =================
+    black = [C(7, 0), C(7, 2), C(9, 0), C(10, 2), C(2, 0)]
+    s = mk(black, jokers=["rg_blackboard"])
+    eq(play(s, [0, 1])["score"], 144,
+       "P10b blackboard 手中全♠♣ ×3（对子 144）")
+    s = mk([C(7, 0), C(7, 2), C(9, 0), C(10, 2), C(2, 1)],
+           jokers=["rg_blackboard"])
+    eq(play(s, [0, 1])["score"], 48,
+       "P10b blackboard 手中含 ♦/♥ 不触发（48）")
+    s = mk([C(7, 0), C(7, 2), C(9, 0), C(10, 2), EC(2, 3, enh="wild")],
+           jokers=["rg_blackboard"], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 144,
+       "P10b blackboard Wild 算任意花色（144）")
+    s = mk([C(7, 0), C(7, 2), C(9, 0), C(10, 2), EC(2, 3, enh="stone")],
+           jokers=["rg_blackboard"], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 144,
+       "P10b blackboard Stone 无花色不计（144）")
+    s = mk(black)
+    eq(play(s, [0, 1])["score"], 48, "P10b blackboard 无卡对照（48）")
+    s = mk([C(7, 0), C(7, 2)], jokers=["rg_blackboard"])
+    eq(play(s, [0, 1])["score"], 144,
+       "P10b blackboard 手中空（全出）= 全称空真（144）")
+    # 直接校验 static 门（held_suits 不认 smeared：Smeared 只合并同花判定）
+    s = mk(black, jokers=["rg_blackboard"])
+    eq(RC._static_cond_ok(s, black[:2], "held_suits:0,2", held_cards=black[2:]),
+       True, "P10b blackboard held_suits 全♠♣ true")
+    eq(RC._static_cond_ok(s, black[:2], "held_suits:0,2",
+                          held_cards=[C(3, 1)]), False,
+       "P10b blackboard held_suits 含♥ false")
+
+    # ================= Hack：打出的 2/3/4/5 每张额外触发 1 次 =================
+    hack_straight = [C(2, 0), C(3, 1), C(4, 2), C(5, 3), C(6, 0)]
+    s = mk(hack_straight, jokers=["rg_hack"])
+    eq(play(s, [0, 1, 2, 3, 4])["score"], 256,
+       "P10b hack 顺子 2-6 重触发 2/3/4/5（256）")
+    s = mk(hack_straight)
+    eq(play(s, [0, 1, 2, 3, 4])["score"], 200,
+       "P10b hack 无卡对照顺子（200）")
+    s = mk([C(7, 0), C(8, 1), C(9, 2), C(10, 3), C(11, 0)],
+           jokers=["rg_hack"])
+    eq(play(s, [0, 1, 2, 3, 4])["score"], 296,
+       "P10b hack 7-J 顺子无 2-5 不重触发（296）")
+    for r in (2, 3, 4, 5):
+        s = mk([C(r, 0), C(r, 1), C(9, 2), C(10, 3), C(6, 0)],
+               jokers=["rg_hack"])
+        eq(play(s, [0, 1])["score"], 20 + 8 * r,
+           "P10b hack 对子 %d 两张各重触发 1 次（%d）" % (r, 20 + 8 * r))
+    s = mk([C(2, 0), C(2, 1), C(9, 2), C(10, 3), C(6, 0)])
+    eq(play(s, [0, 1])["score"], 28,
+       "P10b hack 对子 2 无卡对照（28）")
+    s = mk([C(11, 0), C(11, 1), C(9, 2), C(10, 3), C(6, 0)],
+           jokers=["rg_hack"])
+    eq(play(s, [0, 1])["score"], 60,
+       "P10b hack 人头牌 J 不重触发（60）")
+    s = mk(hack_straight, jokers=["rg_hanging_chad", "rg_hack"])
+    eq(play(s, [0, 1, 2, 3, 4])["score"], 272,
+       "P10b hack 与 Chad 同序叠加（首张 2 复跑 4 次，272）")
+    s = mk(hack_straight, jokers=["rg_hack", "rg_hanging_chad"])
+    eq(play(s, [0, 1, 2, 3, 4])["score"], 272,
+       "P10b hack 槽序互换结果一致（272）")
+
+    # ================= Oops! All 6s：所有概率翻倍 =================
+    # 1) chance denom：Business Card 1/2，原本 miss 的 seed 在 Oops 下必中
+    bc_miss = _scan_seed(lambda sd: RC.rand(sd, "chance", 1, 0) % 2 != 0)
+    s = mk([C(11, 0), C(3, 1)], jokers=["rg_business_card"], seed=bc_miss,
+           money=10)
+    play(s, [0])
+    eq(s["money"], 10, "P10b oops chance 无卡 miss 不给钱（10）")
+    s = mk([C(11, 0), C(3, 1)],
+           jokers=["rg_business_card", "rg_oops_all_6s"], seed=bc_miss,
+           money=10)
+    play(s, [0])
+    eq(s["money"], 12, "P10b oops chance 1/2→2/2 必中（+$2）")
+    # 2) Lucky 1/5→2/5：余数 1 的 seed 原本 miss，Oops 下命中 +20 倍率
+    lk = _scan_seed(lambda sd: RC.rand(sd, "lucky", 1, 1, 0, 0, 0) % 5 == 1)
+    s = mk([EC(7, 0, enh="lucky"), C(3, 1)], seed=lk, ecfg=ECFG)
+    eq(play(s, [0])["score"], 12, "P10b oops lucky 无卡 1/5 miss（12）")
+    s = mk([EC(7, 0, enh="lucky"), C(3, 1)],
+           jokers=["rg_oops_all_6s"], seed=lk, ecfg=ECFG)
+    r = play(s, [0])
+    eq(r["score"], 12 * 21, "P10b oops lucky 1/5→2/5 命中 +20 倍率（252）")
+    # 3) 玻璃 1/4→1/2：余数 1 的 seed 原本不碎，Oops 下碎
+    gl = _scan_seed(lambda sd: RC.rand(sd, "glass", 1, 1, 0) % 4 == 1)
+    s = mk([EC(7, 0, enh="glass"), C(3, 1)], seed=gl, ecfg=ECFG)
+    r = play(s, [0])
+    eq((r["score"], RC.cards_removed(s)), (24, 0),
+       "P10b oops 玻璃无卡 1/4 不碎（24/0）")
+    s = mk([EC(7, 0, enh="glass"), C(3, 1)],
+           jokers=["rg_oops_all_6s"], seed=gl, ecfg=ECFG)
+    r = play(s, [0])
+    eq((r["score"], RC.cards_removed(s)), (24, 1),
+       "P10b oops 玻璃 1/4→1/2 碎（24/1）")
+    # 4) 命运之轮 1/4→1/2
+    wh = _scan_seed(lambda sd: RC.rand(sd, "wheel", 1, 0) % 4 == 1)
+    s = mk_cons([C(7, 0)], ids=["wheel_of_fortune"], jokers=["rg_joker"], seed=wh)
+    eq(RC.use_consumable(s, JCFG, 1)["detail"].get("success"), False,
+       "P10b oops 轮盘无卡 1/4 失败")
+    s = mk_cons([C(7, 0)], ids=["wheel_of_fortune"],
+                jokers=["rg_joker", "rg_oops_all_6s"], seed=wh)
+    eq(RC.use_consumable(s, JCFG, 1)["detail"].get("success"), True,
+       "P10b oops 轮盘 1/4→1/2 成功")
+    # 5) 自毁 1/6→2/6：余数 1 的 seed 原本不毁，Oops 下毁
+    ds = _scan_seed(lambda sd: RC.rand(sd, "destroy", 1, 0) % 6 == 1)
+    s = mk([C(7, 0)], jokers=["rg_gros_michel"], seed=ds)
+    RC._round_end(s, JCFG)
+    eq([j["id"] for j in s["jokers"]], ["rg_gros_michel"],
+       "P10b oops 自毁无卡 1/6 不毁")
+    s = mk([C(7, 0)], jokers=["rg_gros_michel", "rg_oops_all_6s"], seed=ds)
+    RC._round_end(s, JCFG)
+    eq([j["id"] for j in s["jokers"]], ["rg_oops_all_6s"],
+       "P10b oops 自毁 1/6→2/6 毁（Gros Michel 消失）")
+
+    # ================= Pareidolia：所有牌视为人头牌（全局开关） =================
+    pair7 = [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)]
+    s = mk(pair7, jokers=["rg_pareidolia", "rg_scary_face"])
+    eq(play(s, [0, 1])["score"], 168,
+       "P10b pareidolia Scary Face 对所有人头（168）")
+    s = mk(pair7, jokers=["rg_scary_face"])
+    eq(play(s, [0, 1])["score"], 48,
+       "P10b pareidolia 无卡 Scary Face 不触发（48）")
+    s = mk(pair7, jokers=["rg_pareidolia", "rg_smiley_face"])
+    eq(play(s, [0, 1])["score"], 288,
+       "P10b pareidolia Smiley Face 每张 +5（288）")
+    s = mk(pair7, jokers=["rg_pareidolia", "rg_photograph"])
+    eq(play(s, [0, 1])["score"], 96,
+       "P10b pareidolia Photograph 首张非人头也 ×2（96）")
+    s = mk(pair7, jokers=["rg_ride_the_bus", "rg_pareidolia"])
+    s["jokers"][0]["g"] = [3]
+    eq(play(s, [0, 1])["score"], 48,
+       "P10b pareidolia Ride the Bus 每手清零不贡献（48）")
+    s = mk(pair7, jokers=["rg_ride_the_bus"])
+    s["jokers"][0]["g"] = [3]
+    eq(play(s, [0, 1])["score"], 120,
+       "P10b pareidolia 无卡 Ride the Bus 保留 +3（120）")
+    # The Plant：Pareidolia 下所有非石头牌被削（牌型基础仍计）
+    def _plant(s):
+        s["blindNo"] = 2
+        s["boss"] = "the_plant"
+        s["bossDefs"] = {"the_plant": {"name": "The Plant",
+                                       "effect": "debuff_face",
+                                       "param": {"min_ante": 4}}}
+    s = mk(pair7, jokers=["rg_pareidolia"])
+    _plant(s)
+    eq(play(s, [0, 1])["score"], 20,
+       "P10b pareidolia Plant 词条全削（只剩牌型基础 20）")
+    s = mk(pair7)
+    _plant(s)
+    eq(play(s, [0, 1])["score"], 48,
+       "P10b pareidolia Plant 无卡只削真·人头（对子7 48）")
+    # held face：Reserved Parking 关底对「手中人头」掷骰（直接跑关底，避免补牌）
+    hp = _scan_seed(lambda sd: RC.rand(sd, "heldchance", 1, 1, 0) % 2 == 0)
+    s = mk([C(3, 1)], jokers=["rg_reserved_parking"], seed=hp, money=10)
+    m0 = s["money"]
+    RC._round_end(s, JCFG)
+    eq(s["money"] - m0, 0, "P10b pareidolia 无卡手中 3 不算人头（$0）")
+    s = mk([C(3, 1)], jokers=["rg_reserved_parking", "rg_pareidolia"],
+           seed=hp, money=10)
+    m0 = s["money"]
+    RC._round_end(s, JCFG)
+    eq(s["money"] - m0, 1, "P10b pareidolia 手中 3 也算人头（+$1）")
+    # 弃牌人头计数：Faceless 一次弃 3 张「人头」
+    dhand = [C(2, 0), C(3, 1), C(4, 2), C(9, 3), C(10, 0)]
+    s = mk(dhand, jokers=["rg_faceless"])
+    discard(s, [0, 1, 2])
+    eq(s["maxDiscardFaces"], 0, "P10b pareidolia 无卡弃 3 张非人头（0）")
+    m0 = s["money"]
+    RC._round_end(s, JCFG)
+    eq(s["money"] - m0, 0, "P10b pareidolia 无卡 Faceless 不给钱")
+    s = mk(dhand, jokers=["rg_faceless", "rg_pareidolia"])
+    discard(s, [0, 1, 2])
+    eq(s["maxDiscardFaces"], 3, "P10b pareidolia 弃 3 张全算人头（3）")
+    m0 = s["money"]
+    RC._round_end(s, JCFG)
+    eq(s["money"] - m0, 5, "P10b pareidolia Faceless 弃 3 人头 +$5")
+    # card_match face 直接口径（stone 仍不匹配）
+    eq(RC.card_match(C(7, 0), "face", True), True,
+       "P10b pareidolia card_match face 全局 true")
+    eq(RC.card_match(C(7, 0), "face"), False,
+       "P10b pareidolia 无开关 card_match face false")
+    eq(RC.card_match(EC(7, 0, enh="stone"), "face", True), False,
+       "P10b pareidolia stone 仍不算人头")
+
+    # ================= Space Joker：打出牌型 1/4 概率升 1 级 =================
+    up_hit = _scan_seed(lambda sd: RC.rand(sd, "handup", 1, 1, 0) % 4 == 0)
+    up_miss = _scan_seed(lambda sd: RC.rand(sd, "handup", 1, 1, 0) % 4 != 0)
+    s = mk(pair7, jokers=["rg_space_joker"], seed=up_hit, ccfg=CCFG)
+    r = play(s, [0, 1])
+    eq((r["score"], s["handLevels"]["pair"], s["handLevelNums"]["pair"]),
+       (48, {"chips": 25, "mult": 3}, 2),
+       "P10b space_joker 命中升对子 L2（本手仍 48，25×3）")
+    rehand(s, pair7)
+    eq(play(s, [0, 1])["score"], 117,
+       "P10b space_joker 升级后下一手对子 117")
+    s = mk(pair7, jokers=["rg_space_joker"], seed=up_miss, ccfg=CCFG)
+    eq((play(s, [0, 1])["score"], s["handLevels"]["pair"],
+        s["handLevelNums"]["pair"]),
+       (48, {"chips": 10, "mult": 2}, 1),
+       "P10b space_joker 未命中不升级")
+    a = mk(pair7, jokers=["rg_space_joker"], seed=up_hit, ccfg=CCFG)
+    b = mk(pair7, jokers=["rg_space_joker"], seed=up_hit, ccfg=CCFG)
+    play(a, [0, 1])
+    play(b, [0, 1])
+    eq(a["handLevels"], b["handLevels"],
+       "P10b space_joker 同 seed 同升级结果（确定性）")
+    # 命中发生在算分之后：本手 breakdown 的 hand 事件仍是升级前等级
+    s = mk(pair7, jokers=["rg_space_joker"], seed=up_hit, ccfg=CCFG)
+    br = play(s, [0, 1])["breakdown"]
+    eq((br[0]["chips"], br[0]["mult"]), (10, 2),
+       "P10b space_joker 本手 hand 事件仍 L1（10×2）")
+
+    # ================= Troubadour：手牌 +2、出牌 -1 =================
+    s = mk([C(7, 0)])
+    eq((RC.effective_hand_size(s, JCFG), RC.effective_hands(s, JCFG)), (8, 4),
+       "P10b troubadour 无卡基线 8 手牌 / 4 手")
+    s = mk([C(7, 0)], jokers=["rg_troubadour"])
+    eq((RC.effective_hand_size(s, JCFG), RC.effective_hands(s, JCFG)), (10, 3),
+       "P10b troubadour 手牌 10 / 出牌 3")
+    RC._advance_blind(s, JCFG)
+    eq((len(s["hand"]), s["hands"], s["discards"]), (10, 3, 3),
+       "P10b troubadour 新盲注实际发 10 张、3 手")
+    s = mk([C(7, 0)], jokers=["rg_troubadour"])
+    s["bossNo"] = 2
+    s["blindNo"] = 2
+    s["boss"] = "the_needle"
+    s["bossDefs"] = {"the_needle": {"name": "The Needle", "effect": "hp",
+                                    "param": {"hands": 1}}}
+    eq(RC.effective_hands(s, JCFG), 1,
+       "P10b troubadour 配 The Needle 夹到 1 手（不为 0）")
+    s = mk([C(7, 0)])
+    RC._advance_blind(s, JCFG)
+    eq((len(s["hand"]), s["hands"]), (8, 4),
+       "P10b troubadour 无卡新盲注仍 8 张 / 4 手")
+
+    # ================= Seeing Double：打出含 ♣ ×2 =================
+    s = mk([C(7, 2), C(7, 1), C(3, 0), C(5, 0), C(9, 0)],
+           jokers=["rg_seeing_double"])
+    eq(play(s, [0, 1])["score"], 96,
+       "P10b seeing_double 含♣ ×2（对子 96）")
+    s = mk([C(7, 0), C(7, 1), C(3, 2), C(5, 0), C(9, 0)],
+           jokers=["rg_seeing_double"])
+    eq(play(s, [0, 1])["score"], 48,
+       "P10b seeing_double 无♣ 对照（48）")
+    s = mk([EC(7, 0, enh="wild"), C(7, 1)], jokers=["rg_seeing_double"],
+           ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 96,
+       "P10b seeing_double Wild 算♣（96）")
+    eq(RC.contains([C(7, 1)], "suit:2", False, True, False), False,
+       "P10b seeing_double Smeared 不把♥当♣（只合并同花）")
+    eq(RC.contains([EC(3, 2, enh="stone")], "suit:2"), False,
+       "P10b seeing_double Stone 无花色不算♣")
+
+    # ================= Constellation：本局每用 1 张星球 ×0.1 =================
+    s = mk(pair7, jokers=["rg_constellation"], planetsUsed=0)
+    eq(play(s, [0, 1])["score"], 48,
+       "P10b constellation 未用星球 ×1（48）")
+    s = mk(pair7, jokers=["rg_constellation"], planetsUsed=1)
+    eq(play(s, [0, 1])["score"], 52,
+       "P10b constellation 用 1 张 ×1.1（52）")
+    s = mk(pair7, jokers=["rg_constellation"], planetsUsed=3)
+    eq(play(s, [0, 1])["score"], 62,
+       "P10b constellation 用 3 张 ×1.3（62）")
+    s = mk_cons([C(9, 0), C(3, 1)], ids=["mercury"],
+                jokers=["rg_constellation"])
+    RC.use_consumable(s, JCFG, 1)
+    eq((s["planetsUsed"], s["tarotsUsed"]), (1, 0),
+       "P10b constellation 用星球计数 +1（塔罗不串）")
+    eq(play(s, [0])["score"], 15,
+       "P10b constellation 用星球后高牌 9 ×1.1（15）")
+    s = mk_cons([C(7, 0)], ids=["the_hermit"],
+                jokers=["rg_constellation"], money=10)
+    RC.use_consumable(s, JCFG, 1)
+    eq(s["planetsUsed"], 0, "P10b constellation 用塔罗不计数")
+    s = mk_cons([C(7, 0)], ids=["mercury", "mercury"],
+                jokers=["rg_constellation"])
+    RC.use_consumable(s, JCFG, 1)
+    RC.use_consumable(s, JCFG, 2)
+    eq(s["planetsUsed"], 2, "P10b constellation 两张星球累计 2")
+
+    # ================= 全局开关隔离性：无该卡的局口径逐位不变 =================
+    s = mk(pair7, jokers=["rg_joker"])
+    eq((RC._pareidolia(s, JCFG), RC._double_odds(s, JCFG)), (False, False),
+       "P10b 隔离：无卡时两个全局开关都是 False")
+    eq(play(s, [0, 1])["score"], 144,
+       "P10b 隔离：普通对子+rg_joker 仍 144")
+    # Oops 只在卡在场时改变概率：同 seed 同局面，无卡走旧口径
+    s = mk([C(11, 0), C(3, 1)], jokers=["rg_business_card"], seed=bc_miss,
+           money=10)
+    play(s, [0])
+    eq(s["money"], 10, "P10b 隔离：Business Card 旧口径 miss 不变")
+    # Pareidolia 不在场时 Ride the Bus 的 face 判定与旧版一致（前面已测 120）
+
+    # ================= 贴纸映射与稀有度/价格 =================
+    want = {"rg_blackboard": "69", "rg_hack": "94", "rg_oops_all_6s": "77",
+            "rg_pareidolia": "93", "rg_space_joker": "101",
+            "rg_troubadour": "80", "rg_seeing_double": "75",
+            "rg_constellation": "71"}
+    for jid, sid in sorted(want.items()):
+        eq(JCFG.get(jid, {}).get("sticker"), sid,
+           "P10b 贴纸映射 %s→%s" % (jid, sid))
+        eq(JCFG.get(jid, {}).get("rarity"), "uncommon",
+           "P10b %s 稀有度 uncommon" % jid)
+    eq({jid: JCFG[jid]["cost"] for jid in want},
+       {"rg_blackboard": 7, "rg_hack": 6, "rg_oops_all_6s": 5,
+        "rg_pareidolia": 5, "rg_space_joker": 5, "rg_troubadour": 6,
+        "rg_seeing_double": 6, "rg_constellation": 6},
+       "P10b 8 张价格照 wiki 原值")
+    got = set(RG._joker_pool_for(sorted(want.values())))
+    rec("P10b 抽卡池映射：8 张新卡贴纸全部接上", set(want) <= got,
+        "missing=%r" % sorted(set(want) - got))
+
+
 def t_jokers_file():
     if FILE is None:
         skip("jokers.json 词表校验", "data/rogue_jokers.json 尚未产出")
@@ -3551,7 +3870,8 @@ def t_jokers_file():
                           "held_lowest_mult", "xgrowth", "four_fingers",
                           "retrigger_held", "smeared", "shortcut",
                           "rarity", "held_cond", "make", "pack_chance",
-                          "blind_start"}
+                          "blind_start", "pareidolia", "double_odds",
+                          "hand_upgrade_chance"}
         if extra:
             bad.append("%s 超纲字段 %r" % (jid, sorted(extra)))
         if r.get("per") is not None and r["per"] not in ("discards", "nines"):
@@ -3560,7 +3880,8 @@ def t_jokers_file():
         if xg is not None and (not isinstance(xg, dict)
                                or set(xg) - {"on", "bp"}
                                or xg.get("on") not in ("glass_broken", "joker_sold",
-                                                       "lucky_triggers")
+                                                       "lucky_triggers",
+                                                       "planets_used")
                                or not isinstance(xg.get("bp"), int)
                                or xg["bp"] < 1):
             bad.append("%s xgrowth=%r" % (jid, xg))
@@ -3573,6 +3894,18 @@ def t_jokers_file():
         sc = r.get("shortcut")
         if sc is not None and not isinstance(sc, bool):
             bad.append("%s shortcut=%r" % (jid, sc))
+        pd = r.get("pareidolia")
+        if pd is not None and not isinstance(pd, bool):
+            bad.append("%s pareidolia=%r" % (jid, pd))
+        do = r.get("double_odds")
+        if do is not None and not isinstance(do, bool):
+            bad.append("%s double_odds=%r" % (jid, do))
+        hup = r.get("hand_upgrade_chance")
+        if hup is not None and (not isinstance(hup, dict)
+                                or set(hup) != {"denom"}
+                                or not isinstance(hup.get("denom"), int)
+                                or hup["denom"] < 1):
+            bad.append("%s hand_upgrade_chance=%r" % (jid, hup))
         rh = r.get("retrigger_held")
         if rh is not None and (not isinstance(rh, int) or rh < 1):
             bad.append("%s retrigger_held=%r" % (jid, rh))
@@ -3598,7 +3931,7 @@ def t_jokers_file():
                     bad.append("%s growth reset_on=%r" % (jid, it["reset_on"]))
         m = r.get("mod")
         if m is not None and (not isinstance(m, dict)
-                              or set(m) - {"hand_size", "discards"}):
+                              or set(m) - {"hand_size", "discards", "hands"}):
             bad.append("%s mod=%r" % (jid, m))
         ch = r.get("chance")
         if ch is not None and (not isinstance(ch, dict)
@@ -3655,10 +3988,13 @@ def t_jokers_file():
             bad.append("%s destroy=%r" % (jid, ds))
         rt = r.get("retrigger")
         if rt is not None and (not isinstance(rt, dict)
-                               or set(rt) - {"on", "times"}
-                               or rt.get("on") not in ("first_scored", "face_scored")
+                               or set(rt) - {"on", "times", "cond"}
+                               or rt.get("on") not in ("first_scored", "face_scored",
+                                                        "card_match")
                                or not isinstance(rt.get("times"), int)
-                               or rt["times"] < 1):
+                               or rt["times"] < 1
+                               or (rt.get("on") == "card_match"
+                                   and not _cond_ok(rt.get("cond")))):
             bad.append("%s retrigger=%r" % (jid, rt))
         hlm = r.get("held_lowest_mult")
         if hlm is not None and (not isinstance(hlm, int) or hlm < 1):
@@ -3754,6 +4090,7 @@ def main():
     t_p8_bosses()
     t_p9_jokers()
     t_p10a_jokers()
+    t_p10b_jokers()
     t_jokers_file()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)

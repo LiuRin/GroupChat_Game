@@ -2,7 +2,7 @@
 """tools/gen_vectors.py — G7 黄金向量生成器（P6-1，ROGUE-PLAN §2 质量门）
 
 import gq.games.rogue_core + data/rogue_jokers.json，生成 tools/preview_vectors.json，
-覆盖：51 张小丑每张 ≥1 条 + 触发顺序专项 ≥10 条 + 牌型判定全表（9 型 + A 低顺）。
+覆盖：data/rogue_jokers.json 每张 ≥1 条 + 触发顺序专项 ≥10 条 + 牌型判定全表（9 型 + A 低顺）。
 
 期望值全部由 rogue_core.score_play 算出（全整数）。与 js/rogue_preview.js 的近似契约
 对齐的两点（ROGUE-PLAN P6-1：chance→期望、random→区间，均不进分数）：
@@ -85,7 +85,7 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
             counts=None, levels=None, boss=None, blind_types=None,
             rerolls=0, glass_broken=0, jokers_sold=0,
             blind_no=0, cards_removed=0, lucky_hits=0, seed=0,
-            packs_skipped=0, tarots_used=0):
+            packs_skipped=0, tarots_used=0, planets_used=0):
     sess = {
         "seed": int(seed),
         "phase": "blind",
@@ -102,6 +102,8 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         # P10a 会话累计计数（Red Card / Fortune Teller 同口径）
         "packsSkipped": packs_skipped,
         "tarotsUsed": tarots_used,
+        # P10b 会话累计计数（Constellation 同口径）
+        "planetsUsed": planets_used,
         "cardMods": {"%d:0" % (2 + i): {"removed": True}
                      for i in range(int(cards_removed))},
         "blindNo": int(blind_no),
@@ -129,7 +131,7 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
              no_random=False, boss=None, blind_types=None,
              rerolls=0, glass_broken=0, jokers_sold=0,
              blind_no=0, cards_removed=0, lucky_hits=0, seed=0,
-             packs_skipped=0, tarots_used=0):
+             packs_skipped=0, tarots_used=0, planets_used=0):
     jokers = jokers or []
     played = [hand[i] for i in sel]
     # P8 Four Fingers / P9 Smeared / Shortcut：生成器判型与服务端同口径
@@ -143,7 +145,8 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
                    glass_broken=glass_broken, jokers_sold=jokers_sold,
                    blind_no=blind_no, cards_removed=cards_removed,
                    lucky_hits=lucky_hits, seed=seed,
-                   packs_skipped=packs_skipped, tarots_used=tarots_used)
+                   packs_skipped=packs_skipped, tarots_used=tarots_used,
+                   planets_used=planets_used)
     # 服务端先计数再算分：当前牌型 +1（Supernova scaler 口径）
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     jcfg = dict(JCFG)
@@ -175,6 +178,8 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
         "luckyTriggers": lucky_hits,
         # P10a：预览要吃会话累计计数（Red Card / Fortune Teller）
         "packsSkipped": packs_skipped, "tarotsUsed": tarots_used,
+        # P10b：预览要吃会话累计计数（Constellation）
+        "planetsUsed": planets_used,
         "want": {"handType": htype, "chips": final["chips"],
                  "mult": final["mult"], "bp": final["bp"], "score": score,
                  "base": br[0]["chips"],
@@ -268,6 +273,28 @@ def run_spectral_case(name, cid, hand, use_cards=None, sel=None):
     else:
         vec = run_case(name, newhand, sel, [])
         vec["consumableState"] = {"used": cid, "hand": newhand}
+    return vec
+
+
+def run_space_case(name, hand, sel):
+    """P10b Space Joker：用真引擎打一手（seed 扫到 1/4 命中）→ 牌型升级，
+    把升级后的 handLevels 喂给下一手的预览向量（证明升级结果可被预览读取）。"""
+    sd = None
+    for cand in range(20000):
+        if RC.rand(cand, "handup", 1, 1, 0) % 4 == 0:
+            sd = cand
+            break
+    if sd is None:
+        raise AssertionError("run_space_case: 20000 个 seed 内没找到升级命中")
+    sess = RC.new_session(sd, "g7", JCFG, ccfg=CCFG)
+    sess["hand"] = [dict(c) for c in hand]
+    sess["deck"] = []
+    sess["jokers"] = [{"uid": 1, "id": "rg_space_joker", "g": []}]
+    sess["blindReq"] = 10 ** 9
+    RC.play_hand(sess, JCFG, sel)
+    levels = {t: dict(v) for t, v in sess["handLevels"].items()}
+    vec = run_case(name, hand, sel, [mk_jk("rg_space_joker")], levels=levels)
+    vec["spaceState"] = {"handLevels": levels}
     return vec
 
 
@@ -756,6 +783,74 @@ def main():
     V.append(run_case("P10a·Cartomancer 选盲注造塔罗类不进本手分（对子 48）",
                       pair_h, [0, 1], [mk_jk("rg_cartomancer")]))
 
+    # ---------- 十四、P10b 八张补卡（每张 ≥1 条；含 Blackboard held /
+    # Hack 重触发 / Oops 概率（期望口径不进分）/ Pareidolia face 加成） ----------
+    black_hand = [C(7, 0), C(7, 2), C(9, 0), C(10, 2), C(2, 0)]
+    black_heart = [C(7, 0), C(7, 2), C(9, 0), C(10, 2), C(2, 1)]
+    V.append(run_case("P10b·Blackboard 手中全 ♠♣ ×3（对子 144）",
+                      black_hand, [0, 1], [mk_jk("rg_blackboard")]))
+    V.append(run_case("P10b·Blackboard 手中含 ♥ 不触发（对子 48）",
+                      black_heart, [0, 1], [mk_jk("rg_blackboard")]))
+    V.append(run_case("P10b·Blackboard 手中 Wild 算任意花色（144）",
+                      [C(7, 0), C(7, 2), C(9, 0), C(10, 2),
+                       C(2, 3, enh="wild")], [0, 1], [mk_jk("rg_blackboard")]))
+    V.append(run_case("P10b·Blackboard 手中 Stone 无花色不计（144）",
+                      [C(7, 0), C(7, 2), C(9, 0), C(10, 2),
+                       C(2, 3, enh="stone")], [0, 1], [mk_jk("rg_blackboard")]))
+    hack_straight = [C(2, 0), C(3, 1), C(4, 2), C(5, 3), C(6, 0)]
+    V.append(run_case("P10b·Hack 重触发 2/3/4/5 各一次（顺子 256）",
+                      hack_straight, [0, 1, 2, 3, 4], [mk_jk("rg_hack")]))
+    V.append(run_case("P10b·Hack 无 2-5 对照（7-J 顺子 296）",
+                      [C(7, 0), C(8, 1), C(9, 2), C(10, 3), C(11, 0)],
+                      [0, 1, 2, 3, 4], [mk_jk("rg_hack")]))
+    V.append(run_case("P10b·Hack + Chad 首张 2 复跑 4 次（272）",
+                      hack_straight, [0, 1, 2, 3, 4],
+                      [mk_jk("rg_hanging_chad"), mk_jk("rg_hack")]))
+    V.append(run_case("P10b·Oops 概率翻倍不进本手分（Business Card 对子 44）",
+                      pair_h, [0, 1],
+                      [mk_jk("rg_oops_all_6s"), mk_jk("rg_business_card")]))
+    V.append(run_case("P10b·Oops 下玻璃仍 ×2 定值（对子 96）",
+                      [C(7, 0, enh="glass"), C(7, 1)], [0, 1],
+                      [mk_jk("rg_oops_all_6s")]))
+    V.append(run_case("P10b·Pareidolia 让 Scary Face 对所有牌生效（168）",
+                      [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)], [0, 1],
+                      [mk_jk("rg_pareidolia"), mk_jk("rg_scary_face")]))
+    V.append(run_case("P10b·Pareidolia 无卡对照 Scary Face 不触发（48）",
+                      [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)], [0, 1],
+                      [mk_jk("rg_scary_face")]))
+    V.append(run_case("P10b·Pareidolia 让 Smiley Face 对所有人头 +5（288）",
+                      [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)], [0, 1],
+                      [mk_jk("rg_pareidolia"), mk_jk("rg_smiley_face")]))
+    V.append(run_case("P10b·Pareidolia 让 Photograph 首张非人头也 ×2（96）",
+                      [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)], [0, 1],
+                      [mk_jk("rg_pareidolia"), mk_jk("rg_photograph")]))
+    V.append(run_case("P10b·Pareidolia 让 Ride the Bus 每手清零（48）",
+                      [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)], [0, 1],
+                      [mk_jk("rg_ride_the_bus", [3]), mk_jk("rg_pareidolia")]))
+    V.append(run_case("P10b·Space Joker 本手分不提前升（对子 44）",
+                      pair_h, [0, 1], [mk_jk("rg_space_joker")]))
+    V.append(run_space_case("P10b·Space Joker 命中升级后预览（对子 L2 111）",
+                            pair_h, [0, 1]))
+    V.append(run_case("P10b·Troubadour mod 不进本手分（对子 44）",
+                      pair_h, [0, 1], [mk_jk("rg_troubadour")]))
+    V.append(run_case("P10b·Seeing Double 打出含 ♣ ×2（对子 96）",
+                      [C(7, 2), C(7, 1)], [0, 1],
+                      [mk_jk("rg_seeing_double")]))
+    V.append(run_case("P10b·Seeing Double 无 ♣ 对照（48）",
+                      [C(7, 0), C(7, 1)], [0, 1],
+                      [mk_jk("rg_seeing_double")]))
+    V.append(run_case("P10b·Seeing Double Wild 算 ♣（96）",
+                      [C(7, 0, enh="wild"), C(7, 1)], [0, 1],
+                      [mk_jk("rg_seeing_double")]))
+    V.append(run_case("P10b·Constellation 用 3 张星球 ×1.3（57）",
+                      pair_h, [0, 1], [mk_jk("rg_constellation")],
+                      planets_used=3))
+    V.append(run_case("P10b·Constellation 未用星球对照（44）",
+                      pair_h, [0, 1], [mk_jk("rg_constellation")]))
+    V.append(run_case("P10b·Constellation 用 10 张星球 ×2（88）",
+                      pair_h, [0, 1], [mk_jk("rg_constellation")],
+                      planets_used=10))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
@@ -778,7 +873,12 @@ def main():
                         "Erosion 销毁计数均由 rogue_core.score_play 生成；"
                         "P10a：新卡组带 packsSkipped/tarotsUsed 状态，"
                         "Red Card 成长 / Fortune Teller / Golden Ticket 与造塔罗、"
-                        "选盲注造卡类向量均由 rogue_core.score_play 生成",
+                        "选盲注造卡类向量均由 rogue_core.score_play 生成；"
+                        "P10b：新卡组带 planetsUsed 状态，Blackboard 手中花色门 / "
+                        "Hack card_match 重触发 / Pareidolia 全局人头 / "
+                        "Seeing Double 含 ♣ / Constellation 星球成长均由 "
+                        "rogue_core.score_play 生成；Oops 概率类只进 notes 不进分、"
+                        "Space Joker 升级在算分后（spaceState 带升级后的 handLevels）",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 
