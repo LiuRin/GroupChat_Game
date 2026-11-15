@@ -487,7 +487,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
    - 顶部「兑现 $N →」（primary，`action:"cashout"`）= 领奖 + 离店进下一关；ante3 通关后的同一次点击触发无尽层。其下小字「含过关奖励 · 剩手 · 利息」。**cashout 是离开商店的唯一出口，不设独立「下一关」按钮**（§5 动作表只有 buy|upgrade|reroll|cashout）。
    - 商品 2 张小丑卡（64×88：sticker 48×48 + 名字 + `$cost`），卡上「买」≥44px（`action:"buy", arg:<joker id>`）；钱不够 / 槽满 5 → disabled + 提示「钱不够」/「小丑槽已满」（**v1 无卖卡**，词表无 sell 动作，不做卖价显示）。
    - 「升级牌型 $N」→ 展开 8 牌型行（牌型名 + 现值 chips×mult + 「每级 +10 筹码 +1 倍率」+ 价格），点行 `action:"upgrade", arg:<type>` → 回包刷新 handLevels / upgradeCost；$6 起每级 +$2（§0 冻结，服务端算好下发）。
-   - 「重掷 $N」（`action:"reroll"`）→ shop.jokers 重生成；$5 起每次 +$1、换店重置（§0），按钮文案随回包 rerollCost 更新。
+   - 「重掷 $N」（`action:"reroll"`）→ shop.jokers 重生成；**补充包不刷新**（Balatro 同款，避免同一家店无限刷幻灵包）；$5 起每次 +$1、换店重置（§0），按钮文案随回包 rerollCost 更新。
 5. **断线恢复**：进视图 `renderRogue()` → localStorage `gq-rogue-live` 有 token → `GET /api/rogue/state?token=…` **一次性**拉取 → 按 phase 分支整卡重建（数字直接终值，不播动画）；失败/过期 → 清快照回开局页。局中每次回包后重写快照。切走视图/切后台不发任何请求（见 B.7 第 1 条）。
 6. **开局页**（无局）：标题 + 一句话玩法 + `<details>` 折叠规则（牌型表 / 抽 8 出 4 弃 3 / 经济与利息 / 无尽层，liar-rules 惯例）+「开局 →」`POST /api/rogue/new`。匿名请求按 REG_ONLY_POSTS 口径 403 → 消息条提示先注册。
 7. **终局与无尽层**：`over:true` → `.solo-result` 结算卡（GAME OVER + 最深抵达 `depth` + 本局积分提示 + 「再来一局」（POST new）+ 回首页），清快照。三章通关：ante3 Boss 清后的商店点 cashout → 回包 `endless:true, ante:4` + `gain`（+25 一次性）→ 「三章通关 · 无尽层基数 ×2.5」横幅 → 第 4 章盲注（UI 与正篇同构，仅章号 ≥4 + 无尽标记）。

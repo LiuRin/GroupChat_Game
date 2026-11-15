@@ -2726,7 +2726,9 @@ def shop_action(sess, jcfg, action, arg=None):
 
     P7-3：buy 支持小丑与消耗品两种货架商品（arg 命中哪个就买哪个）；补充包
     buy_pack 买下后内容存 pendingPack，open_pack 选 1 进槽；待选期间不许离店
-    （next/cashout 拒绝），避免玩家花钱买包又空手走。"""
+    （next/cashout 拒绝），避免玩家花钱买包又空手走。
+    2026-11-15：reroll 只换 shopJokers/shopConsumable，**补充包不刷新**
+    （Balatro 同款；旧实现重生 pack 导致同一家店无限买幻灵包）。"""
     if sess["phase"] != "shop":
         raise ValueError("当前不在商店阶段")
     pack_bought = None
@@ -2795,8 +2797,8 @@ def shop_action(sess, jcfg, action, arg=None):
         sess["shopJokers"] = _shop_pair(sess, jcfg)
         sess["shopEds"] = _shop_eds(sess, jcfg)
         sess["shopConsumable"] = _shop_consumable(sess)
-        sess["shopPackKind"] = _shop_pack_kind(sess)
-        sess["shopPack"] = _shop_pack(sess)
+        # Balatro 同款：重掷只换商店卡牌，补充包不刷新（买掉就是空）。
+        # 旧实现把 shopPack/shopPackKind 也重生，等于同一家店无限买幻灵包。
     elif action == "sell":
         slot = next((j for j in sess["jokers"] if str(j.get("uid")) == str(arg)), None)
         if slot is None:

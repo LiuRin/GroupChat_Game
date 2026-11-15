@@ -2069,6 +2069,27 @@ def t_pack():
     eq(a["shopPack"], b["shopPack"], "pack 同 seed 内容确定性")
 
 
+def t_reroll_keeps_pack():
+    """2026-11-15 用户发现无限幻灵包：重掷只换商店卡牌，补充包不刷新
+    （Balatro 同款）。否则同一家店可无限刷幻灵包/复制。"""
+    if _need_cons("重掷不刷新补充包"):
+        return
+    s = mk([C(7, 0)], ccfg=CCFG, money=100)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    kind, pack = s["shopPackKind"], list(s["shopPack"])
+    RC.shop_action(s, JCFG, "reroll")
+    eq((s["shopPackKind"], s["shopPack"]), (kind, pack),
+       "reroll 不刷新补充包（类型/content 原样）")
+    # 买掉后重掷也不能重生
+    RC.shop_action(s, JCFG, "buy_pack")
+    eq(s["shopPack"], [], "买包后货架为空")
+    pending = list(s["pendingPack"])
+    RC.shop_action(s, JCFG, "reroll")
+    eq((s["shopPackKind"], s["shopPack"], s["pendingPack"]),
+       (kind, [], pending), "买包后 reroll 不重生、待选内容不变")
+
+
 def t_spectrals():
     """P7-5 幻灵 4 张：效果精确、目标校验、销毁持久化、确定性。"""
     if _need_cons("幻灵 4 张"):
@@ -4442,6 +4463,7 @@ def main():
     t_tarot_hanged_man()
     t_consumable_slots()
     t_pack()
+    t_reroll_keeps_pack()
     t_spectrals()
     t_immolate_repeat()
     t_glass_copies()
