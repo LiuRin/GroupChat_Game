@@ -379,6 +379,7 @@ UPGRADE_MULT = 1             # 每级 +1 倍率
 MAX_JOKERS = 5
 MAX_CONSUMABLES = 2          # P7-3：消耗品槽 ×2（用户拍板默认 2）
 CONSUMABLE_COST = 3          # 商店单张消耗品（星球/塔罗）定价
+SPECTRAL_COST = 4             # 幻灵基础价（Balatro 同款；卖价 = 基础价÷2）
 PACK_COST = 4                # 补充包定价（开启后 3 选 1）
 PACK_SIZE = 3                # 补充包内容张数
 # P7-5 补充包三类型（key, 展示名, 消耗品 kind）：seed 派生选类型，内容只从该
@@ -2539,6 +2540,36 @@ def _payout(sess):
 def sell_value(jdef):
     """卖价 = 买入价一半向下取整、最低 $1（Balatro 同款；卖出不影响收藏图鉴——买过即解锁）。"""
     return max(1, jdef.get("cost", 0) // SELL_DIV)
+
+
+def consumable_sell_value(cdef):
+    """消耗品卖价：与 Balatro 同一条公式（基础买价 ÷ 2 向下取整，最低 $1）。
+    塔罗/星球基础价 $3 → $1；幻灵基础价 $4 → $2。定义里可显式给 cost 覆盖。"""
+    cdef = cdef or {}
+    kind = str(cdef.get("kind") or "tarot")
+    base = int(cdef.get("cost") or
+               (SPECTRAL_COST if kind == "spectral" else CONSUMABLE_COST))
+    return max(1, base // SELL_DIV)
+
+
+def sell_consumable(sess, uid):
+    """卖出消耗品槽里的一张（Balatro：盲注/商店随时可卖，卖价见
+    consumable_sell_value）。只腾槽换钱，不触发卡面效果、不记使用计数、
+    不覆盖 lastConsumable（愚者仍复制上一张「用过」的塔罗/星球）。"""
+    if sess.get("phase") not in ("blind", "shop"):
+        raise ValueError("本局已经结束")
+    slots = sess.setdefault("consumables", [])
+    slot = next((x for x in slots if str(x.get("uid")) == str(uid)), None)
+    if slot is None:
+        raise ValueError("没有这张消耗品")
+    cid = str(slot.get("id") or "")
+    d = _cdefs(sess).get(cid)
+    if not d:
+        raise ValueError("未知消耗品")
+    gain = consumable_sell_value(d)
+    slots.remove(slot)
+    sess["money"] += gain
+    return {"id": cid, "gain": gain, "money": sess["money"]}
 
 
 def _settle_blind(sess, jcfg):

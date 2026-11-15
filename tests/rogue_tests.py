@@ -1646,6 +1646,45 @@ def t_consumables_file():
         rec("G7 向量含塔罗改牌后预览（≥2 条）", len(ta) >= 2, "n=%d" % len(ta))
 
 
+def t_consumable_sell():
+    """2026-11-15 用户问「塔罗能卖么」：Balatro 同款——盲注/商店随时可卖，
+    卖价 = 基础买价÷2 向下最低 $1（塔罗/星球 $1、幻灵 $2），只腾槽不触发效果。"""
+    if _need_cons("消耗品卖出"):
+        return
+    s = mk_cons([C(2, 0)], ids=["mercury", "cryptid"], money=5)
+    r = RC.sell_consumable(s, 1)
+    eq((r["id"], r["gain"], s["money"], len(s["consumables"])),
+       ("mercury", 1, 6, 1), "sell 塔罗卖 $1 并离槽")
+    eq((s["tarotsUsed"], s["planetsUsed"], s.get("lastConsumable")),
+       (0, 0, ""), "sell 不记使用计数/不覆盖 lastConsumable")
+    r = RC.sell_consumable(s, 2)
+    eq((r["id"], r["gain"], s["money"], len(s["consumables"])),
+       ("cryptid", 2, 8, 0), "sell 幻灵卖 $2 并离槽")
+    for ph in ("blind", "shop"):
+        s = mk_cons([C(2, 0)], ids=["mercury"], money=0)
+        s["phase"] = ph
+        RC.sell_consumable(s, 1)
+        eq(s["money"], 1, "sell %s 阶段可卖" % ph)
+    s = mk_cons([C(2, 0)], ids=["mercury"], money=0)
+    RC.sell_consumable(s, 1)
+    if raises_ve(RC.sell_consumable, s, 1) is None:
+        rec("sell 已卖 uid 拒绝", False, "未抛错")
+    else:
+        rec("sell 已卖 uid 拒绝", True)
+    s = mk_cons([C(2, 0)], ids=["mercury"])
+    s["phase"] = "over"
+    if raises_ve(RC.sell_consumable, s, 1) is None:
+        rec("sell 终局拒绝", False, "未抛错")
+    else:
+        rec("sell 终局拒绝", True)
+    s = mk([C(2, 0)])                          # 旧会话无 cdefs
+    s["consumables"] = [{"uid": 1, "id": "mercury"}]
+    if raises_ve(RC.sell_consumable, s, 1) is None:
+        rec("sell 旧会话无 cdefs 拒绝", False, "未抛错")
+    else:
+        rec("sell 旧会话无 cdefs 拒绝", True)
+
+
 def t_planet_cards():
     if _need_cons("星球 9 张"):
         return
@@ -4197,6 +4236,7 @@ def main():
     t_tag_speed()
     t_tags_file()
     t_consumables_file()
+    t_consumable_sell()
     t_planet_cards()
     t_tarot_suits()
     t_tarot_strength()
