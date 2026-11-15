@@ -120,13 +120,17 @@
 | `data/questions.json` | 小测 18 题 | ✅ | `validate.py` + 重启 |
 | `data/personalities.json` | 8 张群友特征卡 | ✅ | `validate.py` + 重启 |
 | `data/trivia.json` | 群史认证彩蛋 26 题 | ✅ | 重启（前端 fetch，浏览器缓存需强刷） |
-| `data/stickers.json` | 75 张表情包元数据（含 `src`） | ✅ | 重启 |
+| `data/stickers.json` | 104 张表情包元数据（含 `src`） | ✅ | 重启 |
 | `data/spy_words.json` | 卧底词对 129 组 | ✅ | 无需重启（每次开局重读） |
 | `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
-| `stickers/*.webp` | 网页用的 75 张图 | ✅ | 重启（大小写敏感，路径写死） |
+| `stickers/*.webp` | 网页用的 104 张图 | ✅ | 重启（大小写敏感，路径写死） |
 | `data/gacha.json` | 卡池/概率/价格/重复返分（引擎 `gq/gacha.py`） | ✅ | 重启 |
 | `data/stocks.json` | 游戏股池子白名单 + 引擎参数（λ/α/β/κ/面值/佣金；引擎 `gq/games/stocks.py`） | ✅ | 重启；改数值前先跑 `tools/stock_sim.py` 复验 |
 | `data/rogue_jokers.json` | 肉鸽牌局小丑表（`docs/ROGUE-PLAN.md` §5 schema；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表十三词条（P7-2 十 + P8 反制三，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_tags.json` | 肉鸽牌局标签池八种（P7-1 跳关换奖励，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_enhancements.json` | 肉鸽牌局增强 8 / 版本 4 / 蜡封 4 定义（P7-4，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_consumables.json` | 肉鸽牌局星球 9 / 塔罗 22 / 幻灵 4 表（P7-3/P7-5，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |
