@@ -836,8 +836,12 @@ export function rgPreview(st, selIdx){
     var t4 = ef4.target, nm4 = jk4.name || jk4.id || ('槽位' + (i + 1));
     if (t4.kind === 'hand_type' && tgtHT === htype)
       notes.push(nm4 + ' 本手命中目标 +$' + (t4.money || 0) + '（出牌后到账）');
-    else if (t4.kind === 'rank' && tgtRank != null)
-      notes.push(nm4 + ' 本关目标点数 ' + tgtRank + '（弃牌命中才到账，不计本手）');
+    else if (t4.kind === 'rank' && tgtRank != null){
+      /* 2026-11-15：目标点数按牌面写法显示（11-14 → J/Q/K/A），别露 14 这种内部值 */
+      var rt4 = tgtRank === 14 ? 'A' : tgtRank === 13 ? 'K' : tgtRank === 12 ? 'Q'
+        : tgtRank === 11 ? 'J' : String(tgtRank);
+      notes.push(nm4 + ' 本关目标点数 ' + rt4 + '（弃牌命中才到账，不计本手）');
+    }
   }
   /* round_end 类是关底结算（不进本手分），只对「有 money 词表」的提示到账口径 */
   for (i = 0; i < jks.length; i++){
