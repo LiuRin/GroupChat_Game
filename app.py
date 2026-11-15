@@ -958,6 +958,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"reports": [{"t": r.get("t", ""),
                                          "txt": report_fix_names(data, r.get("txt", "")),
                                          "pid": r.get("pid"),
+                                         # nm 给前端在文本里定位名字用（战报是纯文本快照，
+                                         # 前端把第一处当前名换成带荣誉装饰的名字）
+                                         "nm": pass_display(data, r.get("pid")),
                                          "h": honor_of(data, r.get("pid")),
                                          "pin": 1 if r.get("pin_until", 0) > now else 0,
                                          "days": (int(math.ceil((r.get("pin_until", 0) - now) / 86400))

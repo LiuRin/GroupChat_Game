@@ -9,6 +9,7 @@
  * - ?achfx=国士无双 可预览动效（不写 seen、不产生真实解锁）
  */
 import { esc } from './core.js';
+import { nameInText } from './room.js';
 import { toastHtml } from './ui.js';
 
 /* 铭牌（稀有成就）id：与 gq/points.py 的 NAMEPLATE_IDS、js/boot.js 的 NP_ACH
@@ -215,7 +216,7 @@ export function renderTicker(reps, onGo){
   }
   el.setAttribute('data-stamp', stamp);
   el.innerHTML = '<span class="ach-ticker-mark" aria-hidden="true">✦</span>'
-    + '<span class="ach-ticker-txt"><b>铭牌解锁 · 全站播报</b><span>' + esc(top.txt) + '</span></span>'
+    + '<span class="ach-ticker-txt"><b>铭牌解锁 · 全站播报</b><span>' + nameInText(top.txt, top.nm, top.h) + '</span></span>'
     + '<span class="ach-ticker-days">置顶剩 ' + (Number(top.days) || 7) + ' 天</span>'
     + '<button class="ach-ticker-go" type="button">看战报 →</button>'
     + '<button class="ach-ticker-x" type="button" aria-label="收起这条播报">×</button>';
