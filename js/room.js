@@ -163,6 +163,22 @@ function nameHtml(name, h) {
   if (!cls) return (h && h.t) ? ('<span title="' + esc(h.t) + '">' + t + '</span>') : t;
   return '<span class="nm' + cls + '"' + ((h && h.t) ? (' title="' + esc(h.t) + '"') : '') + '>' + t + '</span>';
 }
+/* 战报是纯文本快照（"小凛 在五子棋赢了 3 局"），名字混在句子中间，没法整体套装饰。
+ * 这里只把**第一处**出现的「本人当前名」换成装饰后的名字，其余字原样 esc：
+ * - 名字对不上（改名后的旧战报、文本里根本没这个人）→ 退回纯文本，跟以前一样
+ * - 名字前后紧挨字母/数字/下划线时不动（"小凛2"、"a小凛" 不算提到他）
+ * - 只换第一处：战报的主体名在句首；句中另一方的名字没有各自的 h，保持纯文本
+ * esc 顺序：先切分再各自 esc，装饰段本身由 nameHtml 内部 esc，不存在二次转义。 */
+function nameInText(text, nm, h) {
+  var t = String(text == null ? '' : text), n = String(nm == null ? '' : nm);
+  if (!h || !n) return esc(t);
+  var i = t.indexOf(n);
+  if (i < 0) return esc(t);
+  var before = i > 0 ? t.charAt(i - 1) : '';
+  var after = t.charAt(i + n.length);
+  if (/[0-9A-Za-z_]/.test(before) || /[0-9A-Za-z_]/.test(after)) return esc(t);
+  return esc(t.slice(0, i)) + nameHtml(n, h) + esc(t.slice(i + n.length));
+}
 /* 座位名字：np 是服务端已佩戴的铭牌名（未解锁/未佩戴不下发）；h 是后台荣誉标识。
  * 荣誉颜色优先于铭牌金色（二选一，避免两种装饰打架），称号与铭牌名一起进 tooltip。 */
 function seatNameHtml(p) {
@@ -225,4 +241,4 @@ function ptsSet(v){
 export { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
          avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet,
-         nameHtml };
+         nameHtml, nameInText };

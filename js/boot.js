@@ -13,7 +13,7 @@ import { S } from './store.js';
 import { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,
          awayBanner, awayAbandon, awayBack, roomLobbyHtml, roomUrlCode, roomTopHtml,
          avImg, roomPlayersHtml, seatNameHtml, seatPubAttr, roomPollSafe, loadLeaderboard, ptsSet,
-         nameHtml as hname } from './room.js';
+         nameHtml as hname, nameInText } from './room.js';
 import { MJ, mjStopPoll, mjFetch, renderMj, mjSave } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
 import { LIAR, liarStopPoll, liarFetch, renderLiar, liarSave } from './liar.js';
@@ -2092,11 +2092,11 @@ function fetchReports(){
       +(pin.length?'<span class="hint">'+pin.length+' 条铭牌播报置顶中</span>':'')+'</div>':'');
     html+=pin.map(function(x){
       var txt='<span class="feed-text'+(x.pid?' pub':'')+'"'+(x.pid?' data-pub="'+esc(x.pid)+'"':'')+'>'
-        +'<span class="ach-pin-tag">✦ 置顶 · 剩 '+esc(x.days||7)+' 天</span>'+esc(x.txt)+'</span>';
+        +'<span class="ach-pin-tag">✦ 置顶 · 剩 '+esc(x.days||7)+' 天</span>'+nameInText(x.txt,x.nm,x.h)+'</span>';
       return '<div class="feed-item ach-pinned"><span class="msg-no">'+esc(x.t)+'</span>'+txt+'</div>';
     }).join('');
     html+=ordinary.slice().reverse().map(function(x){
-      var txt='<span class="feed-text'+(x.pid?' pub':'')+'"'+(x.pid?' data-pub="'+esc(x.pid)+'"':'')+'>'+esc(x.txt)+'</span>';
+      var txt='<span class="feed-text'+(x.pid?' pub':'')+'"'+(x.pid?' data-pub="'+esc(x.pid)+'"':'')+'>'+nameInText(x.txt,x.nm,x.h)+'</span>';
       return '<div class="feed-item"><span class="msg-no">'+esc(x.t)+'</span>'+txt+'</div>';
     }).join('');
     box.innerHTML=html;
