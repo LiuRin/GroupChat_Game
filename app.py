@@ -142,7 +142,7 @@ REG_ONLY_POSTS = frozenset((
     "/api/gacha/draw", "/api/hb/grab", "/api/quiz/done",
     "/api/reaction", "/api/mines/new", "/api/gomokuai/new",
     "/api/chimp/start", "/api/num/start", "/api/seq/start",
-    "/api/rogue/new",
+    "/api/rogue/new", "/api/breakout/new",
 ))
 NEED_REGISTER_BODY = {"error": "注册后才能开始，注册后会自动回到这里",
                       "needRegister": True}
@@ -851,8 +851,8 @@ class Handler(BaseHTTPRequestHandler):
             qs = parse_qs(urlparse(self.path).query)
             board = qs.get("board", ["gomoku"])[0]
             lspan = qs.get("span", ["all"])[0]        # 拍板口 11：span=week = 本周最快副榜
-            mdiff = qs.get("diff", ["inter"])[0]      # 扫雷三难度独立榜
-            if mdiff not in ("beg", "inter", "exp"):
+            mdiff = qs.get("diff", ["inter"])[0]      # 扫雷三难度独立榜；breakout-dev 复用同字段（easy/normal/hard）
+            if mdiff not in ("beg", "inter", "exp", "easy", "normal", "hard"):
                 mdiff = "inter"
             lside = qs.get("side", ["ou"])[0]         # 欧非榜方向：ou=欧皇（idx 降序）/ chou=非酋（升序）
             with LOCK:
@@ -914,6 +914,13 @@ class Handler(BaseHTTPRequestHandler):
                     elif board == "rogue" and st.get("rogue_best_depth") is not None:
                         # 肉鸽牌局榜：最深层数（st_max rogue_best_depth，§0 积分口径拍板）
                         rows.append({"name": nm, "depth": st["rogue_best_depth"]})
+                    elif board == "bkn" and st.get("bkn_best_" + mdiff) is not None:
+                        # 弹球消砖块榜（breakout-dev）：分难度最高分 + 局数/胜率（口径同 mines I-18）
+                        bk_, bw = st.get("bkn_n_" + mdiff, 0), st.get("bkn_w_" + mdiff, 0)
+                        rows.append({"name": nm, "score": st["bkn_best_" + mdiff], "diff": mdiff,
+                                     "tier": _game_tier("breakout", st["bkn_best_" + mdiff], mdiff),
+                                     "n": bk_, "w": bw,
+                                     "rate": round(bw * 100.0 / bk_) if bk_ else None})
                     elif board == "luck":
                         n, ssr = st.get("gacha_n", 0), st.get("gacha_ssr", 0)
                         if n >= 10:
@@ -939,6 +946,8 @@ class Handler(BaseHTTPRequestHandler):
                     rows.sort(key=lambda x: -x["firsts"])
                 elif board == "rogue":
                     rows.sort(key=lambda x: -x["depth"])
+                elif board == "bkn":
+                    rows.sort(key=lambda x: -x["score"])   # 弹球消砖块（breakout-dev）：最高分降序
                 else:
                     rows.sort(key=lambda x: -x["wins"])
             self._json({"rows": rows[:10] if board == "pts" else rows[:8]})

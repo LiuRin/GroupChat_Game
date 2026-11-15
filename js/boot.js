@@ -18,6 +18,7 @@ import { MJ, mjStopPoll, mjFetch, renderMj, mjSave } from './mj.js';
 import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
 import { LIAR, liarStopPoll, liarFetch, renderLiar, liarSave } from './liar.js';
 import { renderRogue } from './rogue.js';
+import { BK, bkStop, renderBreakout } from './breakout.js';
 import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lianli.js';
 import { SK, stocksStopPoll, stocksFetch, renderStocks } from './stocks.js';
 import { SK2, stocks2StopPoll, stocks2Fetch, renderStocks2 } from './stocks2.js';
@@ -97,6 +98,7 @@ function showView(v){
   if(prev!==v) soloAbandon(prev);
   if(v!=='gomoku'){ gStopPoll(); gaiStopPoll(); }   // gomoku 视图挂两块面板（PvP+人机），一起停
   if(v!=='spy') spyStopPoll();
+  if(v!=='breakout') bkStop();
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();
   if(v!=='ddz') ddzStopPoll();
@@ -152,6 +154,7 @@ function showView(v){
   else if(v==='ddz') renderDdz();
   else if(v==='liar') renderLiar();
   else if(v==='rogue') renderRogue();
+  else if(v==='breakout') renderBreakout();
   else if(v==='lianli') renderLianli();
   else if(v==='stocks') renderStocks();
   else if(v==='stocks2') renderStocks2();
