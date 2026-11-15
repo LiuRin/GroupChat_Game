@@ -1257,9 +1257,14 @@ def http_rx_week(sv):
 def http_rogue_board(sv):
     """P2/P11：肉鸽榜 board=rogue 按 st.rogue_best_depth 降序；没有纪录的通行证不占位。"""
     _edit_state(sv, lambda data: data["passes"].update({
-        "p_rb_low": {"name": "RbLow", "st": {"rogue_best_depth": 4}},
-        "p_rb_high": {"name": "RbHigh", "st": {"rogue_best_depth": 15}},
-        "p_rb_mid": {"name": "RbMid", "st": {"rogue_best_depth": 9}},
+        "p_rb_low": {"name": "RbLow", "st": {"rogue_best_depth": 4,
+                                             "rogue_max_hand": 100,
+                                             "rogue_max_hand_hl": {"score": 100, "handType": "pair"}}},
+        "p_rb_high": {"name": "RbHigh", "st": {"rogue_best_depth": 15,
+                                               "rogue_max_hand": 9000,
+                                               "rogue_max_hand_hl": {"score": 9000, "handType": "flush_five"}}},
+        "p_rb_mid": {"name": "RbMid", "st": {"rogue_best_depth": 9,
+                                             "rogue_max_hand": 500}},
         "p_rb_none": {"name": "RbNone", "st": {}},
     }))
     st, d = sv.get("/api/leaderboard?board=rogue")
@@ -1267,6 +1272,12 @@ def http_rogue_board(sv):
     rec("P2 HTTP 肉鸽榜按最深层数降序、无纪录不占位",
         st == 200 and rows == [("RbHigh", 15), ("RbMid", 9), ("RbLow", 4)],
         "rows=%r" % (rows,))
+    st2, d2 = sv.get("/api/leaderboard?board=rogue_hand")
+    rows2 = [(r["name"], r["score"], bool(r.get("hl"))) for r in d2.get("rows", [])]
+    expect2 = [("RbHigh", 9000, True), ("RbMid", 500, False),
+               ("RbLow", 100, True)]
+    rec("P2 HTTP 肉鸽最高伤害榜按分数降序、带构筑快照",
+        st2 == 200 and rows2 == expect2, "rows=%r" % (rows2,))
 
 
 def http_gacha_double_click(sv):

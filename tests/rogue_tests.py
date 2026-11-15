@@ -4386,6 +4386,49 @@ def t_rogue_concede():
        100_000_000_000_000, "终局落 st 单手最高分")
 
 
+def t_rogue_hand_highlight():
+    """单次最高伤害快照：抓出牌前小丑/等级/牌组 + 本手牌 + breakdown；
+    终局随 rogue_max_hand 落到档案，旧记录无快照时返回 None。"""
+    _write_gate_state("hl1", _sticker_ids()[:40])
+    h = _call_new("hl1")
+    tok = (h.body or {}).get("token")
+    data = load_state()
+    s = data["rogue"]["sessions"][tok]
+    s["hand"] = [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)]
+    s["jokers"] = [{"uid": 1, "id": "rg_jolly", "g": []}]
+    s["blindReq"] = 10 ** 9
+    s["maxHand"] = 0
+    s.pop("maxHandHl", None)
+    save_state(data)
+    h2 = _FakeHandler()
+    RG.rogue_play(h2, {"token": tok, "cards": [0, 1]})
+    eq(h2.code, 200, "highlight 出牌 200")
+    data = load_state()
+    s = data["rogue"]["sessions"][tok]
+    hl = s.get("maxHandHl") or {}
+    eq((hl.get("handType"), hl.get("score"), len(hl.get("cards") or [])),
+       ("pair", 240, 2), "highlight 牌型/分数/出牌张数")
+    eq([(j.get("id"), j.get("name")) for j in hl.get("jokers") or []],
+       [("rg_jolly", "红翼双子")], "highlight 抓出牌前小丑构筑")
+    eq((hl.get("deck") or {}).get("id"), "normal", "highlight 带牌组")
+    eq((hl.get("level") or {}).get("num"), 1, "highlight 带牌型等级")
+    rec("highlight 带 breakdown", bool(hl.get("breakdown")))
+    rec("highlight 不泄露 seed", "seed" not in json.dumps(hl, ensure_ascii=False))
+    h3 = _FakeHandler()
+    RG.rogue_concede(h3, {"token": tok})
+    rec("highlight 终局落档案", h3.code == 200 and
+        ((load_state()["passes"]["hl1"].get("st") or {}).get("rogue_max_hand_hl") or {}).get("score") == 240)
+    # 旧记录只有分数没有快照：dex.me.bestHandHl = None
+    data = load_state()
+    rec_ = data["passes"].setdefault("oldhl", {"name": "OldHl", "st": {"rogue_max_hand": 999}})
+    save_state(data)
+    hd = _FakeHandler()
+    RG.rogue_dex(hd, {"pass": "oldhl", "sig": sign("oldhl")})
+    me = (hd.body or {}).get("me") or {}
+    eq((me.get("bestHand"), me.get("bestHandHl")), (999, None),
+       "dex 旧最佳一手无快照返回 None")
+
+
 def t_rogue_achievements():
     """2026-11-15：第 3 章 Boss 打穿置 cleared3（终局成就「第一次掀桌」）。"""
     s = mk(H_PAIR7, boss="the_mouth", bossDefs=BOS)
@@ -4471,6 +4514,7 @@ def main():
     t_joker_pool()
     t_rogue_gate()
     t_rogue_concede()
+    t_rogue_hand_highlight()
     t_rogue_achievements()
     t_rogue_gold_nameplate()
     t_rogue_tarot_targets()
