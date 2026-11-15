@@ -3601,6 +3601,233 @@ body.rg2-live #view-rogue{animation:none}
 @media (prefers-reduced-motion:reduce){
   .rg2-rarity,.rg2-jrar,.rg2-jlive,.rg2-dexchip{transition:none!important}
 }
+/* ==================================================================
+   UI-FRAME 2026-11-15 · 全站共享反馈层 + 首页导航 + 封面减负
+   设计依据：docs/DESIGN.md §2 令牌 / §4 按钮状态 / §5 导航 / §6 Toast /
+   §7 弹窗 / §9 触控 / §10 动效。只新增共享层与首页/封面样式，
+   不改游戏专属区块；肉鸽（.rg2-*）与麻将横屏特化一律不动。
+   放在样式表最末尾：沿用「修正层压旧规则」的惯例（见 3110 注释）。
+   ================================================================== */
+
+/* ---------- 一、按钮层级与状态（DESIGN §4.1） ----------
+   primary = 琥珀实心（既有）；secondary = 默认描边（既有 .btn 即这一层）；
+   ghost = 弱边框；danger = 红色语义，hover / focus 都不许变琥珀。
+   字号向 12 / 14 / 16 收敛：正文按钮 14、紧凑按钮 12（.small/.ghost）。 */
+.btn{font-size:14px}
+.btn.small,.btn.ghost{font-size:12px}
+.btn.big{font-size:16px}
+.btn.danger{color:var(--red);border-color:rgba(240,115,111,.55);background:rgba(240,115,111,.07)}
+.btn.danger:hover,.btn.danger:focus-visible{color:var(--red);border-color:var(--red);background:rgba(240,115,111,.16)}
+.btn.danger.solid{background:var(--red);border-color:var(--red);color:#1A0C0B;font-weight:500}
+.btn.danger.solid:hover{background:#F58C88;border-color:#F58C88;color:#1A0C0B}
+.btn.danger:focus-visible,.btn.danger.solid:focus-visible{outline-color:var(--red)}
+.btn[aria-busy="true"]{position:relative;padding-left:36px;cursor:progress}
+.btn[aria-busy="true"]::before{content:"";position:absolute;left:14px;top:50%;width:13px;height:13px;
+  margin-top:-6.5px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;
+  animation:uiSpin .7s linear infinite}
+@keyframes uiSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.btn[aria-busy="true"]::before{animation:none}}
+
+/* ---------- 二、Toast（DESIGN §6.2） ----------
+   非阻塞简报：右下角竖排、最多 3 条（JS 控制）、3.4~4.6s 自动走。
+   语义色只占左侧 3px 条 + 图标 + 数字，不整条镀金。 */
+.ui-toasts{position:fixed;right:calc(18px + env(safe-area-inset-right,0px));
+  bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:1000;
+  display:flex;flex-direction:column;gap:8px;align-items:flex-end;
+  max-width:min(400px,calc(100vw - 36px));pointer-events:none}
+.ui-toast{display:flex;align-items:flex-start;gap:10px;max-width:100%;
+  padding:11px 14px;border-radius:10px;background:var(--surface);
+  border:1px solid var(--line2);border-left:3px solid var(--ui-tone,var(--sky));
+  color:var(--ink);font-size:14px;line-height:1.6;
+  box-shadow:0 10px 30px rgba(0,0,0,.36)}
+.ui-toast-t{min-width:0;overflow-wrap:anywhere}
+.ui-toast-t b{color:var(--amber);font-weight:600}
+.ui-toast-i{flex:none;width:18px;height:18px;margin-top:2px;border-radius:50%;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:11px;font-weight:700;
+  color:#0B0F17;background:var(--ui-tone,var(--sky))}
+.ui-toast-n{flex:none;margin-left:6px;font-family:var(--mono);font-size:12px;color:var(--hint)}
+.ui-toast-num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ui-toast-info{--ui-tone:var(--sky)}
+.ui-toast-success{--ui-tone:var(--mint)}
+.ui-toast-points{--ui-tone:var(--amber)}
+.ui-toast-error{--ui-tone:var(--red)}
+@keyframes uiToastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes uiToastOut{to{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:no-preference){
+  .ui-toast{animation:uiToastIn .22s ease both}
+  .ui-toast-out{animation:uiToastOut .2s ease both}
+}
+@media(max-width:560px){
+  .ui-toasts{left:calc(12px + env(safe-area-inset-left,0px));right:calc(12px + env(safe-area-inset-right,0px));
+    bottom:calc(12px + env(safe-area-inset-bottom,0px));align-items:stretch;max-width:none}
+  .ui-toast{width:100%}
+}
+/* 右下角红包浮标（#hbFloat，64×64，bottom:86）在的时候，Toast 整列上移让位：
+   条件触发（:has），浮标收起就自动回落，不做永久 164px 偏移。
+   浮标高度/位置改动时同步改这里（86 + 64 + 12 呼吸边）。 */
+body:has(#hbFloat:not([hidden])) .ui-toasts{
+  bottom:calc(162px + env(safe-area-inset-bottom,0px))}
+@media(max-width:560px){
+  body:has(#hbFloat:not([hidden])) .ui-toasts{
+    bottom:calc(160px + env(safe-area-inset-bottom,0px))}
+}
+
+/* ---------- 三、站内 Dialog（DESIGN §7） ----------
+   只用于「不可逆后果 / 集中短任务 / 详情」；确认文案写清对象与后果。 */
+body.ui-lock{overflow:hidden}
+.ui-modal{position:fixed;inset:0;z-index:1160;display:flex;align-items:center;justify-content:center;
+  padding:20px;background:rgba(6,9,15,.74);overscroll-behavior:contain}
+.ui-modal-card{position:relative;width:min(440px,100%);max-height:calc(100dvh - 40px);overflow:auto;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:22px 22px 18px;
+  background:var(--surface);border:1px solid var(--line2);border-radius:14px;
+  box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.ui-modal-title{margin:0 42px 10px 0;font-size:20px;line-height:1.35;font-weight:500;color:var(--ink)}
+.ui-modal-body{margin:0;font-size:14px;line-height:1.75;color:var(--muted);
+  white-space:pre-wrap;overflow-wrap:anywhere}
+.ui-modal-detail{margin-top:10px;padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.65;
+  background:var(--bg2);border:1px solid var(--line);color:var(--ink)}
+.ui-modal-err{margin-top:12px;padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.6;
+  background:rgba(240,115,111,.1);border:1px solid rgba(240,115,111,.45);color:var(--red)}
+.ui-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+.ui-modal-actions .btn{min-height:40px;padding:0 16px}
+.ui-modal-x{position:absolute;top:2px;right:2px;width:44px;height:44px;display:flex;
+  align-items:center;justify-content:center;border:0;border-radius:10px;
+  background:none;color:var(--hint);font-size:22px;line-height:1;cursor:pointer}
+.ui-modal-x:hover{color:var(--ink);background:var(--surface2)}
+.ui-modal :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.ui-modal .btn.danger:focus-visible{outline-color:var(--red)}
+.ui-modal.ui-busy{cursor:progress}
+@keyframes uiFade{from{opacity:0}to{opacity:1}}
+@keyframes uiRise{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+  .ui-modal{animation:uiFade .18s ease both}
+  .ui-modal-card{animation:uiRise .22s ease both}
+}
+/* 手机：底部 sheet；按钮竖排，安全按钮在下（拇指更近），焦点顺序不变 */
+@media(max-width:560px){
+  .ui-modal{align-items:flex-end;padding:0}
+  .ui-modal-card{width:100%;max-height:88dvh;border-radius:16px 16px 0 0;
+    padding:20px 18px calc(16px + env(safe-area-inset-bottom,0px))}
+  .ui-modal-actions{flex-direction:column-reverse;gap:8px}
+  .ui-modal-actions .btn{width:100%;min-height:46px;font-size:16px}
+}
+
+/* ---------- 四、行内错误（DESIGN §6.1：必须处理的错误留在操作旁边） ---------- */
+.ui-inline-err{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0;
+  padding:9px 11px;border-radius:8px;font-size:13px;line-height:1.6;
+  color:var(--red);background:rgba(240,115,111,.08);border:1px solid rgba(240,115,111,.4)}
+.ui-inline-err.ui-inline-warn{color:var(--amber);background:rgba(242,181,68,.08);
+  border-color:rgba(242,181,68,.4)}
+.ui-inline-txt{flex:1 1 200px;min-width:0}
+.ui-inline-retry{flex:none;min-height:32px}
+
+/* ---------- 五、首页：正在进行 / 最近玩过 / 分区快捷条（DESIGN §5.1） ---------- */
+.home-resume{margin:2px 0 20px}
+.home-resume .group-label{margin-bottom:10px}
+.hs-row{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin-bottom:8px;
+  padding:12px 14px;text-align:left;cursor:pointer;color:var(--ink);font-size:14px;
+  background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--amber);
+  border-radius:10px;transition:background .18s,border-color .18s}
+.hs-row:hover{background:var(--surface2);border-color:var(--line2);border-left-color:var(--amber)}
+.hs-row:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.hs-game{font-weight:500}
+.hs-room{font-family:var(--mono);font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hs-act{margin-left:auto;flex:none;font-size:13px;color:var(--amber);white-space:nowrap}
+.hr-wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.hr-kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--hint)}
+.hr-chip{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 13px;
+  border-radius:20px;border:1px solid var(--line2);background:transparent;
+  color:var(--muted);font-size:13px;cursor:pointer}
+.hr-chip:hover{color:var(--amber);border-color:var(--amber)}
+.hr-chip:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.hr-dot{width:6px;height:6px;border-radius:50%;background:var(--dot,var(--line2));flex:none}
+
+/* 分区快捷条：桌面沿用原有 .pc-tabs；≤1023 变成 sticky 横向条（本批新增）。
+   站况锚点改指 #ptsBoard（手机上 .home-side 是 display:contents，aside 没有盒）。 */
+@media(max-width:1023px){
+  .pc-tabs{display:flex;gap:8px;overflow-x:auto;position:sticky;top:56px;z-index:28;
+    margin:0 -20px 14px;padding:8px 20px;background:var(--bg);
+    border-bottom:1px solid var(--line);scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .pc-tabs::-webkit-scrollbar{display:none}
+  .pc-tabs a{flex:none;display:inline-flex;align-items:center;min-height:44px;
+    padding:0 14px;border-radius:22px;border:1px solid var(--line);
+    font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .pc-tabs a[aria-current="true"]{color:var(--amber);border-color:var(--amber);
+    background:rgba(242,181,68,.10)}
+  body.hdr-folded .pc-tabs{top:0}
+  /* 手机 DOM 顺序：身份 / 进行中 / 活跃房间排在完整游戏库之前（DESIGN §5.1）。
+     DOM 不动，用 display:contents 让两块容器的子块直接参与 flex 排序；
+     桌面断点仍恢复成两列 grid，下列规则只在本 media 内生效。 */
+  .home-grid{display:flex;flex-direction:column}
+  .home-main,.home-side{display:contents}
+  #view-home .hero{order:1}
+  #homeResume{order:2}
+  #view-home .pc-tabs{order:3}
+  #myCard{order:4}
+  #roomsBox{order:5}
+  #view-home .modules{order:6}
+  #noticeStrip{order:7}
+  #homeComposer{order:8}
+  #homeFeed{order:9}
+  #ptsBoard{order:10}
+  #reportStrip{order:11}
+  #grp-daily,#grp-solo,#grp-room,#ptsBoard,#homeResume{scroll-margin-top:104px}
+  .hr-chip{min-height:44px}
+}
+@media(max-width:560px){
+  .hs-act{font-size:12px}
+}
+/* ≤640 时 .shell 内边距是 16px（见 632），sticky 条改负 16 才不会把页面撑出横向滚动 */
+@media(max-width:640px){
+  .pc-tabs{margin:0 -16px 14px;padding:8px 16px}
+}
+
+/* ---------- 六、游戏封面减负（DESIGN §5.2） ----------
+   两种形态共用一个 .cv 节点（保留 `.cv + .panel` 相邻选择器与两处 #view-*.cv 隐藏规则）：
+   · 完整：首次进入（桌面），保留玩法说明 / 标签 / 图形 / 个人记录；
+   · 紧凑 .cv-mini：回访与手机默认，只留「编号 + 游戏名 + 最佳 + 玩法说明/看榜单」，
+     真实开局控件本来就在首屏，不再用「去开房 ↓」把同一件事点两次。
+   .cv-full 只把原来的三块包一层：完整态 display:contents 保持原 grid 布局。 */
+.cv-full{display:contents}
+.cv.cv-mini{display:flex;flex-direction:column;gap:0;min-height:0;
+  margin:2px 0 16px;padding:10px 14px;background:var(--surface);
+  border:1px solid var(--line);border-radius:12px}
+.cv.cv-mini::before{opacity:.55}
+.cv.cv-mini .cv-full{display:none}
+.cv-mini-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;min-width:0}
+.cv:not(.cv-mini) .cv-mini-row{display:none}
+.cv-mini-kicker{font-family:var(--mono);font-size:11px;letter-spacing:.12em;
+  text-transform:uppercase;flex:none;color:hsl(var(--cvh) 74% 70%)}
+.cv-mini-name{font-size:17px;font-weight:600;letter-spacing:-.01em;color:var(--ink);flex:none}
+.cv-mini-best{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-mini-best b{color:var(--ink);font-weight:500}
+.cv-mini-acts{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}
+.cv-mini-acts .btn{min-height:36px;padding:0 12px;font-size:12px}
+.cv-mini-toggle{border-color:var(--line2);background:rgba(255,255,255,.02)}
+/* 展开态（手机点「玩法说明」）：只补说明与标签/记录，装饰图形与重复的标题/按钮让位，
+   避免同一个游戏名与「看榜单」在紧凑条和展开区各出现一次 */
+.cv.cv-mini.cv-open .cv-full{display:block;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.cv.cv-mini.cv-open .cv-art,
+.cv.cv-mini.cv-open .cv-kicker,
+.cv.cv-mini.cv-open .cv-name,
+.cv.cv-mini.cv-open .cv-cta{display:none}
+.cv.cv-mini.cv-open .cv-lede{margin:0 0 10px}
+.cv.cv-mini.cv-open .cv-right{margin-top:10px}
+.cv.cv-mini.cv-open .cv-stat{padding:10px 12px}
+@media(max-width:760px){
+  .cv-mini-acts .btn{min-height:44px}
+  .cv-mini-kicker{display:none}
+  .cv-mini-name{font-size:16px}
+}
+@media(max-width:760px){
+  /* 主要触控目标 44px（DESIGN §9.2）；横屏矮视口走各自特化，不受这条影响 */
+  .btn{min-height:44px}
+  /* 手机输入框 16px：避免 iOS 聚焦输入时自动放大整页（DESIGN §3.1）。
+     只提字号，不改 padding/边框，桌面与游戏内紧凑布局零变化。 */
+  textarea,input:not([type="checkbox"]):not([type="radio"]){font-size:16px}
+}
 </style>
 </head>
 <body>
@@ -3638,12 +3865,16 @@ body.rg2-live #view-rogue{animation:none}
         <div class="eyebrow"><i></i> 只开 30 天 · 群友自留地</div>
         <h1>上班之后，<br><em>记得来玩</em></h1>
         <p class="lede">小测、五子棋、卧底、画猜、手速、表情包——群里玩过的，都搬来了。</p>
-        <div class="hero-meta"><span id="modCount">13 MODULES</span><span>18 QUESTIONS</span><span>38 STICKERS</span><span>不点真名</span><span>到期关站</span></div>
+        <div class="hero-meta"><span id="modCount">19 MODULES</span><span id="qCount">18 QUESTIONS</span><span id="stkCount">104 STICKERS</span><span>不点真名</span><span>到期关站</span></div>
       </div>
     </div>
 
+    <!-- 2026-11-15：进行中 / 最近玩过。内容全由 boot.js renderHomeResume() 按真实状态渲染，
+         没有可恢复内容时整块不占位（DESIGN §5.1）。 -->
+    <div id="homeResume" class="home-resume" hidden></div>
+
     <nav class="pc-tabs" aria-label="首页分区">
-      <a href="#grp-daily">日常</a><a href="#grp-solo">单人刷榜</a><a href="#grp-room">联机房间</a><a href="#side-feed">站况</a>
+      <a href="#grp-daily">日常</a><a href="#grp-solo">单人刷榜</a><a href="#grp-room">联机房间</a><a href="#ptsBoard">站况</a>
     </nav>
 
     <div class="modules" id="modules">
@@ -3651,19 +3882,19 @@ body.rg2-live #view-rogue{animation:none}
         <h2 class="group-label">01 日常 <span>随手点开</span></h2>
         <div class="mod-grid">
       <button class="module" data-go="quiz" style="--accent:var(--amber)">
-        <span class="module-no">01 / QUIZ</span><span class="module-title">群内小测</span>
+        <span class="module-no">QUIZ</span><span class="module-title">群内小测</span>
         <span class="module-desc">十八题，一张不点名的特征卡</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="gacha" style="--accent:var(--rose)">
-        <span class="module-no">03 / GACHA</span><span class="module-title">表情包抽卡</span>
+        <span class="module-no">GACHA</span><span class="module-title">表情包抽卡</span>
         <span class="module-desc">48 张，抽到就发</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="hb" style="--accent:var(--red)">
-        <span class="module-no">08 / HONGBAO</span><span class="module-title">官方红包</span>
+        <span class="module-no">HONGBAO</span><span class="module-title">官方红包</span>
         <span class="module-desc">人多的时候随机开抢，拼手气</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="board" style="--accent:var(--violet)">
-        <span class="module-no">04 / BOARD</span><span class="module-title">留言板</span>
+        <span class="module-no">BOARD</span><span class="module-title">留言板</span>
         <span class="module-desc">按角色分组，可评论</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -3672,27 +3903,27 @@ body.rg2-live #view-rogue{animation:none}
         <h2 class="group-label">02 单人刷榜 <span>不用约人</span></h2>
         <div class="mod-grid">
       <button class="module" data-go="reaction" style="--accent:var(--mint)">
-        <span class="module-no">02 / REFLEX</span><span class="module-title">反应速度</span>
+        <span class="module-no">REFLEX</span><span class="module-title">反应速度</span>
         <span class="module-desc">测完自己命名上榜</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="chimp" style="--accent:var(--violet)">
-        <span class="module-no">09 / CHIMP</span><span class="module-title">数字翻牌记忆</span>
+        <span class="module-no">CHIMP</span><span class="module-title">数字翻牌记忆</span>
         <span class="module-desc">点掉 1 全靠记，顺序别乱</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="num" style="--accent:var(--sky)">
-        <span class="module-no">10 / NUMBER</span><span class="module-title">验证码记忆</span>
+        <span class="module-no">NUMBER</span><span class="module-title">验证码记忆</span>
         <span class="module-desc">像背验证码一样，看一眼背出来</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="seq" style="--accent:var(--rose)">
-        <span class="module-no">11 / SEQUENCE</span><span class="module-title">顺序记忆</span>
+        <span class="module-no">SEQUENCE</span><span class="module-title">顺序记忆</span>
         <span class="module-desc">灯怎么闪，你就怎么按</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="mines" style="--accent:var(--mint)">
-        <span class="module-no">12 / MINES</span><span class="module-title">扫雷</span>
+        <span class="module-no">MINES</span><span class="module-title">扫雷</span>
         <span class="module-desc">经典雷区，拼个最快通关</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="rogue">
-        <span class="module-no">19 / ROGUE</span><span class="module-title">肉鸽牌局</span>
+        <span class="module-no">ROGUE</span><span class="module-title">肉鸽牌局</span>
         <span class="module-desc">抽 8 出 4，攒小丑打出爆炸分</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -3701,39 +3932,39 @@ body.rg2-live #view-rogue{animation:none}
         <h2 class="group-label">03 联机房间 <span>甩房号给群友</span></h2>
         <div class="mod-grid">
       <button class="module" data-go="gomoku" style="--accent:var(--sky)">
-        <span class="module-no">05 / GOMOKU</span><span class="module-title">线上五子棋</span>
+        <span class="module-no">GOMOKU</span><span class="module-title">线上五子棋</span>
         <span class="module-desc">建房甩个房间号，进房就能下</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="spy" style="--accent:var(--red)">
-        <span class="module-no">06 / SPY</span><span class="module-title">谁是卧底</span>
+        <span class="module-no">SPY</span><span class="module-title">谁是卧底</span>
         <span class="module-desc">4-8 人，描述、投票、揪出卧底</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="draw" style="--accent:var(--amber)">
-        <span class="module-no">07 / DRAW</span><span class="module-title">你画我猜</span>
+        <span class="module-no">DRAW</span><span class="module-title">你画我猜</span>
         <span class="module-desc">一人画，全桌弹幕抢答</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="duel" style="--accent:var(--amber)">
-        <span class="module-no">13 / DUEL</span><span class="module-title">手速对决</span>
+        <span class="module-no">DUEL</span><span class="module-title">手速对决</span>
         <span class="module-desc">约一位群友，变绿那刻见真章</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="ddz" style="--accent:var(--red)">
-        <span class="module-no">14 / DDZ</span><span class="module-title">斗地主</span>
+        <span class="module-no">DDZ</span><span class="module-title">斗地主</span>
         <span class="module-desc">3 人局，叫分抢地主，掉线有人代打</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="mj" style="--accent:var(--mint)">
-        <span class="module-no">15 / MAHJONG</span><span class="module-title">璃魂麻将</span>
+        <span class="module-no">MAHJONG</span><span class="module-title">璃魂麻将</span>
         <span class="module-desc">4 人半庄，立直赤宝，掉线自动摸切</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="lianli" style="--accent:var(--sky)">
-        <span class="module-no">16 / LIANLI</span><span class="module-title">连连看</span>
+        <span class="module-no">LIANLI</span><span class="module-title">连连看</span>
         <span class="module-desc">2~4 人限时连线，眼疾手快拿高分</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="stocks" style="--accent:var(--violet)">
-        <span class="module-no">17 / STOCKS</span><span class="module-title">游戏股</span>
+        <span class="module-no">STOCKS</span><span class="module-title">游戏股</span>
         <span class="module-desc">股价跟着游玩热度走，积分直连</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="liar" style="--accent:var(--amber)">
-        <span class="module-no">18 / LIAR’S BAR</span><span class="module-title">骗子酒馆</span>
+        <span class="module-no">LIAR’S BAR</span><span class="module-title">骗子酒馆</span>
         <span class="module-desc">2～4 人，扣牌说谎，敢不敢喊你骗人</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -3754,13 +3985,13 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- QUIZ -->
   <section id="view-quiz" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">01 / quiz</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">quiz</span></div>
     <div class="panel" id="quizMain"></div>
   </section>
 
   <!-- REACTION -->
   <section id="view-reaction" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">02 / reflex</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">reflex</span></div>
     <div class="panel">
       <div class="section-title">反应速度</div>
       <p class="section-sub">连测 5 轮取平均值上榜，单次手抖不算数。等面板整个变亮再点，抢跑 5 次以内只重测该轮，超过 5 次本次作废，成绩可以自己命名。</p>
@@ -3787,7 +4018,7 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- GACHA -->
   <section id="view-gacha" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">03 / gacha</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">gacha</span></div>
     <div class="panel">
       <div class="section-title">表情包抽卡</div>
       <p class="section-sub">群里常用的 48 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
@@ -3821,7 +4052,7 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- BOARD -->
   <section id="view-board" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">04 / board</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">board</span></div>
     <div id="boardComposer"></div>
     <div class="board-head" style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 16px">
       <div><div class="section-title" style="margin-bottom:2px">留言一览</div><div class="hint">按角色认领分组；点类型名看它在说什么</div></div>
@@ -3832,91 +4063,91 @@ body.rg2-live #view-rogue{animation:none}
 
   <!-- GOMOKU -->
   <section id="view-gomoku" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">05 / gomoku</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">gomoku</span></div>
     <div class="panel" id="gPanel"></div>
   </section>
 
   <!-- SPY -->
   <section id="view-spy" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">06 / spy</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">spy</span></div>
     <div class="panel" id="spyPanel"></div>
   </section>
 
   <!-- DRAW -->
   <section id="view-draw" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">07 / draw</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">draw</span></div>
     <div class="panel" id="drawPanel"></div>
   </section>
 
   <!-- DUEL -->
   <section id="view-duel" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">08 / duel</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">duel</span></div>
     <div class="panel" id="duelPanel"></div>
   </section>
 
   <!-- CHIMP -->
   <section id="view-chimp" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">09 / chimp</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">chimp</span></div>
     <div class="panel" id="chimpPanel"></div>
   </section>
 
   <!-- NUM -->
   <section id="view-num" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">10 / number</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">number</span></div>
     <div class="panel" id="numPanel"></div>
   </section>
 
   <!-- SEQ -->
   <section id="view-seq" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">11 / sequence</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">sequence</span></div>
     <div class="panel" id="seqPanel"></div>
   </section>
 
   <!-- MINES -->
   <section id="view-mines" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">12 / mines</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">mines</span></div>
     <div class="panel" id="minesPanel"></div>
   </section>
 
   <!-- HONGBAO -->
   <section id="view-hb" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">08 / hongbao</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">hongbao</span></div>
     <div class="panel" id="hbPanel"></div>
   </section>
 
   <!-- DDZ -->
   <section id="view-ddz" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">14 / ddz</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">ddz</span></div>
     <div class="panel" id="ddzPanel"></div>
   </section>
 
   <!-- MAHJONG -->
   <section id="view-mj" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">15 / mahjong</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">mahjong</span></div>
     <div class="panel" id="mjPanel"></div>
   </section>
 
   <!-- LIANLI -->
   <section id="view-lianli" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">16 / lianli</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">lianli</span></div>
     <div class="panel" id="lianliPanel"></div>
   </section>
 
   <!-- LIAR -->
   <section id="view-liar" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">19 / liar</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">liar</span></div>
     <div class="panel" id="liarPanel"></div>
   </section>
 
   <!-- STOCKS -->
   <section id="view-stocks" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">17 / stocks</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">stocks</span></div>
     <div class="panel" id="stocksPanel"></div>
   </section>
 
   <!-- ROGUE -->
   <section id="view-rogue" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">20 / rogue</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">rogue</span></div>
     <div class="panel" id="roguePanel"></div>
   </section>
 </main>

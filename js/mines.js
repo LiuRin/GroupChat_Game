@@ -5,7 +5,8 @@
    ① 单人局没有房间轮询：服务端只在每次 POST 的响应里回权威状态，前端不主动拉。
    ② 雷图 / 已开格 / 计时都在服务端 SESSIONS[token]（TTL 30 分钟）；本地存的只是显示快照，
       两边对不上时一律以服务端回包为准。插旗纯前端，服务端不认。 */
-import { $, esc, toast } from './core.js';
+import { $, esc } from './core.js';
+import { toastHtml } from './ui.js';
 import { S } from './store.js';
 import { roomStatus, loadLeaderboard, ptsSet } from './room.js';
 import { soloPost } from './solo.js';
@@ -48,7 +49,7 @@ function mnEggFeed(key){
     void g.offsetWidth;
     g.classList.add('mn-secret-flash');
   }
-  toast('你知道得太多了 · <b>红白机皮肤已解锁</b>');
+  toastHtml('你知道得太多了 · <b>红白机皮肤已解锁</b>', { type: 'success' });
 }
 document.addEventListener('keydown',function(e){
   if(S.view!=='mines'||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.isComposing) return;

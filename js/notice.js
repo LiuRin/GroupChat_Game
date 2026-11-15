@@ -5,7 +5,8 @@
  * hbLoop 每 10 秒会喂一次 /api/state，所以这里按数据签名跳过无变化重建，
  * 避免把用户正在输入的评论框刷掉。
  */
-import { $, esc, toast } from './core.js';
+import { $, esc } from './core.js';
+import { confirmAction, toastErr, toastInfo, toastOk } from './ui.js';
 import { apiPost } from './http.js';
 import { S } from './store.js';
 
@@ -40,9 +41,9 @@ function pull() {
 /* 点赞是 toggle（服务端按 pid 增删 likes），这里不本地改数字，
  * 成功后 pull 拿权威计数；匿名先在前端挡下，省一次必然 403。 */
 function doLike(mid) {
-  if (!cred().pass) { toast('登录通行证才能点赞'); return; }
+  if (!cred().pass) { toastErr('登录通行证才能点赞'); return; }
   post('/api/message/like', { id: mid }).then(function (d) {
-    if (d.error) { toast('<span class="err">' + esc(d.error) + '</span>'); return; }
+    if (d.error) { toastErr(d.error); return; }
     pull();
   }).catch(function () {});
 }
@@ -52,33 +53,41 @@ function doLike(mid) {
 function doComment(card) {
   var inp = card.querySelector('.nt-input');
   var txt = inp ? inp.value.trim() : '';
-  if (!txt) { toast('先写点什么再发'); return; }
+  if (!txt) { toastInfo('先写点什么再发'); return; }
   post('/api/comment', { id: card.getAttribute('data-nt'), text: txt }).then(function (d) {
-    if (d.error) { toast('<span class="err">' + esc(d.error) + '</span>'); return; }
-    toast('回好了 ✓');
+    if (d.error) { toastErr(d.error); return; }
+    toastOk('回好了 ✓');
     pull();
   }).catch(function () {});
 }
 
 /* 删除权限前端只决定「按钮显不显示」，真正校验在服务端：作者本人或管理员白名单。 */
+/* 2026-11-15：原生 confirm 换成站内 shared Dialog（DESIGN §7）——
+   写清删的是公告还是 bug、评论会一起没、不可恢复；危险键红、默认焦点在取消。 */
 function doDel(mid, isBug) {
-  if (!window.confirm(isBug ? '删掉这条 bug 反馈？' : '删掉这条公告？（评论一并删，不可恢复）')) return;
-  post('/api/message/del', { id: mid }).then(function (d) {
-    if (d.error) { toast('<span class="err">' + esc(d.error) + '</span>'); return; }
-    toast('已删除');
-    pull();
-  }).catch(function () {});
+  return confirmAction({
+    title: isBug ? '删除这条 bug 反馈？' : '删除这条公告？',
+    body: isBug ? '这条反馈和它下面的回复会一起删掉，删了不能恢复。'
+                : '这条公告和它下面的评论会一起删掉，删了不能恢复。',
+    okText: '永久删除', danger: true, failText: '没删掉，稍后再试',
+    onConfirm: function () {
+      return post('/api/message/del', { id: mid }).then(function (d) {
+        if (d.error) throw new Error(d.error);
+        pull();
+      });
+    }
+  }).then(function (ok) { if (ok) toastOk('已删除'); });
 }
 
 /* kind 只有 'notice' | 'bug'；服务端只允许管理员发 notice（前端按钮也只在 amIAdmin 时出现）。
  * 公告上限 1000 字与服务端 MAX_MESSAGE 对齐；成功后清空 textarea。 */
 function doNew(kind) {
   var el = $('ntText'), txt = el ? el.value.trim() : '';
-  if (!txt) { toast('先写点内容'); return; }
+  if (!txt) { toastInfo('先写点内容'); return; }
   post('/api/message', { text: txt, kind: kind }).then(function (d) {
-    if (d.error) { toast('<span class="err">' + esc(d.error) + '</span>'); return; }
+    if (d.error) { toastErr(d.error); return; }
     el.value = '';
-    toast(kind === 'notice' ? '公告已发布 ✓' : '已记下，谢谢反馈 ✓');
+    toastOk(kind === 'notice' ? '公告已发布 ✓' : '已记下，谢谢反馈 ✓');
     pull();
   }).catch(function () {});
 }

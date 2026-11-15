@@ -8,6 +8,7 @@
    ② 座位 / 观战身份以服务端 state.you 为准，localStorage 里的 G.color 只是缓存。
    ③ 按钮不在 render 里绑 onclick：boot.js 用 [data-g] 全局委托调 gAction，重绘后无需重绑。 */
 import { $, esc, toastGrant, HARDSHIP_TIP, notify } from './core.js';
+import { confirmAction } from './ui.js';
 import { S } from './store.js';
 import { avImg, loadLeaderboard, seatPubAttr, seatNameHtml } from './room.js';
 import { apiPost, getKinv } from './http.js';
@@ -209,13 +210,24 @@ function gSwap(act){
   });
 }
 function gResign(){
-  if(!window.confirm('确定投降？这局按失败结算，对手获胜。')) return;
-  gPost('/api/gomoku/resign',{room:G.room,token:G.token},function(err,d){
-    if(err){ gStatus(err,true); return; }
-    G.key=''; G.chromeKey='';
-    gApply(d.state);
-    if(d.ptsGain) toastGrant(d.ptsGain,'五子棋',d.hardship);
-    gStatus(d.hardship?HARDSHIP_TIP:('已投降，这局记一负'+(d.ptsGain?(' · 安慰 +'+d.ptsGain+' 分'):'')));
+  /* 2026-11-15：投降是不可逆后果，改走站内 Dialog：写清「按失败结算、对手获胜」，
+     红键「投降并判负」，默认焦点在取消；提交中防重复。 */
+  confirmAction({
+    title:'投降这一局？', danger:true,
+    body:'这局立刻按失败结算，对手获胜，段位与战绩都会记这一负。',
+    okText:'投降并判负', failText:'没投成，稍后再试',
+    onConfirm:function(){
+      return new Promise(function(resolve,reject){
+        gPost('/api/gomoku/resign',{room:G.room,token:G.token},function(err,d){
+          if(err){ reject(new Error(err)); return; }
+          G.key=''; G.chromeKey='';
+          gApply(d.state);
+          if(d.ptsGain) toastGrant(d.ptsGain,'五子棋',d.hardship);
+          gStatus(d.hardship?HARDSHIP_TIP:('已投降，这局记一负'+(d.ptsGain?(' · 安慰 +'+d.ptsGain+' 分'):'')));
+          resolve(true);
+        });
+      });
+    }
   });
 }
 function gToggleStickers(){
