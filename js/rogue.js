@@ -803,7 +803,9 @@ function rgPaint(){
   var h=$('rgHost'); if(!h||!RG.st) return;
   var st=RG.st;
   if(RG.hold) st=Object.assign({},RG.st,RG.hold);
-  if(st.phase==='over'){ rgPaintOver(); return; }
+  /* 终局屏只在没有出牌动画时接管：最后一手没达标时 d.state.phase 已是 over，
+     若在这里直接画 GAME OVER，会把本手算分/结算动画整段吞掉（2026-11-15 用户实报）。 */
+  if(st.phase==='over'&&!RG.anim&&!RG.played){ rgPaintOver(); return; }
   if(st.phase==='shop' && !RG.played){
     if(RG.shop){ rgPaintShop(); return; }
     rgOpenShop(); return;
@@ -1456,10 +1458,10 @@ function rgBarGoto(pct){
   fill.style.transition='width .6s cubic-bezier(.2,.8,.2,1)';
   fill.style.width=Math.max(0,Math.min(100,pct))+'%';
 }
-function rgBanner(text,gold){
+function rgBanner(text,gold,bad){
   var tbl=$('rgTable'); if(!tbl) return;
   var b=document.createElement('div');
-  b.className='rg-banner'+(gold?' gold':'');
+  b.className='rg-banner'+(gold?' gold':(bad?' bad':''));
   b.setAttribute('role','status');
   b.textContent=text;
   tbl.appendChild(b);
@@ -1530,6 +1532,15 @@ function rgBurstClear(){
   tbl.appendChild(flash);
   rgFxAt(function(){ if(flash.parentNode) flash.parentNode.removeChild(flash); },900);
   rgFloat($('rgScore'),'CLEAR!','rg2-fclear');
+}
+/* 失败过渡（2026-11-15 用户反馈「最后一手没达标直接跳 GAME OVER」）：
+   计分画面冻结后红闪一下，配合 rgShake + 失败横幅，1.4s 后再切终局屏。 */
+function rgDeathFlash(){
+  var tbl=$('rgTable'); if(!tbl||rgReduce()) return;
+  var flash=document.createElement('div');
+  flash.className='rg2-deathflash';
+  tbl.appendChild(flash);
+  rgFxAt(function(){ if(flash.parentNode) flash.parentNode.removeChild(flash); },900);
 }
 /* ── T3 结算动画（2026-11-14 用户规格重做，每步有视觉停留）──────────────
  * ① 出牌落舞台 → 牌型名居中大字弹出（800ms）
@@ -1715,6 +1726,21 @@ function rgRunPlayFx(d,playedCards){
       return;
     }
     if(d.over){
+      /* 2026-11-15 用户反馈：最后一手没达标不能直接跳 GAME OVER——先冻结本手
+         计分画面，红闪 + 失败横幅停 1.4s，再进终局屏。reduce 走下面的直跳。 */
+      var tbl=$('rgTable');
+      if(tbl&&!rgReduce()){
+        h_set(tbl.outerHTML);                   /* 冻结这一帧的计分画面 */
+        rgShake();
+        rgDeathFlash();
+        rgBanner('✗ 没达标 · 本局终了',false,true);
+        rgFxAt(function(){
+          if(gen!==RG_FX.gen) return;
+          rgClear();                            /* 终局清快照（B.3.7） */
+          rgPaint();
+        }, 1400);
+        return;
+      }
       rgClear();                                /* 终局清快照（B.3.7） */
       rgPaint();
       rgBanner('本局终了');
@@ -1879,8 +1905,11 @@ function rgPlay(){
   var cards=rgSortedHand().filter(function(c){ return RG.sel.indexOf(rgCardKey(c))>=0; })
     .map(function(c){ return {r:c.r,s:c.s}; });   /* 按手牌左→右序发送（与服务端算分序一致，B.3.2） */
   var tok=RG.token;
-  /* 冻结旧显示：手=未选中的牌（服务端已把新牌算好，动画期间先不给看） */
-  RG.hold={ hand:rgSortedHand().filter(function(c){ return RG.sel.indexOf(rgCardKey(c))<0; }),
+  /* 冻结旧显示：手=未选中的牌（服务端已把新牌算好，动画期间先不给看）。
+     phase 一并冻结成 blind：最后一手没达标时回包 state.phase 已是 over，
+     不盖住 phase 的话 rgPaint 会立刻切终局屏、吞掉算分动画（2026-11-15 用户实报）。 */
+  RG.hold={ phase:'blind',
+            hand:rgSortedHand().filter(function(c){ return RG.sel.indexOf(rgCardKey(c))<0; }),
             hands:RG.st.hands, discards:RG.st.discards, deckLeft:RG.st.deckLeft,
             roundScore:RG.st.roundScore };
   RG.pending=true; rgPaint();
