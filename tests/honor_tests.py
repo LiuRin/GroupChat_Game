@@ -111,10 +111,69 @@ def test_text_summary():
     rec("无荣誉时摘要为（无）", honor_text({}) == "(无)")
 
 
+def _patch_store(ops, initial, persist_on):
+    """把 ops.app 的读写换成内存假 store：第 N 次写盘「被服务端整份写盘冲掉」。
+
+    persist_on = None 表示永远落盘；传一组序号表示只有这些次写盘真的生效，
+    其余次写盘静默丢失（模拟「服务先 load 旧副本 → 我们写 → 服务再 save」）。
+    """
+    import copy
+    store = {"data": copy.deepcopy(initial), "saves": [0]}
+    orig = (ops.app.load_state, ops.app.save_state)
+
+    def load():
+        return copy.deepcopy(store["data"])
+
+    def save(d):
+        store["saves"][0] += 1
+        n = store["saves"][0]
+        if persist_on is not None and n not in persist_on:
+            return
+        store["data"] = copy.deepcopy(d)
+
+    ops.app.load_state, ops.app.save_state = load, save
+    return store, orig
+
+
+def test_live_retry_after_overwrite():
+    """--live 热改：第一次写盘被并发整份写盘冲掉 → 读回发现丢了 → 自动重写成功。"""
+    import ops
+    pid = "l" * 32
+    initial = {"passes": {pid: {"name": "热改君"}}, "users": {}}
+    store, orig = _patch_store(ops, initial, persist_on=[2])
+    try:
+        st, got_pid, name, before, msg = ops._honor_apply(
+            "热改君", {"color": "violet", "pre": "star", "post": None, "title": "热改"},
+            False, True)
+    finally:
+        ops.app.load_state, ops.app.save_state = orig
+    saved = (store["data"]["passes"][pid] or {}).get("honor") or {}
+    rec("--live：写盘被冲掉后自动重写并确认（重试 1 次）",
+        st == "ok" and store["saves"][0] == 2 and saved.get("c") == "violet",
+        {"status": st, "saves": store["saves"][0], "saved": saved})
+
+
+def test_live_gives_up_loudly():
+    """--live 一直抢不到（模拟服务端每 100ms 都在整份覆盖）→ 必须明确报 lost，不假装成功。"""
+    import ops
+    pid = "l" * 32
+    initial = {"passes": {pid: {"name": "抢不过君"}}, "users": {}}
+    store, orig = _patch_store(ops, initial, persist_on=[])
+    try:
+        st, got_pid, name, before, msg = ops._honor_apply(
+            "抢不过君", {"color": "rose", "pre": None, "post": None, "title": None},
+            False, True)
+    finally:
+        ops.app.load_state, ops.app.save_state = orig
+    rec("--live：4 次都被覆盖时报 lost（不谎报成功）",
+        st == "lost" and store["saves"][0] == 4, {"status": st, "saves": store["saves"][0]})
+
+
 def main():
     for fn in (test_none_when_absent, test_full_combo, test_invalid_tokens_dropped,
                test_title_sanitize, test_set_partial_keep, test_set_reject_bad,
-               test_clear, test_text_summary):
+               test_clear, test_text_summary, test_live_retry_after_overwrite,
+               test_live_gives_up_loudly):
         try:
             fn()
         except Exception:

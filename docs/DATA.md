@@ -85,7 +85,7 @@
 - 颜色白名单 `HONOR_COLORS` = `amber` / `violet` / `mint` / `sky` / `rose`（对应前端 `.nmc-<token>` 类）。
 - 符号白名单 `HONOR_SYMBOLS` = `star ✦` / `spark ✧` / `crown ♛` / `fire ⚡` / `flask ⚗` / `heart ♥` / `leaf ❀` / `note ♪` / `gear ⚙` / `flag ⚑`。**存的是令牌**（`"pre":"star"`），下发给前端时才是字符（`"pre":"✦"`）；用单字符 glyph 而非 emoji，跨端宽度稳定不会撑开座位名。
 - 称号清洗：只留可打印字符、去掉 `<` `>`、裁到 8 字，防注入 + 防撑破座位名。
-- **写入口只有一个**：`ops.py honor <key> --color/--pre/--post/--title/--clear`。`set_honor` 对非法颜色/符号**直接拒绝**（不静默降级），后台打错命令要能看出来。
+- **写入口只有一个**：`ops.py honor <key> --color/--pre/--post/--title/--clear`，加 `--live` 可**不停服热改**（服务每请求重读 state，写后读回确认 + 自动重试）。`set_honor` 对非法颜色/符号**直接拒绝**（不静默降级），后台打错命令要能看出来。
 - 下发位置（都是 `honor_of` 的出参，前端 `js/room.js:nameHtml` 渲染）：留言/评论行 `h`、`/api/reports` 行 `h`、`/api/leaderboard` 行 `h`、`/api/rooms` 数组 `hons`、`/api/pass/boot` 的 `honor`（自己）、`/api/pass/profile` 与 `/api/pass/pub` 的 `honor`（档案/群友）。各游戏视图里玩家 dict 也带 `h`（gomoku 为 `blackH` / `whiteH`）。
 - 装饰规则：荣誉颜色**优先于**铭牌金色；颜色只染名字本身，不整行染色；不单靠颜色表达身份（颜色总与前后缀符号或称号 tooltip 同时出现）。
 
