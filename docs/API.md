@@ -39,7 +39,7 @@
 | GET | `/api/board` | 留言板；每条留言/评论带 `name`（按 `pid` **读时渲染当前名字**，注册改名后历史条目自动更新） |
 | GET | `/api/scores` | 反应力榜（上限 300 条） |
 | GET | `/api/stickers` | 表情包图鉴数据，**下发前剥除 `src`** |
-| GET | `/api/leaderboard` | `board=gomoku|duel|spy|draw|ddz|mj|rx|chimp|num|seq|mines|pts|luck`；另带 `span`（duel/rx 本周副榜）、`diff`（mines 三难度独立榜）、`side`（luck 欧/非酋方向）。段位榜 gomoku/spy 按胜场、draw 按猜中、duel/rx 按最快；luck 需 ≥10 抽 |
+| GET | `/api/leaderboard` | `board=gomoku|duel|spy|draw|ddz|mj|rx|chimp|num|seq|mines|rogue|pts|luck`；另带 `span`（duel/rx 本周副榜）、`diff`（mines 三难度独立榜）、`side`（luck 欧/非酋方向）。段位榜 gomoku/spy 按胜场、draw 按猜中、duel/rx 按最快、rogue 按最深抵达层数；luck 需 ≥10 抽 |
 | GET | `/api/reports` | 全局战报环形缓冲（40 条）；历史条目里的 `无名氏·pid尾4` 用当前名字重渲染 |
 | GET | `/api/{game}/state` | 注册表游戏状态入口（见文末索引；先过 maint 门） |
 | POST | `/api/message` | 发留言，文字和表情至少一项；`sticker` 可选（必须是自己图鉴里的），body 可带 `pass`+`sig` 用于署名（不带=匿名） |
