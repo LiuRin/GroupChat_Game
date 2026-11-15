@@ -7,6 +7,7 @@
 import { $, esc, toastGrant } from './core.js';
 import { S } from './store.js';
 import { roomStatus, loadLeaderboard } from './room.js';
+import { confirmAction } from './ui.js';
 import { gjson, apiPost } from './http.js';
 import { rgPreview, rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked, rgShopChrome } from './rogue_preview.js';
 
@@ -662,9 +663,17 @@ function rgBossKind(b){
   if(/arm|flint|water|manacle|tooth|hp/.test(e)) return {cn:'关卡强化',icon:'▲'};
   return {cn:'特殊规则',icon:'◆'};
 }
-function rgSortedHand(){ return RG.st.hand.slice().sort(function(a,b){
-  return RG.sort==='rank' ? (b.r-a.r || a.s-b.s) : (a.s-b.s || b.r-a.r);
-}); }
+function rgSortedHand(){ return rgHandEntries().map(function(e){ return e.c; }); }
+/* 手牌显示序 + 原始下标（2026-11-15 用户实报：隐生复制出同点同花的 A♠ 后，
+   rgCardKey=r*4+s 不再唯一，点一张 A 会选中全部 A♠，把两对推成葫芦被 The Mouth
+   拒出）。选中集改为存原始手牌下标，服务端 cards 接受 int 下标，天然支持重复牌。 */
+function rgHandEntries(){
+  var arr=(RG.st&&RG.st.hand)?RG.st.hand:[];
+  var out=arr.map(function(c,i){ return {c:c,i:i}; });
+  return out.sort(function(a,b){
+    return RG.sort==='rank' ? (b.c.r-a.c.r || a.c.s-b.c.s) : (a.c.s-b.c.s || b.c.r-a.c.r);
+  });
+}
 function rgDots(n,max){
   var s=''; for(var i=0;i<max;i++) s+=(i<n?'●':'<i>○</i>'); return s;
 }
@@ -877,10 +886,13 @@ function rgPaint(){
       +'<button type="button" class="rg2-btn discard" data-rgact="discard"'
       +((RG.sel.length&&st.discards>0&&!lock)?'':' disabled')+'>弃牌<kbd>D</kbd></button>';
   }
-  var hand=(RG.hold?RG.hold.hand:rgSortedHand());
-  var n=hand.length;
-  var cards=hand.map(function(c,i){
-    var k=rgCardKey(c), sel=RG.sel.indexOf(k)>=0;
+  /* 选中集存原始手牌下标；RG.hold 是出牌动画的旧手牌快照，动画期间不显示选中态 */
+  var entries=RG.hold
+    ? RG.hold.hand.map(function(c,i){ return {c:c,i:i}; })
+    : rgHandEntries();
+  var n=entries.length;
+  var cards=entries.map(function(e,i){
+    var c=e.c, k=e.i, sel=!RG.hold&&RG.sel.indexOf(k)>=0;
     return '<span class="rg2-slot'+(dealing?' rg2-deal':'')+'" style="'+rg2Fan(i,n)+'">'
       +rgCardHtml(c,'rg-card'+(sel?' sel':''),
         'data-rgk="'+k+'" aria-pressed="'+sel+'"'
@@ -906,6 +918,10 @@ function rgPaint(){
     +(st.canSkip&&!RG.useMode?('<div class="rg2-skiprow"><button type="button" class="rg2-skipbtn'
       +(RG.skipConfirm?' confirm':'')+'" data-rgact="skip"'+lock+'>'
       +(RG.skipConfirm?'再点确认 · 放弃本关奖励':'跳过 → 换标签')+'</button></div>'):'')
+    +(st.phase==='blind'&&!RG.useMode?('<div class="rg2-quitrow"><button type="button"'
+      +' class="rg2-link danger" data-rgact="concede"'+lock+'>认输并结算</button></div>'):'')
+    +(st.noPlay&&!RG.useMode?('<div class="rg2-noplay" role="status">本关已无合法出牌'
+      +'（弃牌已用完）；可以用消耗品改牌，或点「认输并结算」。</div>'):'')
     +'</div>'
     +rgRulePanelHtml(st)
     +rgTagsPanelHtml(st,'跳过小盲/大盲可以换标签')
@@ -984,10 +1000,9 @@ function rgPaintCalc(){
 /* P6-1 选牌预览：rgPreview（rogue_preview.js 纯函数，§5 冻结序）非权威，仅供出牌前参考。
  * 显示「对子 L1 ｜ 42 × 4 ＝ 168」，近似项（chance 期望 / Misprint 区间）走 notes 小字。 */
 function rgSelIdxs(){
-  /* 选中卡键 → 手牌下标（发送序 = 理牌显示序 = 服务端算分序，P6.9） */
-  var out=[], hand=(RG.st&&RG.st.hand)||[];
-  hand.forEach(function(c,i){ if(RG.sel.indexOf(rgCardKey(c))>=0) out.push(i); });
-  return out;
+  /* 选中 = 原始手牌下标（服务端 cards 接受 int）；预览按升序归一。
+     重复牌（隐生复制）各有各的下标，不再靠 r*4+s 的牌面键。 */
+  return RG.sel.slice().sort(function(a,b){ return a-b; });
 }
 function rgPvChipHtml(){
   var blk=rg2Blocked();                       /* P7-2：词条拒绝时 chip 换成拒绝文案 */
@@ -1339,8 +1354,9 @@ function rgPaintTypes(){
  * 高亮随选中集联动：选同花→主花色整行 / 顺子→可连点数列 / 对子→同点数列；无选中不高亮 */
 function rgDeckHi(){
   var hi={rows:{},cols:{}};
-  var cards=(RG.st?rgSortedHand():[])
-    .filter(function(c){ return RG.sel.indexOf(rgCardKey(c))>=0; });
+  var cards=rgHandEntries()
+    .filter(function(e){ return RG.sel.indexOf(e.i)>=0; })
+    .map(function(e){ return e.c; });
   if(!cards.length||!RG.st) return hi;
   var allSame=cards.every(function(c){ return c.s===cards[0].s; });
   if(allSame&&cards.length>=2) hi.rows[cards[0].s]=1;          /* 同花 → 主花色整行 */
@@ -1941,6 +1957,34 @@ function rgSkip(){
     if(d.gained&&d.gained.length) rgTagReveal(d.gained);
   });
 }
+/* 认输（2026-11-15 用户反馈：The Mouth/The Eye 等限制可能让剩余手牌无解，
+   弃牌又用完，玩家没有投降入口）。站内确认弹窗 → 服务端按当前深度正常
+   终局结算（等同失败），已过节点积分照常入账，不能撤回。 */
+function rgConcede(){
+  if(RG.pending||RG.anim||!RG.st||RG.st.phase!=='blind'||RG.useMode) return;
+  var depth=RG.st.depth;
+  confirmAction({
+    title:'认输并结束本局？',
+    body:'当前最深抵达第 '+depth+' 层。认输按失败结算，已过节点的积分照常入账，不能撤回。',
+    okText:'认输并结算', danger:true, failText:'认输失败，稍后再试',
+    onConfirm:function(){
+      return new Promise(function(resolve,reject){
+        RG.pending=true;
+        rgPost('concede',{token:RG.token},function(err,d){
+          RG.pending=false;
+          if(err){ rgPaint(); reject(new Error(String(err.error||err))); return; }
+          RG.anim=false; RG.hold=null; RG.played=null; RG.sel=[];
+          RG.useMode=null; RG.modal=null; RG.playBase=null;
+          if(d.state) RG.st=d.state;
+          rgMsg('');
+          rgClear(); rgPaint();
+          if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局');
+          resolve(true);
+        });
+      });
+    }
+  });
+}
 function rgNew(){
   if(RG.pending||RG.anim) return;
   rgSkipReset();
@@ -1961,18 +2005,22 @@ function rgPlay(){
   rgSkipReset();
   var blk=rg2Blocked();                       /* P7-2：词条压制，本地先挡（服务端仍权威） */
   if(blk){ rgMsg(blk,true); return; }
-  var cards=rgSortedHand().filter(function(c){ return RG.sel.indexOf(rgCardKey(c))>=0; })
-    .map(function(c){ return {r:c.r,s:c.s}; });   /* 按手牌左→右序发送（与服务端算分序一致，B.3.2） */
+  /* 按显示左→右序收集原始手牌下标；服务端 cards 接受 int，重复牌不会错位 */
+  var entries=rgHandEntries(), cards=[], send=[];
+  entries.forEach(function(e){
+    if(RG.sel.indexOf(e.i)>=0){ cards.push(e.c); send.push(e.i); }
+  });
   var tok=RG.token;
   /* 冻结旧显示：手=未选中的牌（服务端已把新牌算好，动画期间先不给看）。
      phase 一并冻结成 blind：最后一手没达标时回包 state.phase 已是 over，
      不盖住 phase 的话 rgPaint 会立刻切终局屏、吞掉算分动画（2026-11-15 用户实报）。 */
   RG.hold={ phase:'blind',
-            hand:rgSortedHand().filter(function(c){ return RG.sel.indexOf(rgCardKey(c))<0; }),
+            hand:entries.filter(function(e){ return RG.sel.indexOf(e.i)<0; })
+                        .map(function(e){ return e.c; }),
             hands:RG.st.hands, discards:RG.st.discards, deckLeft:RG.st.deckLeft,
             roundScore:RG.st.roundScore };
   RG.pending=true; rgPaint();
-  rgPost('play',{token:RG.token,cards:cards},function(err,d){
+  rgPost('play',{token:RG.token,cards:send},function(err,d){
     RG.pending=false;
     if(err){ RG.hold=null; RG.sel=[]; rgMsg(String(err.error||err),true); rgPaint(); return; }
     if(d.state&&d.state.token!==tok){ RG.hold=null; return; }   /* 回包 token 不符：整包丢弃（B.5） */
@@ -1984,7 +2032,9 @@ function rgDiscard(){
   if(RG.pending||RG.anim||RG.useMode||!RG.st||RG.st.phase!=='blind') return;
   if(!RG.sel.length||RG.st.discards<=0) return;
   rgSkipReset();
-  var cards=RG.sel.map(function(k){ return {r:Math.floor(k/4),s:k%4}; });
+  /* 显示左→右序的原始手牌下标；重复牌各选各的 */
+  var entries=rgHandEntries(), cards=[];
+  entries.forEach(function(e){ if(RG.sel.indexOf(e.i)>=0) cards.push(e.i); });
   var tok=RG.token;
   RG.pending=true; rgPaint();
   rgPost('discard',{token:RG.token,cards:cards},function(err,d){
@@ -2488,6 +2538,7 @@ document.addEventListener('click',function(e){
   else if(act==='discard') rgDiscard();
   else if(act==='new') rgNew();
   else if(act==='lbhome') rgShowHome();
+  else if(act==='concede') rgConcede();
   else if(act==='types'||act==='deckmx') rgOpenModal(act);   /* P6-2/P6-4 弹层 */
   else if(act==='dex') rgOpenDex();                          /* P6-3 收藏图鉴 */
   else if(act==='closemodal'){ RG.pack=null; RG.modal=null; rgPaintModal(); }
@@ -2509,12 +2560,12 @@ document.addEventListener('keydown',function(e){
   if(RG.modal||!RG.st||RG.st.phase!=='blind') return;
   var k=e.key;
   if(k>='1'&&k<='8'){
-    var hand=rgSortedHand(), c=hand[+k-1];
-    if(!c) return;
-    var key=rgCardKey(c), i=RG.sel.indexOf(key);
+    var entries=rgHandEntries(), ent=entries[+k-1];
+    if(!ent) return;
+    var idx=ent.i, i=RG.sel.indexOf(idx);
     var cap=RG.useMode?RG.useMode.max:5;
     if(i>=0) RG.sel.splice(i,1);
-    else if(RG.sel.length<cap) RG.sel.push(key);
+    else if(RG.sel.length<cap) RG.sel.push(idx);
     else { rgMsg(RG.useMode?('这张塔罗最多选 '+cap+' 张'):'一手最多出 5 张',true); return; }
     rgPaint(); e.preventDefault(); return;
   }

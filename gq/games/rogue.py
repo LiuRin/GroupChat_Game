@@ -455,6 +455,9 @@ def public_state(s):
         "boss": _boss_pub(s),
         "blindTypes": list(s.get("blindTypes") or []),
         "canSkip": rogue_core.can_skip(s),
+        # 2026-11-15：出牌限制死局提示（The Eye/Mouth/Psychic 下已无合法出牌；
+        # 不把消耗品算进来，前端提示可改牌/认输）
+        "noPlay": rogue_core.no_legal_play(s, _JCFG),
         # P7-1 标签持有队列（按获得顺序，同 id 可重复）与跳过计数
         "tags": [_tag_pub(s, tid) for tid in (s.get("tags") or [])],
         "skipCount": int(s.get("skipCount") or 0),
@@ -581,6 +584,30 @@ def rogue_play(h, payload):
         if res["over"]:
             out["over"] = True
             out["gain"] = _settle_over(data, s)   # 终局：实际到账覆盖 gain
+        save_state(data)
+    h._json(out)
+    return
+
+
+def rogue_concede(h, payload):
+    """认输并结算（2026-11-15 用户反馈：The Mouth 等出牌限制可能让剩余手牌
+    无解，玩家没有投降入口）。仅盲注阶段；按当前深度走正常终局结算（等同失败），
+    已过节点的名义积分照常入账，幂等由 settled 护栏保证。"""
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        if s.get("phase") != "blind":
+            h._json({"error": "现在不在盲注阶段，不能认输"}, 400)
+            return
+        s["phase"] = "over"
+        s["over"] = True
+        gain = _settle_over(data, s)
+        out = {"state": public_state(s), "over": True, "gain": gain}
         save_state(data)
     h._json(out)
     return
@@ -843,7 +870,7 @@ def rogue_dex(h, payload=None):
 
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
-           "use": rogue_use, "open_pack": rogue_open_pack}
+           "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)
 # 不是 room_game（单人局，无房号/大厅概念，gomokuai 同款不进 ROOM_GAMES）

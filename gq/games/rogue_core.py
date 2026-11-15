@@ -764,6 +764,45 @@ def _boss_msg(fx, text):
     return "%s：%s" % (fx.get("name") or "Boss 词条", text)
 
 
+def no_legal_play(sess, jcfg):
+    """当前手牌是否已无任何合法出牌（只算出牌限制：The Eye/Mouth/Psychic）。
+
+    2026-11-15 用户反馈：The Mouth 锁牌型后，若剩余手牌凑不出该型且弃牌用完，
+    服务端会拒绝一切出牌、手数不消耗 → 永久卡死。这里给前端一个「已无合法
+    出牌」提示（并配合认输入口）；不把消耗品算进来——塔罗/幻灵仍可能改牌。
+    """
+    if sess.get("phase") != "blind" or int(sess.get("hands") or 0) <= 0:
+        return False
+    if int(sess.get("discards") or 0) > 0:
+        return False                      # 还有弃牌可换牌，不算死局
+    eff = _boss_fx(sess).get("effect")
+    if eff not in ("eye", "mouth", "psychic"):
+        return False
+    types = [str(t) for t in (sess.get("blindTypes") or [])]
+    if eff == "mouth" and not types:
+        return False                      # 第一手随便打，还没锁
+    hand = sess.get("hand") or []
+    if not hand:
+        return True
+    ff = _four_fingers(sess, jcfg)
+    sm = _smeared(sess, jcfg)
+    sc = _shortcut(sess, jcfg)
+    n = len(hand)
+    for mask in range(1, 1 << n):
+        if bin(mask).count("1") > 5:
+            continue
+        played = [hand[i] for i in range(n) if (mask >> i) & 1]
+        if eff == "psychic" and len(played) != 5:
+            continue
+        htype, _ = hand_type(played, ff, sm, sc)
+        if eff == "mouth" and htype != types[0]:
+            continue
+        if eff == "eye" and htype in types:
+            continue
+        return False
+    return True
+
+
 def _is_debuffed(sess, c, jcfg=None):
     """P8 削弱判定（Balatro 语义）：Goad/Head 按花色、Plant 按人头牌。
     石头牌无点数无花色 = 永不被削；万能牌视为任意花色 → 被任一花色词条削。

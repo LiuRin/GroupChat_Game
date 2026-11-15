@@ -1311,6 +1311,14 @@
  },
  {
   "m": "GET",
+  "p": "/api/rogue/concede",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/draw/word",
   "status": 404,
   "body": {
@@ -2135,6 +2143,14 @@
     "owned": "num",
     "poolN": "num"
    }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/concede",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
   }
  },
  {

@@ -67,7 +67,7 @@ API_PATHS = [
     "/api/mines/new", "/api/mines/click",
     "/api/rogue/new", "/api/rogue/state", "/api/rogue/play", "/api/rogue/discard",
     "/api/rogue/skip", "/api/rogue/shop", "/api/rogue/use", "/api/rogue/open_pack",
-    "/api/rogue/reorder", "/api/rogue/dex",
+    "/api/rogue/reorder", "/api/rogue/dex", "/api/rogue/concede",
     "/api/draw/word",
 ]
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "ddz", "mj", "rx", "pts", "luck",
@@ -355,6 +355,7 @@ def run_suite():
         ("/api/rogue/open_pack", {"token": "x", "arg": 0}),
         ("/api/rogue/reorder", {"token": "x", "from": 0, "to": 1}),
         ("/api/rogue/dex", {}),
+        ("/api/rogue/concede", {"token": "x"}),
     ]
     for p, extra in flows:
         st, raw = request(opener, "POST", p, payload(extra))

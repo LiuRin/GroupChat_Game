@@ -1056,6 +1056,26 @@ def t_bosses():
     rehand(s, H_PAIR8)
     play(s, [0, 1])
     eq(s["blindTypes"], ["pair", "pair"], "boss/mouth 同型可打")
+    # 2026-11-15 用户实报：隐生复制出同点同花（A♠×3）后，前端按 r*4+s 会
+    # 一次选中全部副本，把两对推成葫芦；服务端按手牌下标收牌时 A A 8 8 仍是两对。
+    s = mk([C(14, 0), C(8, 2), C(8, 3), C(14, 0), C(14, 0), C(6, 1)],
+           boss="the_mouth", bossDefs=BOS)
+    play(s, [0, 1, 2, 3])
+    eq(s["blindTypes"][0], "two_pair", "boss/mouth 重复 A♠ 取两张仍判两对")
+    # 2026-11-15 死局提示：锁两对后剩余手牌凑不出两对 → no_legal_play
+    s = mk(H_PAIR7, boss="the_mouth", bossDefs=BOS)
+    play(s, [0, 1])
+    rehand(s, [C(2, 0), C(4, 1), C(6, 2), C(8, 3), C(10, 0)])
+    s["discards"] = 0
+    rec("boss/mouth 无解时 no_legal_play=true", RC.no_legal_play(s, CFG) is True,
+        "hand=%r" % (s["hand"],))
+    rehand(s, [C(7, 0), C(7, 1), C(8, 2), C(8, 3), C(2, 0)])
+    rec("boss/mouth 有两对时 no_legal_play=false", RC.no_legal_play(s, CFG) is False,
+        "hand=%r" % (s["hand"],))
+    s = mk([C(2, 0)], boss="the_psychic", bossDefs=BOS)
+    s["discards"] = 0
+    rec("boss/psychic 手牌不足 5 时 no_legal_play=true",
+        RC.no_legal_play(s, CFG) is True, "hand=%r" % (s["hand"],))
     s = mk(H_PAIR7)
     play(s, [0, 1])
     rehand(s, H_TRIPS)
@@ -4030,6 +4050,35 @@ def t_engine_purity():
     eq(imports, [], "purity 引擎零 import（纯标准库内建）")
 
 
+def t_rogue_concede():
+    """2026-11-15：认输按当前深度正常终局结算；非盲注/重复认输拒绝。"""
+    _write_gate_state("conc1", _sticker_ids()[:40])
+    h = _call_new("conc1")
+    eq(h.code, 200, "concede 准备：开局 200")
+    tok = (h.body or {}).get("token")
+    data = load_state()
+    s = data["rogue"]["sessions"][tok]
+    s["earned"] = 15
+    save_state(data)
+    h2 = _FakeHandler()
+    RG.rogue_concede(h2, {"token": tok})
+    body = h2.body or {}
+    eq(h2.code, 200, "concede 盲注中 200")
+    eq(body.get("over"), True, "concede 回包 over=true")
+    eq((body.get("state") or {}).get("phase"), "over", "concede 后 phase=over")
+    data = load_state()
+    rec_ = data["passes"]["conc1"]
+    eq((rec_.get("st") or {}).get("rogue_best_depth"), 1,
+       "concede 记最深抵达")
+    rec("concede 返回实际到账（int）", isinstance(body.get("gain"), int),
+        "gain=%r" % body.get("gain"))
+    h3 = _FakeHandler()
+    RG.rogue_concede(h3, {"token": tok})
+    rec("concede 重复调用拒绝（已终局）",
+        h3.code == 400 and "不能认输" in str((h3.body or {}).get("error")),
+        repr(h3.body))
+
+
 def main():
     t_hand_types()
     t_order()
@@ -4076,6 +4125,7 @@ def main():
     t_pack_kinds()
     t_joker_pool()
     t_rogue_gate()
+    t_rogue_concede()
     t_owned_filter()
     t_shop_chrome()
     t_consumable_compat()
