@@ -30,6 +30,8 @@
 | `maintenance` | dict `游戏名 -> {on, reason}` | 每游戏维护开关（`ops.py maint <game> on\|off`；on 时该游戏接口返回维护文案） | `ops.py` 设置时建 |
 | `scores_avg` | list | 反应测试平均榜（5 轮取平均，防单轮手气） | 提交平均成绩时建 |
 | `welcomeIP` | dict `IP -> 日期` | 迎新礼包每 IP 每日一次的防刷记账（I-23） | 首次发放迎新时建 |
+| `rogue.sessions` | dict `token -> 会话` | 肉鸽牌局会话（单人；TTL 3h、`MAX_SESSIONS` 淘汰最久；牌堆/等级/小丑/消耗品等紧凑局面，schema 见 `docs/ROGUE-PLAN.md` §5） | 开局时建 |
+| `rogue.dex` | dict `pass_id -> [jokerId]` | 肉鸽收藏图鉴：买过的小丑 id（只增不减，图鉴按它点亮） | 首次买小丑时建 |
 
 ### 骗子酒馆 `liar.rooms[code]`（2026-11-12）
 
@@ -91,6 +93,7 @@
 | `liar_survive5` | 同局第五次击发后仍存活的次数；用于「耐活王」，当场解锁且后续出局不撤销 |
 | `dw_g` / `dw_p` | 画猜猜中次数 / 当画师被猜中次数 |
 | `gacha_n` / `gacha_ssr` | 累计抽卡次数 / 抽到 SSR 次数 |
+| `rogue_best_depth` | 肉鸽牌局最深抵达层数（终局 `st_max`；`board=rogue` 榜单排序键） |
 
 **手速 `duel_best` 口径（2026-11-07）**：拍板口 10 的延迟补偿上线后，新纪录写入前端本地反应时 `rt`
 （不含网络往返），而补偿前的老纪录是「到包值」`arrival`（服务端收到点击的时刻 − 绿灯时刻，含上传延迟）。
@@ -175,7 +178,7 @@
 
 `answer` 是**下标从 0 开始**。前端静态 `fetch` 这个文件并本地判分，所以答案对前端可见 —— 这是彩蛋不是考试，可以接受。
 
-### `stickers.json`（75 张表情包元数据）
+### `stickers.json`（104 张表情包元数据）
 
 ```json
 {"id":"01","file":"stickers/01.webp","src":"说了一堆小璃话.png","label":"发完自己也愣了一下",
@@ -185,13 +188,13 @@
 
 | 字段 | 作用 |
 |---|---|
-| `id` | `"01"`~`"76"`，**图鉴和抽卡的唯一键**。38 张原声组（type 各异：echo/clip/night/maker…）+ 头像组 `type=muse` SSR 37 张：39-49（第一弹）、50-76（第二弹，7 张动图）；**40 已下架**（2026-11-06 与 47 重复，文件与配置三处同删） |
+| `id` | `"01"`~`"105"`，**图鉴和抽卡的唯一键**，共 104 张（**40 已下架**：2026-11-06 与 47 重复，文件与配置三处同删）。原声组 + 头像组 `type=muse`：39-49（第一弹）、50-76（第二弹）、77-105（卡池3，2026-11-14） |
 | `file` | 网页实际加载的 webp 路径 |
 | `src` | **原始表情包文件名（人肉手写的私货）** —— 服务端 `/api/stickers` 下发前剥除，静态直读也已封死。加新卡时可以继续填 |
 | `rarity` | `N` / `R` / `SR` / `SSR`；抽卡概率不在本文件，在 `data/gacha.json` 各池 `rates`（import 期读一次，改配置要重启） |
 | `label` `alias` `scene` | 图鉴里展示的文案 |
 
-> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"76"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
+> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"105"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
 
 ### `gacha.json`（抽卡配置，2026-11-06 起配置驱动）
 
@@ -229,6 +232,20 @@
 - `pids`：通行证 pass_id 白名单——**只有名单内的人能发官方公告**（`kind=notice`，`/api/message` 服务端校验）；bug 汇报（`kind=bug`）所有群友都能发。当前 = 琉小凜一个账号（线上号 + 本地开发副本号各一条，见 `note`）。
 - `note`：人读的说明（拍板出处、两个 pid 的来历）。
 - **不在 `STATIC_DATA` 白名单**，静态服务不下发；也**别把 pid 抄进文档**（pass_id 是半敏感凭证的一半）。
+
+### `rogue_*.json`（肉鸽牌局内容表，2026-11-14 起）
+
+| 文件 | 内容 |
+|---|---|
+| `rogue_jokers.json` | 84 张小丑（id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…） |
+| `rogue_bosses.json` | 13 个 Boss 词条 |
+| `rogue_tags.json` | 8 种跳关标签 |
+| `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
+| `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 4 |
+
+- 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 与数值出处见 `docs/ROGUE-PLAN.md` §5 / 附录 A。
+- 都是 **import 期读一次**，改完必须重启；改数值前先跑 `tools/deck_sim.py` / `tools/rogue_math.py` 复验。
+- 不在 `STATIC_DATA` 白名单，静态服务不下发。
 
 ---
 

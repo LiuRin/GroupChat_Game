@@ -47,6 +47,7 @@ register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True, ma
 - `max_players`：多人房注册实际座位上限，中央注册门禁据此区分入座和满员观战；与玩法容量共用同一常量
 - `bot_fill`：**麻将 AI 补位开关（2026-11-12 批次，目前只有 mj 开）**——壳层 start 允许用 AI 补空位开局（`startOpts.ai` 声明补几个；AI 局拒底注、人类全部离场即回收房间），决策层在 `gq/games/mj_ai.py`
 - 骗子酒馆（2026-11-12）：`gq/games/liar.py` 复用 `shared_room_shell` 的 create/join；start 在本游戏内校验 2～4 人（共享 start 是固定人数），游戏视图新增字段为 PascalCase，系统信封沿用 `state/room/token/error`。终局复用 `grant_daily/liar`（胜者基础 +8，前 10 次获胜后收益降速）、`add_report`、`log_play` 与 `check_ach`；每日酒馆计数随 `pass_record` 跨天清零，生涯统计与成就保留
+- 肉鸽牌局（2026-11-14，2026-11-15 并入 main）：`gq/games/rogue.py` 仅 routes + state_fn（单人，不进 `ROOM_GAMES`）；牌堆 seed 由 `SECRET` 派生、服务端逐手权威算分；终局 `grant_solo` + `st_max rogue_best_depth` + `check_ach` + `add_report` + `log_play`；会话 `data.rogue.sessions` TTL 3h / `MAX_SESSIONS` 淘汰最久；只读榜 `board=rogue`
 - `/api/rooms` 当前实现仍有固定展示名单，新增房间游戏需同步其 `caps` 和遍历名单；本批增加 liar 的大厅登记，游戏路由仍由注册表自动分发。中央 `_join_seats` 同时覆盖 liar 终局空位补座，匿名进入观战位仍放行，占座仍需注册
 - 纯单人游戏（mem/mn/hb 先例）：不用注册表也行，路由仍走 app.py 显式分支——注册表是**多人/新游戏**的接入面
 
