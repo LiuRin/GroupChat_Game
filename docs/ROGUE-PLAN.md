@@ -353,6 +353,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 | `deckLeft` | int | 牌堆剩余张数（显示用） |
 | `depth` | int | 已达最深层数（与 `st_max rogue_best_depth` 同口径，终局显示） |
 | `noPlay` | bool | 出牌限制死局提示：The Eye/Mouth/Psychic 且弃牌已用完、剩余手牌凑不出合法出牌时为 true（不把消耗品算进来；前端提示可改牌/认输） |
+| `lastConsumable` | object/null | 上一张真正生效的消耗品定义（愚者 copy_last 前端据此判断是否进选牌模式；旧会话 null） |
 
 **shop 对象**（与 state 平级，§5 已有 `{state, shop?}` 形状）：`{jokers:[展开≤2], rerollCost, upgradeCost:{<type>:n}, cashout}`——`cashout` = 兑现总额（过关奖励 + 剩手×$1 + 利息，服务端算好一个数），UI 不拆不复算。
 
