@@ -133,6 +133,7 @@
 | `data/rogue_tags.json` | 肉鸽牌局标签池八种（P7-1 跳关换奖励，effect 词表见 `rogue_core.py` 头注；已并入 main） | ✅ | 重启 |
 | `data/rogue_enhancements.json` | 肉鸽牌局增强 8 / 版本 4 / 蜡封 4 定义（P7-4，effect 词表见 `rogue_core.py` 头注；已并入 main） | ✅ | 重启 |
 | `data/rogue_consumables.json` | 肉鸽牌局星球 9 / 塔罗 22 / 幻灵 4 表（P7-3/P7-5，effect 词表见 `rogue_core.py` 头注；已并入 main） | ✅ | 重启 |
+| `data/rogue_decks.json` | 肉鸽牌局开局牌组六套（D1，普通/红/黄/蓝/黑/彩绘；effect=deck_stats，见 `docs/ROGUE-PLAN.md` D1） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |

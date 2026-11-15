@@ -24,10 +24,14 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
               选牌模式 {uid,max,name}；pack=补充包 3 选 1 内容（买后/恢复时） */
            consUid:null, useMode:null, pack:null,
            /* P11 图鉴分档筛选（纯前端视图态，不影响服务端回包） */
-           dexFilter:'all' };
+           dexFilter:'all',
+           /* 牌组选择（2026-11-15）：decks=服务端列表缓存；deckSel 存本地，
+              只在开局时提交，局中不可换。 */
+           decks:null, decksLoading:false, deckSel:'normal' };
 /* 动效队列：gen 计数作废机制（mines MN_FX 同款）——重建/切视图/新回包作废在途动画 */
 var RG_FX = { t:[], gen:0 };
 function rgFxClear(){ RG_FX.t.forEach(clearTimeout); RG_FX.t=[]; RG_FX.gen++; }
+try{ RG.deckSel=localStorage.getItem('gq-rogue-deck')||'normal'; }catch(e){}
 function rgFxAt(fn,ms){ RG_FX.t.push(setTimeout(fn,ms)); }
 function rgReduce(){
   return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -923,6 +927,7 @@ function rgPaint(){
     +'<div class="rg2-panel rg2-blind'+(boss?' boss':'')+(danger?' rg2-danger':'')+'">'
     +'<div class="rg2-kicker">'+(boss?'BOSS BLIND':'BLIND')+' · '+(st.endless?'ENDLESS':'ANTE '+st.ante)+'</div>'
     +'<div class="rg2-blind-name">'+(st.endless?'无尽层 · ':'第'+st.ante+'章 · ')+esc(st.blindName)+'</div>'
+    +rgDeckBadge(st.deck)
     +(bfx?(function(){ var bk=rgBossKind(bfx);
       return '<div class="rg2-bossfx" role="note"><i class="rg2-bosskind" aria-hidden="true">'
         +bk.icon+' '+bk.cn+'</i><span class="rg2-bossname">'+esc(bfx.name)
@@ -1147,6 +1152,61 @@ function rgPaintOver(){
     +'<button type="button" class="btn" data-rgact="lbhome">看排行榜</button>'
     +'<button type="button" class="btn" data-go="home">回首页</button></div></div></div>');
 }
+/* ---------- 牌组选择（2026-11-15） ---------- */
+function rgDefaultDeck(){
+  return {id:'normal',name:'普通牌组',desc:'标准 52 张，无额外效果',color:'#8B998F'};
+}
+function rgDeckColor(d){
+  var c=String((d&&d.color)||'');
+  return /^#[0-9a-fA-F]{6}$/.test(c)?c:'#8B998F';
+}
+function rgDeckById(id){
+  var arr=RG.decks||[];
+  for(var i=0;i<arr.length;i++) if(String(arr[i].id)===String(id)) return arr[i];
+  return rgDefaultDeck();
+}
+function rgLoadDecks(){
+  if(RG.decks||RG.decksLoading) return;
+  RG.decksLoading=true;
+  rgPost('decks',{},function(err,d){
+    RG.decksLoading=false;
+    RG.decks=(!err&&d&&d.decks&&d.decks.length)?d.decks:[rgDefaultDeck()];
+    if(!RG.decks.some(function(x){ return String(x.id)===String(RG.deckSel); }))
+      RG.deckSel='normal';
+    if(RG.st==null&&S.view==='rogue') rgPaintHome();
+  });
+}
+function rgDeckPickHtml(){
+  var d=rgDeckById(RG.deckSel);
+  return '<button type="button" class="rg2-deckpick" data-rgact="deckpick" aria-haspopup="dialog">'
+    +'<span class="rg2-deckdot" style="--dc:'+rgDeckColor(d)+'" aria-hidden="true"></span>'
+    +'<span class="rg2-deckpicktxt"><small>牌组</small><b>'+esc(d.name)+'</b></span>'
+    +'<em title="'+esc(d.desc||'')+'">'+esc(d.desc||'')+'</em>'
+    +'<i aria-hidden="true">更换 ›</i></button>';
+}
+function rgDeckBadge(d){
+  if(!d||!d.name) return '';
+  return '<div class="rg2-deckbadge" title="'+esc(d.desc||'')+'">'
+    +'<i style="--dc:'+rgDeckColor(d)+'" aria-hidden="true"></i>'
+    +'<span>'+esc(d.name)+'</span></div>';
+}
+/* 牌组选择弹层（开局页入口；全部可选，不做解锁/成就门槛） */
+function rgPaintDecks(){
+  var host=$('rgModalHost'); if(!host) return;
+  var decks=RG.decks||[];
+  var cells=decks.map(function(d){
+    var on=String(d.id)===String(RG.deckSel);
+    return '<button type="button" class="rg2-deckopt'+(on?' sel':'')+'"'
+      +' data-rgdeck="'+esc(d.id)+'" aria-pressed="'+on+'"'
+      +' style="--dc:'+rgDeckColor(d)+'">'
+      +'<b>'+esc(d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
+      +'<em>'+(on?'已选择':'选择这副')+'</em></button>';
+  }).join('');
+  host.innerHTML=rgModalShell('选择牌组',
+    '<div class="rg2-deckintro">牌组会改变开局的手数/弃牌/小丑槽等基础参数；开局后本局不能更换。</div>'
+    +'<div class="rg2-deckgrid">'+(cells||'<p class="hint">牌组加载中…</p>')+'</div>');
+}
+
 /* 开局页（B.3.6）：标题 + 一句话玩法 + 折叠规则 + 开局按钮 */
 /* P7-6 开局页门槛提示：均来自 dex 回包 me（owned/need/gate/poolN），
    不新增接口；不足 40 张时给「去图鉴抽卡」入口（data-go=gacha 全局接管）。 */
@@ -1169,15 +1229,16 @@ function rgGateHtml(me){
 function rgPaintHome(){
   h_set('<div class="tbl rg-tbl rg2-tbl rg-home rg2-home"><div class="rg2-poster">ROGUE RUN · 20</div>'
     +'<h3>肉鸽牌局</h3>'
-    +'<p class="rg2-lede">抽 8 张牌，每关最多出 4 手、弃 3 次。凑牌型打伤害，过了盲注进商店买小丑，三章打穿进无尽层。</p>'
+    +'<p class="rg2-lede">基础抽 8 张、每关出 4 手弃 3 次；牌组会改这些基础值。凑牌型打伤害，过了盲注进商店买小丑，三章打穿进无尽层。</p>'
     +'<details class="liar-rules rg-rules"><summary>第一次来？看看规矩</summary><ol>'
     +'<li>每手出 1～5 张，牌型越大伤害越高：高牌 5×1 → 对子 10×2 → 两对 20×2 → 三条 30×3 → 顺子 30×4 → 同花 35×4 → 葫芦 40×4 → 四条 60×7 → 同花顺 100×8</li>'
     +'<li>牌面筹码按点数算：2–10 面值，J/Q/K 记 10，A 记 11；伤害 =（牌型筹码 + 牌面筹码）× 倍率</li>'
-    +'<li>每关 4 手出牌 + 3 次弃牌，弃牌一次扔 1～5 张换新牌</li>'
+    +'<li>基础每关 4 手出牌 + 3 次弃牌，牌组会改；弃牌一次扔 1～5 张换新牌</li>'
     +'<li>过关奖励 $3/$4/$5 + 剩手每手 $1，利息每 $5 得 $1（单关上限 $5）；重掷 $5 起每次 +$1</li>'
     +'<li>商店里买小丑（默认 5 槽，负片小丑可扩容）或消耗品（星球升牌型 / 塔罗改手牌 / 幻灵赌一把，最多 2 槽）；$4 补充包开 3 选 1；三章打穿进无尽层，基数 ×2.5</li>'
     +'<li>花色摸鱼♠ / 电动♥ / 复读♣ / 下班♦ 只影响个别小丑的触发条件，牌面本身没区别</li>'
     +'</ol></details>'
+    +rgDeckPickHtml()
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div>'
     +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
@@ -1200,6 +1261,7 @@ function rgPaintHome(){
     }
   }
   rgLoadLb();
+  rgLoadDecks();
 }
 
 /* 肉鸽排行榜（2026-11-15 用户实报「还差个排行榜」）：服务端
@@ -1261,6 +1323,7 @@ function rgPaintModal(){
   if(RG.modal==='types') rgPaintTypes();
   else if(RG.modal==='deckmx') rgPaintDeck();
   else if(RG.modal==='dex') rgPaintDex();
+  else if(RG.modal==='decks') rgPaintDecks();
   else if(RG.modal==='cons') rgPaintCons();
   /* P6.9：数据回包重绘会保留卡片内部 scrollTop，导致「点开就看不到顶部」。
      每次重绘归零 + CSS 把 .rg-modal-head 做 sticky，标题与关闭按钮永远可见。 */
@@ -2014,7 +2077,7 @@ function rgNew(){
   RG.pending=true; rgFxClear();
   rgMsg('');
   rgPaintHome();
-  rgPost('new',{},function(err,d){
+  rgPost('new',{deck:RG.deckSel||'normal'},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
     RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.cashing=false;
@@ -2470,7 +2533,7 @@ document.addEventListener('click',function(e){
     if(e.target.closest('.rg-modal-card')){
       /* 卡内点击：具体控件（关闭/牌型行/使用/补充包）交给下方 handler，
          空白处无操作——否则任何卡内点击都会先命中这里把弹层关掉 */
-      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex]')) return;
+      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdeck]')) return;
     } else {
       if(RG.pack){ RG.pack=null; rgPaintModal(); return; }   /* 关掉也保留待选包 */
       RG.modal=null; rgPaintModal(); return;
@@ -2568,6 +2631,15 @@ document.addEventListener('click',function(e){
   if(shopCard&&!e.target.closest('[data-rgact]')){
     shopCard.classList.toggle('expanded'); return;
   }
+  /* 牌组选择弹层：点卡即选（与补充包 3 选 1 同手感），关闭弹层回开局页 */
+  var dk=e.target.closest('[data-rgdeck]');
+  if(dk&&!RG.pending&&!RG.anim){
+    RG.deckSel=dk.getAttribute('data-rgdeck')||'normal';
+    try{ localStorage.setItem('gq-rogue-deck',RG.deckSel); }catch(e2){}
+    RG.modal=null; RG.consUid=null;
+    if(RG.st) rgPaint(); else rgPaintHome();
+    return;
+  }
   var b=e.target.closest('[data-rgact]');
   if(!b||b.disabled||RG.pending||RG.anim) return;
   var act=b.getAttribute('data-rgact');
@@ -2578,6 +2650,7 @@ document.addEventListener('click',function(e){
   if(act==='usecancel'){ rgUseCancel(); return; }
   if(act==='openpack'){ rgOpenPack(); return; }
   if(act==='packskip'){ rgSkipPack(); return; }
+  if(act==='deckpick'){ RG.modal='decks'; rgLoadDecks(); rgPaintModal(); return; }
   if(act!=='skip'&&RG.skipConfirm) rgSkipReset();
   if(act==='skip') rgSkip();
   else if(act==='play') rgPlay();

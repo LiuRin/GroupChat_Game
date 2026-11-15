@@ -167,6 +167,15 @@
 - 修法：`rogue_core.ensure_hand_levels(sess)` 补齐缺失牌型（现值=基础值，`handLevelNums` 补 1）；`rogue.py:_sessions()` 每次载入统一调用，`_gain_hand_level` / `score_play` 再各自兜底一层。老会话不需要迁移 state。
 - 验收：`t_hand_levels_compat` 锁三条路径（载入补齐、不经过载入直接打五条、直接升级同花葫芦）；rogue 982 / scenario 140 / G7 194 / regress 201 / validate 全绿。
 
+### D1 牌组选择（2026-11-15 用户拍板六套）
+
+- 范围：**普通 + 红/黄/蓝/黑/彩绘** 六套，全部可选、不做解锁；其余九套依赖 voucher / 特殊牌堆 / Double Tag / 等离子算分，未实现机制不进 v1。
+- 数值（Balatro 原表）：普通无修正；红每关 +1 弃牌；黄开局 +$10；蓝每关 +1 出牌；黑 +1 小丑槽 / 每关 -1 出牌；彩绘手牌 +2 / 小丑槽 -1。
+- 数据：`data/rogue_decks.json` 的 `decks` 列表，`effect` 只用 `deck_stats`，`param` 键限 `hands/discards/hand_size/joker_slots/money_start`；引擎零 I/O，开局 `new_session(dcfg=..., deck=id)` 定格 `deckId/deckDef`。
+- 接口：`POST /api/rogue/new {deck}`（未知 id → 400，缺省 normal）；`POST /api/rogue/decks → {decks:[...]}`；state 补 `deck` 对象。
+- UI：开局页「牌组」入口 → 弹层六宫格；选中态持久化 `localStorage.gq-rogue-deck`，对局侧栏显示当前牌组。旧会话无 `deckDef` = 普通牌组，所有 `deck_param` 返回 0。
+- 门票：`jokers` 槽位显示走 state.jokerCap；黑/彩绘的容量修正必须与 `_can_add_joker` 同源，禁止前端另算。验收见 §13 清单。
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。
@@ -196,7 +205,8 @@
 **路由**（注册表分发，app.py 仅 REG_ONLY_POSTS 加一行）：
 
 ```
-POST /api/rogue/new                 → {token, state}           开新局（含 seed）
+POST /api/rogue/new {deck?}         → {token, state}           开新局（deck 缺省 normal）
+POST /api/rogue/decks               → {decks:[...]}            开局页牌组列表（公开只读）
 POST /api/rogue/play  {token,cards} → {score, handType, breakdown, state, blindCleared?, over?}
 POST /api/rogue/discard{token,cards}→ {state}
 POST /api/rogue/shop  {token,action,arg} → {state, shop?}      action: buy|upgrade|reroll|cashout
@@ -355,14 +365,15 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 |---|---|---|
 | `token` | str | 会话句柄；localStorage 快照 `gq-rogue-live` 只存它 |
 | `phase` | `"blind"\|"shop"\|"over"` | 三种界面分支 |
+| `deck` | object | 本局牌组 `{id,name,desc,effect,param,color}`；旧会话默认普通牌组 |
 | `ante` / `endless` / `blindNo` | int / bool / 0..2 | 「第 N 章 · 小盲注/大盲注/Boss 盲注」；`endless:true` 且 ante≥4 = 无尽层 |
 | `blindName` | str | 上区盲注名（v1 Boss 无词条，只显示「Boss 盲注」） |
 | `blindReq` | int | 血条满值（本关目标分） |
 | `roundScore` | int | 本关已累计分（「当前分数」） |
 | `money` | int | 现金 $ |
-| `hands` / `discards` | int | 剩余出牌手数 / 弃牌次数（本关） |
-| `hand` | `[{r,s}...]` 8 张起 | 手牌（Juggler 类 mod 可 >8） |
-| `jokers` | 槽 ≤5：**会话内 `[{uid,id,g:[growth现值]}]`，回包展开为 `{id,sticker,name,desc,growth显示?}`** | 小丑槽；growth 计数器实例私有（红队定稿），UI 可显示「先不说 ×7」 |
+| `hands` / `discards` | int | 剩余出牌手数 / 弃牌次数（本关；牌组可改基础值） |
+| `hand` | `[{r,s}...]` 基础 8 张起 | 手牌（Juggler 类 mod / 彩绘牌组可 >8） |
+| `jokers` | 槽 ≤5（黑 +1 / 彩绘 -1 / 负片扩容，见 `jokerCap`）：**会话内 `[{uid,id,g:[growth现值]}]`，回包展开为 `{id,sticker,name,desc,growth显示?}`** | 小丑槽；growth 计数器实例私有（红队定稿），UI 可显示「先不说 ×7」 |
 | `handLevels` | `{<type>:{chips,mult}}` 全 12 型（9 基础 + 五条/同花葫芦/同花五条；P1-1 实测 9 型，2026-11-15 补秘密牌型） | 牌型面板现值（含升级加成，服务端算好） |
 | `deckLeft` | int | 牌堆剩余张数（显示用） |
 | `depth` | int | 已达最深层数（与 `st_max rogue_best_depth` 同口径，终局显示） |

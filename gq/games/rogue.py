@@ -12,7 +12,8 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   settled    bool  终局结算已做过（幂等护栏；重启后靠 state.json 里的标记续存）
 
 路由（注册表分发，app.py 仅 REG_ONLY_POSTS 加一行门禁）：
-  POST /api/rogue/new            → {token, state}          匿名 403 needRegister（app.py 门禁）
+  POST /api/rogue/new {deck?}     → {token, state}          开新局（deck 缺省 normal）
+  POST /api/rogue/decks           → {decks:[...]}           开局页牌组列表（公开只读）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
@@ -141,6 +142,13 @@ P9 增量（2026-11-15；卡池3 新卡 9 张）：
   action（POST /api/rogue/dex 即通），handler 同时接受 query 与 body 两种
   pass/sig 传法：将来 app.py 若把 GET 分发补上，直接调 routes["dex"] 零改动
   兼容；前端现状用 apiPost('{pass,sig}') 即可。
+
+D1 牌组选择（2026-11-15 用户拍板六套）：
+  data/rogue_decks.json 的 decks[]（普通/红/黄/蓝/黑/彩绘）；`POST
+  /api/rogue/new {deck}` 选定后由引擎 new_session(dcfg=..., deck=id) 定格
+  deckId/deckDef，param 只认 hands/discards/hand_size/joker_slots/money_start。
+  `POST /api/rogue/decks` 回列表给开局页（公开只读）；state 补 deck 对象。
+  未知 id 400；缺省/旧会话 = 普通牌组（所有 deck_param=0）。
 
 gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
   play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
@@ -296,6 +304,23 @@ def _load_ecfg():
 _ECFG = _load_ecfg()
 
 
+def _load_dcfg():
+    """读 data/rogue_decks.json（D1，{meta, decks:[...]}）→ {id: def}。
+    与 _load_jcfg/_load_bcfg 同纪律：import 期读一次，坏文件回落空表
+    （空表 = 只有普通牌组，游戏仍可开）。"""
+    path = os.path.join(ROOT, "data", "rogue_decks.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["decks"] if isinstance(raw, dict) and "decks" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_DCFG = _load_dcfg()
+
+
 def _seed():
     """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
     牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
@@ -449,6 +474,7 @@ def public_state(s):
     return {
         "token": s["token"],
         "phase": s["phase"],
+        "deck": rogue_core.deck_info(s),
         "ante": s["ante"],
         "endless": bool(s["endless"]),
         "blindNo": s["blindNo"],
@@ -553,6 +579,16 @@ def _settle_over(data, s):
 
 # ---------- 路由 ----------
 
+def rogue_decks(h, payload):
+    """开局页牌组列表（公开只读）：{decks:[{id,name,desc,effect,param,color}]}。
+    数据文件缺失时至少回普通牌组，保证开局页永远可选。"""
+    rows = [dict(d) for d in _DCFG.values()]
+    if not any(str(d.get("id") or "") == "normal" for d in rows):
+        rows.insert(0, dict(rogue_core.DEFAULT_DECK))
+    h._json({"decks": rows})
+    return
+
+
 def rogue_new(h, payload):
     """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
     P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
@@ -560,6 +596,10 @@ def rogue_new(h, payload):
     （池过滤仍按 owned 生效）。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
+    deck = str(payload.get("deck") or "normal")
+    if deck != "normal" and deck not in _DCFG:
+        h._json({"error": "未知牌组"}, 400)
+        return
     with LOCK:
         data = load_state()
         owned = _owned_stickers(data, pid)
@@ -574,7 +614,8 @@ def rogue_new(h, payload):
             del sessions[oldest]
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
                                    tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
-                                   pool=_joker_pool_for(owned))
+                                   pool=_joker_pool_for(owned),
+                                   dcfg=_DCFG, deck=deck)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -912,6 +953,7 @@ def rogue_dex(h, payload=None):
 
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
+           "decks": rogue_decks,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)

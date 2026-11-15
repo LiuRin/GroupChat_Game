@@ -116,6 +116,20 @@ FILE_E = _load_enhancements()
 ECFG = FILE_E if FILE_E else {}
 EDEF = RC.enhancement_defs(ECFG)
 
+
+def _load_decks():
+    p = os.path.join(ROOT, "data", "rogue_decks.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["decks"] if isinstance(raw, dict) and "decks" in raw else raw
+    return [r for r in rows if isinstance(r, dict) and r.get("id")]
+
+
+FILE_D = _load_decks()
+DCFG = {d["id"]: d for d in FILE_D} if FILE_D else {}
+
 # 合成小丑（只为本套件的顺序/机制位测试；数值虚构，不进商店池）
 SYN = {
     "joker4": {"trigger": "static", "ops": [["mult", 4]]},
@@ -1478,6 +1492,100 @@ def t_tag_speed():
     s["skipCount"] = 0
     RC.gain_tag(s, "speed")
     eq(s["money"], 15, "speed 保底 +$5（skipCount=0）")
+
+
+def t_decks_file():
+    """牌组表（data/rogue_decks.json）：六套、顺序、效果参数逐项锁死。"""
+    if not FILE_D:
+        rec("decks 文件可读", False, "data/rogue_decks.json 缺失/损坏")
+        return
+    rec("decks 文件可读", True)
+    eq([d.get("id") for d in FILE_D],
+       ["normal", "red", "yellow", "blue", "black", "painted"],
+       "decks 六套 ID 与顺序")
+    want = {
+        "normal": {},
+        "red": {"discards": 1},
+        "yellow": {"money_start": 10},
+        "blue": {"hands": 1},
+        "black": {"joker_slots": 1, "hands": -1},
+        "painted": {"hand_size": 2, "joker_slots": -1},
+    }
+    for d in FILE_D:
+        did = d.get("id")
+        eq(d.get("effect"), "deck_stats", "deck/%s effect=deck_stats" % did)
+        eq(d.get("param") or {}, want.get(did), "deck/%s param 原值" % did)
+        rec("deck/%s 有名称/说明/颜色" % did,
+            bool(d.get("name")) and bool(d.get("desc"))
+            and str(d.get("color", "")).startswith("#"))
+
+
+def t_decks():
+    """六套牌组的引擎效果：红/蓝/黄/黑/彩绘 + 普通/旧会话/未知 ID 兜底。"""
+    if not DCFG:
+        rec("decks 配置可用", False, "DCFG 为空")
+        return
+    def nd(did):
+        return RC.new_session(12345, "t", CFG, dcfg=DCFG, deck=did)
+
+    s = nd("normal")
+    eq((s["money"], s["hands"], s["discards"], len(s["hand"]),
+        RC.effective_joker_slots(s)),
+       (4, 4, 3, 8, 5), "deck/normal 基础 4钱4手3弃8牌5槽")
+    eq(s["deckId"], "normal", "deck/normal deckId")
+
+    s = nd("red")
+    eq(s["discards"], 4, "deck/red 首关弃牌 4")
+    RC._advance_blind(s, CFG)
+    eq(s["discards"], 4, "deck/red 下一关仍 4 弃牌")
+
+    s = nd("blue")
+    eq(s["hands"], 5, "deck/blue 首关出牌 5")
+    RC._advance_blind(s, CFG)
+    eq(s["hands"], 5, "deck/blue 下一关仍 5 出牌")
+
+    s = nd("yellow")
+    eq(s["money"], 14, "deck/yellow 开局 $14")
+
+    s = nd("black")
+    eq((s["hands"], RC.effective_joker_slots(s)), (3, 6),
+       "deck/black 3 手 / 6 槽")
+    s["jokers"] = [{"uid": i + 1, "id": "x", "g": []} for i in range(5)]
+    rec("deck/black 5 张时还能再收 1 张", RC._can_add_joker(s))
+    s["jokers"].append({"uid": 6, "id": "x", "g": []})
+    rec("deck/black 6 张时槽满", not RC._can_add_joker(s))
+
+    s = nd("painted")
+    eq((len(s["hand"]), RC.effective_joker_slots(s)), (10, 4),
+       "deck/painted 开局 10 手牌 / 4 槽")
+    s["jokers"] = [{"uid": i + 1, "id": "x", "g": []} for i in range(3)]
+    rec("deck/painted 3 张时还能再收 1 张", RC._can_add_joker(s))
+    s["jokers"].append({"uid": 4, "id": "x", "g": []})
+    rec("deck/painted 4 张时槽满", not RC._can_add_joker(s))
+    RC._advance_blind(s, CFG)
+    eq(len(s["hand"]), 10, "deck/painted 下一关仍 10 手牌")
+
+    old = RC.new_session(12345, "t", CFG)
+    eq((old["deckId"], old["hands"], old["discards"],
+        RC.effective_joker_slots(old), RC.deck_info(old)["id"]),
+       ("normal", 4, 3, 5, "normal"), "deck/旧会话默认普通牌组")
+    unk = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="bogus")
+    eq((unk["deckId"], unk["hands"], unk["discards"]), ("normal", 4, 3),
+       "deck/未知 ID 回落普通牌组")
+
+    ps = RG.public_state(nd("red"))
+    eq((ps["deck"]["id"], ps["deck"]["name"], ps["deck"]["param"]),
+       ("red", "红牌组", {"discards": 1}), "deck/public_state 下发红牌组")
+
+    class _H(object):
+        def _json(self, obj, status=200):
+            self.obj = obj
+            self.status = status
+    h = _H()
+    RG.rogue_decks(h, {})
+    eq([d["id"] for d in h.obj["decks"]],
+       ["normal", "red", "yellow", "blue", "black", "painted"],
+       "deck/decks 列表接口六套顺序")
 
 
 def t_tags_file():
@@ -4271,6 +4379,8 @@ def main():
     t_tag_double()
     t_tag_speed()
     t_tags_file()
+    t_decks_file()
+    t_decks()
     t_consumables_file()
     t_consumable_sell()
     t_planet_cards()
