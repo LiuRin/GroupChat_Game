@@ -1,8 +1,8 @@
 {
  "meta": {
   "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
-  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / 黑洞全牌型 L2），预览照常对拍；P8：新卡组带 rerolls/glassBroken/jokersSold 会话计数，Four Fingers 4 张判定、Baron/Mime held、Goad/Head/Plant 削弱向量均由 rogue_core.score_play 生成；want.bp 为终态分数级乘区基点（初始 10000），score = chips×mult×bp//10000",
-  "count": 139
+  "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / 黑洞全牌型 L2），预览照常对拍；P8：新卡组带 rerolls/glassBroken/jokersSold 会话计数，Four Fingers 4 张判定、Baron/Mime held、Goad/Head/Plant 削弱向量均由 rogue_core.score_play 生成；want.bp 为终态分数级乘区基点（初始 10000），score = chips×mult×bp//10000；P9：新卡组带 blindNo/cardsRemoved/luckyTriggers 状态，Smeared 跨组同花 / Shortcut 跳点顺子 / Flower Pot 四花色 / Erosion 销毁计数均由 rogue_core.score_play 生成",
+  "count": 156
  },
  "vectors": [
   {
@@ -46,6 +46,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -94,6 +97,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -141,6 +147,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -188,6 +197,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -235,6 +247,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -286,6 +301,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -339,6 +357,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "two_pair",
     "chips": 52,
@@ -390,6 +411,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -443,6 +467,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "two_pair",
     "chips": 132,
@@ -495,6 +522,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "trips",
     "chips": 54,
@@ -547,6 +577,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "trips",
     "chips": 154,
@@ -601,6 +634,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 65,
@@ -655,6 +691,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 165,
@@ -709,6 +748,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -763,6 +805,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 156,
@@ -815,6 +860,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -868,6 +916,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -919,6 +970,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 74,
@@ -970,6 +1024,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1021,6 +1078,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1072,6 +1132,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -1123,6 +1186,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1171,6 +1237,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 45,
@@ -1226,6 +1295,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1277,6 +1349,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1328,6 +1403,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1377,6 +1455,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1426,6 +1507,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 47,
@@ -1475,6 +1559,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -1523,6 +1610,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1574,6 +1664,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -1628,6 +1721,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1679,6 +1775,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -1735,6 +1834,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 95,
@@ -1788,6 +1890,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 74,
@@ -1841,6 +1946,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -1885,6 +1993,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -1936,6 +2047,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 76,
@@ -1987,6 +2101,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2041,6 +2158,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2095,6 +2215,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2146,6 +2269,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -2201,6 +2327,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2254,6 +2383,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 26,
@@ -2308,6 +2440,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -2357,6 +2492,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -2404,6 +2542,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -2455,6 +2596,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -2510,6 +2654,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2561,6 +2708,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2612,6 +2762,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2665,6 +2818,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -2714,6 +2870,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 25,
@@ -2763,6 +2922,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -2812,6 +2974,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 32,
@@ -2859,6 +3024,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -2912,6 +3080,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 125,
@@ -2965,6 +3136,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 35,
@@ -3018,6 +3192,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 15,
@@ -3073,6 +3250,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3128,6 +3308,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3172,6 +3355,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -3226,6 +3412,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "two_pair",
     "chips": 52,
@@ -3277,6 +3466,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3334,6 +3526,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 74,
@@ -3385,6 +3580,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 104,
@@ -3436,6 +3634,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -3490,6 +3691,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 55,
@@ -3554,6 +3758,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 122,
@@ -3596,6 +3803,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 12,
@@ -3642,6 +3852,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -3690,6 +3903,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "two_pair",
     "chips": 52,
@@ -3737,6 +3953,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "trips",
     "chips": 54,
@@ -3786,6 +4005,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 65,
@@ -3835,6 +4057,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 55,
@@ -3884,6 +4109,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -3933,6 +4161,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "full_house",
     "chips": 75,
@@ -3982,6 +4213,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "quads",
     "chips": 100,
@@ -4031,6 +4265,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight_flush",
     "chips": 135,
@@ -4082,6 +4319,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 52,
@@ -4173,6 +4413,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 81,
@@ -4219,6 +4462,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 17,
@@ -4273,6 +4519,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 32,
@@ -4369,6 +4618,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -4423,6 +4675,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -4479,6 +4734,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -4540,6 +4798,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -4831,6 +5092,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 52,
@@ -4929,6 +5193,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 106,
@@ -5024,6 +5291,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -5152,6 +5422,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 22,
@@ -5282,6 +5555,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "trips",
     "chips": 74,
@@ -5414,6 +5690,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight_flush",
     "chips": 175,
@@ -5546,6 +5825,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -5620,6 +5902,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -5691,6 +5976,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 24,
@@ -5766,6 +6054,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 24,
@@ -5838,6 +6129,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 52,
@@ -5881,6 +6175,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -5924,6 +6221,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -5971,6 +6271,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6019,6 +6322,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -6055,6 +6361,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 105,
@@ -6105,6 +6414,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 68,
@@ -6160,6 +6472,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -6200,6 +6515,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 103,
@@ -6240,6 +6558,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 40,
@@ -6275,6 +6596,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6327,6 +6651,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -6379,6 +6706,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6431,6 +6761,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6483,6 +6816,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -6526,6 +6862,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 72,
@@ -6563,6 +6902,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 8,
@@ -6629,6 +6971,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -6702,6 +7047,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "quads",
     "chips": 88,
@@ -6773,6 +7121,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 37,
@@ -6918,6 +7269,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -6969,6 +7323,9 @@
    "rerolls": 3,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "high_card",
     "chips": 14,
@@ -7020,6 +7377,9 @@
    "rerolls": 0,
    "glassBroken": 2,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7071,6 +7431,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 1,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7124,6 +7487,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -7177,6 +7543,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight",
     "chips": 56,
@@ -7230,6 +7599,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "straight_flush",
     "chips": 126,
@@ -7284,6 +7656,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 76,
@@ -7335,6 +7710,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7390,6 +7768,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7445,6 +7826,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7497,6 +7881,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "pair",
     "chips": 22,
@@ -7546,6 +7933,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 35,
@@ -7610,6 +8000,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 35,
@@ -7669,6 +8062,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 35,
@@ -7728,6 +8124,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 65,
@@ -7787,6 +8186,9 @@
    "rerolls": 0,
    "glassBroken": 0,
    "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
    "want": {
     "handType": "flush",
     "chips": 45,
@@ -7806,6 +8208,928 @@
     }
    },
    "blindTypes": []
+  },
+  {
+   "name": "P9·Matador Boss 关 +8 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_matador",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 2,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 10,
+    "bp": 10000,
+    "score": 220,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Matador 非 Boss 关不触发",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_matador",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Erosion 已销毁 2 张 +8 倍率",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_erosion",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 2,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 10,
+    "bp": 10000,
+    "score": 220,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Erosion 零销毁不触发",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_erosion",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Lucky Cat 已触发 2 次 ×1.5",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_lucky_cat",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 2,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 15000,
+    "score": 66,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Lucky Cat 零触发不乘",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_lucky_cat",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Stuntman +250 筹码（手牌 -2 不进分）",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_stuntman",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 272,
+    "mult": 2,
+    "bp": 10000,
+    "score": 544,
+    "base": 10,
+    "cardChips": 262
+   }
+  },
+  {
+   "name": "P9·Flower Pot 四花色 ×3",
+   "hand": [
+    {
+     "r": 7,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 3,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_flower_pot",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "two_pair",
+    "chips": 40,
+    "mult": 6,
+    "bp": 10000,
+    "score": 240,
+    "base": 20,
+    "cardChips": 20
+   }
+  },
+  {
+   "name": "P9·Flower Pot 三花色不触发",
+   "hand": [
+    {
+     "r": 7,
+     "s": 0
+    },
+    {
+     "r": 7,
+     "s": 1
+    },
+    {
+     "r": 3,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "jokers": [
+    {
+     "id": "rg_flower_pot",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "two_pair",
+    "chips": 40,
+    "mult": 2,
+    "bp": 10000,
+    "score": 80,
+    "base": 20,
+    "cardChips": 20
+   }
+  },
+  {
+   "name": "P9·Cloud 9 round_end 钱不进本手分",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_cloud_9",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Merry Andy mod 不进本手分",
+   "hand": [
+    {
+     "r": 6,
+     "s": 0
+    },
+    {
+     "r": 6,
+     "s": 1
+    },
+    {
+     "r": 10,
+     "s": 2
+    },
+    {
+     "r": 3,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1
+   ],
+   "jokers": [
+    {
+     "id": "rg_merry_andy",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "pair",
+    "chips": 22,
+    "mult": 2,
+    "bp": 10000,
+    "score": 44,
+    "base": 10,
+    "cardChips": 12
+   }
+  },
+  {
+   "name": "P9·Smeared ♥♦ 跨组同花",
+   "hand": [
+    {
+     "r": 4,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_smeared",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "flush",
+    "chips": 65,
+    "mult": 4,
+    "bp": 10000,
+    "score": 260,
+    "base": 35,
+    "cardChips": 30
+   }
+  },
+  {
+   "name": "P9·Smeared 无卡对照不判同花",
+   "hand": [
+    {
+     "r": 4,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 11,
+     "s": 3
+    },
+    {
+     "r": 2,
+     "s": 1
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 1,
+    "bp": 10000,
+    "score": 15,
+    "base": 5,
+    "cardChips": 10
+   }
+  },
+  {
+   "name": "P9·Smeared ♠♣ 跨组同花",
+   "hand": [
+    {
+     "r": 4,
+     "s": 0
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 11,
+     "s": 2
+    },
+    {
+     "r": 2,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_smeared",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "flush",
+    "chips": 65,
+    "mult": 4,
+    "bp": 10000,
+    "score": 260,
+    "base": 35,
+    "cardChips": 30
+   }
+  },
+  {
+   "name": "P9·Shortcut 2-4-6-8-10 跳点顺子",
+   "hand": [
+    {
+     "r": 2,
+     "s": 0
+    },
+    {
+     "r": 4,
+     "s": 1
+    },
+    {
+     "r": 6,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 3
+    },
+    {
+     "r": 10,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_shortcut",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "straight",
+    "chips": 60,
+    "mult": 4,
+    "bp": 10000,
+    "score": 240,
+    "base": 30,
+    "cardChips": 30
+   }
+  },
+  {
+   "name": "P9·Shortcut 无卡对照判高牌",
+   "hand": [
+    {
+     "r": 2,
+     "s": 0
+    },
+    {
+     "r": 4,
+     "s": 1
+    },
+    {
+     "r": 6,
+     "s": 2
+    },
+    {
+     "r": 8,
+     "s": 3
+    },
+    {
+     "r": 10,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "high_card",
+    "chips": 15,
+    "mult": 1,
+    "bp": 10000,
+    "score": 15,
+    "base": 5,
+    "cardChips": 10
+   }
+  },
+  {
+   "name": "P9·Shortcut A-3-5-7-9 A 低跳点顺",
+   "hand": [
+    {
+     "r": 14,
+     "s": 0
+    },
+    {
+     "r": 3,
+     "s": 1
+    },
+    {
+     "r": 5,
+     "s": 2
+    },
+    {
+     "r": 7,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [
+    {
+     "id": "rg_shortcut",
+     "g": []
+    }
+   ],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "want": {
+    "handType": "straight",
+    "chips": 65,
+    "mult": 4,
+    "bp": 10000,
+    "score": 260,
+    "base": 30,
+    "cardChips": 35
+   }
   }
  ]
 }

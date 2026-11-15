@@ -83,9 +83,10 @@ def strip_random(jid):
 
 def mk_sess(hand, jokers, hands, discards, money, deckLeft,
             counts=None, levels=None, boss=None, blind_types=None,
-            rerolls=0, glass_broken=0, jokers_sold=0):
+            rerolls=0, glass_broken=0, jokers_sold=0,
+            blind_no=0, cards_removed=0, lucky_hits=0, seed=0):
     sess = {
-        "seed": 0,
+        "seed": int(seed),
         "phase": "blind",
         # 服务端 play_hand 先扣 1 再算分（hands_left scaler 口径）
         "hands": max(0, hands - 1),
@@ -95,6 +96,11 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         "rerolls": rerolls,
         "glassBroken": glass_broken,
         "jokersSold": jokers_sold,
+        # P9 会话累计计数（Lucky Cat / Erosion 同口径）
+        "luckyTriggers": lucky_hits,
+        "cardMods": {"%d:0" % (2 + i): {"removed": True}
+                     for i in range(int(cards_removed))},
+        "blindNo": int(blind_no),
         "hand": list(hand),
         "deck": [{"r": 0, "s": 0}] * deckLeft,   # 只取 len（deck_left scaler）
         "jokers": [dict({"uid": i + 1, "id": j["id"], "g": list(j.get("g") or [])},
@@ -117,16 +123,21 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
 def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
              deckLeft=30, counts=None, levels=None, cur_target=None,
              no_random=False, boss=None, blind_types=None,
-             rerolls=0, glass_broken=0, jokers_sold=0):
+             rerolls=0, glass_broken=0, jokers_sold=0,
+             blind_no=0, cards_removed=0, lucky_hits=0, seed=0):
     jokers = jokers or []
     played = [hand[i] for i in sel]
-    # P8 Four Fingers：4 张同花/顺子在生成器里也要按同口径判型
+    # P8 Four Fingers / P9 Smeared / Shortcut：生成器判型与服务端同口径
     ff = any((JCFG.get(j["id"]) or {}).get("four_fingers") for j in jokers)
-    htype = RC.hand_type(played, ff)[0]
+    sm = any((JCFG.get(j["id"]) or {}).get("smeared") for j in jokers)
+    sc = any((JCFG.get(j["id"]) or {}).get("shortcut") for j in jokers)
+    htype = RC.hand_type(played, ff, sm, sc)[0]
     sess = mk_sess(hand, jokers, hands, discards, money, deckLeft,
                    counts=counts, levels=levels, boss=boss,
                    blind_types=blind_types, rerolls=rerolls,
-                   glass_broken=glass_broken, jokers_sold=jokers_sold)
+                   glass_broken=glass_broken, jokers_sold=jokers_sold,
+                   blind_no=blind_no, cards_removed=cards_removed,
+                   lucky_hits=lucky_hits, seed=seed)
     # 服务端先计数再算分：当前牌型 +1（Supernova scaler 口径）
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     jcfg = dict(JCFG)
@@ -153,6 +164,9 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
         # P8：预览要吃会话累计计数（Flash Card / Glass Joker / Campfire）
         "rerolls": rerolls, "glassBroken": glass_broken,
         "jokersSold": jokers_sold,
+        # P9：预览要吃会话累计计数与新 state（Erosion / Lucky Cat / Matador）
+        "blindNo": blind_no, "cardsRemoved": cards_removed,
+        "luckyTriggers": lucky_hits,
         "want": {"handType": htype, "chips": final["chips"],
                  "mult": final["mult"], "bp": final["bp"], "score": score,
                  "base": br[0]["chips"],
@@ -656,6 +670,49 @@ def main():
                       [C(13, 1), C(12, 1), C(11, 1), C(4, 1), C(6, 1)],
                       [0, 1, 2, 3, 4], None, boss=boss_plant))
 
+    # ---------- 十二、P9 九张新卡（每张 ≥1 条；含 Smeared 跨组同花 /
+    # Shortcut 跳点顺子 / Flower Pot 四花色 / Erosion 销毁计数） ----------
+    four_suit_2p = [C(7, 0), C(7, 1), C(3, 2), C(3, 3)]
+    three_suit_2p = [C(7, 0), C(7, 1), C(3, 2), C(3, 0)]
+    gap_straight = [C(2, 0), C(4, 1), C(6, 2), C(8, 3), C(10, 0)]
+    alow_gap = [C(14, 0), C(3, 1), C(5, 2), C(7, 3), C(9, 0)]
+    smear_hd = [C(4, 1), C(5, 3), C(9, 1), C(11, 3), C(2, 1)]   # ♥♦ 混色
+    smear_sc = [C(4, 0), C(5, 2), C(9, 0), C(11, 2), C(2, 0)]   # ♠♣ 混色
+    V.append(run_case("P9·Matador Boss 关 +8 倍率",
+                      pair_h, [0, 1], [mk_jk("rg_matador")], blind_no=2))
+    V.append(run_case("P9·Matador 非 Boss 关不触发",
+                      pair_h, [0, 1], [mk_jk("rg_matador")]))
+    V.append(run_case("P9·Erosion 已销毁 2 张 +8 倍率",
+                      pair_h, [0, 1], [mk_jk("rg_erosion")], cards_removed=2))
+    V.append(run_case("P9·Erosion 零销毁不触发",
+                      pair_h, [0, 1], [mk_jk("rg_erosion")]))
+    V.append(run_case("P9·Lucky Cat 已触发 2 次 ×1.5",
+                      pair_h, [0, 1], [mk_jk("rg_lucky_cat")], lucky_hits=2))
+    V.append(run_case("P9·Lucky Cat 零触发不乘",
+                      pair_h, [0, 1], [mk_jk("rg_lucky_cat")]))
+    V.append(run_case("P9·Stuntman +250 筹码（手牌 -2 不进分）",
+                      pair_h, [0, 1], [mk_jk("rg_stuntman")]))
+    V.append(run_case("P9·Flower Pot 四花色 ×3",
+                      four_suit_2p, [0, 1, 2, 3], [mk_jk("rg_flower_pot")]))
+    V.append(run_case("P9·Flower Pot 三花色不触发",
+                      three_suit_2p, [0, 1, 2, 3], [mk_jk("rg_flower_pot")]))
+    V.append(run_case("P9·Cloud 9 round_end 钱不进本手分",
+                      pair_h, [0, 1], [mk_jk("rg_cloud_9")]))
+    V.append(run_case("P9·Merry Andy mod 不进本手分",
+                      pair_h, [0, 1], [mk_jk("rg_merry_andy")]))
+    V.append(run_case("P9·Smeared ♥♦ 跨组同花",
+                      smear_hd, [0, 1, 2, 3, 4], [mk_jk("rg_smeared")]))
+    V.append(run_case("P9·Smeared 无卡对照不判同花",
+                      smear_hd, [0, 1, 2, 3, 4]))
+    V.append(run_case("P9·Smeared ♠♣ 跨组同花",
+                      smear_sc, [0, 1, 2, 3, 4], [mk_jk("rg_smeared")]))
+    V.append(run_case("P9·Shortcut 2-4-6-8-10 跳点顺子",
+                      gap_straight, [0, 1, 2, 3, 4], [mk_jk("rg_shortcut")]))
+    V.append(run_case("P9·Shortcut 无卡对照判高牌",
+                      gap_straight, [0, 1, 2, 3, 4]))
+    V.append(run_case("P9·Shortcut A-3-5-7-9 A 低跳点顺",
+                      alow_gap, [0, 1, 2, 3, 4], [mk_jk("rg_shortcut")]))
+
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump({"meta": {
             "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
@@ -672,7 +729,10 @@ def main():
                         "P8：新卡组带 rerolls/glassBroken/jokersSold 会话计数，"
                         "Four Fingers 4 张判定、Baron/Mime held、Goad/Head/Plant "
                         "削弱向量均由 rogue_core.score_play 生成；want.bp 为终态"
-                        "分数级乘区基点（初始 10000），score = chips×mult×bp//10000",
+                        "分数级乘区基点（初始 10000），score = chips×mult×bp//10000；"
+                        "P9：新卡组带 blindNo/cardsRemoved/luckyTriggers 状态，"
+                        "Smeared 跨组同花 / Shortcut 跳点顺子 / Flower Pot 四花色 / "
+                        "Erosion 销毁计数均由 rogue_core.score_play 生成",
             "count": len(V)}, "vectors": V}, f, ensure_ascii=False, indent=1)
     print("preview_vectors.json: %d vectors -> %s" % (len(V), OUT))
 

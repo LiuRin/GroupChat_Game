@@ -26,6 +26,9 @@
  *     rerolls       P8 本局累计商店重掷次数（Flash Card scaler）
  *     glassBroken   P8 本局累计碎玻璃张数（Glass Joker 乘区成长）
  *     jokersSold    P8 本局累计卖出小丑张数（Campfire 乘区成长）
+ *     blindNo       当前盲注 0/1/2（P9 Matador 的 boss_blind cond）
+ *     cardsRemoved  P9 本局已永久销毁牌数（Erosion scaler）
+ *     luckyTriggers P9 本局累计 Lucky 成功触发次数（Lucky Cat 乘区成长）
  *     curTarget     当前关目标（target 类卡用：hand_type 为型串 / rank 为点数 int）
  *     boss          P7-2 当前 Boss 词条 {id,name,desc,effect,param}（非 Boss 关
  *                   null/缺省）：effect=arm/flint 修正本手计分的等级筹码与倍率；
@@ -104,10 +107,33 @@ function rgEDef(st, kind, eid){
 }
 function rgIsStone(c){ return !!(c && c.enh === 'stone'); }
 function rgIsWild(c){ return !!(c && c.enh === 'wild'); }
-function rgCardSuits(c){
+function rgCardSuits(c, smeared){
   if (rgIsStone(c)) return [];
-  if (rgIsWild(c)) return [0,1,2,3];
-  return [c.s];
+  if (rgIsWild(c)) return smeared ? [0,1] : [0,1,2,3];
+  return smeared ? [c.s % 2] : [c.s];   /* P9 Smeared：♥♦ 同组 1、♠♣ 同组 0 */
+}
+/* P9 Shortcut：跳点顺子（相邻点数差 1~2；A 可作 14 或 1；不允许重复点数）。
+ * 与服务端 rogue_core._gap_straight 逐字同义。 */
+function rgGapStraight(rs){
+  var seen = {}, uniq = [], i;
+  for (i = 0; i < rs.length; i++){
+    if (!(rs[i] in seen)){ seen[rs[i]] = 1; uniq.push(rs[i]); }
+  }
+  if (uniq.length !== rs.length) return false;
+  function ok(v){
+    for (var k = 1; k < v.length; k++){
+      var d = v[k] - v[k-1];
+      if (d !== 1 && d !== 2) return false;
+    }
+    return true;
+  }
+  if (ok(rs)) return true;
+  if (rs.indexOf(14) >= 0){
+    var low = rs.map(function(x){ return x === 14 ? 1 : x; })
+                .sort(function(a,b){ return a - b; });
+    return ok(low);
+  }
+  return false;
 }
 /* P8 乘区基点数整数运算（与服务端 rogue_core._xmul_bp 同义）：
  * mult×pct/100 向下取整；1.5 → 150bp、2 → 200bp。分数级乘区用它累积 bp。 */
@@ -177,12 +203,15 @@ export function rgBossBlocked(st, selIdx){
   }
   if (!order.length) return null;
   var played = order.map(function(x){ return hand[x]; });
-  var anyFF = false;
+  var anyFF = false, anySM = false, anySC = false;
   for (i = 0; i < (st.jokers || []).length; i++){
     var eFF = (st.jokers[i] && st.jokers[i].eff) || null;
-    if (eFF && eFF.four_fingers){ anyFF = true; break; }
+    if (!eFF) continue;
+    if (eFF.four_fingers) anyFF = true;
+    if (eFF.smeared) anySM = true;
+    if (eFF.shortcut) anySC = true;
   }
-  var htype = rgHandType(played, anyFF)[0];
+  var htype = rgHandType(played, anyFF, anySM, anySC)[0];
   var bt = (st && st.blindTypes) || [];
   if (boss.effect === 'eye' && bt.indexOf(htype) >= 0)
     return boss.name + '：本关每种牌型只能打一次（' + (RG_TYPE_CN[htype] || htype) + ' 已打过）';
@@ -195,8 +224,10 @@ function rgChipValue(r){ return r <= 10 ? r : (r <= 13 ? 10 : 11); }
 
 /* ---------- 牌型判定（含 A 低顺；与 rogue_core.hand_type 逐字同义）
  * P7-4：石头牌无点数无花色，不参与任何组合（顺/同花/对子…）；
- * 万能牌视为任意花色（参与同花），点数照常参与组合。 ---------- */
-function rgHandType(cards, fourFingers){
+ * 万能牌视为任意花色（参与同花），点数照常参与组合。
+ * P9：smeared=♥♦/♠♣ 同花合并；shortcut=顺子可跳点（5 张仍需 5 张，
+ * 与 fourFingers 同场时 4 张跳点顺也成立）。 ---------- */
+function rgHandType(cards, fourFingers, smeared, shortcut){
   var n = cards.length, i, livePos = [], live = [], counts = {}, byRank = {};
   for (i = 0; i < n; i++){
     if (!rgIsStone(cards[i])){ livePos.push(i); live.push(cards[i]); }
@@ -205,9 +236,9 @@ function rgHandType(cards, fourFingers){
   var four = !!fourFingers && n === 4 && nlive === 4;   /* P8 Four Fingers */
   var flush = false;
   if ((n === 5 && nlive === 5) || four){
-    var common = rgCardSuits(live[0]).slice();
+    var common = rgCardSuits(live[0], smeared).slice();
     for (i = 1; i < nlive; i++){
-      var sset = rgCardSuits(live[i]), next = [], j;
+      var sset = rgCardSuits(live[i], smeared), next = [], j;
       for (j = 0; j < common.length; j++)
         if (sset.indexOf(common[j]) >= 0) next.push(common[j]);
       common = next;
@@ -224,12 +255,16 @@ function rgHandType(cards, fourFingers){
     if (distinct && (rs[4] - rs[0] === 4 ||
         (rs[0] === 2 && rs[1] === 3 && rs[2] === 4 && rs[3] === 5 && rs[4] === 14)))
       straight = true;                          /* A2345 低顺 */
+    else if (distinct && shortcut && rgGapStraight(rs))
+      straight = true;                          /* P9 Shortcut 跳点顺 */
   } else if (four && rs.length === 4 && rs[3] !== rs[0]){
     var d4 = true;
     for (i = 1; i < 4; i++) if (rs[i] === rs[i-1]) d4 = false;
     if (d4 && (rs[3] - rs[0] === 3 ||
         (rs[0] === 2 && rs[1] === 3 && rs[2] === 4 && rs[3] === 14)))
       straight = true;                          /* P8 4 张顺（A234 低顺） */
+    else if (d4 && shortcut && rgGapStraight(rs))
+      straight = true;                          /* Four Fingers + Shortcut */
   }
   for (i = 0; i < live.length; i++){
     counts[live[i].r] = (counts[live[i].r] || 0) + 1;
@@ -285,12 +320,20 @@ function rgIntList(s){
     if (parts[i] !== '') out.push(parseInt(parts[i], 10));
   return out;
 }
-function rgContains(cards, cond, fourFingers){
+function rgContains(cards, cond, fourFingers, smeared, shortcut){
   if (cond == null) return true;
   if (cond.indexOf('cards_le:') === 0)
     return cards.length <= parseInt(cond.slice(9), 10);
   var live = [], counts = {}, i;
   for (i = 0; i < cards.length; i++) if (!rgIsStone(cards[i])) live.push(cards[i]);
+  if (cond === 'four_suits'){                    /* P9 Flower Pot */
+    var got = {};
+    for (i = 0; i < live.length; i++){
+      var suits = rgCardSuits(live[i], smeared), j;
+      for (j = 0; j < suits.length; j++) got[suits[j]] = 1;
+    }
+    return !!(got[0] && got[1] && got[2] && got[3]);
+  }
   for (i = 0; i < live.length; i++)
     counts[live[i].r] = (counts[live[i].r] || 0) + 1;
   var r, two = 0, mx = 0;
@@ -301,16 +344,17 @@ function rgContains(cards, cond, fourFingers){
   if (cond === 'quads')    return mx >= 4;
   if (cond === 'straight' || cond === 'flush' || cond === 'full_house'
       || cond === 'straight_flush'){
-    var t = rgHandType(cards, fourFingers)[0];   /* P8：4 张同花/顺子也算 */
+    var t = rgHandType(cards, fourFingers, smeared, shortcut)[0];
     return t === cond || ((cond === 'straight' || cond === 'flush')
       && t === 'straight_flush');
   }
   return false;
 }
-function rgStaticCondOk(st, played, cond, fourFingers){
+function rgStaticCondOk(st, played, cond, fourFingers, smeared, shortcut){
   if (cond == null) return true;
   if (cond === 'discards_zero') return (st.discards || 0) === 0;
-  return rgContains(played, cond, fourFingers);
+  if (cond === 'boss_blind') return Number(st.blindNo) === 2;   /* P9 Matador */
+  return rgContains(played, cond, fourFingers, smeared, shortcut);
 }
 
 /* ---------- growth 现值贡献（clamp ≥0；与 rogue_core._growth_contrib 同义） ----------
@@ -348,15 +392,17 @@ function rgScalerVal(st, eff, htype, nJokers){
     case 'hand_type_plays':                               /* 服务端先计数再算分 → 含本手 */
       return (((st.handTypeCounts || {})[htype]) || 0) + 1;
     case 'rerolls':         return st.rerolls || 0;        /* P8 Flash Card */
+    case 'cards_removed':   return st.cardsRemoved || 0;   /* P9 Erosion */
     default: return 0;
   }
 }
 
-/* P8 乘区成长计数（Glass Joker/Campfire）：state 里的会话累计值 */
+/* P8/P9 乘区成长计数（Glass Joker/Campfire/Lucky Cat）：state 里的会话累计值 */
 function rgXGrowthCount(st, xg){
   if (!xg) return 0;
   if (xg.on === 'glass_broken') return Number(st.glassBroken || 0);
   if (xg.on === 'joker_sold')   return Number(st.jokersSold || 0);
+  if (xg.on === 'lucky_triggers') return Number(st.luckyTriggers || 0);
   return 0;
 }
 
@@ -388,12 +434,15 @@ export function rgPreview(st, selIdx){
 
   var played = order.map(function(x){ return hand[x]; });
   var jks = st.jokers || [];
-  var anyFF = false;
+  var anyFF = false, anySM = false, anySC = false;
   for (i = 0; i < jks.length; i++){
     var eFF = effOf(jks[i]);
-    if (eFF && eFF.four_fingers){ anyFF = true; break; }
+    if (!eFF) continue;
+    if (eFF.four_fingers) anyFF = true;
+    if (eFF.smeared) anySM = true;
+    if (eFF.shortcut) anySC = true;
   }
-  var det = rgHandType(played, anyFF);
+  var det = rgHandType(played, anyFF, anySM, anySC);
   var htype = det[0];
   var base = RG_BASE[htype];
   var bossEff = rgBossEff(st);
@@ -524,9 +573,11 @@ export function rgPreview(st, selIdx){
     }
     var trig = ef.trigger;
     if (trig === 'static'){
-      if (rgStaticCondOk(st, played, ef.cond, anyFF)) rgFireOps(ef, cur);
+      if (rgStaticCondOk(st, played, ef.cond, anyFF, anySM, anySC))
+        rgFireOps(ef, cur);
     } else if (trig === 'hand_contains'){
-      if (rgContains(played, ef.cond, anyFF)) rgFireOps(ef, cur);
+      if (rgContains(played, ef.cond, anyFF, anySM, anySC))
+        rgFireOps(ef, cur);
     } else if (trig === 'scaler'){
       var val = rgScalerVal(st, ef, htype, jks.length);
       if (ef.cond === 'discards_zero'){
@@ -725,7 +776,13 @@ export function rgPreviewBase(st, selIdx){
   var anyFF = (st.jokers || []).some(function(j){
     return !!(j && j.eff && j.eff.four_fingers);
   });
-  var det = rgHandType(played, anyFF), htype = det[0];
+  var anySM = (st.jokers || []).some(function(j){
+    return !!(j && j.eff && j.eff.smeared);
+  });
+  var anySC = (st.jokers || []).some(function(j){
+    return !!(j && j.eff && j.eff.shortcut);
+  });
+  var det = rgHandType(played, anyFF, anySM, anySC), htype = det[0];
   var base = RG_BASE[htype];
   var lv = rgBossLevel(rgBossEff(st), htype,
     (st.handLevels && st.handLevels[htype]) || { chips: base[0], mult: base[1] });

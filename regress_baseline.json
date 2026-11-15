@@ -731,6 +731,51 @@
      "desc": "long",
      "name": "面具挪半寸",
      "tier": "SSR"
+    },
+    "79": {
+     "desc": "long",
+     "name": "花盆狮头",
+     "tier": "SSR"
+    },
+    "81": {
+     "desc": "long",
+     "name": "仓鼠屯九",
+     "tier": "SR"
+    },
+    "82": {
+     "desc": "long",
+     "name": "客厅替身",
+     "tier": "SSR"
+    },
+    "83": {
+     "desc": "long",
+     "name": "糊成一片",
+     "tier": "SSR"
+    },
+    "85": {
+     "desc": "long",
+     "name": "笑到弃牌",
+     "tier": "SR"
+    },
+    "87": {
+     "desc": "long",
+     "name": "猫耳招财",
+     "tier": "SSR"
+    },
+    "92": {
+     "desc": "long",
+     "name": "盯老板",
+     "tier": "SSR"
+    },
+    "95": {
+     "desc": "long",
+     "name": "第一个到",
+     "tier": "SSR"
+    },
+    "96": {
+     "desc": "long",
+     "name": "鳄鱼清账",
+     "tier": "SR"
     }
    },
    "pools": {
