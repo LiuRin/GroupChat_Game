@@ -124,6 +124,15 @@ P8 增量（2026-11-15；8 张新卡 + 3 个反制 Boss + 乘区成长引擎）�
   （debuff_suit/debuff_face；Plant param.min_ante=4），削弱牌不计值不触发
   但仍参与牌型判定。
 
+P9 增量（2026-11-15；卡池3 新卡 9 张）：
+  data/rogue_jokers.json 追加 Matador/Erosion/Lucky Cat/Stuntman/Flower Pot/
+  Cloud 9/Merry Andy/Smeared Joker/Shortcut（sticker 92/96/87/82/79/81/85/
+  83/95，全部卡池3 新贴纸）。引擎新增 cond boss_blind / four_suits、
+  scaler.key='cards_removed'、xgrowth.on='lucky_triggers'、round_end 的
+  per='nines'，小丑 flag smeared / shortcut，mod 支持负值（hand_size -1/-2）；
+  会话累计 luckyTriggers 与已销毁牌数 cardsRemoved 随 public_state 下发
+  （预览同口径）。
+
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
   /api/* 一律 404（app.py:959）——红线不许改 app.py，所以 dex 注册成注册表
@@ -453,6 +462,9 @@ def public_state(s):
         "rerolls": int(s.get("rerolls") or 0),
         "glassBroken": int(s.get("glassBroken") or 0),
         "jokersSold": int(s.get("jokersSold") or 0),
+        # P9 会话累计计数（预览同口径；Erosion / Lucky Cat 用）
+        "cardsRemoved": rogue_core.cards_removed(s),
+        "luckyTriggers": int(s.get("luckyTriggers") or 0),
         # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
         # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],

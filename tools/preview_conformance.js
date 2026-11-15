@@ -61,6 +61,10 @@ async function main() {
       rerolls: v.rerolls || 0,
       glassBroken: v.glassBroken || 0,
       jokersSold: v.jokersSold || 0,
+      /* P9：Matador / Erosion / Lucky Cat 状态（预览同口径） */
+      blindNo: v.blindNo || 0,
+      cardsRemoved: v.cardsRemoved || 0,
+      luckyTriggers: v.luckyTriggers || 0,
       /* P7-2：Boss 词条与本关已打牌型（预览吃词条修正 + 入口拒绝判定） */
       boss: v.boss || null,
       blindTypes: v.blindTypes || []

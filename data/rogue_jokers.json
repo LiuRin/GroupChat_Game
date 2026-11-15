@@ -1,8 +1,8 @@
 {
   "meta": {
-    "source": "Balatro Common 61 张之 51 张（排除依赖未实现机制 9 张 + Fortune Teller）+ P8 批 8 张 Uncommon/Rare（Bootstraps/Flash Card/Glass Joker/Campfire/Four Fingers/The Tribe/Baron/Mime），数值逐字照抄 balatrowiki.org；效果与数值不许改，只换梗名与牌面",
+    "source": "Balatro Common 61 张之 51 张（排除依赖未实现机制 9 张 + Fortune Teller）+ P8 批 8 张 Uncommon/Rare（Bootstraps/Flash Card/Glass Joker/Campfire/Four Fingers/The Tribe/Baron/Mime）+ P9 批 9 张 Uncommon/Rare（Matador/Erosion/Lucky Cat/Stuntman/Flower Pot/Cloud 9/Merry Andy/Smeared Joker/Shortcut），数值逐字照抄 balatrowiki.org；效果与数值不许改，只换梗名与牌面",
     "suits": {"0": "摸鱼", "1": "电动", "2": "复读", "3": "下班"},
-    "schema": "docs/ROGUE-PLAN.md §5（2026-11-14 定稿版）+ P8 扩展：xgrowth（乘区基点数成长）/ four_fingers / retrigger_held；scaler.key 增 rerolls；xmult op 允许 1.5 类小数——pct%100==0 的整数倍率进 mult，分数级倍率累积 score_bp（最终 chips×mult×bp//10000 一次取整）",
+    "schema": "docs/ROGUE-PLAN.md §5（2026-11-14 定稿版）+ P8 扩展：xgrowth（乘区基点数成长）/ four_fingers / retrigger_held；scaler.key 增 rerolls；xmult op 允许 1.5 类小数——pct%100==0 的整数倍率进 mult，分数级倍率累积 score_bp（最终 chips×mult×bp//10000 一次取整）。P9 扩展：cond 增 boss_blind / four_suits；scaler.key 增 cards_removed；xgrowth.on 增 lucky_triggers；round_end 的 per 增 nines；flag 增 smeared / shortcut；mod 支持负值",
     "naming": "游戏名与花色阵营名为施工占位，正式名待用户从晨报 3 套候选中挑选后全局替换"
   },
   "jokers": [
@@ -182,6 +182,33 @@
      "note": "王冠=K，逐张乘区向下取整（wiki Baron，Rare $8）"},
     {"id": "rg_mime", "sticker": "74", "cost": 5, "retrigger_held": 1,
      "name": "面具挪半寸", "desc": "手中牌的效果额外触发 1 次——面具挪了半寸，露出另一半脸",
-     "note": "模仿/重演=重触发 held 效果（wiki Mime，Uncommon $5）"}
+     "note": "模仿/重演=重触发 held 效果（wiki Mime，Uncommon $5）"},
+    {"id": "rg_matador", "sticker": "92", "cost": 7, "trigger": "static", "cond": "boss_blind", "ops": [["mult", 8]],
+     "name": "盯老板", "desc": "Boss 关时 +8 倍率——红着眼盯了一下午，就等这句怎么回才不亏",
+     "note": "斗牛士=正面刚 Boss，我们把 Boss 关当老板局；红眼沉思=盯着老板算账。数值按本批任务表 +8 倍率（Balatro 旧版原值；新版 wiki 已改为 Earn $8）"},
+    {"id": "rg_erosion", "sticker": "96", "cost": 6, "trigger": "scaler", "key": "cards_removed", "ops": [["mult", 4]],
+     "name": "鳄鱼清账", "desc": "每销毁 1 张牌 +4 倍率——鳄鱼不吭声，删一张记一笔",
+     "note": "Erosion=侵蚀牌组，牌越薄越凶；鳄鱼思考=心里默默记账（永久销毁的牌按 removed 集合计数，跨关累计）"},
+    {"id": "rg_lucky_cat", "sticker": "87", "cost": 6, "xgrowth": {"on": "lucky_triggers", "bp": 25},
+     "name": "猫耳招财", "desc": "每次幸运触发 ×0.25 倍率——讲师把欧气讲成可复现公式",
+     "note": "Lucky Cat=招财猫；猫耳讲师=同款猫耳，开课讲概率。幸运牌每成功触发一次（+倍率或 +$）叠一层，跨关累计"},
+    {"id": "rg_stuntman", "sticker": "82", "cost": 7, "trigger": "static", "ops": [["chips", 250]], "mod": {"hand_size": -2},
+     "name": "客厅替身", "desc": "+250 筹码，手牌上限 -2——站着不动也算一件家具，牌少两张照样撑住场面",
+     "note": "Stuntman=特技演员拿命换筹码；客厅手办=摆着不动但分量十足（高筹码 / 少两张手牌）"},
+    {"id": "rg_flower_pot", "sticker": "79", "cost": 6, "trigger": "hand_contains", "cond": "four_suits", "ops": [["xmult", 3]],
+     "name": "花盆狮头", "desc": "打出四种花色各一张 ×3 倍率——樱花瓣落满一头，四色齐了才开花",
+     "note": "Flower Pot=花盆要四色花；狮头紫毛的樱花瓣=花色齐（wild 万能算任意花色，stone 无花色不计）"},
+    {"id": "rg_cloud_9", "sticker": "81", "cost": 7, "trigger": "round_end", "per": "nines", "ops": [["money", 1]],
+     "name": "仓鼠屯九", "desc": "关底牌组里每张 9 给 $1——仓鼠把九都屯在肩上，月底换钱",
+     "note": "Cloud 9=九霄云外，落点全在 9；猫耳仓鼠=囤积本能（手牌/牌堆/弃牌堆现存 9 计数，已销毁的不算）"},
+    {"id": "rg_merry_andy", "sticker": "85", "cost": 7, "mod": {"discards": 3, "hand_size": -1},
+     "name": "笑到弃牌", "desc": "弃牌次数 +3，手牌上限 -1——笑得面具都歪了，随手多扔三张、少摸一张",
+     "note": "Merry Andy=快乐安迪；狐狸大笑=笑到控制不住手（mod 双键：discards+3 / hand_size-1）"},
+    {"id": "rg_smeared", "sticker": "83", "cost": 7, "smeared": true,
+     "name": "糊成一片", "desc": "♥♦ 算同组、♠♣ 算同组——围巾一裹，谁跟谁分不清了",
+     "note": "Smeared Joker=花色抹匀；狮头紫围巾=裹在一起。本批口径只合并同花判定（hand_type），花色类小丑/词条触发不变"},
+    {"id": "rg_shortcut", "sticker": "95", "cost": 7, "shortcut": true,
+     "name": "第一个到", "desc": "顺子可以跳点（如 2-4-6-8-10）——群里有吃的，她总能抄近路第一个到",
+     "note": "Shortcut=抄近路跳点顺子；狮头橙毛=抢饭第一名。5 张仍需 5 张，A 高低语义照旧；配 Four Fingers 时 4 张跳点顺子也成立"}
   ]
 }
