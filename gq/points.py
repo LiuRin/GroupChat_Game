@@ -393,7 +393,7 @@ ACH_DEFS = [
     ("bkn_first", "破壁首胜", "第一次通关弹球消砖块"),
     ("bkn_m", "砖厂监理", "弹球消砖块标准难度通关一次"),
     ("bkn_h", "破壁机本机", "弹球消砖块疯狂难度通关一次"),
-    ("bkn_2500", "高分选手", "弹球消砖块单局分数 2500+"),
+    ("bkn_2000", "高分选手", "弹球消砖块单局分数 2000+（疯狂满分 2390，2500 不可达）"),
 ]
 
 _ACH_NAME = {key: name for key, name, _desc in ACH_DEFS}   # 铭牌 id → 显示名（nameplate_of 用）
@@ -578,8 +578,8 @@ def check_ach(data, pid, rec):
         "bkn_first": st.get("bkn_w", 0) >= 1,
         "bkn_m": st.get("bkn_w_normal", 0) >= 1,
         "bkn_h": st.get("bkn_w_hard", 0) >= 1,
-        "bkn_2500": max(st.get("bkn_best_easy", 0), st.get("bkn_best_normal", 0),
-                        st.get("bkn_best_hard", 0)) >= 2500,
+        "bkn_2000": max(st.get("bkn_best_easy", 0), st.get("bkn_best_normal", 0),
+                        st.get("bkn_best_hard", 0)) >= 2000,
         "liar_first": st.get("liar_w", 0) >= 1,
         "liar_triple": st.get("liar_challenge_streak", 0) >= 3,
         "liar_detective": st.get("liar_caught", 0) >= 3,

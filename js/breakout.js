@@ -31,7 +31,7 @@ function bkDiffCards() {
   var ds = [
     { d: 'easy',   no: '01', name: '悠闲', desc: '7×5 全普通砖 · 球速 250 · 板宽 130 · 5 命', acc: '练手感，冲 1100 满配' },
     { d: 'normal', no: '02', name: '标准', desc: '9×6 顶排硬砖 · 球速 330 · 板宽 95 · 3 命', acc: '500 通关奖 + 破壁挑战' },
-    { d: 'hard',   no: '03', name: '疯狂', desc: '11×7 双排硬砖 · 球速 430 · 板宽 72 · 3 命', acc: '1000 通关奖 · 2500 分成就是它' },
+    { d: 'hard',   no: '03', name: '疯狂', desc: '11×7 双排硬砖 · 球速 430 · 板宽 72 · 3 命', acc: '1000 通关奖 · 2000 分成就是它' },
   ];
   return '<div class="bk-cards">' + ds.map(function (c) {
     return '<button type="button" class="bk-card" data-bkdiff="' + c.d + '">'

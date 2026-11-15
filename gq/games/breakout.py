@@ -16,7 +16,7 @@
       → {gain, hardship, score, best?, tier, achNew?, pts?}
 发分（参照 mines 定额制 + R2 曲线）：通关 初 5 / 中 10 / 高 15；
 失败但分数 ≥100 给 1 分辛苦费；dirty 局无论输赢都只按失败处理。
-成就（points.ACH_DEFS）：bkn_first / bkn_m / bkn_h / bkn_2500。
+成就（points.ACH_DEFS）：bkn_first / bkn_m / bkn_h / bkn_2000。
 """
 import time
 import uuid
@@ -146,6 +146,11 @@ def end(handler, payload):
              or bricks_n < 0 or bricks_h < 0
              or bricks_n > s["n_normal"] or bricks_h > s["n_hard"])
     score, was_dirty = _recalc(s, bricks_n, bricks_h, max_combo, lives_left, cleared, dirty)
+    # 通关以服务端判定为准：客户端报 cleared 还必须砖块真消完（口径同 _recalc 的
+    # 通关奖条件）。否则 new→3 秒→end{cleared:true, bricksN:1} 就能白嫖定额发分/
+    # 胜场/首胜成就——dirty 闸只拦「物理不可能」，拦不住「参数合法但没通关」。
+    cleared_ok = bool(cleared and not was_dirty
+                      and bricks_n + bricks_h >= s["n_total"])
     diff = s["diff"]
     secs = round(secs, 1)
     gain, pts_total, prev_best = 0, None, None
@@ -159,9 +164,9 @@ def end(handler, payload):
         st_inc(rec, "bkn_n_" + diff)            # 分难度局数
         if score > 0:
             st_max(rec, "bkn_best_" + diff, score)  # 分难度最高分（榜/段位）；dirty 0 分局不占榜
-        if cleared and not was_dirty:
-            # dirty 局（物理不可能的参数）不算通关、不发定额——否则刷分器只要报
-            # cleared=True 就白嫖 5/10/15 分与胜场，防伪形同虚设（T6 实测抓过）。
+        if cleared_ok:
+            # 通关 = 客户端报 cleared 且砖块消满且不 dirty（服务器判定，见上方
+            # cleared_ok）；否则刷分器只要报 cleared=True 就白嫖 5/10/15 分与胜场。
             st_inc(rec, "bkn_w")
             st_inc(rec, "bkn_w_" + diff)
             gain = grant_solo(data, pid, WIN_PTS[diff], out=flag)
@@ -175,12 +180,12 @@ def end(handler, payload):
         pts_total = rec.get("pts", 0)
         save_state(data)
     log_play("breakout", pid, name,
-             ("win-" if cleared else "lose-") + diff, int(secs * 1000),
+             ("win-" if cleared_ok else "lose-") + diff, int(secs * 1000),
              extra={"score": score, "bricks": bricks_n + bricks_h})
     best_now = pass_record(load_state(), pid).get("st", {}).get("bkn_best_" + diff)
     handler._json({"ok": True, "score": score, "gain": gain,
                    "hardship": bool(flag.get("hardship")),
-                   "cleared": cleared, "dirty": was_dirty,
+                   "cleared": cleared_ok, "dirty": was_dirty,
                    "secs": secs, "pts": pts_total,
                    "achNew": ach_new or [],
                    "best": prev_best, "isBest": score > (prev_best or 0),
