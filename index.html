@@ -3828,6 +3828,74 @@ body.ui-lock{overflow:hidden}
      只提字号，不改 padding/边框，桌面与游戏内紧凑布局零变化。 */
   textarea,input:not([type="checkbox"]):not([type="radio"]){font-size:16px}
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   七、审美批 v1：颜色职责 / 首屏节奏 / 首页字号（2026-11-15）
+   ───────────────────────────────────────────────────────────────────────────
+   范围：只动全站框架与 #view-home 骨架。肉鸽 .rg2-*、麻将横屏 .mj-live、
+   扫雷复古 .mn-retro 等专属皮肤一律不碰（DESIGN §12）；它们的 hover 规则
+   specificity 更高，天然不受下面两条影响。沿用 3610 注释的「末尾修正层压旧规则」惯例。
+   ① 琥珀只给当前区域唯一主任务：原 111 行让每个次级按钮 hover 都变主色，
+      改成「边框提亮 + 文字保持 --ink」，并把增强限定在 @media(hover:hover)，
+      触屏不再粘 hover 色（DESIGN §4.1 §4.2）。primary / danger 的专属 hover 不变。
+   ② ghost 补可点线索：无边框灰字改成下划线文本按钮，hover 提亮文字与下划线。
+   ③ 手机首屏收成紧凑题头；空容器不叠 margin，把首屏还给入口（DESIGN §5.1）。
+      注意：3762 行已用 flex order 把「进行中 / 最近玩过」排到游戏库之前，
+      本批不重复改 DOM 顺序，只压缩 hero 自身高度。
+   ④ #view-home 骨架字号收敛到 11 / 12 / 13 / 14（DESIGN §3.1）。按钮字号
+      （3616）与手机输入框 16px（3829）已在框架批改过，本批不动。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ① 按钮层级：hover 不再抢主色 */
+.btn:hover{border-color:var(--line2);color:var(--ink)}
+@media(hover:hover){
+  .btn:hover{border-color:var(--muted);background:var(--surface2);color:var(--ink)}
+}
+/* ② ghost：弱但看得出可点；hover 时仍保持无边框 */
+.btn.ghost{color:var(--muted);text-decoration:underline;
+  text-decoration-color:var(--line2);text-underline-offset:3px}
+.btn.ghost:hover{color:var(--ink);border-color:transparent;text-decoration-color:var(--ink)}
+.g-roomline .btn.ghost:hover{border-color:transparent;color:var(--ink);
+  text-decoration-color:var(--ink)}
+
+/* ③ 首屏节奏：空容器不占位（JS 填充后 :empty 自动失效，无需额外开关） */
+.home-feed:empty,#homeComposer:empty,#noticeStrip:empty{display:none}
+@media(max-width:640px){
+  #view-home .hero{padding:14px 0 8px}
+  #view-home .eyebrow{margin-bottom:8px}
+  #view-home h1{font-size:clamp(28px,8.2vw,36px);line-height:1.18;margin-bottom:8px}
+  /* 文案自然换行，不做两行截断：DESIGN §3.1 不许用省略号藏信息 */
+  #view-home .lede{margin-bottom:10px;line-height:1.55}
+  #view-home .hero-meta{gap:6px}
+  #view-home .hero-meta span:nth-child(n+3){display:none}
+}
+/* 短高度横屏（844×390）：原 hero min-height 430 会把首张卡推到 588px，整屏看不到入口。
+   只收 #view-home，不碰牌桌 / 肉鸽各自的横屏特化。 */
+@media (orientation:landscape) and (max-height:500px){
+  #view-home .hero{min-height:0;padding:10px 0 8px}
+  #view-home .eyebrow{margin-bottom:6px}
+  #view-home h1{font-size:30px;line-height:1.1;margin-bottom:6px}
+  #view-home .lede{margin-bottom:8px}
+  #view-home .hero-meta{display:none}
+}
+/* 框架批 3829 行按 max-width:760px 给输入框 16px，横屏手机 CSS 宽 844 会漏掉；
+   按触屏指针补一次，避免 iOS 横屏聚焦时自动放大整页。 */
+@media (hover:none) and (pointer:coarse){
+  textarea,input:not([type="checkbox"]):not([type="radio"]){font-size:16px}
+}
+
+/* ④ 首页骨架字号：把 10.5 / 11.5 / 12.5 / 13.5 / 15.5 收进 11 / 12 / 13 / 14 */
+#view-home .tag{font-size:11px}
+#view-home .eyebrow{font-size:11px}
+#view-home .hero-meta span{font-size:11px}
+#view-home .module-no{font-size:11px}
+#view-home .module-desc{font-size:12px}
+#view-home .composer-note{font-size:12px}
+#view-home .group-label span{font-size:12px}
+#view-home .group-label{font-size:13px}
+#view-home .module-title{font-size:14px}
+#view-home .lede{font-size:14px;line-height:1.7}
+#view-home .feed-text{font-size:14px}
 </style>
 </head>
 <body>
