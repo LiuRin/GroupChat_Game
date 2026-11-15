@@ -9,8 +9,8 @@
   chance 卡段与关底 held、target、random、score_all、free_rerolls、mod、
   held_lowest_mult、retrigger、scaler 全家族、双 Ride the Bus 实例独立），
   期望值全部手算写死，不用实现算期望；
-  data/rogue_jokers.json（51 张）词表合法性校验 + 附录 A 数值抽查（28 张，
-  给定手牌 + 该小丑 → 精确分）+ 逐张触发冒烟；
+  data/rogue_jokers.json（51 张 Common + P8 8 张 Uncommon/Rare）词表合法性
+  校验 + 附录 A 数值抽查（28 张，给定手牌 + 该小丑 → 精确分）+ 逐张触发冒烟；
   洗牌确定性 / 商店确定性 / 利息上限 / 无尽层曲线 / 经济流。
 
 用法：python tests/rogue_tests.py   全绿退出码 0。
@@ -305,9 +305,11 @@ def t_order():
     eq(kinds(r["breakdown"]), [("hand", "pair"), ("card", 0), ("card", 1), ("joker", 0)],
        "O1 breakdown 事件序 hand→card→joker")
     eq([e["after"] for e in r["breakdown"]],
-       [{"chips": 10, "mult": 2}, {"chips": 17, "mult": 2},
-        {"chips": 24, "mult": 2}, {"chips": 24, "mult": 6}],
-       "O1 after 快照逐步正确")
+       [{"chips": 10, "mult": 2, "bp": 10000, "score": 20},
+        {"chips": 17, "mult": 2, "bp": 10000, "score": 34},
+        {"chips": 24, "mult": 2, "bp": 10000, "score": 48},
+        {"chips": 24, "mult": 6, "bp": 10000, "score": 144}],
+       "O1 after 快照逐步正确（含 bp/score）")
 
     # O2/O3 小丑槽序：xmult 位置决定结果
     s = mk(H_PAIR7, jokers=["cav", "mult10"])
@@ -326,7 +328,9 @@ def t_order():
     eq(kinds(r["breakdown"]),
        [("hand", "pair"), ("card", 0), ("card", 0), ("card", 0), ("card", 1)],
        "O5 复跑紧跟首张、事件序 hand→card×3→card")
-    eq(r["breakdown"][-1]["after"], {"chips": 42, "mult": 2}, "O5 after 终值")
+    eq(r["breakdown"][-1]["after"],
+       {"chips": 42, "mult": 2, "bp": 10000, "score": 84},
+       "O5 after 终值")
 
     # O6 held 类在 joker 段之后（Raised Fist 的 mult 不被 xmult 放大）
     s = mk([C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(2, 0), C(12, 3), C(9, 1), C(4, 2)],
@@ -948,8 +952,11 @@ def t_flow():
 BOSS_EFF = {"the_eye": "eye", "the_mouth": "mouth", "the_psychic": "psychic",
             "the_arm": "arm", "the_flint": "flint", "the_water": "water",
             "the_manacle": "manacle", "the_wall": "hp", "the_needle": "hp",
-            "the_tooth": "tooth"}
-BOSS_PARAM = {"the_wall": {"hp_mult": 4}, "the_needle": {"hp_mult": 1, "hands": 1}}
+            "the_tooth": "tooth", "the_goad": "debuff_suit",
+            "the_head": "debuff_suit", "the_plant": "debuff_face"}
+BOSS_PARAM = {"the_wall": {"hp_mult": 4}, "the_needle": {"hp_mult": 1, "hands": 1},
+              "the_goad": {"suit": 0}, "the_head": {"suit": 1},
+              "the_plant": {"min_ante": 4}}
 BOS = {k: {"id": k, "name": k, "effect": v, "param": dict(BOSS_PARAM.get(k, {}))}
        for k, v in BOSS_EFF.items()}
 
@@ -972,13 +979,16 @@ def t_bosses():
     b["blindIndex"] = 3
     eq(RC._pick_boss(a), RC._pick_boss(b), "boss 抽取确定性（同 seed 同状态同结果）")
     s = RC.new_session(7, "t", {}, bcfg=BOS)
+    s["ante"] = 4                    # P8：The Plant 最低 Ante 4，全池在 Ante4 才齐
     picks = []
-    for k in range(11):
+    for k in range(len(pool) + 1):
         s["blindIndex"] = 3 + k
         picks.append(RC._pick_boss(s))
-    eq(len(set(picks[:10])), 10, "boss exhaustion 前 10 抽全异（池 10 个）")
+    eq(len(set(picks[:len(pool)])), len(pool),
+       "boss exhaustion 前 %d 抽全异（池 %d 个）" % (len(pool), len(pool)))
     eq(len(s["bossSeen"]), 1, "boss exhaustion 池轮完清空重抽")
-    rec("boss exhaustion 第 11 抽开新一轮", picks[10] in picks[:10])
+    rec("boss exhaustion 第 %d 抽开新一轮" % (len(pool) + 1),
+        picks[len(pool)] in picks[:len(pool)])
     eq(RC.new_session(7, "t", {}).get("bossDefs"), {}, "boss 无 bcfg 池空（旧调用兼容）")
 
     # 只挂 Boss 关：开局与推进到小盲/大盲都无词条
@@ -991,7 +1001,12 @@ def t_bosses():
     eq(s["blindTypes"], [], "boss blindTypes 大盲清零")
 
     # The Wall / The Needle：血量系数经真实推进生效（blindIndex3 首个 Boss 关）
-    sd_wall = _scan_seed(lambda x: pool[RC.rand(x, "boss", 3, 0) % 10] == "the_wall")
+    def _boss_at(sd, bi=3):
+        z = RC.new_session(sd, "t", {}, bcfg=BOS)
+        z["blindIndex"] = bi
+        return RC._pick_boss(z)
+
+    sd_wall = _scan_seed(lambda x: _boss_at(x) == "the_wall", limit=50000)
     s = RC.new_session(sd_wall, "t", {}, bcfg=BOS)
     for _ in range(2):
         s["phase"] = "shop"
@@ -999,7 +1014,7 @@ def t_bosses():
         RC.shop_action(s, {}, "cashout")
     eq((s["boss"], s["blindReq"], s["hands"]), ("the_wall", 960, 4),
        "boss/wall 推进后 4×（300×4×0.8=960）手数不变")
-    sd_needle = _scan_seed(lambda x: pool[RC.rand(x, "boss", 3, 0) % 10] == "the_needle")
+    sd_needle = _scan_seed(lambda x: _boss_at(x) == "the_needle", limit=50000)
     s = RC.new_session(sd_needle, "t", {}, bcfg=BOS)
     for _ in range(2):
         s["phase"] = "shop"
@@ -1090,7 +1105,7 @@ def t_bosses():
     s = mk(H_PAIR7, boss="the_eye", bossDefs=BOS)
     eq(RC.effective_discards(s, JCFG), 3, "boss/water 非词条不减")
     eq(RC.effective_hand_size(s, JCFG), 8, "boss/manacle 非词条不减")
-    sd_water = _scan_seed(lambda x: pool[RC.rand(x, "boss", 3, 0) % 10] == "the_water")
+    sd_water = _scan_seed(lambda x: _boss_at(x) == "the_water", limit=50000)
     s = RC.new_session(sd_water, "t", {}, bcfg=BOS)
     for _ in range(2):
         s["phase"] = "shop"
@@ -1127,7 +1142,7 @@ def t_bosses_file():
         and isinstance(rows, list) and isinstance(raw.get("meta"), dict),
         "n=%d" % (len(rows) if isinstance(rows, list) else -1))
     ids = [r.get("id") for r in rows if isinstance(r, dict)]
-    rec("bosses.json 十词条 id 齐全无重复", sorted(ids) == sorted(BOSS_EFF),
+    rec("bosses.json 十三词条 id 齐全无重复", sorted(ids) == sorted(BOSS_EFF),
         "n=%d" % len(ids))
     bad = []
     for r in rows:
@@ -2263,7 +2278,7 @@ def t_consumable_compat():
 TRIGGERS = {"static", "hand_contains", "card_scored", "held_card", "round_end", "scaler"}
 OP_KEYS = {"chips", "mult", "xmult", "money"}
 SCALER_KEYS = {"hands_left", "discards_left", "money", "joker_count",
-               "deck_left", "hand_type_plays"}
+               "deck_left", "hand_type_plays", "rerolls"}
 COND_EXACT = {"pair", "two_pair", "trips", "straight", "flush", "full_house",
               "quads", "straight_flush", "face", "face_first", "even", "odd",
               "discards_zero", "no_discards_used", "no_face_scored"}
@@ -2277,7 +2292,7 @@ def _cond_ok(cond):
 
 
 # ================================================================
-# 6. data/rogue_jokers.json 词表校验 + 51 张逐张冒烟
+# 6. data/rogue_jokers.json 词表校验 + 59 张逐张冒烟
 # ================================================================
 
 # ================================================================
@@ -2349,13 +2364,15 @@ def t_enhancements():
         sorted((c["r"], c["s"]) for c in s["discardPile"]) == [(7, 0), (7, 1)])
     eq(RC.deck_total(s), 52, "enh/glass 未破碎牌组仍 52")
 
-    # Steel 持有在手 ×1.5（不打出）；两张逐次向下取整
+    # Steel 持有在手 ×1.5（不打出）；分数级乘区累积 bp，最终一次取整
     s = mk([C(7, 0), C(7, 1), EC(3, 2, enh="steel"), C(5, 3), C(9, 0)],
            ecfg=ECFG)
-    eq(play(s, [0, 1])["score"], 24 * 3, "enh/steel 持有 ×1.5 → 4.5? 整数 72")
+    eq(play(s, [0, 1])["score"], 24 * 2 * 15000 // 10000,
+       "enh/steel 持有 ×1.5（bp 15000）→ 72")
     s = mk([C(7, 0), C(7, 1), EC(3, 2, enh="steel"),
             EC(5, 3, enh="steel"), C(9, 0)], ecfg=ECFG)
-    eq(play(s, [0, 1])["score"], 24 * 4, "enh/steel 两张连乘（2→3→4）96")
+    eq(play(s, [0, 1])["score"], 24 * 2 * 22500 // 10000,
+       "enh/steel 两张累积 bp 22500 → 108")
     s = mk([EC(7, 0, enh="steel"), C(7, 1)], ecfg=ECFG)
     eq(play(s, [0, 1])["score"], 48, "enh/steel 打出不触发 48")
 
@@ -2419,7 +2436,8 @@ def t_editions():
         return
     cases = (("foil", (24 + 50) * 6, "ed/foil 小丑 +50 筹码 444"),
              ("holo", 24 * (2 + 10 + 4), "ed/holo 小丑 +10 倍率 384"),
-             ("poly", 24 * (3 + 4), "ed/poly 小丑先 ×1.5 再自身 +4 168"))
+             ("poly", 24 * (2 + 4) * 15000 // 10000,
+              "ed/poly 小丑先 ×1.5（bp）再自身 +4 → 216"))
     for ed, want, tag in cases:
         s = mk(H_PAIR7, jokers=["rg_joker"], ecfg=ECFG)
         s["jokers"][0]["ed"] = ed
@@ -2744,6 +2762,271 @@ def t_shop_editions():
     rec("shop/ed 买后 shopEds 移除", jid not in (s.get("shopEds") or {}))
 
 
+# ================================================================
+# 6.10 P8 八张新卡（wiki 原值；成长精确/触发时机/无触发对照）
+# ================================================================
+
+def t_p8_jokers():
+    """P8：Bootstraps / Flash Card / Glass Joker / Campfire / Four Fingers /
+    The Tribe / Baron / Mime。期望值全部手算写死。"""
+    # --- 基点乘区 helper：1.5 类与成长乘区都是 integer basis points ---
+    eq((RC._xmul_bp(2, 175), RC._xmul_bp(2, 150), RC._xmul_bp(3, 150)),
+       (3, 3, 4), "P8 xmul_bp 基点数：2×1.75=3 / 2×1.5=3 / 3×1.5=4")
+    eq(RC._xmult_int(7, 1.5), 10, "P8 _xmult_int(7,1.5) 仍为 10（行为不变）")
+    st = {"chips": 24, "mult": 2, "score_bp": 10000}
+    eq(RC._apply_xmult(st, RC._xmul_pct(1.5)), "bp",
+       "P8 _apply_xmult ×1.5 归分数级")
+    eq((st["mult"], st["score_bp"]), (2, 15000),
+       "P8 ×1.5 不动 mult，score_bp 10000→15000")
+    eq(RC._apply_xmult(st, RC._xmul_pct(2)), "mult",
+       "P8 _apply_xmult ×2 归整数级")
+    eq((st["mult"], st["score_bp"]), (4, 15000),
+       "P8 ×2 只乘 mult，score_bp 保持 15000")
+
+    # --- Bootstraps：每 $5 +2 倍率（向下取整阶梯） ---
+    bh = [C(11, 0), C(9, 1), C(7, 2), C(5, 3), C(2, 0)]
+    for money, want in ((4, 15), (5, 45), (9, 45), (10, 75), (14, 75)):
+        s = mk(bh, jokers=["rg_bootstraps"], money=money)
+        eq(play(s)["score"], want, "P8 bootstraps $%d → %d" % (money, want))
+    s = mk(bh, money=10)
+    eq(play(s)["score"], 15, "P8 bootstraps 无卡对照 $10 → 15")
+
+    # --- Flash Card：本局累计重掷数 ×2 倍率 ---
+    for rerolls, want in ((0, 15), (1, 45), (3, 105)):
+        s = mk(bh, jokers=["rg_flash_card"], rerolls=rerolls)
+        eq(play(s)["score"], want, "P8 flash_card rerolls=%d → %d"
+           % (rerolls, want))
+    s = mk([C(7, 0)], money=100)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    RC.shop_action(s, JCFG, "reroll")
+    eq(s["rerolls"], 1, "P8 flash_card 付费重掷计数 +1")
+    s["freeRerolls"] = 1
+    before_money = s["money"]
+    RC.shop_action(s, JCFG, "reroll")
+    eq((s["rerolls"], s["money"]), (2, before_money),
+       "P8 flash_card 免费重掷也计数且不花钱")
+
+    # --- Glass Joker：每碎一张玻璃 ×0.75（bp 累积：100+75n） ---
+    gh = [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)]
+    for broken, want in ((0, 48), (1, 84), (2, 120), (3, 156)):
+        s = mk(gh, jokers=["rg_glass_joker"], glassBroken=broken)
+        eq(play(s, [0, 1])["score"], want,
+           "P8 glass_joker glassBroken=%d → %d" % (broken, want))
+    hit = _scan_seed(lambda sd: RC.rand(sd, "glass", 1, 1, 0) % 4 == 0)
+    s = mk([EC(7, 0, enh="glass"), C(7, 1)], jokers=["rg_glass_joker"],
+           seed=hit, deck=FILL, ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 96,
+       "P8 glass_joker 碎前本手按旧计数计分 96 (seed=%d)" % hit)
+    eq(s["glassBroken"], 1, "P8 glass_joker 碎玻璃计数进 session（1）")
+
+    # --- Campfire：每卖出一张牌 ×0.25（bp 累积 100+25n，wiki 原值；Boss 击败重置） ---
+    for sold, want in ((0, 48), (1, 60), (2, 72), (3, 84)):
+        s = mk(gh, jokers=["rg_campfire"], jokersSold=sold)
+        eq(play(s, [0, 1])["score"], want,
+           "P8 campfire jokersSold=%d → %d" % (sold, want))
+    s = mk([C(7, 0)], jokers=["rg_joker", "rg_campfire"], money=100)
+    force_shop(s, JCFG)
+    RC.shop_action(s, JCFG, "sell", "1")
+    eq(s["jokersSold"], 1, "P8 campfire 卖小丑计数进 session（1）")
+    s["phase"] = "blind"
+    rehand(s, gh)
+    r = play(s, [0, 1])
+    eq(r["score"], 60, "P8 campfire 卖掉一张后本手 ×1.25 → 60")
+    eq((r["breakdown"][-1]["after"]["mult"],
+        r["breakdown"][-1]["after"]["bp"],
+        r["breakdown"][-1]["after"]["score"]), (2, 12500, 60),
+       "P8 campfire after 快照 mult=2 / bp=12500 / score=60（分数级不动 mult）")
+
+    # --- Four Fingers：4 张同花/顺子/同花顺（5 张照旧） ---
+    eq(RC.hand_type([C(4, 1), C(7, 1), C(9, 1), C(11, 1)], True),
+       ("flush", [0, 1, 2, 3]), "P8 four_fingers 4 张同花成立")
+    eq(RC.hand_type([C(4, 1), C(7, 1), C(9, 1), C(11, 1)], False),
+       ("high_card", [3]), "P8 four_fingers 无卡 4 张同花不成立")
+    eq(RC.hand_type([C(5, 0), C(6, 1), C(7, 2), C(8, 3)], True),
+       ("straight", [0, 1, 2, 3]), "P8 four_fingers 4 张顺子成立")
+    eq(RC.hand_type([C(5, 1), C(6, 1), C(7, 1), C(8, 1)], True),
+       ("straight_flush", [0, 1, 2, 3]), "P8 four_fingers 4 张同花顺成立")
+    eq(RC.hand_type([C(14, 0), C(2, 1), C(3, 2), C(4, 3)], True),
+       ("straight", [0, 1, 2, 3]), "P8 four_fingers A234 低顺成立")
+    eq(RC.hand_type(H_FLUSH, True), ("flush", [0, 1, 2, 3, 4]),
+       "P8 four_fingers 5 张同花判定不变")
+    eq(RC.hand_type([C(4, 1), C(5, 1), C(9, 1), C(11, 1), C(2, 2)], True)[0],
+       "high_card", "P8 four_fingers 5 张里有杂色仍不判同花")
+    s = mk([C(4, 1), C(7, 1), C(9, 1), C(11, 1)],
+           jokers=["rg_four_fingers"])
+    eq(play(s)["score"], (35 + 4 + 7 + 9 + 10) * 4,
+       "P8 four_fingers 4 张同花计分 260")
+    s = mk([C(4, 1), C(7, 1), C(9, 1), C(11, 1)])
+    eq(play(s)["score"], 15, "P8 four_fingers 无卡对照 4 张同花 15")
+    s = mk([C(5, 0), C(6, 1), C(7, 2), C(8, 3)],
+           jokers=["rg_four_fingers"])
+    eq(play(s)["score"], (30 + 5 + 6 + 7 + 8) * 4,
+       "P8 four_fingers 4 张顺子计分 224")
+    s = mk([C(5, 1), C(6, 1), C(7, 1), C(8, 1)],
+           jokers=["rg_four_fingers"])
+    eq(play(s)["score"], (100 + 5 + 6 + 7 + 8) * 8,
+       "P8 four_fingers 4 张同花顺计分 1008")
+    s = mk([C(14, 0), C(2, 1), C(3, 2), C(4, 3)],
+           jokers=["rg_four_fingers"])
+    eq(play(s)["score"], (30 + 11 + 2 + 3 + 4) * 4,
+       "P8 four_fingers A234 低顺计分 200")
+    s = mk([C(4, 1), C(7, 1), C(9, 1), C(11, 1)],
+           jokers=["rg_four_fingers", "rg_the_tribe"])
+    eq(play(s)["score"], (35 + 4 + 7 + 9 + 10) * 8,
+       "P8 four_fingers 4 张同花触发 The Tribe ×2 → 520")
+    s = mk([C(4, 1), C(7, 1), C(9, 1), C(11, 1)],
+           jokers=["rg_four_fingers", "rg_droll"])
+    eq(play(s)["score"], (35 + 4 + 7 + 9 + 10) * (4 + 10),
+       "P8 four_fingers 4 张同花触发 hand_contains +10 → 910")
+    s = mk([C(4, 1), C(7, 1), C(9, 1), C(11, 1)], jokers=["rg_droll"])
+    eq(play(s)["score"], 15, "P8 four_fingers 无卡时 hand_contains 不触发 15")
+
+    # --- The Tribe：打同花 ×2；非同一手不触发 ---
+    s = mk(H_FLUSH, jokers=["rg_the_tribe"])
+    eq(play(s)["score"], (35 + 4 + 5 + 9 + 10 + 2) * 8,
+       "P8 the_tribe 同花 ×2 → 520")
+    s = mk(H_FLUSH)
+    eq(play(s)["score"], (35 + 4 + 5 + 9 + 10 + 2) * 4,
+       "P8 the_tribe 无卡对照 260")
+    s = mk(H_STRAIGHT, jokers=["rg_the_tribe"])
+    eq(play(s)["score"], (30 + 4 + 5 + 6 + 7 + 8) * 4,
+       "P8 the_tribe 顺子不触发 240")
+
+    # --- Baron：手中每张 K 逐张 ×1.5（bp 累积，最终一次取整） ---
+    b0 = [C(7, 0), C(7, 1), C(3, 2), C(5, 3), C(9, 0)]
+    b1 = [C(7, 0), C(7, 1), C(13, 2), C(5, 3), C(9, 0)]
+    b2 = [C(7, 0), C(7, 1), C(13, 2), C(13, 3), C(9, 0)]
+    b4 = [C(7, 0), C(7, 1), C(13, 2), C(13, 3), C(13, 0), C(13, 1)]
+    for hand, want, tag in ((b0, 48, "0 张"),
+                            (b1, 24 * 2 * 15000 // 10000, "1 张"),
+                            (b2, 24 * 2 * 22500 // 10000, "2 张"),
+                            (b4, 24 * 2 * 50625 // 10000, "4 张")):
+        s = mk(hand, jokers=["rg_baron"])
+        eq(play(s, [0, 1])["score"], want, "P8 baron 手中 %s K → %d"
+           % (tag, want))
+
+    # --- Mime：held 效果额外触发 1 次（Shoot the Moon / Baron / Steel / Gold） ---
+    mh = [C(7, 0), C(7, 1), C(12, 2), C(12, 3), C(2, 0)]
+    s = mk(mh, jokers=["rg_shoot_the_moon"])
+    eq(play(s, [0, 1])["score"], 24 * (2 + 26),
+       "P8 mime 对照 Shoot the Moon 两张 Q +26 → 672")
+    s = mk(mh, jokers=["rg_shoot_the_moon", "rg_mime"])
+    eq(play(s, [0, 1])["score"], 24 * (2 + 52),
+       "P8 mime 重触发 Shoot the Moon 两张 Q 各两次 → 1296")
+    s = mk(b2, jokers=["rg_baron", "rg_mime"])
+    eq(play(s, [0, 1])["score"], 24 * 2 * 50625 // 10000,
+       "P8 mime 重触发 Baron（2 K ×4 次 → bp 50625）243")
+    sh = [C(7, 0), C(7, 1), EC(5, 2, enh="steel"), C(3, 3), C(9, 0)]
+    s = mk(sh, jokers=[], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * 2 * 15000 // 10000,
+       "P8 mime 对照 Steel 一次 ×1.5 → 72")
+    s = mk(sh, jokers=["rg_mime"], ecfg=ECFG)
+    eq(play(s, [0, 1])["score"], 24 * 2 * 22500 // 10000,
+       "P8 mime 重触发 Steel 两次（bp 22500）→ 108")
+    s = mk([EC(3, 1, enh="gold")], jokers=[], money=10, ecfg=ECFG)
+    RC._round_end(s, CFG)
+    eq(s["money"], 13, "P8 mime 对照 黄金关底 +$3")
+    s = mk([EC(3, 1, enh="gold")], jokers=["rg_mime"], money=10, ecfg=ECFG)
+    RC._round_end(s, CFG)
+    eq(s["money"], 16, "P8 mime 重触发黄金增强关底 +$6")
+    rf = [C(7, 0), C(7, 1), C(5, 2), C(3, 3), C(9, 0)]
+    s = mk(rf, jokers=["rg_raised_fist"])
+    eq(play(s, [0, 1])["score"], 24 * (2 + 6),
+       "P8 mime 对照 Raised Fist 最小点 3 ×2 → 192")
+    s = mk(rf, jokers=["rg_raised_fist", "rg_mime"])
+    eq(play(s, [0, 1])["score"], 24 * (2 + 12),
+       "P8 mime 重触发 Raised Fist → 336")
+
+    # P7-6 抽卡联动：8 张新卡的 up2 SSR 贴纸（抽到即进本局小丑池）
+    owned = ["51", "52", "53", "55", "60", "61", "65", "74"]
+    want = {"rg_glass_joker", "rg_flash_card", "rg_baron", "rg_four_fingers",
+            "rg_the_tribe", "rg_campfire", "rg_bootstraps", "rg_mime"}
+    got = set(RG._joker_pool_for(owned))
+    rec("P8 抽卡池映射：8 张新卡贴纸全部接上", want <= got,
+        "missing=%r" % sorted(want - got))
+
+
+# ================================================================
+# 6.11 P8 反制 Boss（Goad/Head/Plant 削弱语义 + Plant 最低 Ante）
+# ================================================================
+
+def t_p8_bosses():
+    """削弱 = 出牌段与 held 段都不产生数值/触发，但牌型判定照常。"""
+    spade_flush = [C(4, 0), C(5, 0), C(9, 0), C(11, 0), C(2, 0)]
+    heart_flush = [C(4, 1), C(5, 1), C(9, 1), C(11, 1), C(2, 1)]
+    # The Goad：♠ 全削弱但仍是同花；非目标花色正常
+    s = mk(spade_flush, boss="the_goad", bossDefs=BOS)
+    r = play(s)
+    eq((r["handType"], r["score"]), ("flush", 35 * 4),
+       "P8 goad ♠同花仍判同花但五张不计分 140")
+    s = mk(spade_flush)
+    eq(play(s)["score"], (35 + 4 + 5 + 9 + 10 + 2) * 4,
+       "P8 goad 无词条对照 260")
+    s = mk(heart_flush, boss="the_goad", bossDefs=BOS)
+    eq(play(s)["score"], 260, "P8 goad ♥非目标牌正常 260")
+    s = mk(spade_flush, jokers=["rg_wrathful"],
+           boss="the_goad", bossDefs=BOS)
+    eq(play(s)["score"], 140,
+       "P8 goad 削弱牌不触发 card_scored（Wrathful +15 失效）")
+    s = mk(spade_flush, jokers=["rg_wrathful"])
+    eq(play(s)["score"], 65 * 19, "P8 goad 无词条 Wrathful 正常 1235")
+
+    # The Head：♥ 等价语义
+    s = mk(heart_flush, boss="the_head", bossDefs=BOS)
+    eq((play(s)["handType"], s["roundScore"]), ("flush", 140),
+       "P8 head ♥同花仍判同花但五张不计分 140")
+    s = mk(spade_flush, boss="the_head", bossDefs=BOS)
+    eq(play(s)["score"], 260, "P8 head ♠非目标牌正常 260")
+    # held 段：♥ Q 被削 → Shoot the Moon 不触发（对子用 ♣/♦，避开词条花色）
+    hq = [C(7, 2), C(7, 3), C(12, 1), C(2, 0)]
+    s = mk(hq, jokers=["rg_shoot_the_moon"],
+           boss="the_head", bossDefs=BOS)
+    eq(play(s, [0, 1])["score"], 48,
+       "P8 head 削弱 held ♥Q：Shoot the Moon 不触发 48")
+    s = mk(hq, jokers=["rg_shoot_the_moon"],
+           boss="the_goad", bossDefs=BOS)
+    eq(play(s, [0, 1])["score"], 360,
+       "P8 goad 不削 ♥Q：Shoot the Moon 正常 360")
+
+    # The Plant：人头牌削弱；非人头牌照常；Baron 的 K 被削
+    ph = [C(13, 0), C(12, 1), C(11, 3), C(7, 2), C(2, 0)]
+    s = mk(ph, boss="the_plant", bossDefs=BOS)
+    eq((play(s)["handType"], s["roundScore"]), ("high_card", 5),
+       "P8 plant 高牌 K 被削后只剩基础 5")
+    s = mk(ph)
+    eq(play(s)["score"], 15, "P8 plant 无词条 K 高牌 15")
+    fl = [C(13, 1), C(12, 1), C(11, 1), C(4, 1), C(6, 1)]
+    s = mk(fl, boss="the_plant", bossDefs=BOS)
+    eq(play(s)["score"], (35 + 4 + 6) * 4,
+       "P8 plant 同花里非人头 4/6 照常计分 180")
+    s = mk(fl)
+    eq(play(s)["score"], (35 + 10 + 10 + 10 + 4 + 6) * 4,
+       "P8 plant 无词条同花 300")
+    s = mk([C(7, 0), C(7, 1), C(13, 2), C(5, 3), C(9, 0)],
+           jokers=["rg_baron"], boss="the_plant", bossDefs=BOS)
+    eq(play(s, [0, 1])["score"], 48,
+       "P8 plant 削弱 held K：Baron 不触发 48")
+    s = mk([EC(13, 1, enh="stone"), C(7, 2)],
+           boss="the_plant", bossDefs=BOS, ecfg=ECFG)
+    eq(play(s)["score"], 5 + 50 + 7,
+       "P8 plant 石头牌无点数不被削（仍 +50 筹码）62")
+    # Plant 最低 Ante 4：未到 Ante 不进抽取池
+    only = {"the_plant": BOS["the_plant"]}
+    s = RC.new_session(1, "t", {}, bcfg=only)
+    s["ante"] = 1
+    s["blindIndex"] = 3
+    eq(RC._pick_boss(s), "", "P8 plant Ante1 不出现")
+    s = RC.new_session(1, "t", {}, bcfg=only)
+    s["ante"] = 3
+    s["blindIndex"] = 9
+    eq(RC._pick_boss(s), "", "P8 plant Ante3 不出现")
+    s = RC.new_session(1, "t", {}, bcfg=only)
+    s["ante"] = 4
+    s["blindIndex"] = 10
+    eq(RC._pick_boss(s), "the_plant", "P8 plant Ante4 才出现")
+
+
 def t_jokers_file():
     if FILE is None:
         skip("jokers.json 词表校验", "data/rogue_jokers.json 尚未产出")
@@ -2771,7 +3054,8 @@ def t_jokers_file():
         if not (r.get("trigger") is None or r.get("trigger") in TRIGGERS):
             bad.append("%s trigger=%r" % (jid, r.get("trigger")))
         cost = r.get("cost")
-        if not isinstance(cost, int) or not (2 <= cost <= 6):   # §0 Common $2–6
+        # §0 Common $2–6；P8 Uncommon/Rare 按 wiki 原价（最高 Campfire $9）
+        if not isinstance(cost, int) or not (2 <= cost <= 9):
             bad.append("%s cost=%r" % (jid, cost))
         if sticker_ids is not None and r.get("sticker") not in sticker_ids:
             bad.append("%s sticker=%r 不在 stickers.json" % (jid, r.get("sticker")))
@@ -2784,8 +3068,9 @@ def t_jokers_file():
         if not isinstance(ops, list):
             bad.append("%s ops 非列表" % jid)
         for op in ops:
+            ok_num = isinstance(op[1], (int, float)) and not isinstance(op[1], bool)
             if not (isinstance(op, list) and len(op) == 2 and op[0] in OP_KEYS
-                    and isinstance(op[1], int)):
+                    and ok_num and (op[0] == "xmult" or isinstance(op[1], int))):
                 bad.append("%s op=%r" % (jid, op))
         if r.get("key") is not None and r["key"] not in SCALER_KEYS:
             bad.append("%s key=%r" % (jid, r["key"]))
@@ -2795,9 +3080,23 @@ def t_jokers_file():
                           "trigger", "cond", "ops", "key", "div", "per",
                           "growth", "mod", "chance", "target", "random",
                           "score_all", "free_rerolls", "destroy", "retrigger",
-                          "held_lowest_mult"}
+                          "held_lowest_mult", "xgrowth", "four_fingers",
+                          "retrigger_held"}
         if extra:
             bad.append("%s 超纲字段 %r" % (jid, sorted(extra)))
+        xg = r.get("xgrowth")
+        if xg is not None and (not isinstance(xg, dict)
+                               or set(xg) - {"on", "bp"}
+                               or xg.get("on") not in ("glass_broken", "joker_sold")
+                               or not isinstance(xg.get("bp"), int)
+                               or xg["bp"] < 1):
+            bad.append("%s xgrowth=%r" % (jid, xg))
+        ff = r.get("four_fingers")
+        if ff is not None and not isinstance(ff, bool):
+            bad.append("%s four_fingers=%r" % (jid, ff))
+        rh = r.get("retrigger_held")
+        if rh is not None and (not isinstance(rh, int) or rh < 1):
+            bad.append("%s retrigger_held=%r" % (jid, rh))
         gl = r.get("growth")
         if gl is not None:
             if not isinstance(gl, list) or not gl:
@@ -2946,6 +3245,8 @@ def main():
     t_enhancements_file()
     t_tarot_enhancements()
     t_shop_editions()
+    t_p8_jokers()
+    t_p8_bosses()
     t_jokers_file()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)

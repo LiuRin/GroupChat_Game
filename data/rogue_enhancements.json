@@ -6,7 +6,7 @@
     "effects": {
       "chips": "计分时 +param.chips 筹码（Bonus +30 / Stone +50 / Foil +50）",
       "mult": "计分时 +param.mult 倍率（Mult +4 / Holographic +10）",
-      "xmult": "计分时倍率 ×param.xmult（Glass ×2 / Steel 持有 ×1.5 / Polychrome ×1.5；全整数引擎按向下取整逐次乘）",
+      "xmult": "计分时倍率 ×param.xmult（Glass ×2 为整数级进 mult；Steel 持有 ×1.5 / Polychrome ×1.5 为分数级累积 score_bp，最终分 chips×mult×bp//10000 一次取整）",
       "wild": "万能花色：视为任意花色参与同花与 suit 条件，不参与点数组合",
       "glass": "计分时 ×param.xmult；该牌本手计分后 1/param.destroy 概率销毁（永久移出牌组）",
       "steel": "持有在手时倍率 ×param.xmult（不打出才生效）",

@@ -112,6 +112,18 @@ P7-6 增量（抽卡联动，2026-11-15；用户拍板 X=40 / 池=已拥有 / �
   开局页 rgPaintHome 从 dex 回包的 me.owned/need/gate 显示拥有数/门槛提示
   （选轻量扩展 dex 回包，不新增接口）。
 
+P8 增量（2026-11-15；8 张新卡 + 3 个反制 Boss + 乘区成长引擎）：
+  data/rogue_jokers.json 追加 Bootstraps/Flash Card/Glass Joker/Campfire/
+  Four Fingers/The Tribe/Baron/Mime（sticker 51/52/55/60/61/65/53/74，全部
+  up2 未用 SSR）。引擎新增 xgrowth（乘区基点数成长）/ four_fingers /
+  retrigger_held / scaler.key='rerolls'；xmult 按基点归类——pct%100==0
+  的整数倍率进 st["mult"]，×1.5/×1.25 类分数级乘区累积 st["score_bp"]
+  （初始 10000，最终 chips×mult×bp//10000 一次取整）；
+  会话累计 rerolls / glassBroken / jokersSold 随 public_state 下发（预览同
+  口径）。data/rogue_bosses.json 追加 The Goad / The Head / The Plant
+  （debuff_suit/debuff_face；Plant param.min_ante=4），削弱牌不计值不触发
+  但仍参与牌型判定。
+
   动词注（契约偏离，已自定口径）：ROGUE-PLAN P6-3 写的是 GET /api/rogue/dex，
   但 app.py 的 do_GET 只把 /api/{game}/state 分发给 state_fn，其余 GET
   /api/* 一律 404（app.py:959）——红线不许改 app.py，所以 dex 注册成注册表
@@ -386,7 +398,8 @@ def public_state(s):
     """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
     + P7-2 三字段（boss/blindTypes/canSkip）。
     jokers 会话内是 [{uid,id,g}]，展开成 {uid,id,sticker,name,desc,eff?,g?}
-    （g 有非零项才带：growth 现值，UI 可显示；eff=结构化效果，P6 预览用）。"""
+    （g 有非零项才带：growth 现值，UI 可显示；eff=结构化效果，P6 预览用）。
+    P8：补 rerolls/glassBroken/jokersSold（会话累计，预览数值同口径）。"""
     js = []
     for jk in s["jokers"]:
         jd = _JCFG.get(jk["id"], {})
@@ -436,6 +449,10 @@ def public_state(s):
         # P7-1 标签持有队列（按获得顺序，同 id 可重复）与跳过计数
         "tags": [_tag_pub(s, tid) for tid in (s.get("tags") or [])],
         "skipCount": int(s.get("skipCount") or 0),
+        # P8 会话累计计数（预览同口径；Flash Card/Glass Joker/Campfire 用）
+        "rerolls": int(s.get("rerolls") or 0),
+        "glassBroken": int(s.get("glassBroken") or 0),
+        "jokersSold": int(s.get("jokersSold") or 0),
         # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
         # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],

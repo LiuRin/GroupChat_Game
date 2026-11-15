@@ -183,7 +183,7 @@ POST /api/rogue/shop  {token,action,arg} → {state, shop?}      action: buy|upg
 GET  /api/rogue/state?token         → {state, shop?}           断线恢复；不轮询
 ```
 
-`breakdown`：`[{kind:"hand"|"card"|"joker"|"held", ref, chips?, mult?, xmult?, after:{chips,mult}}]` 逐事件快照，供前端动画。
+`breakdown`：`[{kind:"hand"|"card"|"joker"|"held", ref, chips?, mult?, xmult?, after:{chips,mult,bp,score}}]` 逐事件快照，供前端动画。P8 起 `after.bp` 为分数级乘区基点（初始 10000），`after.score = chips×mult×bp//10000` 当前值；`after.mult` 只含整数倍率（×2/×3），×1.5/×1.25 类在 bp 里累积。
 
 **jokers.json schema**（词表封死，超纲换卡）：
 
