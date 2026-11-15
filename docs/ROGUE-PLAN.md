@@ -154,6 +154,13 @@
 - 修法：会话加 `discardPile`/`reshuffleNo`；`_push_bottom` 改为进弃牌堆；`_deal` 在牌堆空且弃牌堆非空时按 seed 派生洗回（`reshuffle-<n>` 锚点，可重放）；弃牌堆随盲注重置。牌组矩阵只数真实牌堆（弃牌堆算「已摸走」），图例已更新。
 - 验证：431 测试全绿（改写 2 条旧断言 + 新增洗回确定性组）；HTTP 实测 deckLeft 44→42→39 与矩阵合计一致；G7 102/102。注：52 张牌单盲注最多抽 35 张，洗回为安全网（牌堆被吊人等削薄时才触发）。
 
+### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
+
+理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置。
+- **P10a**：8 Ball / Superposition / Hallucination（计分触发造塔罗）/ Red Card（跳过补充包 +3 倍率）/ Golden Ticket（金增强计分 +$4）/ Riff-Raff（选盲注造 2 张 Common 小丑）/ Fortune Teller（每用一张塔罗 +1 倍率）/ Cartomancer（选盲注造塔罗）= 8 张。
+- **P10b**：Blackboard（手中全 ♠/♣ ×3）/ Hack（重触发 2/3/4/5）/ Oops! All 6s（概率翻倍）/ Pareidolia（所有牌视为人头）/ Space Joker（1/4 概率升级牌型）/ Troubadour（手牌 +2、出牌 -1）/ Seeing Double（含 ♣ ×2）/ Constellation（每用一张星球 ×0.1）= 8 张。
+- 仍不可做：Egg / Swashbuckler（卖价系统）、Credit Card（负债系统）。
+
 **痛点对应**：变数不多 → 标签（每关新决策）+ 消耗品（局内资源）+ Boss 词条（每章随机压制）三个新随机源；对子垄断 → Eye/Mouth/Psychic 词条定向反制 + 星球卡给追其他牌型的理由；跳关奖励 → P7-1。
 
 **流程**：与 P6 同——主 agent 只发任务/校验/验证，子 agent 施工；每批 sim 复跑收敛（用户拍板要求）+ G7 对拍扩展；开工前置条件 = HY4 美化合入 + 算分审计报告消化完。
