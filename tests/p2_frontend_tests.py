@@ -49,7 +49,10 @@ def test_registration_cancel(browser, sv):
     with session(browser, sv) as (page, base):
         page.goto(base)
         ready(page)
-        # 20 = 日常4 + 单人5(含肉鸽) + 联机8 + 游戏股1 + stock2-dev 的模拟炒股2
+        # 21 = 日常4 + 单人5(含肉鸽) + 联机8 + 璃股/屁股2 + breakout-dev 的弹球消砖块
+        assert page.locator(".module").count() == 21
+        assert page.locator("#modCount").inner_text() == "21 MODULES"
+        ST.rec("P2 浏览器首页 21 个入口正常加载", True)
         assert page.locator(".module").count() == 20
         assert page.locator("#modCount").inner_text() == "20 MODULES"
         ST.rec("P2 浏览器首页 20 个入口正常加载", True)

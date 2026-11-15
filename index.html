@@ -4038,6 +4038,7 @@ body.ui-lock{overflow:hidden}
 #view-home .module-title{font-size:14px}
 #view-home .lede{font-size:14px;line-height:1.7}
 #view-home .feed-text{font-size:14px}
+
 #stocks2Game .sk2-topbar{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;
   background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 14px;margin-bottom:8px}
 #stocks2Game .sk2-topi{display:inline-flex;gap:6px;align-items:baseline;font-size:13px}
@@ -4098,6 +4099,31 @@ body.ui-lock{overflow:hidden}
 #stocks2Game .sk2-card .sk2-warn{color:#7b8ca6}
 #stocks2Game .sk2-links{margin-top:10px;font-size:12px}
 #stocks2Game .sk2-links a{margin-right:4px}
+
+
+/* ── 弹球消砖块（breakout-dev）────────────────────────────────
+   位置：index.html <style> 的最末尾；类名 bk- 前缀，不与既有模块撞名。 */
+#breakoutGame .bk-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0}
+#breakoutGame .bk-card{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;
+  border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.03);color:var(--ink);cursor:pointer}
+#breakoutGame .bk-card:hover{border-color:var(--cyan);background:rgba(56,189,248,.08)}
+#breakoutGame .bk-card:disabled{opacity:.45;cursor:not-allowed}
+#breakoutGame .bk-card-name{font-size:16px;font-weight:700}
+#breakoutGame .bk-card-desc{font-size:11.5px;color:#9fb3d1}
+#breakoutGame .bk-card-acc{font-size:11px;color:var(--cyan)}
+#breakoutGame #bkStage{width:100%;max-width:720px;display:block;border:1px solid rgba(255,255,255,.10);
+  border-radius:12px;background:#0B0F17;touch-action:none;cursor:none}
+#breakoutGame .bk-hudrow{display:flex;gap:14px;align-items:center;margin-top:6px;font-size:13px}
+#breakoutGame .bk-hudrow .mono{color:#E6ECF5}
+#breakoutGame .bk-cols{display:grid;grid-template-columns:1fr 260px;gap:12px;align-items:start}
+@media(max-width:980px){#breakoutGame .bk-cols{grid-template-columns:1fr}}
+#breakoutGame .bk-side{border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.02);font-size:13px}
+#breakoutGame .bk-overcard{border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin:10px 0;background:rgba(255,255,255,.03)}
+#breakoutGame .bk-overcard.win{border-color:rgba(63,191,127,.5);background:rgba(63,191,127,.07)}
+#breakoutGame .bk-overscore{font-size:30px;font-weight:700;margin:6px 0}
+#breakoutGame .bk-overgain{margin-top:6px;color:var(--amber);font-weight:600}
+#breakoutGame .bk-ach{margin-top:8px;padding:8px 10px;border-radius:8px;background:rgba(242,181,68,.12);color:var(--amber);font-size:13px}
+
 
 </style>
 </head>
@@ -4197,9 +4223,14 @@ body.ui-lock{overflow:hidden}
         <span class="module-no">ROGUE</span><span class="module-title">肉鸽牌局</span>
         <span class="module-desc">攒表情包打出爆炸伤害</span><span class="module-arrow">→</span>
       </button>
+
       <button class="module" data-go="stocks2" style="--accent:var(--rose)">
         <span class="module-no">20 / STOCK2</span><span class="module-title">屁股</span>
         <span class="module-desc">多因子行情 · 撮合交易 · T+1 · 独立模拟点 · 龙虎榜</span><span class="module-arrow">→</span>
+
+      <button class="module" data-go="breakout" style="--accent:var(--cyan)">
+        <span class="module-no">21 / BREAKOUT</span><span class="module-title">弹球消砖块</span>
+        <span class="module-desc">三难度破壁 · 连击加分 · 分数服务端重算 · 独立榜</span><span class="module-arrow">→</span>
       </button>
         </div>
       </section>
@@ -4425,10 +4456,17 @@ body.ui-lock{overflow:hidden}
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">rogue</span></div>
     <div class="panel" id="roguePanel"></div>
   </section>
+
   <!-- 模拟炒股2（独立完整版：数据根 data['stocks2'] 与游戏股隔离） -->
   <section id="view-stocks2" class="view" hidden>
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">20 / stocks2</span></div>
     <div class="panel" id="stocks2Panel"></div>
+
+  <!-- 弹球消砖块（breakout-dev：registry 自注册，POST 零编辑） -->
+  <section id="view-breakout" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">21 / breakout</span></div>
+    <div class="panel" id="breakoutPanel"></div>
+
   </section>
 </main>
 
