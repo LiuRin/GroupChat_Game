@@ -17,6 +17,7 @@
 | 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
 | 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（系统端点显式分支）；**全部游戏路由**走注册表分发，在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
+| 设计/修改界面、交互、视觉或文案；新增页面、游戏、功能 | [DESIGN.md](DESIGN.md)（全站 UI / 交互设计指南，**开工前必读**；含新功能设计与验收清单） |
 | 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
 | **某游戏出 bug 临时下线** | `ops.py maint <game> on [原因]`——**不停服**，API 立刻 503，修完 off 恢复；能拦哪些游戏见 [OPS.md](OPS.md) 维护开关节 |
 | **月底出一份用户活动统计**（总局数/人均/玩法分布/活跃榜/每日曲线） | `python tools/monthly_report.py --top 30 --csv _backup/report-202612`，口径与坑见 [OPS.md](OPS.md) 第六节 |
@@ -147,6 +148,7 @@
 | `docs/API.md` | 系统端点清单 + 游戏路由索引（以它为准） | 加/改接口时 |
 | `docs/SYSTEM.md` | 系统层↔游戏层契约（模块清单、游戏注册表协议、架构铁律） | 加新游戏 / 改 `gq/*` 系统模块时 |
 | `docs/ARCHITECTURE.md` | 当前架构总览 + **多 agent 修改守则**（防撞车）+「修游戏 bug 先拆分」规则 | 改架构 / 开工前 |
+| `docs/DESIGN.md` | **全站 UI / 交互设计指南**：视觉令牌、字体、颜色职责、导航、按钮、Toast、弹窗、响应式、无障碍、新功能状态与验收清单 | **所有设计和新增功能开工前必读**；改 UI/交互/文案时 |
 | `docs/DEPLOY.md` | 部署清单：怎么打包（文档不上服务器）、怎么传、怎么起、怎么冒烟、备份恢复 | 换服务器/改部署方式时 |
 | `docs/SERVER.md` | **机器档案**：实例规格与到期、两台实例对照（8787/8788）、`/opt` 目录布局、端口矩阵、依赖、容量增长、排障入口、换机 checklist | 换机 / 改端口目录 / 加依赖时 |
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
