@@ -53,7 +53,7 @@ try{ setKinv(localStorage.getItem('gq-k')||''); }catch(e){}
 healGateCode();
 
 /* ---------- 基础工具（第 1 步迁至 js/core.js） / 请求层（第 2 步迁至 js/http.js） ---------- */
-import { $, esc, pad, toastPts, toastGrant, restoreFocusAfter, notify } from './core.js';
+import { $, esc, pad, fmt, toastPts, toastGrant, restoreFocusAfter, notify } from './core.js';
 import { confirmAction, toastErr, toastOk, toastInfo } from './ui.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
 import { syncAch, renderTicker } from './achfx.js';
@@ -81,6 +81,12 @@ function mountComposer(where){
 //   draw/duel 的 poll 在本文件；另有几个常驻 setInterval（红包心跳 10s、红包倒计时 500ms、
 //   spy 描述倒计时 500ms）刻意不随视图停，它们只改单个节点、不发请求。
 // 新增游戏若不在③补一行 Stop，切走后它仍会继续轮询（document.hidden 只是后备守卫）。
+/* 红包大横幅的「安静视图」白名单：只在首页 / 留言板 / 个人资料这类「看」的页面弹横幅；
+   进任何玩法（尤其扫雷）就给 body 挂 hb-quiet，让横幅彻底不占屏，只保留右下角浮标。
+   起因（2026-11-15 用户报障）：群友用浏览器 200% 缩放玩扫雷时，横幅盖住棋盘上半屏，
+   想点格子却点到横幅上，容易误点到雷。 */
+var HB_QUIET_VIEWS={quiz:1,reaction:1,gacha:1,gomoku:1,spy:1,draw:1,duel:1,chimp:1,num:1,seq:1,
+  mines:1,hb:1,ddz:1,mj:1,lianli:1,stocks:1,liar:1,rogue:1};
 function showView(v){
   /* 白名单守卫：S.VIEWS 是唯一合法视图集（与 `#view-<id>` 一一对应）。
      脏 localStorage（如旧版「最近玩过」记过 gomokuai）/ 手拼链接不该造出全屏空白页。 */
@@ -105,6 +111,8 @@ function showView(v){
     el.hidden=(k!==v);
     if(k===v){ el.style.animation='none'; void el.offsetWidth; el.style.animation=''; }
   });
+  /* 红包横幅只在「看」的页面出现（见 HB_QUIET_VIEWS 注释）；右下角浮标不受影响 */
+  document.body.classList.toggle('hb-quiet',!!HB_QUIET_VIEWS[v]);
   if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); renderMyCard(); fetchReports(); renderHomeResume(); }
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
@@ -801,7 +809,7 @@ function showPub(pid){
           var m=(d.ach||[]).filter(function(a){ return a.id===np; })[0];
           return '<div class="tm-plaque">铭牌 · '+esc(m?m.name:np)+'</div>';
         })()
-        +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
+        +'<div class="tm-sub">积分 '+fmt(d.pts)+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
         +'<div class="rchips" style="margin:12px 0 6px">'
         +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
         +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'
@@ -1213,7 +1221,7 @@ function hbAnnounce(act){
   HB.alerted=act.id;
   if(HB.grabbed[act.id]!=null) return;              // 抢过的包不再打扰
   notify('红包开抢 '+act.total+' 分!',true);        // 拍板口 17:切走的也能被拉回来
-  $('hbAlertAmt').textContent=act.total+' 分';
+  $('hbAlertAmt').textContent=fmt(act.total)+' 分';
   $('hbAlertPieces').textContent=act.nPieces;
   $('hbAlertSec').textContent=Math.max(0,Math.round((act.endsAt-Date.now())/1000));
   a.classList.remove('out'); a.hidden=false;
@@ -1239,7 +1247,7 @@ function hbApply(info){
       var mine=HB.grabbed[info.active.id];
       if(mine!=null){
         f.classList.add('mine'); f.classList.remove('burst');
-        f.innerHTML='已抢<br>'+mine+' 分';
+        f.innerHTML='已抢<br>'+fmt(mine)+' 分';
         f.setAttribute('aria-label','这轮红包你抢到 '+mine+' 分，再点可查看提示');
       } else {
         f.classList.remove('mine');
@@ -1288,7 +1296,7 @@ function hbGrabDirect(){
   if(!S.PASS||!S.PASS.id){ toastErr('登录通行证才能抢红包'); return; }
   // 2026-11-07 拍板：抢红包必须注册账号；匿名给可理解的引导，不只甩 403
   if(!S.PASS.reg){ toastErr('抢红包要注册账号：匿名通行证只能围观，点右上角头像注册后就能抢'); return; }
-  if(HB.grabbed[HB.info.active.id]!=null){ toastInfo('这轮已经抢过了 · +'+HB.grabbed[HB.info.active.id]+' 分'); return; }
+  if(HB.grabbed[HB.info.active.id]!=null){ toastInfo('这轮已经抢过了 · +'+fmt(HB.grabbed[HB.info.active.id])+' 分'); return; }
   roomPost('/api/hb/grab',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
     if(err){ toastErr(err); return; }
     if(HB.info&&HB.info.active){ HB.grabbed[HB.info.active.id]=d.amt; hbSaveGrabbed(); }
@@ -1313,7 +1321,7 @@ function renderHb(){
     var mine=HB.grabbed[act.id];
     html+='<div class="hb-big'+(mine!=null?'':' on')+'">'
       +(mine!=null
-        ?('<b>+'+mine+' 分</b><span>这个红包你已经抢过了</span>')
+        ?('<b>+'+fmt(mine)+' 分</b><span>这个红包你已经抢过了</span>')
         :('<b>'+act.total+' 分</b><span>拆 '+act.nPieces+' 份 · 剩 '+act.left+' 份 · <span id="hbCount">--s</span></span>'))
       +'</div>';
     if(mine==null) html+=(S.PASS&&S.PASS.reg)
@@ -2111,14 +2119,14 @@ function renderPtsBoard(){
       return '<div class="pts-row'+(mine?' mine':'')+'" title="图鉴 '+(x.cards||0)+' / 46 张">'
         +'<span class="pts-rank">'+pad(i+1,2)+'</span>'
         +'<div class="pts-main"><div class="pts-line"><span class="pts-name">'+nm
-        +(mine?'<i class="pts-you">你</i>':'')+'</span><b class="pts-val">'+(x.pts||0)+'</b></div>'
+        +(mine?'<i class="pts-you">你</i>':'')+'</span><b class="pts-val">'+fmt(x.pts||0)+'</b></div>'
         +'<div class="pts-track"><span class="pts-bar'+cls+'" style="width:'+w+'%"></span></div></div></div>';
     }).join('');
     if(myRank>0){
       html+='<div class="pts-me">你 · 第 '+myRank+' 名 · '
-        +(myRank===1?'榜首稳住':('距榜首还差 '+Math.max(0,rows[0].pts-myPts)+' 分'))+'</div>';
+        +(myRank===1?'榜首稳住':('距榜首还差 '+fmt(Math.max(0,rows[0].pts-myPts))+' 分'))+'</div>';
     } else if(myId){
-      html+='<div class="pts-me">你还没进前十 · 再攒 '+Math.max(1,rows[rows.length-1].pts+1)+' 分上榜</div>';
+      html+='<div class="pts-me">你还没进前十 · 再攒 '+fmt(Math.max(1,rows[rows.length-1].pts+1))+' 分上榜</div>';
     } else {
       html+='<div class="pts-me dim">登录后这里会标出你的名次</div>';
     }
@@ -2185,7 +2193,7 @@ function renderMyCard(){
       +'<div class="mycard-id"><div class="mycard-name">'+esc(d.name||'群友')+'</div>'
       +'<div class="mycard-sub">'+(d.quizCard?'称号「'+esc(d.quizCard)+'」':'小测称号还没解锁')+'</div></div></div>'
       +'<div class="mycard-stats"><div class="myring-wrap">'+ring+'<span>'+pct+'%</span></div>'
-      +'<div class="mycard-nums"><div class="mycard-num"><b>'+(d.pts||0)+'</b><span>积分</span></div>'
+      +'<div class="mycard-nums"><div class="mycard-num"><b>'+fmt(d.pts||0)+'</b><span>积分</span></div>'
       +'<div class="mycard-num"><b>'+have+'/'+total+'</b><span>图鉴</span></div>'
       +'<div class="mycard-num"><b>'+achOn+'/'+achTotal+'</b><span>成就</span></div></div></div>'
       +(chips?'<div class="mychips">'+chips+'</div>':'')
@@ -2219,7 +2227,7 @@ function renderProfile(){
       :'<div class="worn-row hint">成就还没戴上 · 下面已解锁的格子上点「戴上」，铭牌和普通成就各能戴一个</div>';
     p.innerHTML='<div class="rc-label">个人战绩 / 通行证</div>'
       +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+esc(d.name)+'</div>'
-      +'<div class="tm-sub">积分 '+d.pts+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
+      +'<div class="tm-sub">积分 '+fmt(d.pts)+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
       +'<div class="tm-sub">'+esc(avTxt)+'</div>'
       +wornTxt
       +'<div class="rchips" style="margin:12px 0 16px">'
@@ -2549,7 +2557,7 @@ function openPassModal(opt){
     m.innerHTML='<div class="tm-card"><button class="tm-close" id="pmClose">×</button>'
       +'<div class="rc-label">通行证 / 已登录</div>'
       +'<div class="tm-title"><span class="rc-dot"></span>'+esc(S.PASS.name||'')+'</div>'
-      +'<div class="tm-sub">ID：'+esc(S.PASS.uid||'')+' · 积分 '+S.PTS+' · 图鉴 '+Object.keys(S.owned).length+' / '+S.STICKERS.length+' 张</div>'
+      +'<div class="tm-sub">ID：'+esc(S.PASS.uid||'')+' · 积分 '+fmt(S.PTS)+' · 图鉴 '+Object.keys(S.owned).length+' / '+S.STICKERS.length+' 张</div>'
       +'<div class="tm-foot">同一 ID 在别的浏览器登录，积分和图鉴都会跟过去。</div>'
       +'<div class="result-actions"><button class="btn" id="pmProfile">查看我的战绩</button><button class="btn" id="pmEdit">改名字 / 密码</button><button class="btn" id="pmLogout">退出登录（积分留在这台浏览器）</button></div></div>';
     m.hidden=false;

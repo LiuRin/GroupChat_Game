@@ -2,7 +2,7 @@
  * 从 boot.js 逐字迁出（2026-11-06）：房间请求/状态条/邀请复制/局中暂离回桌（I-07）/大厅模板/
  * URL 房号/牌桌顶栏/头像/座次条/安全轮询（404→gone）/榜单加载。
  * 依赖：core.js（$/esc）、store.js（S）、http.js（apiPost/getKinv） */
-import { $, esc } from './core.js';
+import { $, esc, fmt } from './core.js';
 import { S } from './store.js';
 import { apiPost, getKinv } from './http.js';
 
@@ -190,7 +190,7 @@ function loadLeaderboard(board,elId,fmt,extra){
 function ptsSet(v){
   S.PTS=v;
   var pill=$('ptsPill');
-  if(pill){ pill.hidden=false; $('ptsVal').textContent=S.PTS; }
+  if(pill){ pill.hidden=false; $('ptsVal').textContent=fmt(S.PTS); }
 }
 
 export { roomPost, roomStatus, presetName, copyInvite, awaySave, awayLoad, awayClear,

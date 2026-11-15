@@ -17,6 +17,22 @@ export function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(
  * 只补不截：超过 `w` 位原样返回，要截断由调用方自己 slice。 */
 export function pad(n,w){ return String(n).padStart(w,'0'); }
 
+/* 数字显示口径（2026-11-15 用户报障）：最多两位小数、四舍五入、整数不带小数点。
+ * 只用于「展示」——S.PTS 与服务端账目保留原始值（对账以服务端为准）。
+ * 典型尾巴来源：收益曲线 ×0.3 与比例分成连加，二进制浮点会留下
+ * 2269.2200000000003 这种尾巴；到界面上统一收成 2269.22。
+ * 实现注意：不能直接 toFixed（1.005.toFixed(2)="1.00"），先加与量级相关的
+ * 极小量补二进制误差，再按绝对值半上取整（负数对称，避免 -1.005 变 -1）。 */
+export function fmt(n, dec){
+  var v = Number(n);
+  if(!isFinite(v)) return '0';
+  var d = dec == null ? 2 : dec;
+  var p = Math.pow(10, d);
+  var eps = Math.abs(v) * 8 * Number.EPSILON;
+  var r = Math.round((Math.abs(v) + eps) * p) / p * (v < 0 ? -1 : 1);
+  return String(r);
+}
+
 /* 模板插值默认转义：tpl`<b>${x}</b>` —— 忘不了；确需 HTML 原文用 raw(x) */
 export const raw = s => s;
 /* 插值一律先 String 再 esc：数组会变成逗号串、对象变 [object Object]；

@@ -5,7 +5,7 @@
    ① 单人局没有房间轮询：服务端只在每次 POST 的响应里回权威状态，前端不主动拉。
    ② 雷图 / 已开格 / 计时都在服务端 SESSIONS[token]（TTL 30 分钟）；本地存的只是显示快照，
       两边对不上时一律以服务端回包为准。插旗纯前端，服务端不认。 */
-import { $, esc } from './core.js';
+import { $, esc, fmt } from './core.js';
 import { toastHtml } from './ui.js';
 import { S } from './store.js';
 import { roomStatus, loadLeaderboard, ptsSet } from './room.js';
@@ -501,8 +501,8 @@ function mnTap(el,flagToggle){
       var hit=mnCell(x,y,'boom','✱'); if(hit) hit.classList.add('blast');
       mnBoomWave(d.mines||[],x,y);      // 落点红环 + 其余雷按距离亮 + 误旗打叉
       minesMsg(d.hardship
-        ? '踩雷了 · 今日收益已降速'+(d.gain?' +'+d.gain+' 分':'，本局不加分')
-        : '踩雷了 · 辛苦费 +'+d.gain+' 分',true);
+        ? '踩雷了 · 今日收益已降速'+(d.gain?' +'+fmt(d.gain)+' 分':'，本局不加分')
+        : '踩雷了 · 辛苦费 +'+fmt(d.gain)+' 分',true);
       var s=$('minesStage');
       var box=document.createElement('div');
       box.className='solo-result mn-result';
@@ -526,13 +526,13 @@ function mnTap(el,flagToggle){
       // 通关判定在服务端（翻开数 == 总格数 − 雷数）；pts 只在通关时下发，踩雷没有总积分可刷。
       MN.done=true; mnClear(); clearInterval(MN.timer);
       mnViewBarSync();                   // 同上：通关结算期间隐藏切换栏
-      minesMsg('通关！'+d.secs+'s · +'+d.gain+' 分'+((d.best==null||d.secs<d.best)?'（新纪录）':''));
+      minesMsg('通关！'+d.secs+'s · +'+fmt(d.gain)+' 分'+((d.best==null||d.secs<d.best)?'（新纪录）':''));
       var s2=$('minesStage');
       var box2=document.createElement('div');
       box2.className='solo-result mn-result';
       box2.innerHTML='<div class="tag">'+DIFF_CN[MN.diff]+' CLEAR</div><div style="margin:10px 0">'+d.secs+'s · '+esc(d.tier||'')+'</div>'
         +'<div class="mn-best">本次 <b>'+d.secs+'s</b> · 历史最快 '+(d.best==null?'—':d.best+'s')+'</div>'
-        +'<div class="hint">+'+d.gain+' 分（今天头 150 分全额，往后越玩越少'
+        +'<div class="hint">+'+fmt(d.gain)+' 分（今天头 150 分全额，往后越玩越少'
         +(d.hardship?'；今日收益已降速':'')+')</div>'
         +'<div style="margin-top:14px"><button class="btn primary" id="mnAgain">再来一局</button></div>';
       s2.appendChild(box2);
