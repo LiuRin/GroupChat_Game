@@ -277,6 +277,12 @@ def t_hand_types():
         (H_FULL, "full_house", [0, 1, 2, 3, 4]),
         (H_QUADS, "quads", [0, 1, 2, 3]),
         (H_SF, "straight_flush", [0, 1, 2, 3, 4]),
+        ([C(9, 0), C(9, 1), C(9, 2), C(9, 3), C(9, 0)],
+         "five_of_a_kind", [0, 1, 2, 3, 4]),
+        ([C(9, 0), C(9, 0), C(9, 0), C(4, 0), C(4, 0)],
+         "flush_house", [0, 1, 2, 3, 4]),
+        ([C(12, 0), C(12, 0), C(12, 0), C(12, 0), C(12, 0)],
+         "flush_five", [0, 1, 2, 3, 4]),
     ]
     for i, (cards, want_t, want_idx) in enumerate(cases):
         t, idx = RC.hand_type(cards)
@@ -292,6 +298,13 @@ def t_hand_types():
     # 四条计分：只有 4 张组成牌计牌面筹码
     s = mk(H_QUADS)
     eq(play(s)["score"], (60 + 7 * 4) * 7, "handtype 四条只计4张牌面 616")
+    # 2026-11-15 秘密牌型（Balatro 原表）
+    s = mk([C(9, 0), C(9, 1), C(9, 2), C(9, 3), C(9, 0)])
+    eq(play(s)["score"], (120 + 9 * 5) * 12, "handtype 五条 120×12（含5张牌面）")
+    s = mk([C(9, 0), C(9, 0), C(9, 0), C(4, 0), C(4, 0)])
+    eq(play(s)["score"], (140 + 9 * 3 + 4 * 2) * 14, "handtype 同花葫芦 140×14")
+    s = mk([C(12, 0), C(12, 0), C(12, 0), C(12, 0), C(12, 0)])
+    eq(play(s)["score"], (160 + 10 * 5) * 16, "handtype 同花五条 160×16")
 
 
 # ================================================================
@@ -1994,15 +2007,11 @@ def t_spectrals():
     RC.use_consumable(s2, JCFG, 1, [1])
     RC.use_consumable(s2, JCFG, 2, [3])
     eq(RC.deck_total(s2), 56, "spectral/cryptid 连续复制同一张牌组 56")
-    # 2026-11-15 平衡：手牌硬上限 MAX_HAND=20（否则 Baron/Mime/钢 K 无限叠）
+    # 2026-11-15 复核原版：Balatro 没有手牌硬上限，Cryptid 可超过 hand size；
+    # 无限复制由「愚者只复制塔罗/星球卡」修复，不靠隐藏 cap。
     s3 = mk_cons([C(2, 0)] + [C(13, 0)] * 19, ids=["cryptid"])
-    msg = raises_ve(RC.use_consumable, s3, JCFG, 1, [0])
-    rec("spectral/cryptid 手牌 20 张拒绝复制",
-        msg is not None and "20" in msg, str(msg))
-    eq(len(s3["hand"]), 20, "cryptid 拒绝后手牌不变")
-    s4 = mk_cons([C(2, 0)] + [C(13, 0)] * 17, ids=["cryptid"])
-    RC.use_consumable(s4, JCFG, 1, [0])
-    eq(len(s4["hand"]), 20, "cryptid 18→20 可复制")
+    RC.use_consumable(s3, JCFG, 1, [0])
+    eq(len(s3["hand"]), 22, "cryptid 无手牌上限（20→22）")
     for bad, why in ((None, "无选牌"), ([0, 1], "多选")):
         try:
             RC.use_consumable(mk_cons([C(2, 0), C(3, 1)], ids=["cryptid"]),
@@ -2302,7 +2311,7 @@ def t_consumable_compat():
     sv = RC.shop_view(s, JCFG)
     eq((sv["consumables"], sv["pack"], sv["pendingPack"]), ([], None, []),
        "compat 旧会话商店无消耗品/补充包")
-    eq(len(s["handLevelNums"]), 9, "compat 旧会话按需补等级号表")
+    eq(len(s["handLevelNums"]), 12, "compat 旧会话按需补等级号表（12 型）")
     RC.shop_action(s, JCFG, "next")
     eq(s["phase"], "blind", "compat 旧会话可正常推进")
     s["consumables"] = [{"uid": 1, "id": "mercury"}]

@@ -2,7 +2,7 @@
  "meta": {
   "source": "tools/gen_vectors.py（rogue_core.score_play 黄金值，P6-1 G7）",
   "contract": "hands=出牌前手数（算分先扣1）；handTypeCounts 不含本手（算分先+1）；rg_misprint 向量按 no_random 下界口径，预览 notes 标区间；P7-2：boss 向量带 boss/blindTypes 字段，want.blocked=true 的走 rgBossBlocked 对拍（入口拒绝），其余照常对拍 rgPreview 分数；P7-1：tagState 向量由真引擎 skip_blind 抽到轨道标签后生成，handLevels 带 +30/+3 升级值，预览照常对拍；P7-3：consumableState 向量由真引擎 use_consumable 生成——星球组把升级后的 handLevels 喂预览，塔罗组把改后的手牌喂预览；P7-5：幻灵组同样由真引擎生成（献祭余牌 / 印记同花 / 隐生复制 / 黑洞全牌型 L2），预览照常对拍；P8：新卡组带 rerolls/glassBroken/jokersSold 会话计数，Four Fingers 4 张判定、Baron/Mime held、Goad/Head/Plant 削弱向量均由 rogue_core.score_play 生成；want.bp 为终态分数级乘区基点（初始 10000），score = chips×mult×bp//10000；P9：新卡组带 blindNo/cardsRemoved/luckyTriggers 状态，Smeared 跨组同花 / Shortcut 跳点顺子 / Flower Pot 四花色 / Erosion 销毁计数均由 rogue_core.score_play 生成；P10a：新卡组带 packsSkipped/tarotsUsed 状态，Red Card 成长 / Fortune Teller / Golden Ticket 与造塔罗、选盲注造卡类向量均由 rogue_core.score_play 生成；P10b：新卡组带 planetsUsed 状态，Blackboard 手中花色门 / Hack card_match 重触发 / Pareidolia 全局人头 / Seeing Double 含 ♣ / Constellation 星球成长均由 rogue_core.score_play 生成；Oops 概率类只进 notes 不进分、Space Joker 升级在算分后（spaceState 带升级后的 handLevels）",
-  "count": 191
+  "count": 194
  },
  "vectors": [
   {
@@ -4516,6 +4516,171 @@
    }
   },
   {
+   "name": "牌型·五条",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 1
+    },
+    {
+     "r": 9,
+     "s": 2
+    },
+    {
+     "r": 9,
+     "s": 3
+    },
+    {
+     "r": 9,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "planetsUsed": 0,
+   "want": {
+    "handType": "five_of_a_kind",
+    "chips": 165,
+    "mult": 12,
+    "bp": 10000,
+    "score": 1980,
+    "base": 120,
+    "cardChips": 45
+   }
+  },
+  {
+   "name": "牌型·同花葫芦",
+   "hand": [
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 9,
+     "s": 0
+    },
+    {
+     "r": 4,
+     "s": 0
+    },
+    {
+     "r": 4,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "planetsUsed": 0,
+   "want": {
+    "handType": "flush_house",
+    "chips": 175,
+    "mult": 14,
+    "bp": 10000,
+    "score": 2450,
+    "base": 140,
+    "cardChips": 35
+   }
+  },
+  {
+   "name": "牌型·同花五条",
+   "hand": [
+    {
+     "r": 12,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 0
+    },
+    {
+     "r": 12,
+     "s": 0
+    }
+   ],
+   "sel": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "jokers": [],
+   "hands": 4,
+   "discards": 3,
+   "money": 10,
+   "deckLeft": 30,
+   "rerolls": 0,
+   "glassBroken": 0,
+   "jokersSold": 0,
+   "blindNo": 0,
+   "cardsRemoved": 0,
+   "luckyTriggers": 0,
+   "packsSkipped": 0,
+   "tarotsUsed": 0,
+   "planetsUsed": 0,
+   "want": {
+    "handType": "flush_five",
+    "chips": 210,
+    "mult": 16,
+    "bp": 10000,
+    "score": 3360,
+    "base": 160,
+    "cardChips": 50
+   }
+  },
+  {
    "name": "牌型·对子升级 L4（40×5）",
    "hand": [
     {
@@ -4611,6 +4776,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    }
   },
@@ -4820,6 +4997,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "boss": {
@@ -5408,6 +5597,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "tagState": {
@@ -5512,6 +5713,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "tagState": {
@@ -5613,6 +5826,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "consumableState": {
@@ -5653,6 +5878,18 @@
      "straight_flush": {
       "chips": 100,
       "mult": 8
+     },
+     "five_of_a_kind": {
+      "chips": 120,
+      "mult": 12
+     },
+     "flush_house": {
+      "chips": 140,
+      "mult": 14
+     },
+     "flush_five": {
+      "chips": 160,
+      "mult": 16
      }
     }
    }
@@ -5747,6 +5984,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "consumableState": {
@@ -5787,6 +6036,18 @@
      "straight_flush": {
       "chips": 100,
       "mult": 8
+     },
+     "five_of_a_kind": {
+      "chips": 120,
+      "mult": 12
+     },
+     "flush_house": {
+      "chips": 140,
+      "mult": 14
+     },
+     "flush_five": {
+      "chips": 160,
+      "mult": 16
      }
     }
    }
@@ -5883,6 +6144,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "consumableState": {
@@ -5923,6 +6196,18 @@
      "straight_flush": {
       "chips": 100,
       "mult": 8
+     },
+     "five_of_a_kind": {
+      "chips": 120,
+      "mult": 12
+     },
+     "flush_house": {
+      "chips": 140,
+      "mult": 14
+     },
+     "flush_five": {
+      "chips": 160,
+      "mult": 16
      }
     }
    }
@@ -6021,6 +6306,18 @@
     "straight_flush": {
      "chips": 140,
      "mult": 12
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "consumableState": {
@@ -6061,6 +6358,18 @@
      "straight_flush": {
       "chips": 140,
       "mult": 12
+     },
+     "five_of_a_kind": {
+      "chips": 120,
+      "mult": 12
+     },
+     "flush_house": {
+      "chips": 140,
+      "mult": 14
+     },
+     "flush_five": {
+      "chips": 160,
+      "mult": 16
      }
     }
    }
@@ -7524,6 +7833,18 @@
     "straight_flush": {
      "chips": 140,
      "mult": 12
+    },
+    "five_of_a_kind": {
+     "chips": 130,
+     "mult": 13
+    },
+    "flush_house": {
+     "chips": 150,
+     "mult": 15
+    },
+    "flush_five": {
+     "chips": 170,
+     "mult": 17
     }
    },
    "consumableState": {
@@ -7564,6 +7885,18 @@
      "straight_flush": {
       "chips": 140,
       "mult": 12
+     },
+     "five_of_a_kind": {
+      "chips": 130,
+      "mult": 13
+     },
+     "flush_house": {
+      "chips": 150,
+      "mult": 15
+     },
+     "flush_five": {
+      "chips": 170,
+      "mult": 17
      }
     },
     "handLevelNums": {
@@ -7575,7 +7908,10 @@
      "flush": 2,
      "full_house": 2,
      "quads": 2,
-     "straight_flush": 2
+     "straight_flush": 2,
+     "five_of_a_kind": 2,
+     "flush_house": 2,
+     "flush_five": 2
     }
    }
   },
@@ -11255,6 +11591,18 @@
     "straight_flush": {
      "chips": 100,
      "mult": 8
+    },
+    "five_of_a_kind": {
+     "chips": 120,
+     "mult": 12
+    },
+    "flush_house": {
+     "chips": 140,
+     "mult": 14
+    },
+    "flush_five": {
+     "chips": 160,
+     "mult": 16
     }
    },
    "spaceState": {
@@ -11294,6 +11642,18 @@
      "straight_flush": {
       "chips": 100,
       "mult": 8
+     },
+     "five_of_a_kind": {
+      "chips": 120,
+      "mult": 12
+     },
+     "flush_house": {
+      "chips": 140,
+      "mult": 14
+     },
+     "flush_five": {
+      "chips": 160,
+      "mult": 16
      }
     }
    }

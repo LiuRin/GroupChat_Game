@@ -17,7 +17,7 @@
       "destroy_random": "param={count,money}：销毁手牌随机 count 张（永久移出牌组，seed 派生选牌）并获得 money 美元，仅盲注阶段（献祭）",
       "suit_random": "全部手牌转成一种随机花色（seed 派生；石头牌无花色跳过），仅盲注阶段（印记）",
       "copy_card": "param={copies,max}：复制 1 张选中手牌 copies 份直接加入手牌（牌组允许超 52），仅盲注阶段、需选牌（隐生）",
-      "hand_level_all": "param={levels}：全部 9 种牌型各升 levels 级（按各牌型星球步长；随时可用，黑洞）"
+      "hand_level_all": "param={levels}：全部 12 种牌型各升 levels 级（按各牌型星球步长；随时可用，黑洞）"
     },
     "version": "P7-5",
     "date": "2026-11-15"
@@ -327,7 +327,7 @@
     {
       "id": "cryptid",
       "name": "隐生",
-      "desc": "复制 1 张选中手牌 2 份，直接加入手牌（手牌最多 20 张，牌组允许超 52 张）",
+      "desc": "复制 1 张选中手牌 2 份，直接加入手牌（牌组允许超 52 张）",
       "kind": "spectral",
       "effect": "copy_card",
       "param": { "copies": 2, "max": 1 },
