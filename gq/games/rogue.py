@@ -476,6 +476,9 @@ def public_state(s):
         # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
         # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
+        # 上一张真正生效的消耗品（愚者 copy_last 复制目标；前端据此判断是否进选牌模式）
+        "lastConsumable": (_consumable_pub(s, {"id": s.get("lastConsumable")})
+                           if s.get("lastConsumable") else None),
         "handLevelNums": {t: int(v) for t, v in rogue_core._level_nums(s).items()},
         # P7-4 增强/版本/蜡封定义（前端角标文案与预览数值同口径；旧会话无
         # edefs 时用现行文件兜底，保证空定义也能渲染）

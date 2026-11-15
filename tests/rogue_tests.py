@@ -4124,6 +4124,16 @@ def t_rogue_gold_nameplate():
         and "'rg_hand1e14'" in fx)
 
 
+def t_rogue_tarot_targets():
+    """2026-11-15 用户实报「塔罗点了使用没反应」：前端目标词表漏 apply_enh/
+    apply_seal，导致增强/蜡封塔罗不进选牌模式；愚者 copy_last 也要按有效效果判定。"""
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("消耗品目标词表含 apply_enh/apply_seal",
+        "RG_TARGET_FX" in src and "'apply_enh'" in src and "'apply_seal'" in src)
+    rec("愚者 copy_last 按 lastConsumable 有效效果判定",
+        "function rgConsEff" in src and "lastConsumable" in src)
+
+
 def main():
     t_hand_types()
     t_order()
@@ -4173,6 +4183,7 @@ def main():
     t_rogue_concede()
     t_rogue_achievements()
     t_rogue_gold_nameplate()
+    t_rogue_tarot_targets()
     t_owned_filter()
     t_shop_chrome()
     t_consumable_compat()
