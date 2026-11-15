@@ -2284,6 +2284,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   padding:10px 18px;background:rgba(12,20,18,.92);border:1px solid var(--mint);border-radius:10px;
   font-size:15px;font-weight:600;color:var(--mint);white-space:nowrap;pointer-events:none}
 .rg-banner.gold{border-color:var(--amber);color:var(--amber)}
+.rg-banner.bad{border-color:var(--red);color:var(--red)}
 .rg-float{position:absolute;z-index:35;font-family:var(--mono);font-size:15px;font-weight:700;
   pointer-events:none;white-space:nowrap}
 .rg-fchips{color:var(--sky)}
@@ -2317,6 +2318,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg-bar.rg-full{animation:rgBarFlash .8s ease}
   .rg-money.rg-pop{animation:rgBounce .45s ease}
   .rg-tbl.rg-shake{animation:rgShakeK .42s ease}
+  /* 2026-11-15：失败过渡——计分画面冻结后终局屏轻落位（只做位移，不做透明度：
+     结果屏不能依赖动画才可见，动画被暂停时也要立刻读到 GAME OVER） */
+  @keyframes rgOverIn{0%{transform:translateY(6px) scale(.985)}
+    100%{transform:none}}
+  .rg2-over{animation:rgOverIn .45s ease}
 }
 @media(prefers-reduced-motion:reduce){
   .rg-float,.rg-banner{display:none}
@@ -3224,6 +3230,10 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-clearflash{position:absolute;inset:0;border-radius:16px;pointer-events:none;z-index:38;
   background:radial-gradient(70% 60% at 50% 55%,rgba(180,255,220,.3),transparent 70%);
   animation:rg2Flash .85s ease-out both}
+/* 2026-11-15：最后一手没达标的失败红闪（与过关绿闪对称） */
+.rg2-deathflash{position:absolute;inset:0;border-radius:16px;pointer-events:none;z-index:38;
+  background:radial-gradient(70% 60% at 50% 55%,rgba(240,115,111,.04),rgba(240,115,111,.34) 82%);
+  animation:rg2Death .9s ease-out both}
 .rg2-hot{animation:rg2Hot .45s ease}
 /* T3-D：小丑触发本体弹跳——300ms 上跳 + 短暂发光（压过 .rg2-joker 的待机浮动） */
 .rg2-jfire{animation:rg2JFire .3s cubic-bezier(.2,1.3,.4,1)!important}
@@ -3245,6 +3255,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   35%{box-shadow:0 0 0 2px rgba(242,181,68,.8),0 0 30px rgba(242,181,68,.45);
     background:rgba(242,181,68,.12)}}
 @keyframes rg2Flash{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+@keyframes rg2Death{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
 @keyframes rg2Hot{0%,100%{box-shadow:none}
   45%{box-shadow:0 0 0 2px rgba(242,181,68,.75),0 0 22px rgba(242,181,68,.35)}}
 @keyframes rg2JFire{0%{transform:none;filter:none}
@@ -3320,7 +3331,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 }
 
 @media(prefers-reduced-motion:reduce){
-  .rg2-ghost,.rg2-clearflash{display:none}
+  .rg2-ghost,.rg2-clearflash,.rg2-deathflash{display:none}
   .rg2-money-hit,.rg2-landed,.rg2-vacate,.rg2-upgraded,.rg2-act-pulse,
   .rg2-scorebox.rg2-gold,.rg2-hot,.rg2-jfire,
   .rg2-req b.rg2-cleared::after,.rg2-progress.rg2-burst::after{animation:none!important}
