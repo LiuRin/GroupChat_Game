@@ -5,7 +5,7 @@
  * 画布绘制从 gomoku.js 逐字适配（棋盘口径一致：pad=边长5%、cell=(边长-2pad)/14、
  * board 1=黑 2=白）——两处 gDraw/gaiDraw 改坐标公式必须同改。
  * 依赖：core.js（$/esc/toastGrant）、store.js（S）、http.js（apiPost） */
-import { $, esc, toastGrant, HARDSHIP_TIP } from './core.js';
+import { $, esc, fmt, toastGrant, HARDSHIP_TIP } from './core.js';
 import { confirmAction } from './ui.js';
 import { S } from './store.js';
 import { apiPost } from './http.js';
@@ -179,7 +179,7 @@ function gaiRenderTop() {
   if (over) {
     var r = st.result || {};
     if (r.outcome === 'void') txt = 'AI 引擎故障，本局作废 · 押金已退还' + (r.comp ? ' · 补偿 +' + r.comp : '');
-    else if (r.outcome === 'win') txt = '你赢了！' + (r.gain ? ' +' + r.gain + ' 分' : '');
+    else if (r.outcome === 'win') txt = '你赢了！' + (r.gain ? ' +' + fmt(r.gain) + ' 分' : '');
     else if (r.outcome === 'draw') txt = '满盘平局' + (st.bet ? ' · 押金已退' : '');
     else txt = '你输了，再来一手？';
     if (r.betChg > 0) txt += ' · 押注 +' + r.betChg;

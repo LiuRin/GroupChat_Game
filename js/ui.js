@@ -16,7 +16,7 @@
  * - 不伪造撤销：后端没有恢复能力的操作不出现「撤销」。
  */
 
-import { esc } from './core.js';
+import { esc, fmt } from './core.js';
 
 /* ============================ 一、Toast ============================ */
 
@@ -125,10 +125,11 @@ export function toastOk(text, opts) { return toastMsg(text, Object.assign({ type
 export function toastErr(text, opts) { return toastMsg(text, Object.assign({ type: 'error' }, opts)); }
 export function toastInfo(text, opts) { return toastMsg(text, Object.assign({ type: 'info' }, opts)); }
 
-/* 积分提示：数字必须真的到账才弹（调用方保证 n>0），0 不弹「+0 分」。 */
+/* 积分提示：数字必须真的到账才弹（调用方保证 n>0），0 不弹「+0 分」。
+ * 2026-11-15：数字走 fmt（最多两位小数），避免 0.1+0.2 那种尾巴出现在提示里。 */
 export function toastPoints(n, label, opts) {
   if (!n) return;
-  return toastMsg('', Object.assign({ type: 'points', label: label, num: '+' + n + ' 分' }, opts));
+  return toastMsg('', Object.assign({ type: 'points', label: label, num: '+' + fmt(n) + ' 分' }, opts));
 }
 
 /* ============================ 二、Dialog ============================ */

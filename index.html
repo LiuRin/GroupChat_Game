@@ -984,6 +984,25 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   #hbAlert.out{animation:none;opacity:0}
   #hbAlert .hb-packet,#hbFloat,#hbFloat::after,.module.hb-live::after{animation:none}
 }
+/* 2026-11-15 用户报障②：浏览器 200% 缩放玩扫雷时，红包大横幅盖住棋盘 → 误点到雷。
+   ① 玩法视图（showView 给 body 挂 .hb-quiet）彻底不显示横幅，只留右下角浮标；
+   ② 横幅本身收窄，并且只有按钮可点（覆盖区域的点击穿透，不吞掉下面的棋盘/列表）；
+   ③ 短视口（含 200% 缩放后的桌面）再压一档；窄屏浮标收小一点，少压格子。 */
+body.hb-quiet #hbAlert{display:none!important}
+#hbAlert{pointer-events:none;max-width:min(520px,calc(100vw - 24px))}
+#hbAlert .btn,#hbAlert .hb-alert-x{pointer-events:auto}
+@media(max-height:560px){
+  #hbAlert{top:8px;gap:8px;padding:8px 10px}
+  .hb-packet{width:26px;height:32px}
+  .hb-packet::after{top:7px;width:9px;height:9px}
+  .hb-alert-txt>b{font-size:12px}
+  .hb-alert-txt>span{font-size:11px}
+  #hbAlert .btn{padding:5px 9px;font-size:11.5px}
+}
+@media(max-width:760px){
+  #hbFloat{width:56px;height:56px;right:12px;bottom:80px;font-size:11px}
+  #hbFloat .hb-float-sec{font-size:9.5px}
+}
 /* ---- 数字翻牌记忆：PC 限宽 + 右侧榜单双栏，数字按格子自适应（2026-11-05） ---- */
 /* 原来 1fr 撑满 1200px 面板 → 每格 160px、9 行 1480px，PC 变成漫长竖滚 */
 .mem-grid{width:min(100%,var(--mem-max,420px));gap:4px;margin:12px auto}
