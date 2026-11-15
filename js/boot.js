@@ -53,7 +53,8 @@ try{ setKinv(localStorage.getItem('gq-k')||''); }catch(e){}
 healGateCode();
 
 /* ---------- 基础工具（第 1 步迁至 js/core.js） / 请求层（第 2 步迁至 js/http.js） ---------- */
-import { $, esc, pad, toast, toastPts, toastGrant, restoreFocusAfter, notify } from './core.js';
+import { $, esc, pad, toastPts, toastGrant, restoreFocusAfter, notify } from './core.js';
+import { confirmAction, toastErr, toastOk, toastInfo } from './ui.js';
 import { gjson, apiPost, setKinv, getKinv, healGateCode } from './http.js';
 import { syncAch, renderTicker } from './achfx.js';
 import { renderNotices } from './notice.js';
@@ -81,6 +82,9 @@ function mountComposer(where){
 //   spy 描述倒计时 500ms）刻意不随视图停，它们只改单个节点、不发请求。
 // 新增游戏若不在③补一行 Stop，切走后它仍会继续轮询（document.hidden 只是后备守卫）。
 function showView(v){
+  /* 白名单守卫：S.VIEWS 是唯一合法视图集（与 `#view-<id>` 一一对应）。
+     脏 localStorage（如旧版「最近玩过」记过 gomokuai）/ 手拼链接不该造出全屏空白页。 */
+  if(S.VIEWS.indexOf(v)<0) v='home';
   var prev=S.view; S.view=v;
   if(prev!==v) soloAbandon(prev);
   if(v!=='gomoku'){ gStopPoll(); gaiStopPoll(); }   // gomoku 视图挂两块面板（PvP+人机），一起停
@@ -101,7 +105,7 @@ function showView(v){
     el.hidden=(k!==v);
     if(k===v){ el.style.animation='none'; void el.offsetWidth; el.style.animation=''; }
   });
-  if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); renderMyCard(); fetchReports(); }
+  if(v==='home'){ mountComposer('home'); renderFeed(); renderPtsBoard(); renderMyCard(); fetchReports(); renderHomeResume(); }
   else if(v==='board'){ mountComposer('board'); loadBoard(); }
   else if(v==='reaction'){ loadScores(); loadLeaderboard('rx','rxCareerRows',function(x){
     return '<div class="d-item"><b>'+esc(x.name)+'</b>最快 '+x.ms+' ms · '+esc(x.tier)+'</div>';
@@ -142,6 +146,11 @@ function showView(v){
   else if(v==='mj') renderMj();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
+  /* 2026-11-15：视图切换广播 + 「最近玩过」记录。
+     广播给共享组件用（cover.js 据此判首次/回访、收紧凑条），不在 showView 里各写一份；
+     记录只认真实访问（showView 是唯一路由入口），不伪造来源。 */
+  if(prev!==v) recentPush(v);
+  try{ document.dispatchEvent(new CustomEvent('gq-view',{detail:{view:v,prev:prev}})); }catch(e){}
 }
 
 /* 步 4（收缩版）：切回前台立刻拉一次当前房态，消除回屏后最长一个轮询周期（0.5–2s）的状态盲区。
@@ -438,9 +447,16 @@ function wireCardActions(lane, id){
   claim.onclick=function(){ goClaim(byId(id)); };
   hide.onclick=function(){
     var hiding=S.HIDDEN.indexOf(id)<0;
-    if(hiding&&!confirm('收起后全站都看不到这张速写（再点一次「已收起这张速写」就能恢复），确定？')) return;
-    apiPost('/api/hide',{id:id})
-      .then(function(r){ return r.json(); }).then(function(d){ S.HIDDEN=d.hidden||[]; renderResult(true); });
+    function doHide(){
+      return apiPost('/api/hide',{id:id})
+        .then(function(r){ return r.json(); }).then(function(d){ S.HIDDEN=d.hidden||[]; renderResult(true); });
+    }
+    /* 收起可逆（再点一次就恢复），所以不给 danger 红键；取消是安全出口 */
+    if(!hiding){ doHide(); return; }
+    confirmAction({ title:'收起这张速写？', danger:false,
+      body:'收起后全站都看不到这张速写。再点一次「已收起这张速写」就能恢复，不会丢数据。',
+      okText:'收起速写', cancelText:'再想想', failText:'没收起，稍后再试',
+      onConfirm:doHide });
   };
 }
 function renderResult(skipDone){
@@ -468,7 +484,7 @@ function renderResult(skipDone){
           var foot=$('quizMain').querySelector('.q-foot');
           if(foot) foot.innerHTML='测完 <b class="mono">+'+d.gain+' 分</b>入账，下周再测还有。';
         }
-      }).catch(function(){ toast('测完了但没提交上（可能没网）：这周的分没到账，重测一次即可'); });
+      }).catch(function(){ toastErr('测完了但没提交上（可能没网）：这周的分没到账，重测一次即可'); });
   }
   $('copyResult').onclick=function(){
     var txt='【群内小测】'+a.name+'\n'+a.flair+'\n30 天限定 · 不点真名';
@@ -653,7 +669,19 @@ function boardPost(path,body){
     });
 }
 function msgEdit(id,text){ boardPost('/api/message/edit',{id:id,text:text,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
-function msgDel(id){ if(confirm('删掉这条留言和它下面的回复？')) boardPost('/api/message/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
+/* 2026-11-15：原生 confirm 换成站内 Dialog（DESIGN §7）——写清对象与后果、红键、
+   默认焦点在「取消」、提交中防重复；删除不可恢复，不给「撤销」。 */
+function msgDel(id){
+  return confirmAction({
+    title:'删除这条留言？', danger:true,
+    body:'这条留言和它下面的回复会一起删掉。删了不能恢复。',
+    okText:'永久删除', failText:'没删掉，稍后再试',
+    onConfirm:function(){
+      return boardPost('/api/message/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig})
+        .then(function(ok){ if(!ok) throw new Error('没删掉，稍后再试'); });
+    }
+  });
+}
 function likePost(id){
   // 一人一赞可取消；匿名没有通行证身份，服务端会拒，前端提前拦给个提示
   if(!S.PASS||!S.PASS.id){ setStatus('composerStatus','登录通行证才能点赞','err'); return; }
@@ -666,7 +694,17 @@ function likePost(id){
     });
 }
 function cmtEdit(id,text){ boardPost('/api/comment/edit',{id:id,text:text,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
-function cmtDel(id){ if(confirm('删掉这条回复？')) boardPost('/api/comment/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig}); }
+function cmtDel(id){
+  return confirmAction({
+    title:'删除这条回复？', danger:true,
+    body:'这条回复会从留言下面移除。删了不能恢复。',
+    okText:'永久删除', failText:'没删掉，稍后再试',
+    onConfirm:function(){
+      return boardPost('/api/comment/del',{id:id,pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig})
+        .then(function(ok){ if(!ok) throw new Error('没删掉，稍后再试'); });
+    }
+  });
+}
 /* 成就展示：铭牌（稀有役）→ 牌桌（dz_/mj_/liar_）→ 其它。铭牌 id 必须与服务端
    gq/games/mj.py::MJ_PLAQUE_YAKU 的值一致（国士/九莲/四暗刻的双倍版：国士十三面
    2026-11-07 拍板单独成条，九莲/四暗刻双倍版仍共用一条）；
@@ -684,12 +722,12 @@ function achTileHtml(a,cls,wear,wn){
 /* I-12 佩戴：铭牌（NP_ACH）进 nameplate 槽，其它已解锁成就进 badge 槽，再点一次摘下。
    合法性（必须已解锁、铭牌不能戴进普通槽）全在服务端 points.set_appearance 判，前端只管发。 */
 function wearAch(id,on){
-  if(!S.PASS||!S.PASS.id){ toast('先登录或领个通行证再戴成就'); return; }
+  if(!S.PASS||!S.PASS.id){ toastErr('先登录或领个通行证再戴成就'); return; }
   var slot=(NP_ACH.indexOf(id)>=0)?'nameplate':'badge';
   roomPost('/api/pass/appearance',{pass:S.PASS.id,sig:S.PASS.sig,slot:slot,value:on?id:null},function(err,d){
-    if(err){ toast('<span class="err">'+esc(err)+'</span>'); return; }
+    if(err){ toastErr(err); return; }
     S.MY_COSMETICS=d.cosmetics||{};
-    toast(on?'戴上了 ✓':'摘下了');
+    toastOk(on?'戴上了 ✓':'摘下了');
     if(S.view==='profile') renderProfile();
     if($('myCard')) renderMyCard();
   });
@@ -917,9 +955,9 @@ function showSticker(id){
     $('drawResult').appendChild(bar);
     $('avToggle').onclick=function(){
       roomPost('/api/pass/appearance',{pass:S.PASS.id,sig:S.PASS.sig,slot:'avatar',value:isAv?null:id},function(err,d){
-        if(err){ toast('<span class="err">'+esc(err)+'</span>'); return; }
+        if(err){ toastErr(err); return; }
         S.MY_COSMETICS=d.cosmetics||{};
-        toast(isAv?'头像摘下了':'头像换好了 ✓');
+        toastOk(isAv?'头像摘下了':'头像换好了 ✓');
         showSticker(id);   // 重画按钮态
         if($('myCard')) renderMyCard();
         if(S.view==='profile') renderProfile();
@@ -1149,7 +1187,7 @@ function hbLoop(){
     renderNotices(d.notices, d.amIAdmin);   // 内部按数据签名跳过无变化重建，不打断输入
   }).catch(function(){});
   fetch('/api/rooms').then(function(r){ return r.json(); }).then(function(d){
-    S.ROOMS=d.rooms||[]; if(S.view==='home') renderRooms();
+    S.ROOMS=d.rooms||[]; if(S.view==='home'){ renderRooms(); renderHomeResume(); }
   }).catch(function(){});
 }
 function hbBindOnce(){
@@ -1211,7 +1249,7 @@ function hbApply(info){
     } else {
       f.hidden=true;
       hbAlertHide();
-      if(HB.alerted&&HB.grabbed[HB.alerted]==null) toast('这轮红包结束了 · 没抢到就等下一包');
+      if(HB.alerted&&HB.grabbed[HB.alerted]==null) toastInfo('这轮红包结束了 · 没抢到就等下一包');
       HB.alerted='';
     }
   }
@@ -1245,12 +1283,12 @@ setInterval(hbTick,500);
 function hbGrabDirect(){
   // 任意视图一键抢：单人游戏玩到一半点悬浮球/播报条，绝不跳页打断
   if(!HB.info||!HB.info.active) return;
-  if(!S.PASS||!S.PASS.id){ toast('登录通行证才能抢红包'); return; }
+  if(!S.PASS||!S.PASS.id){ toastErr('登录通行证才能抢红包'); return; }
   // 2026-11-07 拍板：抢红包必须注册账号；匿名给可理解的引导，不只甩 403
-  if(!S.PASS.reg){ toast('抢红包要注册账号：匿名通行证只能围观，点右上角头像注册后就能抢'); return; }
-  if(HB.grabbed[HB.info.active.id]!=null){ toast('这轮已经抢过了 · +'+HB.grabbed[HB.info.active.id]+' 分'); return; }
+  if(!S.PASS.reg){ toastErr('抢红包要注册账号：匿名通行证只能围观，点右上角头像注册后就能抢'); return; }
+  if(HB.grabbed[HB.info.active.id]!=null){ toastInfo('这轮已经抢过了 · +'+HB.grabbed[HB.info.active.id]+' 分'); return; }
   roomPost('/api/hb/grab',{pass:S.PASS.id,sig:S.PASS.sig},function(err,d){
-    if(err){ toast(err); return; }
+    if(err){ toastErr(err); return; }
     if(HB.info&&HB.info.active){ HB.grabbed[HB.info.active.id]=d.amt; hbSaveGrabbed(); }
     toastPts(d.amt,'抢红包');
     ptsSet(d.pts);
@@ -1339,10 +1377,7 @@ function renderRooms(){
     if(e.target&&e.target.closest&&e.target.closest('[data-pub]')) return;
     var b=e.target.closest('[data-room-go]');
     if(!b) return;
-    var code=b.getAttribute('data-room-go'), game=b.getAttribute('data-room-game');
-    if(game==='hb'){ showView('hb'); return; }
-    if(game==='gomoku'){ showView('gomoku'); gAutoJoin(code); return; }
-    showView(game); roomAutoJoin(game, code);
+    openRoom(b.getAttribute('data-room-game'), b.getAttribute('data-room-go'));
   };
   box.onkeydown=function(e){
     if(e.key!=='Enter'&&e.key!==' ') return;
@@ -1352,8 +1387,149 @@ function renderRooms(){
   };
 }
 
-var RINV_GAMES=['spy','draw','duel','ddz','mj','lianli','liar'];
-var RINV={};  // 邀请房号读走即清地址栏，通行证就绪后自动进房
+/* ============================================================
+   首页「正在进行」「最近玩过」「分区快捷条」（2026-11-15，DESIGN §5.1）
+   数据全部来自本机真实痕迹，不伪造来源：
+   · 可恢复牌桌 = room.js 的 `gq-<game>-away`（ddz/mj/liar 暂离时写）或各游戏
+     自己的 `gq-<game>` 会话（{room,token}，刷新续坐用）；
+   · 只有 /api/rooms 里还查得到、且房间还活着（alive 且未结束）才列——过期房点了
+     也是白点，不如不显示（S.ROOMS 由 10s 心跳维护，空数组 = 还没取到，不当终态）；
+   · 单人进行中 = 肉鸽 / 扫雷 / 小测的本地存档（真的有未完成的一局）；
+   · 「最近玩过」由 showView 记录，只认真实访问，最多 3 条。
+   ============================================================ */
+var RECENT_KEY='gq-recent';
+var VIEW_LABEL={quiz:'群内小测',reaction:'反应速度',gacha:'表情包抽卡',board:'留言板',
+  gomoku:'线上五子棋',gomokuai:'五子棋 AI',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',
+  chimp:'数字翻牌记忆',num:'验证码记忆',seq:'顺序记忆',mines:'扫雷',hb:'官方红包',
+  ddz:'斗地主',mj:'璃魂麻将',lianli:'连连看',stocks:'游戏股',liar:'骗子酒馆',rogue:'肉鸽牌局'};
+/* 可恢复房间的游戏白名单：**必须与 /api/rooms 的遍历列表一致**
+   （app.py 只遍历 gomoku/spy/draw/duel/ddz/mj/liar）。lianli 虽有房间与房号接口，
+   但大厅接口不枚举它 → roomAlive() 永远 false，列进来也只是死分支；要支持得改后端，
+   本批按「不改后端」的边界不做（ISSUES I-43 已记）。 */
+var RESUME_ROOM_GAMES=['mj','ddz','liar','gomoku','spy','draw','duel'];
+function lsJson(k){ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } }
+function lsJsonSave(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function recentLoad(){
+  var a=lsJson(RECENT_KEY);
+  if(Object.prototype.toString.call(a)!=='[object Array]') return [];
+  /* 双重过滤：VIEW_LABEL 管「是不是玩法」，S.VIEWS 管「是不是真视图」。
+     历史脏数据里可能有 gomokuai（它没有 #view-gomokuai，点进去会全屏空白）。 */
+  return a.filter(function(x){
+    return typeof x==='string' && VIEW_LABEL[x] && S.VIEWS.indexOf(x)>=0;
+  });
+}
+function recentPush(v){
+  if(!VIEW_LABEL[v] || S.VIEWS.indexOf(v)<0) return;   // 首页 / 档案 / 非视图不进「最近玩过」
+  var a=recentLoad().filter(function(x){ return x!==v; });
+  a.unshift(v); lsJsonSave(RECENT_KEY,a.slice(0,8));
+}
+function roomAlive(code){
+  return (S.ROOMS||[]).some(function(r){
+    return String(r.code)===String(code) && r.alive!==false
+      && !(r.ended||r.phase==='over'||r.status==='over'||r.status==='results');
+  });
+}
+/* 有暂离记录优先（那是明确「我按了暂离」的座位），其次才是会话记录；最多 2 条 */
+function resumeRooms(){
+  var out=[];
+  RESUME_ROOM_GAMES.forEach(function(g){
+    var a=awayLoad(g)||lsJson('gq-'+g);
+    if(!a||!a.room||!a.token) return;
+    if(!roomAlive(a.room)) return;
+    out.push({v:g,room:String(a.room)});
+  });
+  return out.slice(0,2);
+}
+function resumeSolo(){
+  var out=[];
+  var rg=lsJson('gq-rogue-live'); if(rg&&rg.token) out.push({v:'rogue',note:'上次那局还没兑现'});
+  var mn=lsJson('gq-mines-live'); if(mn&&mn.tok) out.push({v:'mines',note:'雷区存档还在'});
+  var qz=lsJson('gq-quiz-progress');
+  if(qz&&qz.answers&&qz.answers.length) out.push({v:'quiz',note:'答到第 '+((qz.idx||0)+1)+' 题'});
+  return out.slice(0,2);
+}
+/* 区域整体不占位：没有可恢复内容且没有最近记录时直接 hidden，不摆「暂无」空卡（DESIGN §5.1） */
+function renderHomeResume(){
+  var box=$('homeResume'); if(!box) return;
+  var rooms=resumeRooms();
+  var solo=resumeSolo().filter(function(e){ return !rooms.some(function(r){ return r.v===e.v; }); });
+  var shown=rooms.concat(solo);
+  var recent=recentLoad().filter(function(v){
+    return !shown.some(function(e){ return e.v===v; });
+  }).slice(0,3);
+  if(!shown.length&&!recent.length){ box.hidden=true; box.innerHTML=''; return; }
+  var html='';
+  if(shown.length){
+    html+='<h2 class="group-label">正在玩 <span>点一下接着来</span></h2>';
+    rooms.forEach(function(e){
+      html+='<button class="hs-row" type="button" data-resume-go="'+esc(e.v)+'" data-resume-room="'+esc(e.room)+'">'
+        +'<span class="hs-game">'+esc(VIEW_LABEL[e.v])+'</span>'
+        +'<span class="hs-room">#'+esc(e.room)+'</span>'
+        +'<span class="hs-act">回到牌桌 →</span></button>';
+    });
+    solo.forEach(function(e){
+      html+='<button class="hs-row" type="button" data-resume-go="'+esc(e.v)+'">'
+        +'<span class="hs-game">'+esc(VIEW_LABEL[e.v])+'</span>'
+        +'<span class="hs-room">'+esc(e.note)+'</span>'
+        +'<span class="hs-act">继续 →</span></button>';
+    });
+  }
+  if(recent.length){
+    html+='<div class="hr-wrap"><span class="hr-kicker">最近玩过</span>'
+      +recent.map(function(v){
+        return '<button class="hr-chip" type="button" data-resume-go="'+esc(v)+'">'
+          +'<span class="hr-dot"></span>'+esc(VIEW_LABEL[v])+'</button>';
+      }).join('')+'</div>';
+  }
+  box.innerHTML=html; box.hidden=false;
+  if(!box.dataset.bound){
+    box.dataset.bound='1';
+    box.addEventListener('click',function(e){
+      var b=e.target.closest&&e.target.closest('[data-resume-go]'); if(!b) return;
+      var v=b.getAttribute('data-resume-go'), code=b.getAttribute('data-resume-room')||'';
+      if(code) openRoom(v,code);       // 与大厅行同一个入口函数（见 openRoom 注释）
+      else showView(v);                // 「最近玩过 / 单人进行中」没有房号，只切视图
+    });
+  }
+}
+/* 分区快捷条当前分区：滚动时给 sticky 条上的链接打 aria-current（DESIGN §5.1）。
+   只在 ≤1023（sticky 条出现）时生效；桌面 tabs 不 sticky、侧栏与主列纵向并行，
+   按 y 坐标判断必然误判，所以桌面直接清空选中态。
+   只读 rect，不改布局；同一帧内最多一次（scroll → rAF）。 */
+function initHomeTabs(){
+  var nav=document.querySelector('#view-home .pc-tabs'); if(!nav) return;
+  var links=[].slice.call(nav.querySelectorAll('a[href^="#"]'));
+  if(!links.length) return;
+  var targets=links.map(function(a){ return document.getElementById(a.getAttribute('href').slice(1)); });
+  var ticking=false, last=-1;
+  function clear(){
+    links.forEach(function(a){ a.removeAttribute('aria-current'); });
+    last=-1;
+  }
+  function sync(){
+    ticking=false;
+    if(S.view!=='home' || window.innerWidth>1023){ clear(); return; }
+    var active=0, probe=120;                 // probe ≈ sticky 条高 + 呼吸边
+    for(var i=0;i<targets.length;i++){
+      var t=targets[i]; if(!t) continue;
+      if(t.getBoundingClientRect().top-probe<=0) active=i;
+    }
+    /* 滚到底时最后一屏可能永远够不到 probe（末尾分区短于视口）：直接认最后一项 */
+    var se=document.scrollingElement||document.documentElement;
+    if(se && (window.innerHeight+se.scrollTop) >= se.scrollHeight-4) active=targets.length-1;
+    if(active===last) return; last=active;
+    links.forEach(function(a,i){
+      if(i===active) a.setAttribute('aria-current','true'); else a.removeAttribute('aria-current');
+    });
+  }
+  window.addEventListener('scroll',function(){
+    if(ticking) return; ticking=true; window.requestAnimationFrame(sync);
+  },{passive:true});
+  window.addEventListener('resize',sync);
+  sync();
+}
+
+var RINV_GAMES=['spy','draw','duel','ddz','mj','lianli','liar'];var RINV={};  // 邀请房号读走即清地址栏，通行证就绪后自动进房
 function gInit(){
   var m=location.search.match(/[?&]gomoku=(\d{4})/);
   G.urlCode=m?m[1]:'';
@@ -2211,6 +2387,15 @@ function loadHomeData(){
     res[3].forEach(function(s){ stk[s.id]=s; });
     res[1].forEach(function(t){ scores[t.id]=0; });
     S.QS=res[0]; S.TYPES=res[1]; S.FEED=res[2].feed||[]; S.HIDDEN=res[2].hidden||[]; S.STICKERS=res[3]; S.TRIVIA=res[4]||[];
+    /* 事实数字统一从数据源生成（DESIGN §11：禁止首页/封面/页头各写死一份）。
+       首页 hero 与封面 quiz 的题数/贴纸数都吃这一份；封面通过 gq-data 事件取同一份值。 */
+    var qcEl=$('qCount'), stkEl=$('stkCount');
+    if(qcEl) qcEl.textContent=S.QS.length+' QUESTIONS';
+    if(stkEl) stkEl.textContent=S.STICKERS.length+' STICKERS';
+    try{
+      window.GQ_COUNTS={questions:S.QS.length,stickers:S.STICKERS.length};
+      document.dispatchEvent(new CustomEvent('gq-data',{detail:window.GQ_COUNTS}));
+    }catch(e){}
     S.STK=stk; S.scores=scores;
     if(res[2].hb){ HB.info=res[2].hb; }
     renderNotices(res[2].notices, res[2].amIAdmin);   // 首屏先画一次，之后靠 10s 心跳更新
@@ -2225,6 +2410,7 @@ function loadHomeData(){
 }
 gInit();
 showView(G.urlCode?'gomoku':(RINV_GAMES.filter(function(g){ return RINV[g]; })[0]||'home'));
+initHomeTabs();   // 首页分区快捷条的当前分区高亮（只读 rect，不阻塞首屏）
 window.addEventListener('resize',drwResize);
 loadHomeData();
 passBoot();
@@ -2286,6 +2472,17 @@ function autoRoomJoin(){
     return false;
   });
 }
+/* 房间入口唯一实现（大厅行 renderRooms / 首页「正在玩」renderHomeResume 共用）：
+   以前两处各写一份分支，导致「首页回桌」漏了 gomoku 的 gAutoJoin 专用路径——
+   gomoku 房没有 players 字段，且必须先用 gLoadSession() 复用 gq-gomoku 的 token
+   才能 force-resume 续坐；走 roomAutoJoin 会丢 token 落成观战位（P0 已修）。
+   其它游戏仍走 roomAutoJoin（同样带各自 SESS token）。 */
+function openRoom(game, code){
+  if(game==='hb'){ showView('hb'); return; }
+  showView(game);              // 先切视图：各游戏 *Load() 把 token 读回会话对象
+  if(game==='gomoku'){ gAutoJoin(code); return; }
+  roomAutoJoin(game, code);
+}
 function roomAutoJoin(game, code){
   var name=presetName()||('群友'+(10+Math.floor(Math.random()*90)));
   // SESS 取当前游戏的会话对象：showView 已经把面板渲染过一遍，*Load() 读出的
@@ -2301,6 +2498,14 @@ function roomAutoJoin(game, code){
     lianli:{ok:function(d){ LL.room=d.room; LL.token=d.token||null; lianliSave(); renderLianli(); }},
     liar:{ok:function(d){ LIAR.room=d.room; LIAR.token=d.token||null; liarSave(); renderLiar(); }}
   };
+  /* 白名单守卫：不在 map 里的 game（含拼错、未来新增但没接线的游戏）直接拒绝，
+     不去请求、也不调 map[game].ok（否则就是 ReferenceError 被误报成网络故障，I-30/I-32 同款）。
+     错误写进该游戏自己的状态节点；节点不存在时 roomStatus 默认静默。 */
+  if(!map[game]){
+    roomStatus(game+'Status','这个玩法没有可加入的房间入口',true);
+    console.warn('[roomAutoJoin] 未接入的房间玩法:',game);
+    return;
+  }
   roomPost('/api/'+game+'/join',
     {room:code,name:name,token:(SESS&&SESS.token)||'',pass:S.PASS&&S.PASS.id,sig:S.PASS&&S.PASS.sig},
     function(err,d){

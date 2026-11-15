@@ -1,6 +1,9 @@
 /* core.js — 基础工具层：DOM 查找 / 转义 / 模板 / toast（前端拆分第 1 步，2026-11-06）
  * 原则：只放零依赖的叶子函数；showView 因写 view 状态 + 依赖各游戏渲染，留 boot.js。
  * tpl/raw 是新增能力：插值默认转义，显式 raw 逃生口（逐步替换 104 处裸 innerHTML 拼接） */
+/* 2026-11-15：Toast 实现搬到 js/ui.js（共享反馈层），本文件保留 esc 等叶子函数并反向引用，
+ * 保证 30 多处 `import { toast } from './core.js'` 的调用方零改动。 */
+import { toastHtml, toastPoints } from './ui.js';
 
 export function $(id){ return document.getElementById(id); }
 
@@ -23,20 +26,18 @@ export const tpl = (s, ...v) => s.reduce((a, str, i) =>
   a + str + (i < v.length ? esc(v[i]) : ''), '');
 
 /* ---------- toast：加分了就得让人看见 ---------- */
-/* `html` 原样写入，不做转义：动态内容由调用方 esc，这里只收静态标签片段。
- * 容器懒创建（首次调用时挂到 body），多条纵向堆叠；3 秒后自动移除，无回调。 */
+/* @deprecated（2026-11-15 收口）：全站调用点已迁到 js/ui.js 的纯文本入口
+ * （toastMsg / toastOk / toastErr / toastPoints）；需要粗体/标签片段的静态提示走
+ * ui.js 的 toastHtml（同样只收可信静态片段）。这里仅作兼容壳保留：
+ * `html` 仍按「调用方已 esc 的静态片段」处理，新代码不要再调本函数。 */
 export function toast(html){
-  var wrap=document.getElementById('toastWrap');
-  if(!wrap){ wrap=document.createElement('div'); wrap.id='toastWrap'; wrap.className='toast-wrap'; document.body.appendChild(wrap); }
-  var t=document.createElement('div'); t.className='toast'; t.innerHTML=html;
-  wrap.appendChild(t);
-  setTimeout(function(){ t.remove(); },3000);  // 和 CSS 的消失动画同步
+  return toastHtml(html, { type: /class="err"/.test(String(html)) ? 'error' : 'info' });
 }
 /* 加分提示：`n` 必须是数字（直接拼进 `<b>`，不做转义）；`label` 会先 esc。
  * `n` 为 0 / null 时静默返回——避免弹「+0 分」。 */
 export function toastPts(n,label){
   if(!n) return;
-  toast((label?esc(label)+' ':'')+'<b>+'+n+' 分</b>');
+  return toastPoints(n,label);
 }
 
 /* R2（2026-11-08）：越过当日阈值后收益 ×0.3 向下取整，不再是「辛苦分 1 分」。
@@ -44,10 +45,10 @@ export function toastPts(n,label){
 export const HARDSHIP_TIP = '今日收益已降速，本局按 30% 发放';
 export function toastGrant(n,label,hard){
   if(hard){
-    toast((label?esc(label)+' ':'')+(n>0?('<b>+'+n+' 分</b> · '):'')+'今日收益已降速');
-    return;
+    return toastHtml((label?esc(label)+' ':'')+(n>0?('<b>+'+n+' 分</b> · '):'')+'今日收益已降速',
+      { type: 'points' });
   }
-  toastPts(n,label);
+  return toastPts(n,label);
 }
 
 /* A-03:整壳重建后把焦点还给原输入框(手机软键盘不收)。container 内的
