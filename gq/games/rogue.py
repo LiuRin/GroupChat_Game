@@ -828,7 +828,10 @@ def rogue_dex(h, payload=None):
         owned = sorted({str(x) for x in (rec.get("owned") or [])})
         all_cards = [{"id": jd["id"], "sticker": jd.get("sticker", ""),
                       "name": jd.get("name", jd["id"]),
-                      "desc": jd.get("desc", "")}
+                      "desc": jd.get("desc", ""),
+                      # P11 图鉴按档位分色/筛选：rarity 由配置权威下发，
+                      # 前端不另建映射表（state/shop 的 jokers 走 eff 里同字段）。
+                      "rarity": jd.get("rarity", "common")}
                      for jd in _JCFG.values()]
         # P7-6：入口页门槛提示走本回包（owned/need/gate/poolN），不新增轻量接口
         me = {"bestDepth": best, "owned": len(owned),
