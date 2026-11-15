@@ -943,7 +943,7 @@ function rgPaint(){
     +(st.phase==='blind'&&!RG.useMode?('<div class="rg2-quitrow"><button type="button"'
       +' class="rg2-link danger" data-rgact="concede"'+lock+'>认输并结算</button></div>'):'')
     +(st.noPlay&&!RG.useMode?('<div class="rg2-noplay" role="status">本关已无合法出牌'
-      +'（弃牌已用完）；可以用消耗品改牌，或点「认输并结算」。</div>'):'')
+      +'（手牌已空或规则限制）；可以点「认输并结算」。</div>'):'')
     +'</div>'
     +rgRulePanelHtml(st)
     +rgTagsPanelHtml(st,'跳过小盲/大盲可以换标签')

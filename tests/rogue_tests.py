@@ -2193,6 +2193,57 @@ def t_spectrals():
     rec("spectral/black_hole 商店阶段可用", all(v == 2 for v in sp["handLevelNums"].values()))
 
 
+def t_immolate_repeat():
+    """2026-11-15 用户实报：连续两张献祭把 8 张手牌烧空 → 死局。
+    Balatro 口径：销毁到「手里最后一张也没了」时自动补回手牌；还有牌则不补。"""
+    if _need_cons("献祭连发"):
+        return
+    hand8 = [C(2, 0), C(3, 1), C(4, 2), C(5, 3), C(6, 0), C(7, 1), C(8, 2), C(9, 3)]
+    s = mk_cons(hand8, ids=["immolate", "immolate"], deck=FILL, money=10)
+    r1 = RC.use_consumable(s, JCFG, 1)
+    eq((len(s["hand"]), r1["detail"]["destroyed"]), (3, 5),
+       "immolate 第一张：8→3，不补牌")
+    r2 = RC.use_consumable(s, JCFG, 2)
+    eq((r2["detail"]["destroyed"], len(s["hand"])),
+       (3, 8), "immolate 第二张烧空后自动补回 8 张（不死局）")
+    eq(s["money"], 50, "immolate 两张共 +$40")
+    # 空手牌 + 有弃牌次数也必须判死局（否则没有可点的操作）
+    s2 = mk([C(2, 0)])
+    s2["hand"] = []
+    s2["hands"] = 4
+    s2["discards"] = 3
+    rec("空手牌 no_legal_play=true", RC.no_legal_play(s2, JCFG))
+
+
+def t_glass_copies():
+    """2026-11-15 用户实报：5 张同点同花玻璃牌，用了 3 张却 5 张全碎。
+    根因：销毁按 r:s 把整组副本标 removed。修复：按副本数 removed_n 逐张扣，
+    同 r:s 的剩余副本保留玻璃；烧到最后一张才整组 removed。"""
+    A = C(14, 1)
+    hand = [A, A, A, A, A] + FILL[:3]
+    s = mk(hand, deck=FILL[3:], extraCards=[dict(A) for _ in range(4)],
+           cardMods={"14:1": {"enh": "glass"}})
+    for c in s["hand"]:
+        c["enh"] = "glass"
+    # 不改模块级兜底（会污染后续 wiki 一致性测试），深拷贝后把概率改成必碎
+    s["edefs"] = json.loads(json.dumps(s["edefs"]))
+    s["edefs"]["enhancements"]["glass"]["param"]["destroy"] = 1
+    RC.play_hand(s, JCFG, [0, 1, 2])
+    m = s["cardMods"].get("14:1") or {}
+    eq((m.get("removed_n"), m.get("removed"), m.get("enh")),
+       (3, None, "glass"), "glass 5 张碎 3 张：剩 2 张仍保留玻璃")
+    eq(s["glassBroken"], 3, "glassBroken 只记实际碎的 3 张")
+    eq(sum(1 for c in s["hand"] if (c["r"], c["s"]) == (14, 1)), 2,
+       "手牌里未打出的 2 张 A♥ 还在")
+    eq(RC.deck_total(s), 53, "glass 副本牌组 56→53（只少 3 张）")
+    nd = RC._new_deck(s, 2)
+    eq(sum(1 for c in nd if (c["r"], c["s"]) == (14, 1)), 2,
+       "下关重洗只重建剩余 2 张 A♥")
+    eq(all((c.get("enh") or "") == "glass" for c in nd
+           if (c["r"], c["s"]) == (14, 1)), True,
+       "剩余 A♥ 仍是玻璃")
+
+
 def _pack_seed_for(kind_key, limit=5000):
     """扫 seed：force_shop 后本店补充包类型恰为 kind_key。"""
     for seed in range(limit):
@@ -4392,6 +4443,8 @@ def main():
     t_consumable_slots()
     t_pack()
     t_spectrals()
+    t_immolate_repeat()
+    t_glass_copies()
     t_pack_kinds()
     t_joker_pool()
     t_rogue_gate()
