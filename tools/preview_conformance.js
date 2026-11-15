@@ -68,6 +68,8 @@ async function main() {
       /* P10a：Red Card / Fortune Teller 状态（预览同口径） */
       packsSkipped: v.packsSkipped || 0,
       tarotsUsed: v.tarotsUsed || 0,
+      /* P10b：Constellation 状态（预览同口径） */
+      planetsUsed: v.planetsUsed || 0,
       /* P7-2：Boss 词条与本关已打牌型（预览吃词条修正 + 入口拒绝判定） */
       boss: v.boss || null,
       blindTypes: v.blindTypes || []
