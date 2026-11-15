@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "source": "balatrowiki.org Tags 页（2026-11-14 拉取，P7-1 施工依据 docs/ROGUE-PLAN.md P7 段）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（money_boss/shop_free/hand_size/reroll_free/hand_level/money_double/double_tag/money_speed），id/name/desc/icon 是给人看的；数值按 Balatro 原表口径进 param，禁自创",
+    "pool": "跳过小盲/大盲时由 seed 派生抽 1 个：rand(seed,'tag',blindIndex,0) % 池大小，等概率、不做 exhaustion（Balatro 原版标签同款）；双倍标签的额外一个用流序号 1",
+    "version": "P7-1",
+    "date": "2026-11-14"
+  },
+  "tags": [
+    {
+      "id": "investment",
+      "name": "投资",
+      "desc": "击败 Boss 后 +$25",
+      "effect": "money_boss",
+      "param": { "money": 25 },
+      "icon": "💰"
+    },
+    {
+      "id": "coupon",
+      "name": "优惠券",
+      "desc": "下一家店所有小丑免费",
+      "effect": "shop_free",
+      "param": {},
+      "icon": "🎟"
+    },
+    {
+      "id": "juggler",
+      "name": "杂耍",
+      "desc": "下一关手牌 +3（整关有效）",
+      "effect": "hand_size",
+      "param": { "amount": 3 },
+      "icon": "🃏"
+    },
+    {
+      "id": "d6",
+      "name": "D6",
+      "desc": "下一家店重掷从 $0 起（每次仍 +$1）",
+      "effect": "reroll_free",
+      "param": {},
+      "icon": "⚄"
+    },
+    {
+      "id": "orbital",
+      "name": "轨道",
+      "desc": "随机牌型升 3 级（+30 筹码 +3 倍率）",
+      "effect": "hand_level",
+      "param": { "chips": 30, "mult": 3 },
+      "icon": "🪐"
+    },
+    {
+      "id": "economy",
+      "name": "经济",
+      "desc": "钱翻倍，上限 $40",
+      "effect": "money_double",
+      "param": { "cap": 40 },
+      "icon": "💵"
+    },
+    {
+      "id": "double",
+      "name": "双倍",
+      "desc": "下一个获得的标签额外再抽一个",
+      "effect": "double_tag",
+      "param": {},
+      "icon": "⧉"
+    },
+    {
+      "id": "speed",
+      "name": "速度",
+      "desc": "本局每跳过 1 关 +$5（至少 $5）",
+      "effect": "money_speed",
+      "param": { "per": 5, "min": 5 },
+      "icon": "»"
+    }
+  ]
+}

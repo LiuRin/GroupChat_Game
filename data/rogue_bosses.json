@@ -1,0 +1,103 @@
+{
+  "meta": {
+    "source": "balatrowiki.org Boss_Blinds 页（2026-11-14 拉取，P7-2 施工依据 docs/ROGUE-PLAN.md P7 段）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（eye/mouth/psychic/arm/flint/water/manacle/hp 参数/tooth/debuff_suit/debuff_face），id/name/desc 是给人看的；数值逐字照抄 wiki，禁自创",
+    "hp_note": "血量系数 param.hp_mult：默认 Boss=2×（已烘进 blind_req 曲线值）；The Wall=4×、The Needle=1× 整体替换后仍乘 BLIND_MULT(0.8)",
+    "pool": "每 ante 的 Boss 关（blindNo==2）由 seed 派生抽 1 个；同一词条不重复出现直到池内其他词条都出过（Balatro exhaustion 规则，session.bossSeen 记已出列表）",
+    "version": "P7-2 + P8 反制三词条",
+    "date": "2026-11-14 / P8 2026-11-15"
+  },
+  "bosses": [
+    {
+      "id": "the_eye",
+      "name": "The Eye",
+      "desc": "本关每种牌型只能打一次",
+      "effect": "eye",
+      "param": {}
+    },
+    {
+      "id": "the_mouth",
+      "name": "The Mouth",
+      "desc": "本关只许打一种牌型（第一手定死）",
+      "effect": "mouth",
+      "param": {}
+    },
+    {
+      "id": "the_psychic",
+      "name": "The Psychic",
+      "desc": "必须打满 5 张牌",
+      "effect": "psychic",
+      "param": {}
+    },
+    {
+      "id": "the_arm",
+      "name": "The Arm",
+      "desc": "打出的牌型本手降 1 级计分",
+      "effect": "arm",
+      "param": {}
+    },
+    {
+      "id": "the_flint",
+      "name": "The Flint",
+      "desc": "本关基础筹码与倍率减半",
+      "effect": "flint",
+      "param": {}
+    },
+    {
+      "id": "the_water",
+      "name": "The Water",
+      "desc": "本关 0 次弃牌",
+      "effect": "water",
+      "param": {}
+    },
+    {
+      "id": "the_manacle",
+      "name": "The Manacle",
+      "desc": "本关手牌上限 -1",
+      "effect": "manacle",
+      "param": {}
+    },
+    {
+      "id": "the_wall",
+      "name": "The Wall",
+      "desc": "血量 4× 基础（Boss 默认 2×）",
+      "effect": "hp",
+      "param": { "hp_mult": 4 }
+    },
+    {
+      "id": "the_needle",
+      "name": "The Needle",
+      "desc": "只有 1 次出牌（血量 1× 基础）",
+      "effect": "hp",
+      "param": { "hp_mult": 1, "hands": 1 }
+    },
+    {
+      "id": "the_tooth",
+      "name": "The Tooth",
+      "desc": "每打出 1 张牌 -$1",
+      "effect": "tooth",
+      "param": {}
+    },
+    {
+      "id": "the_goad",
+      "name": "The Goad",
+      "desc": "所有黑桃(♠摸鱼)牌被削弱：不计筹码、不触发效果，但仍计入牌型判定",
+      "effect": "debuff_suit",
+      "param": { "suit": 0 }
+    },
+    {
+      "id": "the_head",
+      "name": "The Head",
+      "desc": "所有红桃(♥电动)牌被削弱：不计筹码、不触发效果，但仍计入牌型判定",
+      "effect": "debuff_suit",
+      "param": { "suit": 1 }
+    },
+    {
+      "id": "the_plant",
+      "name": "The Plant",
+      "desc": "所有人头牌(J/Q/K)被削弱（最低 Ante 4 出现）",
+      "effect": "debuff_face",
+      "param": { "min_ante": 4 }
+    }
+  ]
+}

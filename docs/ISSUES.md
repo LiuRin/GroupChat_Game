@@ -21,7 +21,7 @@
 
 ---
 
-# 一、要你拍板（9 个口，按工作量从小到大）
+# 一、要你拍板（10 个口，按工作量从小到大）
 
 | # | 要决定什么 | 选项与建议 | 拍完之后 |
 |---|---|---|---|
@@ -34,6 +34,7 @@
 | 7 | **I-02 头像是否允许上传自定义图**（现在只能从 46 张贴纸里选） | ✅ **已拍（2026-11-07 用户）：短期不开**。理由记牢：开了要新增静态目录（必须登记白名单）+ 文件类型/大小校验 + 存储位置，还带隐私与外链面，而诉求本身没人提过。谁再提先看这行 | 1 天级（真要开时的量） |
 | 8 | **⚖ 数值回调**（跑一周数据再拍）：曲线五档边界 150/300/500/750、红包池 600 与人均 8–12 | **机制已上线（原 commit 号已失效，见 `gq/points.py:123`），本条只拍数值，不是待做**——`gq/points.py:123 CURVE_BANDS` + `:124 CURVE_TAIL`（全站铸分口都从 `curve_award` 过）、`gq/games/hongbao.py:25 POOL_DAILY = 600` / `:26 PER_HEAD = (8, 12)`（600 这个数 11-06 已拍过一次：240→600）。现状是建议值不是定论，看一周数据：曲线看「到 750 就消失的人有多少」，红包看「池子发不完 / 人均太肥」 | 常量级，改完要重启 |
 | 9 | **I-29 上线后**：黑方胜率 >60% 时，升级 Swap2（黑下前两手后可换）还是回头做连珠禁手 | 阈值已拍：**≤55% 算平衡可接受**。禁手实现成本高（活三/冲四判定易出冤案），建议先 Swap2 | 看数据说话，别拍脑袋 |
+| 10 | **I-43 追记：封面 / 首页事实数字漂移 + 功能编号** | ✅ **已拍板并已改（2026-11-15 二轮，用户原话「拍板，全部改」）**：① 首页 hero 的题数/贴纸数改成运行时由 `S.QS.length` / `S.STICKERS.length` 生成（现 18 / 104），`#modCount` 保持动态；② 封面 quiz 的 lede「N 道题」与 tag「N 题」由 boot 广播的 `gq-data`（同源值）生成；③ **全站删除功能编号**——首页 19 张卡的 `NN /`、19 处 view-label 的 `NN /`、封面 `.cv-kicker`/`.cv-mini-kicker` 只留英文小标签，`C` 表的 `no` 字段一并删除；④ 无编号后不再有排序语义，首页分区/卡片 DOM 顺序即唯一排序来源。DESIGN §11 已记「禁止三处硬编码 + 不给功能编排序号」 | 已完成（浏览器断言 verify3 §A/§B） |
 
 ---
 
@@ -77,6 +78,7 @@
 | A-05 | 斗地主/麻将打完一局：站内实到分 +N toast 是否弹出（myGain 接线，需真局打到终局） |
 | GK-01 | 375/390 宽五子棋 19px 格落子误触率——决定要不要做「再点同点确认」 |
 | QZ-06 | 触屏点小测选项后 hover 粘连（按钮保持右移态） |
+| **I-43** | **UI 框架批（2026-11-15）真机观感**：① 首页「正在玩 / 最近玩过」是否真的帮你回到牌桌、有没有误报（只列 `/api/rooms` 里还活着的房）；② 手机分区条 sticky 高度/虹吸感、当前分区高亮是否跟手；③ 封面紧凑条在真机上的点击热区与「玩法说明」展开/收起；④ 弹窗底部 sheet 在 iOS Safari 的键盘/安全区表现。~~Toast 挡红包浮标~~ 已在二轮用 CSS 条件让位修掉（`body:has(#hbFloat:not([hidden]))`），并由 verify3 §C 在 390×844 断言两者矩形不相交，留真机复核即可 |
 
 ### UX 审计复核轮遗留（2026-11-07 复核 agent 发现，全部已修或已记录）
 
@@ -402,6 +404,9 @@ D4 20%、执白 0-18**（难度阶梯必须以人类数据为准，自对弈只�
 | I-40 | 对局体验 16 批（麻将）：横屏自由版皮肤双端+铺满+通栏、结算停留确认页（役种明细/番符/各家±净变动/胡牌张分离）、底部倒计时条+结算活秒、全局最新打牌 fresh+claim 点亮、点选预判、行动席高亮+选牌发光、单人开局自动补 AI | `js/mj.js:146`（横屏皮肤）、`:282`（倒计时条）、`:499`（结算停留确认页） |
 | I-41 | 麻将一向听进张 ≤3 种才显示，大进张只报一向听（避免一屏牌墙） | `gq/games/mj.py:1579`（waits 进张扫描） |
 | I-42 | 麻将提前选牌预判修复：waits 路由只在自己回合受理（别人回合 `room.drawn` 是对方的摸牌，算出垃圾预判进缓存）+ 响应回传 `rest` 保鲜字段；前端 `mjPredFresh` 拿当前手牌+摸牌重算比对，不匹配（残留缓存）即失效重取 | `gq/games/mj.py:1516` `mj_waits_route`、`js/mj.js:595` `mjPredFresh` |
+| **I-43** | **全站 UI / 交互框架批（2026-11-15，用户逐条下规格；未提交未部署）**：① 共享反馈层 `js/ui.js`——Toast 语义 info/success/error/points、同类合并计数、最多 3 条、`role=status`/`aria-live`、文本转义；站内 Dialog（role=dialog/aria-modal、焦点约束与归还、Escape=取消、锁滚、提交中 busy 防重复、失败留弹窗走行内错误）；行内错误与按钮 loading；`core.js` 的 `toast/toastPts/toastGrant` 反向委托，30+ 旧调用点零改动（旧 `toast(带 .err)` 自动归到错误语义）。② 原生 `confirm()` 6 处全换站内弹窗（留言/回复/公告bug 删除、速写收起、五子棋/人机投降——文案写清对象+后果，危险键红、默认焦点在取消）。③ 按钮补 danger/loading 层级（hover 不变琥珀）、字号收敛 14/12/16、手机输入框 16px、主按钮 44px。④ 首页「正在玩/最近玩过」：只认本机真实痕迹（`gq-<game>-away`/`gq-<game>` 会话 + `gq-rogue-live`/`gq-mines-live`/`gq-quiz-progress`），且房间必须在 `/api/rooms` 里仍 alive 才列，无内容整块不占位；分区条手机 sticky + 当前分区 `aria-current`；手机 DOM 顺序（display:contents + order）把身份/进行中/活跃房间提到游戏库之前。⑤ 封面减负：`gq-cv-seen` + `gq-view` 事件分「首次完整 / 回访·手机紧凑」，删掉主 CTA「去开房 ↓」重复引导（DESIGN §5.2），紧凑条可展开玩法说明；麻将横屏 `#view-mj .cv{display:none}` 与肉鸽零改动。门禁：`validate.py` 全绿、`regress.py --check` 176 零漂移、`tests/scenario_tests.py` 117/117、浏览器 73 条断言全 PASS（360×800/390×844/768×1024/1280×800 + 844×390 横屏，含 Toast 去重/弹窗键盘/焦点归还/危险确认/防重复/横向滚动/控制台/输入不被心跳打断/真实删除走弹窗）。**遗留**：封面事实数字 4 处漂移未改（等拍板，见 §一 第 10 条） | `js/ui.js`（新）、`js/core.js`（toast 委托）、`js/boot.js`（`renderHomeResume`/`initHomeTabs`/`showView` 广播 `gq-view` + `recentPush`）、`js/cover.js`（`.cv-mini`/`gq-cv-seen`）、`js/notice.js`+`js/gomoku.js`+`js/gomokuai.js`（confirm 替换）、`index.html`（CSS 末尾「UI-FRAME 2026-11-15」段 + `#homeResume` + 站况锚点改 `#ptsBoard`）；验证据点 `.tmp/ui-batch/verify.py`（55 条）+ `verify2.py`（18 条） |
+| **I-43（二轮）** | **UI 框架批二轮修正（2026-11-15，用户逐条复核后下规格；未提交未部署）**：① **P0 回桌断链**——首页「正在玩」点击与大厅行合并为唯一 `openRoom(game,code)`：gomoku 走 `gAutoJoin`（`gLoadSession()` 复用 `gq-gomoku` 的 token 才能 force-resume），其余走 `roomAutoJoin`；`roomAutoJoin` 加白名单守卫（未知 game 直接拒绝，不再 `map[game].ok` 抛 ReferenceError 被误报成网络故障）；`RESUME_ROOM_GAMES` 移除 `lianli`（`/api/rooms` 不枚举它，永远过不了 `roomAlive`，死分支；要支持得改后端，本批不改）。断言实测：真实建五子棋房→首页恢复卡→点击后 `#gTop` 出现房号、`gq-gomoku` 的 room/token 与点击前逐字节一致、零 console/pageerror。② **封面主 CTA 恢复（改判）**：仅「首次完整封面」（桌面、非 `.cv-mini`）出现一条导航式 CTA（「去开房区 ↓ / 去抽卡区 ↓ / 往下玩 ↓」），`jumpTo(...,mark=true)` 只滚动+聚焦+短暂高亮、**绝不 .click()/代点**；回访紧凑条与 `.cv-open` 展开态（CSS）不出现；GO 目标表按各视图真实主控件恢复。DESIGN §5.2 已改写并消掉与 BRIEF 2026-11-06 v3.1 的伪冲突（禁止的是假开始按钮与代点，允许明确标注的导航 CTA）。③ **事实数字与编号全改**（见 §一 第 10 条）：hero 题数/贴纸数运行时生成（18 / 104）、封面 quiz 同源、全站删除功能编号。④ **Toast 让位红包浮标**：`body:has(#hbFloat:not([hidden])) .ui-toasts` 条件上移（不写死永久偏移、保留 safe-area）；390×844 下浮标可见 + 3 条 Toast 矩形不相交，浮标收起后回落。⑤ **旧 toast API 收口**：`boot.js:1288` 的 `toast(err)` 等全部换成 `toastMsg/toastErr/toastOk/toastInfo`，富文本片段（成就解锁、扫雷彩蛋）改走 `toastHtml`，`core.js:toast()` 标 `@deprecated` 兼容壳、全站零调用点。⑥ **健壮性**：`recentLoad` 双重过滤 `VIEW_LABEL` + `S.VIEWS`（脏 `gq-recent` 里 `gomokuai` 不再造空白视图）；`showView` 加视图白名单守卫（非法值回 home）；`confirmAction` 在 `danger+showCancel:false` 时焦点回退确认键，并补 `aria-describedby` 指向正文。**门禁**：`validate.py` 全绿、`py_compile` OK、`regress.py --check` 176 零漂移、`tests/scenario_tests.py` 117/117；浏览器 **108 条断言全 PASS**（verify.py 69 + verify2.py 18 + verify3.py 21，覆盖 360/390/768/1280 + 844×390 横屏；每个场景都带「零控制台异常」公共断言） | `js/boot.js`（`openRoom`/白名单守卫/`recentLoad`/`showView` 守卫/hero 计数/gq-data/toast 迁移）、`js/cover.js`（GO 表 + 主 CTA + 去编号 + quiz 同源）、`js/ui.js`（焦点回退/aria-describedby）、`js/core.js`（toast @deprecated）、`js/notice.js`+`js/mines.js`+`js/achfx.js`（toast 迁移）、`index.html`（hero-meta id、38 处编号删除、`.ui-toasts` 让位规则）；验证据点 `.tmp/ui-batch/verify3.py`（21 条） |
+
 
 ---
 

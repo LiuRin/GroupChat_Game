@@ -17,12 +17,18 @@ import json
 import os
 import random
 
-from gq.store import ROOT, STICKER_IDS, STICKER_POOL
+from gq.store import ROOT, STICKER_DATA, STICKER_IDS, STICKER_POOL
 
 CONF_PATH = os.path.join(ROOT, "data", "gacha.json")
+JOKERS_PATH = os.path.join(ROOT, "data", "rogue_jokers.json")
 # import 期一次性读入（与题库/表情包同约定）：文件缺失直接起不来，运行中改配置无效
 with open(CONF_PATH, encoding="utf-8") as f:
     CONF = json.load(f)
+# 表情包稀有度表（进程内固定，不会随小丑表增长）：joker_fx 的 tier 从这里派生
+_STICKER_RARITY = {}
+for _c in STICKER_DATA:
+    if isinstance(_c, dict) and _c.get("id") is not None:
+        _STICKER_RARITY[str(_c["id"])] = str(_c.get("rarity") or "")
 
 
 def pool(name=None):
@@ -87,9 +93,40 @@ def luck_base(st):
     return den / num if num else 0.05
 
 
+def joker_fx():
+    """贴纸 id → {name, desc, tier}：前端卡池/抽卡/图鉴的效果行（2026-11-15 拍板）。
+
+    **每次调用现读** data/rogue_jokers.json：文件很小，且并行批次会持续往里加卡，
+    import 期缓存会让新卡在重启前一直显示「下版本更新」。读坏/缺失回落空表——
+    抽卡展示不能因为小丑表坏掉就 500。未映射的贴纸不出现，前端按未映射显示。
+    tier 优先取小丑条目自带 tier，否则从 stickers.json 的稀有度派生。
+    """
+    try:
+        with open(JOKERS_PATH, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (ValueError, OSError):
+        return {}
+    rows = raw.get("jokers") if isinstance(raw, dict) else raw
+    out = {}
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        sid = r.get("sticker")
+        if sid is None:
+            continue
+        sid = str(sid)
+        if len(sid) == 1 and sid.isdigit():   # 配置写 "7" 与 "07" 等价
+            sid = "0" + sid
+        out[sid] = {"name": str(r.get("name") or ""),
+                    "desc": str(r.get("desc") or ""),
+                    "tier": str(r.get("tier") or _STICKER_RARITY.get(sid, ""))}
+    return out
+
+
 def showcase():
     """前端池列表与预览（/api/gacha/pools）：ssr = 锁池的 SSR 成员（UP 池预览用），
-    回落型池（常驻）为 null——前端只给说明不给列表。"""
+    回落型池（常驻）为 null——前端只给说明不给列表。
+    joker_fx 是与池无关的全局贴纸→小丑效果映射（见 joker_fx 的现读约定）。"""
     out = []
     for name, ent in CONF["pools"].items():
         cards = ent.get("cards")
@@ -97,4 +134,5 @@ def showcase():
         # rates 原样下发给前端展示概率表，不做归一化：配置写错要能一眼看出来
         out.append({"name": name, "label": ent.get("label", name), "ssr": ssr,
                     "rates": ent.get("rates", {})})
-    return {"default": CONF.get("default_pool", "base"), "pools": out}
+    return {"default": CONF.get("default_pool", "base"), "pools": out,
+            "joker_fx": joker_fx()}

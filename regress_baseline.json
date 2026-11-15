@@ -187,7 +187,7 @@
     "type": "echo",
     "w": "num"
    },
-   "len": 75
+   "len": 104
   }
  },
  {
@@ -452,6 +452,428 @@
   "status": 200,
   "body": {
    "default": "base",
+   "joker_fx": {
+    "02": {
+     "desc": "一次弃 3+ 张人头牌 → $5——脸都不要了",
+     "name": "哭哭初号",
+     "tier": "R"
+    },
+    "03": {
+     "desc": "long",
+     "name": "初号自信",
+     "tier": "N"
+    },
+    "04": {
+     "desc": "long",
+     "name": "换色自信",
+     "tier": "R"
+    },
+    "05": {
+     "desc": "long",
+     "name": "哭哭2",
+     "tier": "N"
+    },
+    "06": {
+     "desc": "long",
+     "name": "凌晨证词",
+     "tier": "SR"
+    },
+    "07": {
+     "desc": "含对子 +50 筹码——又有人领到这张脸",
+     "name": "哭哭3",
+     "tier": "R"
+    },
+    "08": {
+     "desc": "long",
+     "name": "先自嘲",
+     "tier": "N"
+    },
+    "09": {
+     "desc": "每关结束 +$4——一整天没出现，冒个泡就有钱",
+     "name": "肥鱼冒泡",
+     "tier": "SSR"
+    },
+    "10": {
+     "desc": "long",
+     "name": "先不说",
+     "tier": "N"
+    },
+    "101": {
+     "desc": "long",
+     "name": "太空船长",
+     "tier": "SSR"
+    },
+    "104": {
+     "desc": "long",
+     "name": "杂鱼应援团",
+     "tier": "SR"
+    },
+    "11": {
+     "desc": "long",
+     "name": "七连感叹",
+     "tier": "R"
+    },
+    "12": {
+     "desc": "无条件 +4 倍率——再离谱的牌它都先应一声",
+     "name": "哦璃璃",
+     "tier": "N"
+    },
+    "13": {
+     "desc": "long",
+     "name": "咪的天",
+     "tier": "SR"
+    },
+    "14": {
+     "desc": "含顺子 +12 倍率——上一句才看见，语气先跟上",
+     "name": "噢~！",
+     "tier": "SR"
+    },
+    "16": {
+     "desc": "含顺子 +ID 筹码——听到上句就该接了",
+     "name": "哦鲸鲸",
+     "tier": "SR"
+    },
+    "17": {
+     "desc": "long",
+     "name": "路过冒头",
+     "tier": "N"
+    },
+    "18": {
+     "desc": "首个计分牌额外触发 2 次——问句原样发回去",
+     "name": "复读机",
+     "tier": "SR"
+    },
+    "19": {
+     "desc": "含三条 +12 倍率——加星以后更嚣张",
+     "name": "三连自信",
+     "tier": "SR"
+    },
+    "20": {
+     "desc": "long",
+     "name": "下班！",
+     "tier": "SR"
+    },
+    "21": {
+     "desc": "long",
+     "name": "八号球的回答",
+     "tier": "R"
+    },
+    "22": {
+     "desc": "弃牌用完时 +15 倍率——山穷水尽才开始哭",
+     "name": "下班版哭",
+     "tier": "N"
+    },
+    "23": {
+     "desc": "含三条 +ID 筹码——同款脸第三个人领到",
+     "name": "兽耳自信",
+     "tier": "N"
+    },
+    "24": {
+     "desc": "long",
+     "name": "下班班",
+     "tier": "R"
+    },
+    "25": {
+     "desc": "首个计分人头牌 ×2 倍率——高光只需要一声哇",
+     "name": "哇！",
+     "tier": "R"
+    },
+    "26": {
+     "desc": "打出的摸鱼(♠)每张 +3 倍率——说好只打一手",
+     "name": "红果启动",
+     "tier": "SSR"
+    },
+    "27": {
+     "desc": "long",
+     "name": "盯",
+     "tier": "R"
+    },
+    "28": {
+     "desc": "人头牌每张 +5 倍率——教科书般的一个笑",
+     "name": "教科书自信",
+     "tier": "N"
+    },
+    "29": {
+     "desc": "每有 1 张小丑 +3 倍率——懂的不用翻译",
+     "name": "吾符符",
+     "tier": "N"
+    },
+    "30": {
+     "desc": "long",
+     "name": "绊倒猫",
+     "tier": "SSR"
+    },
+    "32": {
+     "desc": "long",
+     "name": "叠加态猫猫",
+     "tier": "SR"
+    },
+    "33": {
+     "desc": "出牌 ≤3 张时 +20 倍率——话没说完就跑了",
+     "name": "想到一半",
+     "tier": "N"
+    },
+    "34": {
+     "desc": "打出的电动(♥)每张 +3 倍率——再开一把就睡",
+     "name": "电动自信",
+     "tier": "N"
+    },
+    "35": {
+     "desc": "long",
+     "name": "哈！",
+     "tier": "N"
+    },
+    "36": {
+     "desc": "long",
+     "name": "摸摸",
+     "tier": "R"
+    },
+    "37": {
+     "desc": "long",
+     "name": "集齐版自信",
+     "tier": "N"
+    },
+    "38": {
+     "desc": "long",
+     "name": "还是算了",
+     "tier": "N"
+    },
+    "39": {
+     "desc": "long",
+     "name": "龙角恶魔",
+     "tier": "SSR"
+    },
+    "41": {
+     "desc": "long",
+     "name": "樱花二号",
+     "tier": "SSR"
+    },
+    "42": {
+     "desc": "long",
+     "name": "白金天使",
+     "tier": "SSR"
+    },
+    "43": {
+     "desc": "long",
+     "name": "蝴蝶结占卜",
+     "tier": "SSR"
+    },
+    "44": {
+     "desc": "long",
+     "name": "音游猫猫",
+     "tier": "SSR"
+    },
+    "45": {
+     "desc": "long",
+     "name": "暴论家",
+     "tier": "SSR"
+    },
+    "46": {
+     "desc": "long",
+     "name": "鲸鱼女仆",
+     "tier": "SSR"
+    },
+    "48": {
+     "desc": "long",
+     "name": "麦当劳女仆",
+     "tier": "SSR"
+    },
+    "50": {
+     "desc": "人头牌 1/2 概率 +$2——递名片一样递钱",
+     "name": "红领带学姐",
+     "tier": "SSR"
+    },
+    "51": {
+     "desc": "long",
+     "name": "滤镜碎",
+     "tier": "SSR"
+    },
+    "52": {
+     "desc": "long",
+     "name": "桌沿打歌",
+     "tier": "SSR"
+    },
+    "53": {
+     "desc": "long",
+     "name": "王冠是真的",
+     "tier": "SSR"
+    },
+    "54": {
+     "desc": "long",
+     "name": "提笼少女",
+     "tier": "SSR"
+    },
+    "55": {
+     "desc": "long",
+     "name": "练了三天手势",
+     "tier": "SSR"
+    },
+    "56": {
+     "desc": "long",
+     "name": "半面纸牌师",
+     "tier": "SSR"
+    },
+    "57": {
+     "desc": "long",
+     "name": "换色音符猫",
+     "tier": "SSR"
+    },
+    "58": {
+     "desc": "含同花 +80 筹码——从头蓝到尾",
+     "name": "蓝毛围巾",
+     "tier": "SSR"
+    },
+    "59": {
+     "desc": "含同花 +10 倍率——全身一个色调",
+     "name": "清一色洋装",
+     "tier": "SSR"
+    },
+    "60": {
+     "desc": "long",
+     "name": "全群壁纸",
+     "tier": "SSR"
+    },
+    "61": {
+     "desc": "long",
+     "name": "压低帽檐",
+     "tier": "SSR"
+    },
+    "62": {
+     "desc": "long",
+     "name": "星星猫",
+     "tier": "SSR"
+    },
+    "63": {
+     "desc": "手牌含对子 +8 倍率——双子本双",
+     "name": "红翼双子",
+     "tier": "SSR"
+    },
+    "64": {
+     "desc": "含两对 +10 倍率——双子凑齐了",
+     "name": "双子其二",
+     "tier": "SSR"
+    },
+    "65": {
+     "desc": "long",
+     "name": "微笑领带",
+     "tier": "SSR"
+    },
+    "66": {
+     "desc": "long",
+     "name": "紫藤抱枕",
+     "tier": "SSR"
+    },
+    "67": {
+     "desc": "long",
+     "name": "粉双马尾",
+     "tier": "SSR"
+    },
+    "68": {
+     "desc": "手牌上限 +1——闭着眼也能接住",
+     "name": "闭眼接话",
+     "tier": "SSR"
+    },
+    "69": {
+     "desc": "long",
+     "name": "被叫上黑板",
+     "tier": "SSR"
+    },
+    "71": {
+     "desc": "long",
+     "name": "樱花星座",
+     "tier": "SSR"
+    },
+    "74": {
+     "desc": "long",
+     "name": "面具挪半寸",
+     "tier": "SSR"
+    },
+    "75": {
+     "desc": "long",
+     "name": "双子看对眼",
+     "tier": "SSR"
+    },
+    "77": {
+     "desc": "long",
+     "name": "张嘴就是一个 6",
+     "tier": "SSR"
+    },
+    "78": {
+     "desc": "long",
+     "name": "像素光环",
+     "tier": "SR"
+    },
+    "79": {
+     "desc": "long",
+     "name": "花盆狮头",
+     "tier": "SSR"
+    },
+    "80": {
+     "desc": "long",
+     "name": "狮头只演一首",
+     "tier": "SSR"
+    },
+    "81": {
+     "desc": "long",
+     "name": "仓鼠屯九",
+     "tier": "SR"
+    },
+    "82": {
+     "desc": "long",
+     "name": "客厅替身",
+     "tier": "SSR"
+    },
+    "83": {
+     "desc": "long",
+     "name": "糊成一片",
+     "tier": "SSR"
+    },
+    "85": {
+     "desc": "long",
+     "name": "笑到弃牌",
+     "tier": "SR"
+    },
+    "87": {
+     "desc": "long",
+     "name": "猫耳招财",
+     "tier": "SSR"
+    },
+    "91": {
+     "desc": "long",
+     "name": "金牌打工券",
+     "tier": "R"
+    },
+    "92": {
+     "desc": "long",
+     "name": "盯老板",
+     "tier": "SSR"
+    },
+    "93": {
+     "desc": "所有牌视为人头牌——方块眼一眯，每张牌都长出脸来",
+     "name": "看啥都是脸",
+     "tier": "N"
+    },
+    "94": {
+     "desc": "long",
+     "name": "猫帽带刀",
+     "tier": "SR"
+    },
+    "95": {
+     "desc": "long",
+     "name": "第一个到",
+     "tier": "SSR"
+    },
+    "96": {
+     "desc": "long",
+     "name": "鳄鱼清账",
+     "tier": "SR"
+    },
+    "97": {
+     "desc": "long",
+     "name": "红牌警告",
+     "tier": "N"
+    }
+   },
    "pools": {
     "list": {
      "label": "群友原声",
@@ -467,7 +889,7 @@
       "len": 4
      }
     },
-    "len": 3
+    "len": 4
    }
   }
  },

@@ -8,7 +8,8 @@
  * - prefers-reduced-motion:reduce 退化为静态卡，无动画
  * - ?achfx=国士无双 可预览动效（不写 seen、不产生真实解锁）
  */
-import { esc, toast } from './core.js';
+import { esc } from './core.js';
+import { toastHtml } from './ui.js';
 
 /* 铭牌（稀有役）id：与 gq/points.py 的 NAMEPLATE_IDS 逐个对应（共 13 个），
  * 改一处必须同步另一处——这里决定走「揭幕大卡」还是「右下角小卡」。 */
@@ -66,7 +67,7 @@ function next(){
   var a = queue.shift();
   if (isNp(a)) unveil(a, next);
   else {
-    toast('<span class="achfx-mini">✦ 解锁成就 <b>「' + esc(a.name) + '」</b></span>');
+    toastHtml('<span class="achfx-mini">✦ 解锁成就 <b>「' + esc(a.name) + '」</b></span>', { type: 'points' });
     setTimeout(next, 850);
   }
 }

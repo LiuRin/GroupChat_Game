@@ -17,6 +17,7 @@
 | 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
 | 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（系统端点显式分支）；**全部游戏路由**走注册表分发，在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
+| 设计/修改界面、交互、视觉或文案；新增页面、游戏、功能 | [DESIGN.md](DESIGN.md)（全站 UI / 交互设计指南，**开工前必读**；含新功能设计与验收清单） |
 | 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
 | **某游戏出 bug 临时下线** | `ops.py maint <game> on [原因]`——**不停服**，API 立刻 503，修完 off 恢复；能拦哪些游戏见 [OPS.md](OPS.md) 维护开关节 |
 | **月底出一份用户活动统计**（总局数/人均/玩法分布/活跃榜/每日曲线） | `python tools/monthly_report.py --top 30 --csv _backup/report-202612`，口径与坑见 [OPS.md](OPS.md) 第六节 |
@@ -59,6 +60,7 @@
 | `index.html` | head + CSS + 视图容器 + 两个 module 引用，**无业务 JS** | 加视图容器 / 改样式（CSS 全在这里，~920 行）；**加首页入口卡前必读 CSS「首页配色 v3」注释块**——卡色是推导光谱不是手挑色：步长 = 360°÷全页卡数、`--h0` 组间链式重推、`nth-child --i` 梯子要补到最大组卡数，规程与 18 色清单见 BRIEF 2026-11-12 v3.1 条 |
 | `js/store.js` | 共享状态 `S` 对象（view/PASS/PTS/数据列表/留言板交互态/常量） | 加跨模块共享字段时 |
 | `js/core.js` | `$` `esc` `tpl`（插值默认转义）/`raw`/`toast` | 加全站基础工具时 |
+| `js/ui.js` | **全站共享反馈层**：Toast（语义类型/同类去重/最多 3 条/`role=status`）、站内确认弹窗（焦点约束、Escape、锁滚、提交中防重复、失败行内错误）、行内错误与按钮 loading 态 | 改 Toast / Dialog / 行内反馈时；游戏专属交互别塞这里（`core.js` 的 toast 家族反向委托本文件，旧调用点零改动） |
 | `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
 | `js/boot.js` | 应用主体：`showView` 路由 + 小测/留言板/图鉴/红包 + 未拆游戏逻辑 | **多 agent 冲突面**——只加 import 行和 showView 分支，别大改 |
 | `js/num.js` | 验证码记忆：局次、展示与过场定时器、渲染和交卷 | 修验证码记忆时 |
@@ -66,7 +68,7 @@
 | `js/room.js` | 共享房壳前端：房间请求/座次条/邀请/暂离回桌/安全轮询（spy/draw/duel/ddz/mj/gomoku 六游戏共用） | 改牌桌共用行为时 |
 | `js/notice.js` | 官方公告 / bug 汇报（复用留言板模型，管理员白名单 `data/admins.json`） | 改公告/报障时 |
 | `js/achfx.js` | 成就解锁揭幕：profile 全量 ach 与 localStorage「已见集」做差，不碰后端协议 | 改成就弹幕时 |
-| `js/cover.js` | 全站游戏封面（纯展示层，往 view-head 插 .cv，色相沿用首页光谱） | 改封面视觉时 |
+| `js/cover.js` | 全站游戏封面（纯展示层，往 view-head 插 .cv，色相沿用首页光谱）；2026-11-15 起分「首次完整封面 / 回访与手机紧凑条 `.cv-mini`（可展开）」两态，`gq-cv-seen` 记已访问、`gq-view` 事件驱动 | 改封面视觉时 |
 | `js/<game>.js` | 已拆分的游戏（bug 驱动逐个外拆，见 ARCHITECTURE「修 bug 先拆分」规则） | 改该游戏的一切 |
 
 行号不写进表——**按函数名搜索**（`gApply` 里颜色以服务端 `you` 为准；`drwPostStroke` 是串行队列别改并发；`esc()` 是 XSS 防线，新渲染代码用 `tpl` 模板）。
@@ -119,13 +121,17 @@
 | `data/questions.json` | 小测 18 题 | ✅ | `validate.py` + 重启 |
 | `data/personalities.json` | 8 张群友特征卡 | ✅ | `validate.py` + 重启 |
 | `data/trivia.json` | 群史认证彩蛋 26 题 | ✅ | 重启（前端 fetch，浏览器缓存需强刷） |
-| `data/stickers.json` | 75 张表情包元数据（含 `src`） | ✅ | 重启 |
+| `data/stickers.json` | 104 张表情包元数据（含 `src`） | ✅ | 重启 |
 | `data/spy_words.json` | 卧底词对 129 组 | ✅ | 无需重启（每次开局重读） |
 | `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
-| `stickers/*.webp` | 网页用的 75 张图 | ✅ | 重启（大小写敏感，路径写死） |
+| `stickers/*.webp` | 网页用的 104 张图 | ✅ | 重启（大小写敏感，路径写死） |
 | `data/gacha.json` | 卡池/概率/价格/重复返分（引擎 `gq/gacha.py`） | ✅ | 重启 |
 | `data/stocks.json` | 游戏股池子白名单 + 引擎参数（λ/α/β/κ/面值/佣金；引擎 `gq/games/stocks.py`） | ✅ | 重启；改数值前先跑 `tools/stock_sim.py` 复验 |
 | `data/rogue_jokers.json` | 肉鸽牌局小丑表（`docs/ROGUE-PLAN.md` §5 schema；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表十三词条（P7-2 十 + P8 反制三，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_tags.json` | 肉鸽牌局标签池八种（P7-1 跳关换奖励，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_enhancements.json` | 肉鸽牌局增强 8 / 版本 4 / 蜡封 4 定义（P7-4，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
+| `data/rogue_consumables.json` | 肉鸽牌局星球 9 / 塔罗 22 / 幻灵 4 表（P7-3/P7-5，effect 词表见 `rogue_core.py` 头注；`rogue-dev` 分支） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |
@@ -147,6 +153,7 @@
 | `docs/API.md` | 系统端点清单 + 游戏路由索引（以它为准） | 加/改接口时 |
 | `docs/SYSTEM.md` | 系统层↔游戏层契约（模块清单、游戏注册表协议、架构铁律） | 加新游戏 / 改 `gq/*` 系统模块时 |
 | `docs/ARCHITECTURE.md` | 当前架构总览 + **多 agent 修改守则**（防撞车）+「修游戏 bug 先拆分」规则 | 改架构 / 开工前 |
+| `docs/DESIGN.md` | **全站 UI / 交互设计指南**：视觉令牌、字体、颜色职责、导航、按钮、Toast、弹窗、响应式、无障碍、新功能状态与验收清单 | **所有设计和新增功能开工前必读**；改 UI/交互/文案时 |
 | `docs/DEPLOY.md` | 部署清单：怎么打包（文档不上服务器）、怎么传、怎么起、怎么冒烟、备份恢复 | 换服务器/改部署方式时 |
 | `docs/SERVER.md` | **机器档案**：实例规格与到期、两台实例对照（8787/8788）、`/opt` 目录布局、端口矩阵、依赖、容量增长、排障入口、换机 checklist | 换机 / 改端口目录 / 加依赖时 |
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
