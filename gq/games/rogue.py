@@ -304,13 +304,18 @@ def _seed():
 
 
 def _sessions(data):
-    """取（必要时建）data["rogue"]["sessions"]，返回活引用。调用方必须持 LOCK。"""
+    """取（必要时建）data["rogue"]["sessions"]，返回活引用。调用方必须持 LOCK。
+    2026-11-15：每次载入补齐 handLevels 的新牌型键——f690ddb 加秘密牌型后，
+    旧会话只有 9 键，打出五条/星球升级会直接下标 KeyError 500（线上实测）。"""
     store = data.setdefault("rogue", {})
     if not isinstance(store, dict):
         store = data["rogue"] = {}
     sessions = store.setdefault("sessions", {})
     if not isinstance(sessions, dict):
         sessions = store["sessions"] = {}
+    for s in sessions.values():
+        if isinstance(s, dict):
+            rogue_core.ensure_hand_levels(s)
     return sessions
 
 
