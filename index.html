@@ -2524,6 +2524,13 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-link{flex:1;min-height:38px;background:transparent;border:1px solid var(--rg2-line);
   border-radius:9px;color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.18s ease}
 .rg2-link:hover{border-color:var(--rg2-blue);color:var(--rg2-ink);background:rgba(78,168,240,.08)}
+/* 2026-11-15：认输入口（The Mouth/The Eye 等限制可能让手牌无解） */
+.rg2-quitrow{display:flex;justify-content:flex-end;margin-top:5px}
+.rg2-quitrow .rg2-link{flex:0 0 auto;min-height:34px;padding:0 10px;font-size:11px;
+  color:var(--rg2-red);border-color:rgba(240,115,111,.35)}
+.rg2-quitrow .rg2-link:hover{color:#FFB3B0;border-color:var(--rg2-red);background:rgba(240,115,111,.08)}
+.rg2-noplay{margin-top:5px;padding:6px 8px;border-radius:7px;font-size:10.5px;line-height:1.55;
+  color:#FFC9C6;background:rgba(240,115,111,.12);border:1px solid rgba(240,115,111,.35)}
 
 /* ── P7-1 标签（跳过小盲/大盲换奖励；Balatro 标签小卡母题） ─────────── */
 .rg2-tags{display:flex;flex-direction:column;gap:2px}
@@ -3617,6 +3624,7 @@ body.rg2-live #view-rogue{animation:none}
   .rg2-dexchip{font-size:11px;padding:4px 8px}
   /* P11 层之后补：小丑卡底部只剩 ~11px，目标徽章压到 9px 高贴底，不压名字 */
   .rg2-jtgt{font-size:8px;bottom:0;padding:0 3px;line-height:1.1;border:0;border-radius:4px}
+  .rg2-quitrow .rg2-link{min-height:44px;font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){
   .rg2-rarity,.rg2-jrar,.rg2-jlive,.rg2-dexchip{transition:none!important}

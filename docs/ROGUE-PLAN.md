@@ -187,8 +187,16 @@ POST /api/rogue/new                 → {token, state}           开新局（含
 POST /api/rogue/play  {token,cards} → {score, handType, breakdown, state, blindCleared?, over?}
 POST /api/rogue/discard{token,cards}→ {state}
 POST /api/rogue/shop  {token,action,arg} → {state, shop?}      action: buy|upgrade|reroll|cashout
+POST /api/rogue/skip  {token}       → {state, gained, skipped} 跳过小/大盲换标签
+POST /api/rogue/use   {token,uid,cards?} → {state, shop?, used, detail} 消耗品
+POST /api/rogue/open_pack {token,arg|skip} → {state, shop?}    补充包 3 选 1 / 跳过
+POST /api/rogue/reorder {token,from,to} → {state}              小丑槽排序
+POST /api/rogue/concede {token}     → {state, over:true, gain} 认输（仅盲注；按当前深度终局结算）
 GET  /api/rogue/state?token         → {state, shop?}           断线恢复；不轮询
+POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（pass/sig）
 ```
+
+`cards` 可以是手牌下标 int（推荐，重复牌/隐生副本不会错位）或 `{r,s}` 牌面对象；1–5 张，出牌顺序 = 数组顺序。
 
 `breakdown`：`[{kind:"hand"|"card"|"joker"|"held", ref, chips?, mult?, xmult?, after:{chips,mult,bp,score}}]` 逐事件快照，供前端动画。P8 起 `after.bp` 为分数级乘区基点（初始 10000），`after.score = chips×mult×bp//10000` 当前值；`after.mult` 只含整数倍率（×2/×3），×1.5/×1.25 类在 bp 里累积。
 
@@ -344,6 +352,7 @@ GET  /api/rogue/state?token         → {state, shop?}           断线恢复；
 | `handLevels` | `{<type>:{chips,mult}}` 全 9 型（含 high_card；P1-1 实测 9 型，2026-11-14 修正） | 牌型面板现值（含升级加成，服务端算好） |
 | `deckLeft` | int | 牌堆剩余张数（显示用） |
 | `depth` | int | 已达最深层数（与 `st_max rogue_best_depth` 同口径，终局显示） |
+| `noPlay` | bool | 出牌限制死局提示：The Eye/Mouth/Psychic 且弃牌已用完、剩余手牌凑不出合法出牌时为 true（不把消耗品算进来；前端提示可改牌/认输） |
 
 **shop 对象**（与 state 平级，§5 已有 `{state, shop?}` 形状）：`{jokers:[展开≤2], rerollCost, upgradeCost:{<type>:n}, cashout}`——`cashout` = 兑现总额（过关奖励 + 剩手×$1 + 利息，服务端算好一个数），UI 不拆不复算。
 
