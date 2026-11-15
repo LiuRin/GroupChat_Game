@@ -3993,6 +3993,67 @@ body.ui-lock{overflow:hidden}
 #view-home .module-title{font-size:14px}
 #view-home .lede{font-size:14px;line-height:1.7}
 #view-home .feed-text{font-size:14px}
+#stocks2Game .sk2-topbar{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;
+  background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 14px;margin-bottom:8px}
+#stocks2Game .sk2-topi{display:inline-flex;gap:6px;align-items:baseline;font-size:13px}
+#stocks2Game .sk2-annbar{margin:6px 0 10px;font-size:12px;color:#9fb3d1}
+#stocks2Game .sk2-layout{display:grid;grid-template-columns:250px 1fr 260px;gap:12px}
+@media(max-width:980px){#stocks2Game .sk2-layout{grid-template-columns:1fr}}
+#stocks2Game .sk2-col-l,#stocks2Game .sk2-col-m,#stocks2Game .sk2-col-r{min-width:0}
+#stocks2Game .sk2-col-l{border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px;background:rgba(255,255,255,.02)}
+#stocks2Game .sk2-input{width:100%;background:#0e1520;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:6px 10px;font-size:13px;color:#dbe3ee;outline:none}
+#stocks2Game .sk2-input:focus{border-color:var(--amber)}
+#stocks2Game .sk2-tabs{display:flex;gap:6px;overflow-x:auto;padding:6px 0}
+#stocks2Game .sk2-tab{flex:0 0 auto;padding:4px 10px;border-radius:8px;font-size:12px;
+  border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04);color:#b9c6d8;cursor:pointer}
+#stocks2Game .sk2-tab.sel{background:rgba(242,181,68,.16);border-color:rgba(242,181,68,.4);color:var(--amber)}
+#stocks2Game .sk2-list{max-height:300px;overflow-y:auto;font-size:13px}
+#stocks2Game .sk2-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 6px;border-radius:6px}
+#stocks2Game .sk2-row:hover{background:rgba(255,255,255,.05)}
+#stocks2Game .sk2-row.sel{background:rgba(242,181,68,.10)}
+#stocks2Game .sk2-panel{border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.02);margin-bottom:10px;font-size:13px}
+#stocks2Game .sk2-k{font-size:11px;color:#7b8ca6;margin-bottom:6px}
+#stocks2Game .sk2-mini{font-size:11px;padding:1px 7px;border-radius:6px;border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.05);color:#b9c6d8;cursor:pointer}
+#stocks2Game .sk2-stockhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin-bottom:8px}
+#stocks2Game .sk2-price{font-size:26px;font-weight:700}
+#stocks2Game .sk2-halt{font-size:11px;padding:1px 8px;border-radius:6px;background:rgba(240,115,111,.16);color:#f0736f}
+#stocks2Game .sk2-form{display:flex;gap:10px;margin:6px 0}
+#stocks2Game .sk2-form label{display:flex;flex-direction:column;font-size:11px;color:#7b8ca6;flex:1;min-width:0}
+#stocks2Game .sk2-form input{margin-top:4px;width:100%;box-sizing:border-box;background:#0e1520;border:1px solid rgba(255,255,255,.14);border-radius:8px;
+  padding:6px 10px;font-size:13px;color:#dbe3ee;outline:none}
+#stocks2Game .sk2-form input:focus{border-color:var(--amber)}
+#stocks2Game .sk2-btns{display:flex;gap:10px;margin-top:8px}
+#stocks2Game .sk2-btns .btn{flex:1}
+#stocks2Game .sk2-msg{min-height:16px;font-size:12px;margin-top:4px}
+#stocks2Game .sk2-hint{font-size:11px;color:#7b8ca6;margin:4px 0}
+#stocks2Game .sk2-book{font-size:13px}
+#stocks2Game .sk2-book .grid{gap:4px 18px}
+#stocks2Game .seal{color:#fbbf24;font-weight:700;font-size:11px}
+#stocks2Game .sk2-table{width:100%;border-collapse:collapse;font-size:12px}
+#stocks2Game .sk2-table th{background:rgba(255,255,255,.04);font-weight:600;color:#9fb3d1}
+#stocks2Game .sk2-table th,#stocks2Game .sk2-table td{padding:4px 8px;border-bottom:1px solid rgba(255,255,255,.06)}
+#stocks2Game .sk2-charttabs{display:flex;gap:8px;align-items:center;margin:6px 0}
+#stocks2Game .sk2-chart{height:280px;width:100%}
+#stocks2Game .sk2-bottom2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:980px){#stocks2Game .sk2-bottom2{grid-template-columns:1fr}}
+#stocks2Game .sk2-stat{font-size:12px;margin-top:6px}
+#stocks2Game .sk2-annrow{font-size:12px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+#stocks2Game .sk2-annlist{max-height:180px;overflow-y:auto}
+#stocks2Game .up{color:#f0736f;font-weight:600}
+#stocks2Game .dn{color:#3fbf7f;font-weight:600}
+#stocks2Game .flat{color:#94a3b8}
+#stocks2Game .num{font-variant-numeric:tabular-nums}
+#stocks2Game .seal{color:#fbbf24;font-weight:700;font-size:11px}
+#stocks2Game .sk2-learn{margin:12px 0}
+#stocks2Game .sk2-learn summary{cursor:pointer;font-weight:600}
+#stocks2Game .sk2-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px}
+#stocks2Game .sk2-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;background:rgba(255,255,255,.02)}
+#stocks2Game .sk2-card p{margin:6px 0 0;font-size:12.5px}
+#stocks2Game .sk2-card .sk2-warn{color:#7b8ca6}
+#stocks2Game .sk2-links{margin-top:10px;font-size:12px}
+#stocks2Game .sk2-links a{margin-right:4px}
+
 </style>
 </head>
 <body>
@@ -4090,6 +4151,10 @@ body.ui-lock{overflow:hidden}
       <button class="module" data-go="rogue">
         <span class="module-no">ROGUE</span><span class="module-title">肉鸽牌局</span>
         <span class="module-desc">攒表情包打出爆炸伤害</span><span class="module-arrow">→</span>
+      </button>
+      <button class="module" data-go="stocks2" style="--accent:var(--rose)">
+        <span class="module-no">20 / STOCK2</span><span class="module-title">模拟炒股2</span>
+        <span class="module-desc">多因子行情 · 撮合交易 · T+1 · 独立模拟点 · 龙虎榜</span><span class="module-arrow">→</span>
       </button>
         </div>
       </section>
@@ -4314,6 +4379,11 @@ body.ui-lock{overflow:hidden}
   <section id="view-rogue" class="view" hidden>
     <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">rogue</span></div>
     <div class="panel" id="roguePanel"></div>
+  </section>
+  <!-- 模拟炒股2（独立完整版：数据根 data['stocks2'] 与游戏股隔离） -->
+  <section id="view-stocks2" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">20 / stocks2</span></div>
+    <div class="panel" id="stocks2Panel"></div>
   </section>
 </main>
 

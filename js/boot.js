@@ -20,6 +20,7 @@ import { LIAR, liarStopPoll, liarFetch, renderLiar, liarSave } from './liar.js';
 import { renderRogue } from './rogue.js';
 import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lianli.js';
 import { SK, stocksStopPoll, stocksFetch, renderStocks } from './stocks.js';
+import { SK2, stocks2StopPoll, stocks2Fetch, renderStocks2 } from './stocks2.js';
 import { MN, renderMines } from './mines.js';
 import { G, gStopPoll, gFetchState, gSetupCanvas, gBeaconLeave, gAutoJoin,
          renderGomoku, gSetBootRefresh, gSetAIEntry, gAction } from './gomoku.js';
@@ -102,6 +103,7 @@ function showView(v){
   if(v!=='liar') liarStopPoll();
   if(v!=='lianli') lianliStopPoll();
   if(v!=='stocks') stocksStopPoll();
+  if(v!=='stocks2') stocks2StopPoll();
   if(v!=='mj') mjStopPoll();
   if(v!=='seq') seqStop();
   if(v!=='num') numStop();
@@ -152,6 +154,7 @@ function showView(v){
   else if(v==='rogue') renderRogue();
   else if(v==='lianli') renderLianli();
   else if(v==='stocks') renderStocks();
+  else if(v==='stocks2') renderStocks2();
   else if(v==='mj') renderMj();
   else if(v==='profile') renderProfile();
   window.scrollTo({top:0,behavior:'smooth'});
@@ -176,6 +179,7 @@ document.addEventListener('visibilitychange', function(){
   else if(S.view==='liar'&&LIAR.room) liarFetch();
   else if(S.view==='lianli'&&LL.room) lianliFetch();
   else if(S.view==='stocks') stocksFetch();
+  else if(S.view==='stocks2') stocks2Fetch();
   else if(S.view==='mj'&&MJ.room) mjFetch();
 });
 // 全局点击委托：把卡片上的 data-* 翻译成动作，命中即 return。
