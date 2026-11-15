@@ -4072,11 +4072,45 @@ def t_rogue_concede():
        "concede 记最深抵达")
     rec("concede 返回实际到账（int）", isinstance(body.get("gain"), int),
         "gain=%r" % body.get("gain"))
+    rec("低分局不误解锁肉鸽成就",
+        not any(str(k).startswith("rg_") for k in (rec_.get("ach") or [])),
+        "ach=%r" % (rec_.get("ach"),))
     h3 = _FakeHandler()
     RG.rogue_concede(h3, {"token": tok})
     rec("concede 重复调用拒绝（已终局）",
         h3.code == 400 and "不能认输" in str((h3.body or {}).get("error")),
         repr(h3.body))
+    # 高局：深度 18 + 单手 6000 + 清三章 → 三枚 rg_ 成就
+    _write_gate_state("conc2", _sticker_ids()[:40])
+    h4 = _call_new("conc2")
+    tok2 = (h4.body or {}).get("token")
+    data = load_state()
+    s2 = data["rogue"]["sessions"][tok2]
+    s2["depth"] = 18
+    s2["maxHand"] = 6000
+    s2["cleared3"] = True
+    s2["earned"] = 50
+    save_state(data)
+    h5 = _FakeHandler()
+    RG.rogue_concede(h5, {"token": tok2})
+    data = load_state()
+    ach = set((data["passes"]["conc2"].get("ach") or []))
+    rec("高局终局解锁三枚肉鸽成就",
+        {"rg_clear3", "rg_endless5", "rg_hand5000"} <= ach, "ach=%r" % sorted(ach))
+    eq((data["passes"]["conc2"].get("st") or {}).get("rogue_max_hand"), 6000,
+       "终局落 st 单手最高分")
+
+
+def t_rogue_achievements():
+    """2026-11-15：第 3 章 Boss 打穿置 cleared3（终局成就「第一次掀桌」）。"""
+    s = mk(H_PAIR7, boss="the_mouth", bossDefs=BOS)
+    s["ante"] = 3
+    s["blindNo"] = 2
+    s["blindReq"] = 1
+    s["roundScore"] = 0
+    play(s, [0, 1])
+    rec("成就：打穿第 3 章 Boss 置 cleared3", s.get("cleared3") is True,
+        "cleared3=%r phase=%r" % (s.get("cleared3"), s.get("phase")))
 
 
 def main():
@@ -4126,6 +4160,7 @@ def main():
     t_joker_pool()
     t_rogue_gate()
     t_rogue_concede()
+    t_rogue_achievements()
     t_owned_filter()
     t_shop_chrome()
     t_consumable_compat()

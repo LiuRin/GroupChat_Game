@@ -2135,6 +2135,10 @@ def play_hand(sess, jcfg, cards):
     cleared = sess["roundScore"] >= sess["blindReq"]
     over = False
     if cleared:
+        # 成就「第一次掀桌」：第 3 章 Boss（ante3 / blindNo2）打穿即记；
+        # 进商店后即使玩家不再继续，也算通关三章（终局结算落 st）
+        if sess.get("ante") == 3 and sess.get("blindNo") == 2:
+            sess["cleared3"] = True
         sess["phase"] = "shop"
         _settle_blind(sess, jcfg)          # 领钱再开商店（用户拍板 2026-11-14）
         _open_shop(sess, jcfg)
