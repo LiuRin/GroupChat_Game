@@ -604,6 +604,28 @@ function rgJokerCounter(j,st){
   var n=Number(st[f])||0;
   return n?('本局 · '+esc(RG_FIELD_CN[f]||f)+' '+n):null;
 }
+/* 2026-11-15 用户实报「哭哭2 的指定点数在哪儿告诉我」：target 类小丑（哭哭2 /
+   鲸鱼女仆）的目标由服务端 curTarget 每关 seed 派生，卡面与气泡必须直说现值。
+   只在盲注阶段显示：进商店后 blindIndex 还没推进，此时 curTarget 是上一关的
+   旧值，显示出来会误导买家；新目标进下一关时随 state 一起刷新。 */
+function rgJokerTarget(j,st){
+  var t=j&&j.eff&&j.eff.target;
+  if(!t||!st||st.phase!=='blind') return null;
+  var ct=st.curTarget, money=Number(t.money)||0;
+  if(t.kind==='rank'){
+    var r=(ct&&typeof ct==='object')?ct.rank:ct;
+    if(r==null||r==='') return null;
+    var rk=Number(r), rt=isFinite(rk)?rgRankTxt(rk):String(r);
+    return {badge:'→'+rt, line:'本关目标：'+rt+'（弃掉每张 +$'+money+'）'};
+  }
+  if(t.kind==='hand_type'){
+    var ht=(ct&&typeof ct==='object')?ct.handType:ct;
+    if(!ht) return null;
+    return {badge:'→'+(TYPE_CN[ht]||ht),
+            line:'本关目标：'+(TYPE_CN[ht]||ht)+'（打出 +$'+money+'）'};
+  }
+  return null;
+}
 /* 全局规则改写：任一在场小丑带 flag 即改写本局规则。玩家此前只能从 desc 猜
    「为什么所有牌都算人头 / 概率翻倍」——这里集中列出来，仅生效时占位。 */
 function rgRuleFlags(st){
@@ -689,14 +711,15 @@ function rgJrowHtml(st){
     var j=st.jokers[i];
     if(j){
       var ed=j.ed||'';
-      var rar=rgRarity(j), live=rgJokerLive(j), counter=rgJokerCounter(j,st);
+      var rar=rgRarity(j), live=rgJokerLive(j), counter=rgJokerCounter(j,st), tgt=rgJokerTarget(j,st);
       jrow+='<div class="rg2-jslot rg-jslot '+rgRarityCls(j)
         +(ed?(' rg2-jslot-'+esc(ed)):'')+'" data-rjslot="'+i+'">'
-        +'<button type="button" class="rg-joker rg2-joker'+(ed?(' rg2-ed-'+esc(ed)):'')+'" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name)+'">'
+        +'<button type="button" class="rg-joker rg2-joker'+(ed?(' rg2-ed-'+esc(ed)):'')+'" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name+(tgt?(' · '+tgt.line):''))+'">'
         +'<img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
         +'<span class="rg2-jrar" aria-hidden="true">'+RG_RARITY[rar].cn.charAt(0)+'</span>'
         +(ed?('<span class="rg2-jed rg2-jed-'+esc(ed)+'">'+esc(RG_ED_TXT[ed]||ed)+'</span>'):'')
         +(live?('<span class="rg2-jlive" title="当前累计贡献">'+esc(live.txt)+live.unit+'</span>'):'')
+        +(tgt?('<span class="rg2-jtgt" title="'+esc(tgt.line)+'">'+esc(tgt.badge)+'</span>'):'')
         +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
         +(shopChrome?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgsell="'
           +esc(j.uid)+'" data-rgarg="'+esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
@@ -708,6 +731,7 @@ function rgJrowHtml(st){
         +'<em class="rg2-jmeta '+rgRarityCls(j)+'">'+RG_RARITY[rar].en+' · '+RG_RARITY[rar].cn+'</em>'
         +(ed?('<i class="rg2-jedd">'+esc(rgEDefName('editions',ed))+' · '+(ed==='negative'?'不占槽':'计分加成')+'</i>'):'')
         +esc(j.desc||'')
+        +(tgt?('<i class="rg2-jtgtline">'+esc(tgt.line)+'</i>'):'')
         +(counter?('<i class="rg2-jcount">'+counter+'</i>'):'')+'</span>'
         +'</div>';
     } else jrow+='<div class="rg2-jslot"><span class="rg2-jph" aria-hidden="true"></span></div>';
@@ -2156,10 +2180,11 @@ function rgTipContent(uid){
   var j=null;
   for(var i=0;i<RG.st.jokers.length;i++) if(String(RG.st.jokers[i].uid)===String(uid)){ j=RG.st.jokers[i]; break; }
   if(!j) return null;
-  var rar=rgRarity(j), counter=rgJokerCounter(j,RG.st);
+  var rar=rgRarity(j), counter=rgJokerCounter(j,RG.st), tgt=rgJokerTarget(j,RG.st);
   return '<b>'+esc(j.name)+'</b>'
     +'<span class="rg2-tiprar '+rgRarityCls(j)+'">'+RG_RARITY[rar].en+' · '+RG_RARITY[rar].cn+'</span>'
     +'<span>'+esc(j.desc)+'</span>'
+    +(tgt?('<span class="rg2-tiptgt">'+esc(tgt.line)+'</span>'):'')
     +(counter?('<span class="rg2-tipcount">'+counter+'</span>'):'');
 }
 function rgTipShow(uid, anchor){
@@ -2172,10 +2197,11 @@ function rgTipShow(uid, anchor){
     if(slot&&RG.st) j=RG.st.jokers[Number(slot.getAttribute('data-rjslot'))]||null;
   }
   if(!j){ rgTipHide(); return; }
-  var rar=rgRarity(j), counter=rgJokerCounter(j,RG.st);
+  var rar=rgRarity(j), counter=rgJokerCounter(j,RG.st), tgt=rgJokerTarget(j,RG.st);
   rgTipShowHtml('<b>'+esc(j.name)+'</b>'
     +'<span class="rg2-tiprar '+rgRarityCls(j)+'">'+RG_RARITY[rar].en+' · '+RG_RARITY[rar].cn+'</span>'
     +'<span>'+esc(j.desc||'')+'</span>'
+    +(tgt?('<span class="rg2-tiptgt">'+esc(tgt.line)+'</span>'):'')
     +(counter?('<span class="rg2-tipcount">'+counter+'</span>'):''), anchor);
 }
 var _rgTipAnchor=null;
