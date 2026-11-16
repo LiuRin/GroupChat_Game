@@ -86,7 +86,8 @@ function liarRender(){
   if(st.Status==='lobby'){
     html+='<div class="liar-wait"><span class="tag">LIAR’S TABLE</span><h3>人到齐了，就开这桌</h3>'
       +'<p>现在 '+st.Players.length+' / 4 人，至少 2 人就能开。局中加入的群友坐观战位。</p></div>'
-      +'<div class="tbl-actions">'+(st.Host?'<button class="btn primary" data-liact="start"'+(st.Players.length<2?' disabled':pending)+'>开局 →</button>':'<span class="hint">等房主开局</span>')+'</div>';
+      +'<div class="tbl-actions">'+(st.Host?'<button class="btn primary" data-liact="start"'+(st.Players.length<2?' disabled':pending)+'>开局 →</button>':'<span class="hint">等房主开局</span>')
+        +(st.Host&&st.Players.length<2?'<span class="hint" style="flex-basis:100%">还差 '+(2-st.Players.length)+' 人才能开局（至少 2 人）</span>':'')+'</div>';
   } else {
     html+='<div class="liar-center"><span class="tag">这一桌，都是</span><strong class="liar-rank">'+st.TableRank+'</strong>'
       +'<span class="tbl-meta">Joker 也算真牌</span></div>';

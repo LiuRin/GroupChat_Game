@@ -43,7 +43,7 @@ function numStart(){
 function numMsg(msg,isErr){ roomStatus('numStatus',msg,isErr); }
 function numShow(digits){
   var ms=1000+700*digits.length;
-  $('numStage').innerHTML='<div class="solo-head"><span class="tag">LEVEL '+NM.level+'</span>'
+  $('numStage').innerHTML='<div class="solo-head"><span class="tag">第 '+NM.level+' 关</span>'
     +'<span class="solo-lives">命 '+livesStr(NM.lives)+'</span></div>'
     +'<div class="solo-big" id="numDigits">'+digits+'</div>'
     +'<div class="solo-bar"><i id="numBar"></i></div>'
@@ -78,7 +78,7 @@ function numSubmit(){
     if(d.ok){
       NM.level=d.level; NM.lives=d.lives;
       numMsg('对！加到 '+d.level+' 位');
-      numFlash('✓ 对！升到 '+d.level+' 位','var(--mint)',wait);
+      numFlash('✓ 对！加到 '+d.level+' 位','var(--mint)',wait);
     }
     else if(d.over){ soloOver('numStage','num','验证码记忆','位',d,d.gain,numStart); return; }
     else {

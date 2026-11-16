@@ -288,7 +288,8 @@ function bkFinish(cleared) {
     Array.prototype.forEach.call(document.querySelectorAll('[data-bkdiff]'), function (b) { b.disabled = false; });
     if (err || !d || !d.ok) {
       if (box) box.hidden = false,
-        box.innerHTML = '<div class="hint" style="display:block">' + esc((d && d.error) || '结算失败，成绩未记录') + '</div>';
+        box.innerHTML = '<div class="hint" style="display:block">' + esc((d && d.error) || '结算失败，成绩未记录')
+          + ' · 可点难度卡重新开局，或稍后重试。</div>';
       roomStatus('breakoutStatus', (d && d.error) || '结算失败', true);
       return;
     }

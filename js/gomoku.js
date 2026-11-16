@@ -295,7 +295,7 @@ function gRenderTop(){
   var specline=specs.length
     ?'<div class="g-specs">'+specs.length+' 人在看：'+esc(specs.slice(0,3).join('、'))+(specs.length>3?' 等':'')+'</div>'
     :'';
-  el.innerHTML='<div class="g-roomline"><span class="tag">ROOM</span><b class="g-code mono">'+esc(st.code)+'</b>'
+  el.innerHTML='<div class="g-roomline"><span class="tag">房间</span><b class="g-code mono">'+esc(st.code)+'</b>'
     +'<button class="btn small ghost" data-g="copy">复制邀请</button></div>'
     +'<div class="g-players">'
     /* I-31②③（B 路契约）：座位 chip 挂 data-pub（seatPubAttr，pid 真值才有）、
@@ -303,7 +303,7 @@ function gRenderTop(){
     +'<span class="g-p'+(st.turn==='black'&&!over?' act':'')+'"'
       +seatPubAttr({pid:st.blackPid,np:st.blackNp})+'>● '+avImg(st.blackAv,st.blackName)
       +seatNameHtml({pid:st.blackPid,np:st.blackNp,name:st.blackName||'虚位以待'})+'</span>'
-    +'<span class="g-vs">VS</span>'
+    +'<span class="g-vs">对</span>'
     +'<span class="g-p'+(st.turn==='white'&&!over?' act':'')+'"'
       +seatPubAttr({pid:st.whitePid,np:st.whiteNp})+'>○ '+avImg(st.whiteAv,st.whiteName)
       +seatNameHtml({pid:st.whitePid,np:st.whiteNp,name:st.whiteName||'虚位以待'})+'</span></div>'

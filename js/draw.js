@@ -172,7 +172,7 @@ function drwRenderShell(){
       +'<div class="g-actions" style="justify-content:flex-start;margin-bottom:14px"><button class="btn primary" data-dract="next">下一轮 →</button></div>';
   } else if(st.phase==='over'){
     var sgs=st.standings||[];
-    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · 共 '+st.totalRounds+' 轮，每人一轮</div>'
+    html+='<div class="solo-result" style="text-align:left"><div class="tag">本局结束 · 共 '+st.totalRounds+' 轮，每人一轮</div>'
       +sgs.map(function(s,i){ return '<div class="d-item"><b>'+(i+1)+'. '+esc(s.name)+'</b>'+s.score+' 分</div>'; }).join('')
       +(st.host?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-dract="start">再来一局 →</button></div>':'<div class="hint" style="margin-top:10px;display:block">等房主开下一局</div>')
       +'</div>';
