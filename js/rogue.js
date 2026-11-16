@@ -1184,12 +1184,38 @@ function rgLoadDecks(){
     if(RG.st==null&&S.view==='rogue') rgPaintHome();
   });
 }
+/* 牌组数值摘要：基础值照服务端 rogue_core 常量口径
+   （HANDS_PER_BLIND=4 / BASE_DISCARDS=3 / BASE_HAND_SIZE=8 /
+   START_MONEY=4 / MAX_JOKERS=5）。仅开局页展示，不参与任何权威判定；
+   权威参数始终由服务端 deckDef + deck_param() 计算。 */
+var RG_BASE_STATS={hands:4,discards:3,hand:8,money:4,slots:5};
+function rgDeckStats(d){
+  var p=(d&&d.param)||{},b=RG_BASE_STATS;
+  function val(k,base){ var n=Number(p[k]); return (isFinite(n)?n:0)+base; }
+  var hands=val('hands',b.hands),discards=val('discards',b.discards);
+  var hand=val('hand_size',b.hand),slots=val('joker_slots',b.slots),money=val('money_start',b.money);
+  var bits=[hands+' 手',discards+' 弃'];
+  if(hand!==b.hand) bits.push(hand+' 张起手');
+  if(slots!==b.slots) bits.push(slots+' 小丑槽');
+  if(money!==b.money) bits.push('$'+money+' 起手');
+  return bits.join(' · ');
+}
+/* 牌型速查：数值唯一来源 MOCK_BASE（与服务端 rogue_core 冻结表一致），
+   不再在规则文案里硬抄一遍 9 组数字。 */
+function rgTypeGridHtml(){
+  var keys=['high_card','pair','two_pair','trips','straight','flush','full_house','quads','straight_flush'];
+  return '<div class="rg2-typegrid">'+keys.map(function(k){
+    var v=MOCK_BASE[k]||[0,0];
+    return '<div class="rg2-typecell"><span>'+TYPE_CN[k]+'</span>'
+      +'<b>'+v[0]+'<i>×</i>'+v[1]+'</b></div>';
+  }).join('')+'</div>';
+}
 function rgDeckPickHtml(){
   var d=rgDeckById(RG.deckSel);
   return '<button type="button" class="rg2-deckpick" data-rgact="deckpick" aria-haspopup="dialog">'
     +'<span class="rg2-deckdot" style="--dc:'+rgDeckColor(d)+'" aria-hidden="true"></span>'
     +'<span class="rg2-deckpicktxt"><small>牌组</small><b>'+esc(d.name)+'</b></span>'
-    +'<em title="'+esc(d.desc||'')+'">'+esc(d.desc||'')+'</em>'
+    +'<em title="'+esc(d.desc||'')+'">'+esc(rgDeckStats(d))+'</em>'
     +'<i aria-hidden="true">更换 ›</i></button>';
 }
 function rgDeckBadge(d){
@@ -1208,6 +1234,7 @@ function rgPaintDecks(){
       +' data-rgdeck="'+esc(d.id)+'" aria-pressed="'+on+'"'
       +' style="--dc:'+rgDeckColor(d)+'">'
       +'<b>'+esc(d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
+      +'<small class="rg2-deckstat">'+esc(rgDeckStats(d))+'</small>'
       +'<em>'+(on?'已选择':'选择这副')+'</em></button>';
   }).join('');
   host.innerHTML=rgModalShell('选择牌组',
@@ -1235,30 +1262,44 @@ function rgGateHtml(me){
   return '<p class="rg-meline rg2-meline">'+s+'</p>';
 }
 function rgPaintHome(){
-  h_set('<div class="tbl rg-tbl rg2-tbl rg-home rg2-home"><div class="rg2-poster">ROGUE RUN · 20</div>'
+  h_set('<div class="tbl rg-tbl rg2-tbl rg-home rg2-home">'
+    +'<div class="rg2-homehead"><div class="rg2-poster">ROGUE RUN</div>'
     +'<h3>肉鸽牌局</h3>'
-    +'<p class="rg2-lede">基础抽 8 张、每关出 4 手弃 3 次；牌组会改这些基础值。凑牌型打伤害，过了盲注进商店买小丑，三章打穿进无尽层。</p>'
+    +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；三章打穿进无尽层。牌组可在开局前更换，参数写在入口上。</p></div>'
+    +'<div class="rg2-start">'+rgDeckPickHtml()
+    +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
+    +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div></div>'
+    +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
+    +'<details class="rg2-types" open><summary>牌型速查 · 筹码 × 倍率</summary>'
+    +rgTypeGridHtml()
+    +'<p class="rg2-typeformula">伤害 =（牌型筹码 + 牌面筹码）× 倍率；牌面 2–10 取面值，J/Q/K 记 10，A 记 11</p></details>'
     +'<details class="liar-rules rg-rules"><summary>第一次来？看看规矩</summary><ol>'
-    +'<li>每手出 1～5 张，牌型越大伤害越高：高牌 5×1 → 对子 10×2 → 两对 20×2 → 三条 30×3 → 顺子 30×4 → 同花 35×4 → 葫芦 40×4 → 四条 60×7 → 同花顺 100×8</li>'
-    +'<li>牌面筹码按点数算：2–10 面值，J/Q/K 记 10，A 记 11；伤害 =（牌型筹码 + 牌面筹码）× 倍率</li>'
+    +'<li>每手出 1～5 张，牌型越大伤害越高（数值见上方速查）</li>'
     +'<li>基础每关 4 手出牌 + 3 次弃牌，牌组会改；弃牌一次扔 1～5 张换新牌</li>'
     +'<li>过关奖励 $3/$4/$5 + 剩手每手 $1，利息每 $5 得 $1（单关上限 $5）；重掷 $5 起每次 +$1</li>'
     +'<li>商店里买小丑（默认 5 槽，负片小丑可扩容）或消耗品（星球升牌型 / 塔罗改手牌 / 幻灵赌一把，最多 2 槽）；$4 补充包开 3 选 1；三章打穿进无尽层，基数 ×2.5</li>'
     +'<li>花色摸鱼♠ / 电动♥ / 复读♣ / 下班♦ 只影响个别小丑的触发条件，牌面本身没区别</li>'
     +'</ol></details>'
-    +rgDeckPickHtml()
-    +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
-    +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div>'
-    +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
     +'<div class="lb rg2-lb"><div class="lb-head"><b>肉鸽排行榜</b><span>前 8 名</span></div>'
     +'<div class="rg2-lbtabs" role="tablist" aria-label="肉鸽排行榜">'
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='depth'?' on':'')+'" data-rglbtab="depth" role="tab" aria-selected="'+(RG.lbTab==='depth')+'">最深抵达</button>'
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='hand'?' on':'')+'" data-rglbtab="hand" role="tab" aria-selected="'+(RG.lbTab==='hand')+'">最高伤害</button></div>'
     +'<div id="rgLbRows"><div class="hint">榜单加载中…</div></div></div>'
     +'</div>');
+  var ty=document.querySelector('#rgHost .rg2-types');
+  if(ty){
+    var saved=null;
+    try{ saved=localStorage.getItem('rg2TypesOpen'); }catch(e){}
+    if(saved!==null) ty.open=(saved==='1');
+    ty.addEventListener('toggle',function(){
+      try{ localStorage.setItem('rg2TypesOpen',ty.open?'1':'0'); }catch(e){}
+    });
+  }
   if(RG.dexData&&RG.dexData.me){
     var host=document.querySelector('#rgHost .rg-home');
     if(host){
+      var po=host.querySelector('.rg2-poster');
+      if(po&&RG.dexData.me.bestDepth) po.textContent='ROGUE RUN · 最深 第 '+RG.dexData.me.bestDepth+' 层';
       var meta=host.querySelector('#rgHomeMeta')||host;
       if(RG.dexData.me.bestDepth){
         var ml=document.createElement('p');
