@@ -2965,6 +2965,20 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-shopcard.rg2-ed-holo{border-color:#7FD6C0;box-shadow:0 0 0 1px rgba(127,214,192,.6),0 10px 22px rgba(0,0,0,.16)}
 .rg2-shopcard.rg2-ed-poly{border-color:#C49AE6;box-shadow:0 0 0 1px rgba(196,154,230,.65),0 10px 22px rgba(0,0,0,.16)}
 .rg2-shopcard.rg2-ed-negative{border-color:#8E7BC0;box-shadow:0 0 0 1px rgba(142,123,192,.65),0 10px 22px rgba(0,0,0,.16)}
+/* S1（2026-11-17）赌注难度：选择入口/弹层/局内徽章完全复用牌组选择那套
+   （.rg2-deckpick/.rg2-deckopt/.rg2-deckbadge + --dc 色），只补贴纸标识与
+   易逝失效的卡面态。贴纸色：永恒=紫、易逝=琥珀、租借=蓝。 */
+.rg2-jstk{position:absolute;top:3px;left:3px;padding:1px 4px;border-radius:5px;
+  font-family:var(--mono);font-size:8.5px;font-weight:700;line-height:1.15;
+  color:#4A3608;background:rgba(242,181,68,.85);border:1px solid rgba(31,41,51,.25)}
+.rg2-jstk.off{background:rgba(255,255,255,.4);color:#5B6773}
+.rg2-jslot.rg2-jdead .rg2-joker{filter:grayscale(1) brightness(.72)}
+.rg2-jslot.rg2-jdead .rg2-joker img{opacity:.55}
+.rg2-shopstk{display:inline-block;margin:0 0 3px;padding:1px 7px;border-radius:6px;
+  font-family:var(--mono);font-size:10px;font-weight:700;line-height:1.3;
+  color:#4A3608;background:rgba(242,181,68,.28);border:1px solid rgba(180,128,32,.4)}
+.rg2-tipstk{display:block;margin-top:5px;font-style:normal;font-size:10px;
+  color:var(--rg2-amber)}
 .rg2-price{position:absolute;top:-11px;right:-6px;min-width:38px;padding:4px 7px;border-radius:8px;
   background:#1A2B25;color:var(--rg2-amber);font-family:var(--mono);font-size:12px;font-weight:700;
   border:1px solid rgba(242,181,68,.5)}

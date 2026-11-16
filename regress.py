@@ -35,7 +35,8 @@ TMP = os.path.join(ROOT, "_tmp_regress")
 BASELINE = os.path.join(ROOT, "regress_baseline.json")
 TIMEOUT = 8.0
 
-COPY_FILES = ["app.py", "index.html", "data/rogue_jokers.json", "data/rogue_vouchers.json"]
+COPY_FILES = ["app.py", "index.html", "data/rogue_jokers.json", "data/rogue_vouchers.json",
+              "data/rogue_stakes.json"]
 COPY_DIRS = ["data", "stickers", "vendor", "gq", "mahjong", "js"]
 
 # 与代码同步的接口清单（GET/POST 都会对每个路径各打一发，打错方法的落

@@ -203,6 +203,18 @@
 - 本地化偏离（note 字段同步）：Overstock 只扩小丑货架位；Telescope/Observatory/Omen Globe 按本站补充包/消耗品结构映射；Director's Cut/Retcon 在本站既有 Boss 重骰（每 Ante 2 次 $15 起）上做减价/加次数。
 - 验收：`tests/rogue_tests.py` V1 组 12 个测试函数（数据表 32 张/词表/配对 + mod/经济/商店/磨光/商人/补充包/天文台/Boss 重骰/上架与购买/服务端路由/旧会话兼容/前端静态检查）；四门禁全绿（validate / rogue 1253 / scenario 141 / regress 204 零漂移）。
 
+### S1 Stake 赌注难度（2026-11-17 立项施工；§8.1 缺口 #3 落地）
+
+- 目标：Stake 全框架数据驱动——**后续新增/调整难度档只改 `data/rogue_stakes.json`，不改引擎/路由/前端逻辑**（同 V1 纪律）。
+- 数据：`data/rogue_stakes.json` 的 `stakes[]` = Balatro 全 8 档（White/Red/Green/Black/Blue/Purple/Orange/Gold，balatrowiki.org 2026-11-17 原表：White 基准 / Red 小盲不给奖励 / Green 目标分加压 / Black 永恒贴纸 / Blue -1 弃牌 / Purple 二次加压 / Orange 易逝贴纸 / Gold 租借贴纸）。字段 `id/num/name/desc/color/effect/param/note`；**累积式**——选第 N 档 = num≤N 的全部档位修饰符生效，每档只写自己的增量。
+- param 词表（引擎 `rogue_core.py`「Stake 赌注难度」实现段；词表外键忽略——数据先行，补词表即亮）：`blind_reward`（过关奖励绝对覆盖，small/big/boss，阶梯序后者覆盖前者）｜`blind_scale`（目标分乘比 {ante:[num,den]}，按 Ante 乘算、阶梯累积相乘；ante>8 沿用 8）｜`discards/hands/hand_size/joker_slots/money_start`（加算）｜`reroll_base`（重掷起价加算）｜`shop_price_pct`（购入价加价 %，取最大；先加价后吃 Voucher 折扣，卖价不吃）｜`interest_cap`（利息上限绝对覆盖，与 Voucher 取 min）｜`stickers`（{eternal|perishable|rental:{pct,rounds?}}，pct 取最大）。
+- 求值（统一入口）：`_stake_ladder` 按 num 升序取阶梯 → `stake_sum` 加算 / `stake_blind_scale` 乘算 / 覆盖键后者生效 / pct 取最大；挂点 = `stake_blind_req`（new_session/_advance_blind/reroll_boss/静音键四处目标分）、`_payout`（blind_reward + interest_cap）、`effective_hands/hand_size/discards/joker_slots/_can_add_joker`（与牌组/Voucher 同一条加算链，D1 门票纪律不破）、`reroll_base_cost`、`discounted_cost`（加价）、new_session 起始金。
+- 小丑贴纸（S1 全落地，数值照 wiki）：`_open_shop`/重掷定格 `shopStickers {jid:[stk..]}`（`_shop_stickers` 逐类掷 rand%100<pct，**Eternal/Perishable 互斥、Rental 可叠加**）；购买随卡进槽（slot `stk`，perishable 另带 `pr` 倒计时）。eternal = 卖出拒绝 + 自毁豁免（Black 30%）；rental = 买入钉 $1 + 关底每张 -$3（先扣租费再算利息，钱夹 ≥0）（Gold 30%）；perishable = 倒计时每关 -1、归零后 `_joker_perished` 在全部小丑评估点挡效果（仍占槽/可卖可毁/负片扩容照旧，wiki：debuff 只关效果）（Orange 30%，rounds=5）。
+- 接口：`POST /api/rogue/new {deck?, stake?}`（未知 id → 400，缺省 white）；`POST /api/rogue/stakes → {stakes:[...]}`（公开只读，同 decks 口径）；state 增量 `stake`（当前档展开，旧会话兜底白档）+ jokers 展开的 `stk/pr`。
+- UI：开局页「赌注难度」入口（复用牌组 pick/deckopt/deckbadge 同款类名与 `--dc` 色，零新增布局）→ 弹层八宫格；选中态持久化 `localStorage.gq-rogue-stake`；对局侧栏难度徽章 + 终局「赌注难度」行；贴纸角标（槽内 `rg2-jstk`、商店 `rg2-shopstk`、气泡 `rg2-tipstk`，易逝失效槽 `.rg2-jdead` 灰化）。
+- 本地化偏离（数据文件 meta.deviations 同步）：① 无跨局解锁系统（同 Blank Voucher 口径），八档全部可选；② blind_scale 乘比 = Balatro 需求表逐档相除的分数（Ante2 800→900=9/8 … Ante8 50000→100000=2/1），Green×Purple 累积相乘逐位复现原表（A8 = 4 倍），Ante>8 沿用 Ante 8；③ 本站无尽层（ante≥4）同样吃加压。
+- 验收：`tests/rogue_tests.py` S1 组 12 个测试函数（数据表八档/词表 + white 零漂移 + red 覆盖 + green/purple 乘比逐档黄金值 + black 永恒掷骰/卖拒/自毁豁免 + blue 弃牌与牌组互抵/The Water 压制 + orange 互斥/倒计时/mod 停摆/占槽可卖/rounds 参数 + gold 掷骰/钉价/逐张扣费/账序 + 开局流程路由/400/缺省 + 合成赌注证明「只改数据文件」可扩展 + 旧会话兼容 + 前端静态检查）；四门禁全绿（validate / rogue 1383 / scenario 141 / regress 204 零漂移）。
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。

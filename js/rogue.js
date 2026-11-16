@@ -28,6 +28,9 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
            /* 牌组选择（2026-11-15）：decks=服务端列表缓存；deckSel 存本地，
               只在开局时提交，局中不可换。 */
            decks:null, decksLoading:false, deckSel:'normal',
+           /* 赌注难度（S1，2026-11-17）：stakes=服务端列表缓存；stakeSel 存本地，
+              只在开局时提交，局中不可换（Balatro 同款：累积式，选高档=前档全生效）。 */
+           stakes:null, stakesLoading:false, stakeSel:'white',
            /* 排行榜：depth=最深抵达 / hand=单次最高伤害；缓存两榜避免首屏重拉 */
            lbTab:'depth', lbCache:{depth:null,hand:null}, hlRow:null,
            /* P6-5 dex 首屏：boot 尚未拿到通行证时重试几次，避免个人战绩缺席 */
@@ -36,6 +39,7 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
 var RG_FX = { t:[], gen:0 };
 function rgFxClear(){ RG_FX.t.forEach(clearTimeout); RG_FX.t=[]; RG_FX.gen++; }
 try{ RG.deckSel=localStorage.getItem('gq-rogue-deck')||'normal'; }catch(e){}
+try{ RG.stakeSel=localStorage.getItem('gq-rogue-stake')||'white'; }catch(e){}
 function rgFxAt(fn,ms){ RG_FX.t.push(setTimeout(fn,ms)); }
 function rgReduce(){
   return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -770,13 +774,23 @@ function rgJrowHtml(st){
     var j=st.jokers[i];
     if(j){
       var ed=j.ed||'';
+      var stks=(j.stk)||[];
+      var perished=stks.indexOf('perishable')>=0&&!(Number(j.pr)||0);
       var rar=rgRarity(j), live=rgJokerLive(j), counter=rgJokerCounter(j,st), tgt=rgJokerTarget(j,st);
       jrow+='<div class="rg2-jslot rg-jslot '+rgRarityCls(j)
-        +(ed?(' rg2-jslot-'+esc(ed)):'')+'" data-rjslot="'+i+'">'
-        +'<button type="button" class="rg-joker rg2-joker'+(ed?(' rg2-ed-'+esc(ed)):'')+'" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name+(tgt?(' · '+tgt.line):''))+'">'
+        +(ed?(' rg2-jslot-'+esc(ed)):'')+(perished?' rg2-jdead':'')+'" data-rjslot="'+i+'">'
+        +'<button type="button" class="rg-joker rg2-joker'+(ed?(' rg2-ed-'+esc(ed)):'')
+        +'" data-rgj="'+esc(j.uid)+'" aria-label="'+esc(j.name
+          +(stks.length?(' · '+stks.map(function(s){ return RG_STK_TXT[s]||s; }).join('/')):'')
+          +(tgt?(' · '+tgt.line):''))+'">'
         +'<img src="'+rgSticker(j)+'" alt="" width="44" height="44">'
         +'<span class="rg2-jrar" aria-hidden="true">'+RG_RARITY[rar].cn.charAt(0)+'</span>'
         +(ed?('<span class="rg2-jed rg2-jed-'+esc(ed)+'">'+esc(RG_ED_TXT[ed]||ed)+'</span>'):'')
+        +(stks.length?('<span class="rg2-jstk'+(perished?' off':'')+'" aria-hidden="true">'
+          +stks.map(function(s){
+            if(s==='perishable') return perished?'逝':('逝'+j.pr);
+            return (RG_STK_TXT[s]||s).charAt(0);
+          }).join('')+'</span>'):'')
         +(live?('<span class="rg2-jlive" title="当前累计贡献">'+esc(live.txt)+live.unit+'</span>'):'')
         +(tgt?('<span class="rg2-jtgt" title="'+esc(tgt.line)+'">'+esc(tgt.badge)+'</span>'):'')
         +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
@@ -976,6 +990,7 @@ function rgPaint(){
     +'<div class="rg2-kicker">'+(boss?'BOSS BLIND':'BLIND')+' · '+(st.endless?'ENDLESS':'ANTE '+st.ante)+'</div>'
     +'<div class="rg2-blind-name">'+(st.endless?'无尽层 · ':'第'+st.ante+'章 · ')+esc(st.blindName)+'</div>'
     +rgDeckBadge(st.deck)
+    +rgStakeBadge(st.stake)
     +(bfx?(function(){ var bk=rgBossKind(bfx);
       return '<div class="rg2-bossfx'+(st.boss.muted?' muted':'')+'" role="note"><i class="rg2-bosskind" aria-hidden="true">'
         +bk.icon+' '+bk.cn+'</i><span class="rg2-bossname">'+esc(bfx.name)
@@ -1123,11 +1138,14 @@ function rgPaintShop(){
     var neg=(j.ed==='negative');
     var full=neg?false:(st.jokers.length>=cap);
     var cost=free?0:(Number(j.cost)||0), poor=st.money<cost;
+    var stks=(j.stk)||[];
     return '<div class="rg2-shopcard '+rgRarityCls(j)
       +(j.ed?(' rg2-ed-'+esc(j.ed)):'')+'" data-rgid="'+esc(j.id)+'" style="--rg2-i:'+i+'"><span class="rg2-price">'
       +(free?'免费':('$'+cost))+'</span>'
       +rgRarityTag(j)
       +(j.ed?('<span class="rg2-shoped rg2-shoped-'+esc(j.ed)+'">'+esc(RG_ED_TXT[j.ed]||j.ed)+'</span>'):'')
+      +(stks.length?('<span class="rg2-shopstk" title="'+esc(stks.map(function(s){ return RG_STK_TXT[s]||s; }).join(' / '))+'">'
+        +stks.map(function(s){ return (RG_STK_TXT[s]||s).split(' ')[0]; }).join('/')+'</span>'):'')
       +'<img src="'+rgSticker(j)+'" alt="" width="48" height="48">'
       +'<b>'+esc(j.name)+'</b><span class="rg2-shopdesc" title="'+esc(j.desc)+'">'+esc(j.desc)+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(j.id)+'"'
@@ -1247,6 +1265,7 @@ function rgPaintOver(){
     /* 四项都来自服务端 public_state，不用历史最佳冒充本局成绩 */
     +'<div class="rg2-report">'
     +'<div><small>牌组</small><b>'+esc(deck.name||'普通牌组')+'</b></div>'
+    +'<div><small>赌注难度</small><b>'+esc((st.stake&&st.stake.name)||'白色赌注')+'</b></div>'
     +'<div><small>最深抵达</small><b>第 '+(Number(st.depth)||1)+' 层</b></div>'
     +'<div><small>本局累计</small><b>+'+rgBig(st.earned||0)+' 分</b></div>'
     +'<div><small>最高一手</small><b>'+rgBig(st.maxHand||0)+' 分</b></div>'
@@ -1353,6 +1372,71 @@ function rgPaintDecks(){
     +'<div class="rg2-deckgrid">'+(cells||'<p class="hint">牌组加载中…</p>')+'</div>');
 }
 
+/* ---------- 赌注难度（S1，2026-11-17）：布局/交互完全复用牌组选择的那套
+   （rg2-deckpick / rg2-deckopt / rg2-deckbadge 同款类名 + --dc 色），只差
+   文案与数据源；难度累积式，选得越高前面所有档的限制全部生效。 ---------- */
+function rgDefaultStake(){
+  return {id:'white',num:0,name:'白色赌注',desc:'标准难度，没有任何额外限制',color:'#EDE7D8'};
+}
+function rgStakeColor(d){
+  var c=String((d&&d.color)||'');
+  return /^#[0-9a-fA-F]{6}$/.test(c)?c:'#EDE7D8';
+}
+function rgStakeById(id){
+  var arr=RG.stakes||[];
+  for(var i=0;i<arr.length;i++) if(String(arr[i].id)===String(id)) return arr[i];
+  return rgDefaultStake();
+}
+function rgLoadStakes(){
+  if(RG.stakes||RG.stakesLoading) return;
+  RG.stakesLoading=true;
+  rgPost('stakes',{},function(err,d){
+    RG.stakesLoading=false;
+    RG.stakes=(!err&&d&&d.stakes&&d.stakes.length)?d.stakes:[rgDefaultStake()];
+    if(!RG.stakes.some(function(x){ return String(x.id)===String(RG.stakeSel); }))
+      RG.stakeSel='white';
+    if(RG.st==null&&S.view==='rogue') rgPaintHome();
+  });
+}
+/* 赌注摘要：本档序号 + 累积说明；详细修饰符在 desc 与 note 里（服务端权威） */
+function rgStakeStats(d){
+  var n=Number(d&&d.num)||0;
+  return '难度 '+(n+1)+' / 8'+(n>0?' · 含前 '+n+' 档全部限制':'');
+}
+function rgStakePickHtml(){
+  var d=rgStakeById(RG.stakeSel);
+  return '<button type="button" class="rg2-deckpick" data-rgact="stakepick" aria-haspopup="dialog"'
+    +' style="--dc:'+rgStakeColor(d)+'">'
+    +'<span class="rg2-deckdot" aria-hidden="true"></span>'
+    +'<span class="rg2-deckpicktxt"><small>赌注难度</small><b>'+esc(d.name)+'</b></span>'
+    +'<em title="'+esc(d.desc||'')+'">'+esc(rgStakeStats(d))+'</em>'
+    +'<i aria-hidden="true">更换 ›</i></button>';
+}
+function rgStakeBadge(s){
+  var d=s||rgDefaultStake();
+  if(!d.name) return '';
+  return '<div class="rg2-deckbadge" title="'+esc(d.desc||'')+'">'
+    +'<i style="--dc:'+rgStakeColor(d)+'" aria-hidden="true"></i>'
+    +'<span>'+esc(d.name)+'</span></div>';
+}
+/* 赌注选择弹层（开局页入口；全部可选，不做解锁门槛——本站无跨局解锁系统） */
+function rgPaintStakes(){
+  var host=$('rgModalHost'); if(!host) return;
+  var stakes=RG.stakes||[];
+  var cells=stakes.map(function(d){
+    var on=String(d.id)===String(RG.stakeSel);
+    return '<button type="button" class="rg2-deckopt'+(on?' sel':'')+'"'
+      +' data-rgstake="'+esc(d.id)+'" aria-pressed="'+on+'"'
+      +' style="--dc:'+rgStakeColor(d)+'">'
+      +'<b>'+esc(d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
+      +'<small class="rg2-deckstat">'+esc(rgStakeStats(d))+'</small>'
+      +'<em>'+(on?'已选择':'选择这档')+'</em></button>';
+  }).join('');
+  host.innerHTML=rgModalShell('选择赌注难度',
+    '<div class="rg2-deckintro">难度是累积式：选得越高，前面所有档的限制全部生效（商店小丑会带永恒/易逝/租借贴纸）；开局后本局不能更换。</div>'
+    +'<div class="rg2-deckgrid">'+(cells||'<p class="hint">难度列表加载中…</p>')+'</div>');
+}
+
 /* 开局页（B.3.6）：标题 + 一句话玩法 + 折叠规则 + 开局按钮 */
 /* P7-6 开局页门槛提示：均来自 dex 回包 me（owned/need/gate/poolN），
    不新增接口；不足 40 张时给「去图鉴抽卡」入口（data-go=gacha 全局接管）。 */
@@ -1379,8 +1463,9 @@ function rgPaintHome(){
     +'<div class="rg2-homegrid"><div class="rg2-homeleft">'
     +'<div class="rg2-homehead"><div class="rg2-poster">ROGUE RUN</div>'
     +'<h3>肉鸽牌局</h3>'
-    +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；三章打穿进无尽层。牌组可在开局前更换，参数写在入口上。</p></div>'
+    +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；三章打穿进无尽层。牌组与赌注难度可在开局前更换，参数写在入口上。</p></div>'
     +'<div class="rg2-start">'+rgDeckPickHtml()
+    +rgStakePickHtml()
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div></div>'
     +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
@@ -1432,6 +1517,7 @@ function rgPaintHome(){
   }
   rgLoadLb();
   rgLoadDecks();
+  rgLoadStakes();
 }
 
 /* 肉鸽排行榜：最深抵达 + 单次最高伤害（2026-11-15 用户拍板）。
@@ -1644,6 +1730,7 @@ function rgPaintModal(){
   else if(RG.modal==='deckmx') rgPaintDeck();
   else if(RG.modal==='dex') rgPaintDex();
   else if(RG.modal==='decks') rgPaintDecks();
+  else if(RG.modal==='stakes') rgPaintStakes();
   else if(RG.modal==='cons') rgPaintCons();
   else if(RG.modal==='hl') rgPaintHl();
   /* P6.9：数据回包重绘会保留卡片内部 scrollTop，导致「点开就看不到顶部」。
@@ -2411,7 +2498,7 @@ function rgNew(){
   RG.pending=true; rgFxClear();
   rgMsg('');
   rgPaintHome();
-  rgPost('new',{deck:RG.deckSel||'normal'},function(err,d){
+  rgPost('new',{deck:RG.deckSel||'normal',stake:RG.stakeSel||'white'},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
     RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.cashing=false;
@@ -2730,8 +2817,21 @@ function rgTipContent(uid){
   return '<b>'+esc(j.name)+'</b>'
     +'<span class="rg2-tiprar '+rgRarityCls(j)+'">'+RG_RARITY[rar].en+' · '+RG_RARITY[rar].cn+'</span>'
     +'<span>'+esc(j.desc)+'</span>'
+    +rgStkTipHtml(j)
     +(tgt?('<span class="rg2-tiptgt">'+esc(tgt.line)+'</span>'):'')
     +(counter?('<span class="rg2-tipcount">'+counter+'</span>'):'');
+}
+/* S1 贴纸提示（永恒/易逝/租借）：slot 实例的 stk/pr 服务端权威，易逝带剩余回合 */
+var RG_STK_TXT={eternal:'永恒 · 不能卖不能毁',perishable:'易逝 · 每关 -1 倒计时',rental:'租借 · 每关结束 -$3'};
+function rgStkTipHtml(j){
+  var stks=(j&&j.stk)||[];
+  if(!stks.length) return '';
+  var bits=stks.map(function(s){
+    var t=RG_STK_TXT[s]||s;
+    if(s==='perishable') t+='：'+((Number(j.pr)||0)>0?('还剩 '+j.pr+' 回合'):'已失效');
+    return t;
+  });
+  return '<span class="rg2-tipstk">'+esc(bits.join(' · '))+'</span>';
 }
 function rgTipShow(uid, anchor){
   var j=null, i;
@@ -2747,6 +2847,7 @@ function rgTipShow(uid, anchor){
   rgTipShowHtml('<b>'+esc(j.name)+'</b>'
     +'<span class="rg2-tiprar '+rgRarityCls(j)+'">'+RG_RARITY[rar].en+' · '+RG_RARITY[rar].cn+'</span>'
     +'<span>'+esc(j.desc||'')+'</span>'
+    +rgStkTipHtml(j)
     +(tgt?('<span class="rg2-tiptgt">'+esc(tgt.line)+'</span>'):'')
     +(counter?('<span class="rg2-tipcount">'+counter+'</span>'):''), anchor);
 }
@@ -3029,6 +3130,15 @@ document.addEventListener('click',function(e){
     if(RG.st) rgPaint(); else rgPaintHome();
     return;
   }
+  /* 赌注难度弹层：同款点卡即选（S1） */
+  var sk=e.target.closest('[data-rgstake]');
+  if(sk&&!RG.pending&&!RG.anim){
+    RG.stakeSel=sk.getAttribute('data-rgstake')||'white';
+    try{ localStorage.setItem('gq-rogue-stake',RG.stakeSel); }catch(e2){}
+    RG.modal=null; RG.consUid=null;
+    if(RG.st) rgPaint(); else rgPaintHome();
+    return;
+  }
   var b=e.target.closest('[data-rgact]');
   if(!b||b.disabled||RG.pending||RG.anim) return;
   var act=b.getAttribute('data-rgact');
@@ -3051,6 +3161,7 @@ document.addEventListener('click',function(e){
     return;
   }
   if(act==='deckpick'){ RG.modal='decks'; rgLoadDecks(); rgPaintModal(); return; }
+  if(act==='stakepick'){ RG.modal='stakes'; rgLoadStakes(); rgPaintModal(); return; }
   if(act==='copyhl'){ rgCopyHl(); return; }
   if(act!=='skip'&&RG.skipConfirm) rgSkipReset();
   if(act==='skip') rgSkip();

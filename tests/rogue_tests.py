@@ -144,6 +144,30 @@ def _load_vouchers():
 FILE_V = _load_vouchers()
 VCFG = {v["id"]: v for v in FILE_V} if FILE_V else {}
 
+
+def _load_stakes():
+    p = os.path.join(ROOT, "data", "rogue_stakes.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["stakes"] if isinstance(raw, dict) and "stakes" in raw else raw
+    return [r for r in rows if isinstance(r, dict) and r.get("id")]
+
+
+FILE_S = _load_stakes()
+SCFG = {s["id"]: s for s in FILE_S} if FILE_S else {}
+
+# S1 贴纸掷骰种子：扫描 seed 使 _shop_stickers 在 (shopNo=1, 槽0) 命中指定贴纸。
+# 掷骰锚点 = rand(seed,'stk',shopNo,槽位,贴纸序)（STICKER_ORDER：eternal=0 /
+# perishable=1 / rental=2；率 0 的贴纸不消耗锚点，所以各档只掷自己那类）。
+STK_IDX = {"eternal": 0, "perishable": 1, "rental": 2}
+
+
+def _stk_seed(name, shop_no=1, slot=0, pct=30):
+    return _scan_seed(lambda sd: RC.rand(sd, "stk", shop_no, slot,
+                                         STK_IDX[name]) % 100 < pct)
+
 # Voucher 测试用迷你消耗品池：1 星球 + 2 塔罗（加权黄金向量可控）
 CCFG_MINI = {
     "planets": [{"id": "m1", "name": "小星球", "kind": "planet",
@@ -165,6 +189,11 @@ SYN = {
     "cav2":   {"trigger": "static", "ops": [["xmult", 2]]},
     "hl":     {"trigger": "scaler", "key": "hands_left", "ops": [["chips", 10]]},
     "moneys": {"trigger": "scaler", "key": "money", "div": 5, "ops": [["chips", 1]]},
+    # S1 贴纸测试用：自毁骰 1/1（每关必毁）+ mod 弃牌，验证永恒豁免/易逝停摆
+    "boom":   {"trigger": "static", "ops": [["mult", 5]],
+               "destroy": {"denom": 1, "when": "round_end"}},
+    "modj":   {"mod": {"discards": 2}},
+    "rentj":  {"trigger": "static", "ops": [["mult", 2]]},
 }
 CFG = dict(JCFG)
 CFG.update(SYN)
@@ -289,6 +318,40 @@ def mk_v(vouchers=(), hand=None, jokers=(), seed=12345, vcfg=None, **over):
     s["vdefs"] = RC.voucher_defs(vcfg if vcfg is not None else VCFG)
     s["vouchers"] = list(vouchers)
     return s
+
+
+def mk_st(stake="white", hand=None, jokers=(), seed=12345, scfg=None, jcfg=CFG,
+          **over):
+    """带赌注难度的受控会话（S1）：new_session(scfg=…, stake=…) 真开局（赌注
+    修正/贴纸管线全生效），再按 mk() 口径接管手牌/牌堆/槽位做黄金向量。
+    over 默认补 blindReq=10**9 隔离（同 mk 纪律；要看真实曲线就显式传）。"""
+    s = RC.new_session(seed, "t", jcfg, scfg=scfg if scfg is not None else SCFG,
+                       stake=stake)
+    s["hand"] = [dict(c) for c in (hand if hand is not None else [C(7, 0)])]
+    s["deck"] = []
+    js = []
+    for n, j in enumerate(jokers, 1):
+        if isinstance(j, str):
+            g_n = len((jcfg.get(j) or {}).get("growth") or [])
+            js.append({"uid": n, "id": j, "g": [0] * g_n})
+        else:
+            d = dict(j)
+            d.setdefault("uid", n)
+            js.append(d)
+    s["jokers"] = js
+    s["jokerSeq"] = len(js) + 1
+    over.setdefault("blindReq", 10 ** 9)
+    for k, v in over.items():
+        s[k] = v
+    for n, c in enumerate(s.get("extraCards") or [], 1):
+        c["cid"] = "x:%d" % n
+    return s
+
+
+def mk_syn_stake(param, sid="synth", num=8):
+    """合成赌注定义（S1 扩展性/挂点测试用）：走真实数据文件同一条词表。"""
+    return {sid: {"id": sid, "num": num, "name": "合成赌注", "desc": "测试",
+                  "effect": "stake_mods", "param": param, "color": "#FF00FF"}}
 
 
 def _need_vouchers():
@@ -4842,6 +4905,391 @@ def t_voucher_ui():
         and ".rg2-vtier" in html)
 
 
+# ==================== S1 Stake 赌注难度（2026-11-17） ====================
+
+def t_stakes_file():
+    """赌注表（data/rogue_stakes.json）：八档、num 0..7 顺序、effect=stake_mods、
+    param 词表逐项锁死；快照函数坏行忽略 + 字段归一。"""
+    if not FILE_S:
+        rec("stakes 文件可读", False, "data/rogue_stakes.json 缺失/损坏")
+        return
+    rec("stakes 文件可读", True)
+    eq([s.get("id") for s in FILE_S],
+       ["white", "red", "green", "black", "blue", "purple", "orange", "gold"],
+       "stakes 八档 ID 与顺序（Balatro 原表）")
+    eq([int(s["num"]) if s.get("num") is not None else -1 for s in FILE_S],
+       list(range(8)), "stakes num 0..7 连续")
+    for s in FILE_S:
+        sid = s.get("id")
+        eq(s.get("effect"), "stake_mods", "stake/%s effect=stake_mods" % sid)
+        rec("stake/%s 有名称/说明/颜色" % sid,
+            bool(s.get("name")) and bool(s.get("desc"))
+            and str(s.get("color", "")).startswith("#"))
+    want = {
+        "white": {},
+        "red": {"blind_reward": {"small": 0}},
+        "blue": {"discards": -1},
+        "black": {"stickers": {"eternal": {"pct": 30}}},
+        "orange": {"stickers": {"perishable": {"pct": 30, "rounds": 5}}},
+        "gold": {"stickers": {"rental": {"pct": 30}}},
+    }
+    for sid, p in want.items():
+        eq(SCFG[sid].get("param") or {}, p, "stake/%s param 原值" % sid)
+    eq(sorted(SCFG["green"]["param"]["blind_scale"]),
+       ["2", "3", "4", "5", "6", "7", "8"], "stake/green 加压键 = Ante2..8")
+    eq(sorted(SCFG["purple"]["param"]["blind_scale"]),
+       ["2", "3", "4", "5", "6", "7", "8"], "stake/purple 加压键 = Ante2..8")
+    # 快照函数：坏行忽略（无 id / effect 不对）+ num 归一 + 字段齐全
+    snap = RC.stake_defs(SCFG)
+    eq(sorted(snap), sorted(SCFG), "stake_defs 快照保全体")
+    eq(snap["blue"]["num"], 4, "stake_defs num 归一")
+    eq(snap["gold"]["param"]["stickers"]["rental"]["pct"], 30, "stake_defs param 透传")
+    eq(RC.stake_defs({"bad": {"id": "x"}, "bad2": {"id": "y", "effect": "other"}}),
+       {}, "stake_defs 坏行（无 id / effect 词表外）忽略")
+
+
+def t_stake_white():
+    """白色档 = 零漂移基线：曲线/奖励/弃牌/起始金与无赌注逐位一致。"""
+    if not FILE_S:
+        rec("stakes 配置可用", False, "SCFG 为空")
+        return
+    s = mk_st("white")
+    eq((s["stakeId"], RC.stake_num(s)), ("white", 0), "white/默认档与序号")
+    eq(RC.stake_blind_req(s, 2, 0), 640, "white/ante2 目标分 640（无加压）")
+    eq(RC._payout(mk_st("white", blindNo=0))["base"], 3, "white/小盲奖励 $3")
+    eq(RC._payout(mk_st("white", blindNo=1))["base"], 4, "white/大盲奖励 $4")
+    eq(RC._payout(mk_st("white", blindNo=2))["base"], 5, "white/Boss 奖励 $5")
+    eq((s["discards"], s["money"], RC.effective_hand_size(s, CFG)), (3, 4, 8),
+       "white/弃牌 3 / 起始 $4 / 手牌 8")
+    eq(RC._shop_stickers(mk_st("white", seed=99)), {},
+       "white/无贴纸（阶梯没有贴纸率）")
+
+
+def t_stake_red():
+    """红色档：小盲过关奖励清零（blind_reward 覆盖），大盲/Boss 不受影响。"""
+    s = mk_st("red")
+    eq(RC._payout(s)["base"], 0, "red/小盲奖励 0")
+    eq(RC._payout(mk_st("red", blindNo=1))["base"], 4, "red/大盲奖励仍 $4")
+    eq(RC._payout(mk_st("red", blindNo=2))["base"], 5, "red/Boss 奖励仍 $5")
+    s2 = mk_st("red")
+    RC._settle_blind(s2, CFG)                 # 真实过关路径（blindNo=0）
+    eq((s2.get("lastGain") or {}).get("base"), 0, "red/关底结算 lastGain.base=0")
+    # 覆盖语义：合成档把小盲奖励改回 3，后档覆盖前档
+    cfg = dict(SCFG)
+    cfg.update(mk_syn_stake({"blind_reward": {"small": 3}}, sid="synth", num=8))
+    s3 = RC.new_session(5, "t", CFG, scfg=cfg, stake="synth")
+    eq(RC._payout(s3)["base"], 3, "red/后档 blind_reward 覆盖前档")
+
+
+def t_stake_green():
+    """绿色档：目标分曲线加压——乘比分数逐档复现 Balatro 需求表（÷0.8 后）。
+    注：本站 9 关三章 = Ante1-3 各三关，ante2 小盲 = blindIndex 4（推进 3 次）。"""
+    s = RC.new_session(777, "t", CFG, scfg=SCFG, stake="green")
+    eq(s["blindReq"], 240, "green/ante1 小盲无加压（240）")
+    for _ in range(3):
+        RC._advance_blind(s, CFG)              # → ante2 小盲（blindIndex 4）
+    eq((s["ante"], s["blindNo"]), (2, 0), "green/推进到 ante2 小盲")
+    eq(s["blindReq"], 720, "green/ante2 640×9/8=720（Balatro 800→900）")
+    eq(RC.stake_blind_req(s, 3, 1), 3120, "green/ante3 大盲 2400×13/10=3120")
+    eq(RC.stake_blind_req(s, 4, 0), 6400, "green/ante4 4000×8/5=6400")
+    eq(RC.stake_blind_req(s, 5, 0), 18181, "green/ante5 10000×20/11=18181")
+    eq(RC.stake_blind_req(s, 8, 0), 312500, "green/ante8 156250×2=312500")
+    eq(RC.stake_blind_req(s, 9, 0), RC.stake_blind_req(s, 8, 0) * 5 // 2,
+       "green/ante>8 沿用 ante8 乘比（无尽层同加压）")
+    eq(s["discards"], 3, "green/弃牌不受影响")
+
+
+def t_stake_black():
+    """黑色档：永恒贴纸——30% 上架（seed 派生可复现）、不能卖、自毁豁免。"""
+    # 上架掷骰：扫描 seed 使槽 0 命中（锚点 rand('stk',shopNo,槽,贴纸序)）
+    sd = _stk_seed("eternal")
+    s = mk_st("black", seed=sd)
+    s["shopNo"], s["shopJokers"] = 1, ["boom", "rentj"]
+    eq(RC._shop_stickers(s), {"boom": ["eternal"]},
+       "black/贴纸表按锚点定格（槽0 永恒）")
+    s2 = mk_st("black", seed=sd, money=100000)
+    force_shop(s2, CFG)                       # shopNo 0→1，同锚点可复现
+    eq((s2.get("shopStickers") or {}).get(s2["shopJokers"][0]), ["eternal"],
+       "black/真实开店贴纸上架")
+    # 不能卖
+    s3 = mk_st("white", jokers=[{"uid": 1, "id": "joker4", "g": [],
+                                 "stk": ["eternal"]}])
+    force_shop(s3, CFG)
+    msg = raises_ve(RC.shop_action, s3, CFG, "sell", 1)
+    rec("black/永恒小丑卖出被拒", msg is not None and "永恒" in msg, repr(msg))
+    # 自毁豁免（boom 1/1 必毁；带永恒的活下来，不带的原地消失）
+    s4 = mk_st("white", jokers=[{"uid": 1, "id": "boom", "g": [],
+                                 "stk": ["eternal"]},
+                                {"uid": 2, "id": "boom", "g": []}])
+    RC._round_end(s4, CFG)
+    eq(len(s4["jokers"]), 1, "black/永恒豁免自毁（无贴纸的自毁照常）")
+    rec("black/幸存的就是永恒那张", (s4["jokers"] or [{}])[0].get("stk") == ["eternal"],
+        repr(s4["jokers"]))
+    # 白色档不掷贴纸（率 0 → 不消耗锚点 → 恒空表）
+    eq(RC._shop_stickers(mk_st("white", seed=sd, shopNo=1,
+                               shopJokers=["boom"])), {}, "black/白档无贴纸")
+
+
+def t_stake_blue():
+    """蓝色档：每关 -1 弃牌；与红牌组同源叠加互抵；The Water 压制仍在。"""
+    s = mk_st("blue")
+    eq(s["discards"], 2, "blue/首关弃牌 2")
+    RC._advance_blind(s, CFG)
+    eq(s["discards"], 2, "blue/下一关仍 2")
+    s2 = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="red",
+                         scfg=SCFG, stake="blue")
+    eq(s2["discards"], 3, "blue/红牌组 +1 与蓝档 -1 同源互抵 = 3")
+    s3 = mk_st("blue")
+    s3["boss"] = "the_water"
+    s3["bossDefs"] = {"the_water": {"name": "The Water", "effect": "water",
+                                    "param": {}}}
+    eq(RC.effective_discards(s3, CFG), 0, "blue/The Water 压制仍清零")
+
+
+def t_stake_purple():
+    """紫色档：绿色之上继续加压——累积相乘逐位复现 Purple+ 需求表，并继承
+    前面全部档位（含蓝档 -1 弃牌）。"""
+    s = RC.new_session(777, "t", CFG, scfg=SCFG, stake="purple")
+    for _ in range(3):
+        RC._advance_blind(s, CFG)              # → ante2 小盲
+    eq(s["blindReq"], 800, "purple/ante2 640×9/8×10/9=800（Balatro Purple 1000/800）")
+    eq(RC.stake_blind_req(s, 3, 0), 2560,
+       "purple/ante3 小盲 1600×13/10×16/13=2560（Balatro 3200/2000）")
+    eq(RC.stake_blind_req(s, 4, 0), 7200,
+       "purple/ante4 4000×8/5×9/8=7200（Balatro 9000/5000）")
+    eq(RC.stake_blind_req(s, 6, 0), 75000,
+       "purple/ante6 25000×9/5×5/3=75000（Balatro 3 倍：20000→60000）")
+    eq(s["discards"], 2, "purple/继承蓝档 -1 弃牌")
+    sd = _stk_seed("eternal")
+    s2 = mk_st("purple", seed=sd, shopNo=1, shopJokers=["boom"])
+    eq(RC._shop_stickers(s2), {"boom": ["eternal"]},
+       "purple/继承黑档永恒贴纸")
+
+
+def t_stake_orange():
+    """橙色档：易逝贴纸——30% 上架、倒计时每关 -1、归零后全部效果停摆
+    （仍占槽/可卖/可毁；负片扩容照旧），与永恒互斥。"""
+    sd = _stk_seed("perishable")
+    s = mk_st("orange", seed=sd, shopNo=1, shopJokers=["boom"])
+    eq(RC._shop_stickers(s), {"boom": ["perishable"]}, "orange/易逝 30% 上架")
+    # 互斥：给永恆率 + 易逝率，命中永恒的槽不再掷易逝
+    cfg = dict(SCFG)
+    cfg.update(mk_syn_stake({"stickers": {"eternal": {"pct": 100},
+                                          "perishable": {"pct": 100, "rounds": 5}}},
+                            sid="synth", num=8))
+    s2 = RC.new_session(9, "t", CFG, scfg=cfg, stake="synth")
+    s2["shopNo"], s2["shopJokers"] = 1, ["boom", "rentj"]
+    st2 = RC._shop_stickers(s2)
+    rec("orange/永恒与易逝互斥",
+        all(not ("eternal" in v and "perishable" in v) for v in st2.values()),
+        repr(st2))
+    # 倒计时与效果停摆：joker4（+4 倍率）带易逝，5 关后 pair7 从 144 分跌回 48
+    s3 = mk_st("orange", hand=H_PAIR7,
+               jokers=[{"uid": 1, "id": "joker4", "g": [],
+                        "stk": ["perishable"], "pr": 5}])
+    res = play(s3)
+    eq(res["score"], 144, "orange/倒计时内 joker4 生效（pair 144）")
+    eq(s3["jokers"][0]["pr"], 5, "orange/当手不倒扣（关底才 -1）")
+    for want in (4, 3, 2, 1, 0):
+        RC._round_end(s3, CFG)
+        eq(s3["jokers"][0]["pr"], want, "orange/关底倒计时 -1 → %d" % want)
+    rehand(s3, H_PAIR7)
+    res = play(s3)
+    eq(res["score"], 48, "orange/归零后效果停摆（pair 48）")
+    # mod 家族一并停摆：modj（+2 弃牌）pr=0 → 橙档阶梯含蓝档 -1 → 回 2
+    s4 = mk_st("orange", jokers=[{"uid": 1, "id": "modj", "g": [],
+                                  "stk": ["perishable"], "pr": 0}])
+    eq(RC.effective_discards(s4, CFG), 2,
+       "orange/失效后 mod 停摆（基础 3 + 蓝档 -1 = 2）")
+    s4b = mk_st("orange", jokers=[{"uid": 1, "id": "modj", "g": [],
+                                   "stk": ["perishable"], "pr": 2}])
+    eq(RC.effective_discards(s4b, CFG), 4,
+       "orange/倒计时内 mod 生效（3+2-1=4）")
+    # 仍占槽、仍算持有、可卖
+    s5 = mk_st("orange", jokers=[{"uid": i + 1, "id": "joker4", "g": [],
+                                  "stk": ["perishable"], "pr": 0}
+                                 for i in range(5)])
+    rec("orange/失效小丑仍占槽", not RC._can_add_joker(s5))
+    s5.pop("jokers")
+    s5["jokers"] = [{"uid": 1, "id": "joker4", "g": [],
+                     "stk": ["perishable"], "pr": 0}]
+    force_shop(s5, CFG)
+    before = s5["money"]
+    RC.shop_action(s5, CFG, "sell", 1)
+    rec("orange/失效小丑仍可卖", s5["money"] > before,
+        "%d→%d" % (before, s5["money"]))
+    # rounds 参数走数据：合成档 rounds=2 → 倒计时起值 2
+    cfg2 = dict(SCFG)
+    cfg2.update(mk_syn_stake({"stickers": {"perishable": {"pct": 100,
+                                                          "rounds": 2}}},
+                             sid="synth", num=8))
+    s6 = RC.new_session(9, "t", CFG, scfg=cfg2, stake="synth")
+    s6["shopNo"], s6["shopJokers"] = 1, ["boom"]
+    eq(RC._sticker_rounds(s6, "perishable"), 2, "orange/rounds 参数可调（缺省 5）")
+
+
+def t_stake_gold():
+    """金色档：租借贴纸——30% 上架、买入价钉 $1、每关结束 -$3（先扣租费再算
+    利息），并继承红色档（小盲 0 奖励）。"""
+    sd = _stk_seed("rental")
+    s = mk_st("gold", seed=sd, shopNo=1, shopJokers=["boom"])
+    eq(RC._shop_stickers(s), {"boom": ["rental"]}, "gold/租借 30% 上架")
+    # 买入价钉 $1（合成 joker4 无 cost——没有贴纸时免费，带租借反而要 $1）
+    s2 = mk_st("gold", money=10)
+    s2["phase"] = "shop"                      # 商店阶段才读 shop_view/shop_action
+    s2["shopJokers"] = ["joker4"]
+    s2["shopStickers"] = {"joker4": ["rental"]}
+    sv = RC.shop_view(s2, CFG)
+    eq(sv["jokers"][0]["cost"], 1, "gold/租借买入价 $1（服务端算好下发）")
+    RC.shop_action(s2, CFG, "buy", "joker4")
+    eq(s2["money"], 9, "gold/买入扣 $1")
+    eq(s2["jokers"][0].get("stk"), ["rental"], "gold/贴纸随卡进槽")
+    # 每关结束 -$3，钱夹 ≥0；两租并存逐张扣
+    s3 = mk_st("gold", money=10, jokers=[{"uid": 1, "id": "rentj", "g": [],
+                                          "stk": ["rental"]}])
+    RC._round_end(s3, CFG)
+    eq(s3["money"], 7, "gold/一张租借 -$3")
+    s3["jokers"].append({"uid": 2, "id": "rentj", "g": [], "stk": ["rental"]})
+    RC._round_end(s3, CFG)
+    eq(s3["money"], 1, "gold/两张租借逐张 -$3")
+    s3["jokers"].append({"uid": 3, "id": "rentj", "g": [], "stk": ["rental"]})
+    RC._round_end(s3, CFG)
+    eq(s3["money"], 0, "gold/扣到 0 为止（不可为负）")
+    # 关底账序：先扣租费再算利息（$12 → 扣 3 → $9 → 利息 $1）；小盲奖励 0（继承红档）
+    s4 = mk_st("gold", money=12, jokers=[{"uid": 1, "id": "rentj", "g": [],
+                                          "stk": ["rental"]}])
+    force_shop(s4, CFG)
+    eq((s4.get("lastGain") or {}).get("base"), 0, "gold/继承红档小盲 0 奖励")
+    eq((s4.get("lastGain") or {}).get("interest"), 1,
+       "gold/租费先扣、利息按扣后余额算（$9 → $1）")
+
+
+def t_stake_flow():
+    """开局选择流程（服务端编排层）：/api/rogue/new 带 stake、未知 id 400、
+    缺省白色；/api/rogue/stakes 列表；state 下发当前档；引擎无 scfg 兜底。"""
+    _write_gate_state("stk1", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "stk1", "sig": sign("stk1"), "stake": "gold"})
+    eq(h.code, 200, "stake/开局 gold 200")
+    st = (h.body or {}).get("state") or {}
+    eq((st.get("stake") or {}).get("id"), "gold", "stake/state.stake 下发 gold")
+    eq((st.get("stake") or {}).get("name"), "金色赌注", "stake/state 下发档名")
+    eq((st.get("stake") or {}).get("num"), 7, "stake/state 下发 num")
+    rec("stake/state 下发带机器读集",
+        "effect" in (st.get("stake") or {}) and "param" in (st.get("stake") or {}))
+    h2 = _FakeHandler()
+    RG.rogue_new(h2, {"pass": "stk1", "sig": sign("stk1"), "stake": "bogus"})
+    eq(h2.code, 400, "stake/未知难度 400")
+    rec("stake/未知难度文案", "未知赌注难度" in str((h2.body or {}).get("error")),
+        repr(h2.body))
+    h3 = _FakeHandler()
+    RG.rogue_new(h3, {"pass": "stk1", "sig": sign("stk1")})
+    eq(((h3.body or {}).get("state") or {}).get("stake", {}).get("id"), "white",
+       "stake/缺省白色档")
+    hd = _FakeHandler()
+    RG.rogue_stakes(hd, {})
+    eq(hd.code, 200, "stake/列表接口 200")
+    rows = (hd.body or {}).get("stakes") or []
+    eq([r.get("id") for r in rows],
+       ["white", "red", "green", "black", "blue", "purple", "orange", "gold"],
+       "stake/列表八档按 num 升序")
+    rec("stake/列表行带展示字段",
+        all(r.get("name") and r.get("desc") and str(r.get("color", "")).startswith("#")
+            for r in rows))
+    # 引擎兜底：无 scfg = 无难度系统（引擎单测/模拟器零漂移）
+    s = RC.new_session(42, "t", CFG)
+    eq((s["stakeDefs"], s["stakeId"]), ({}, "white"), "stake/无 scfg 空池白色")
+    eq(RC.stake_info(s)["id"], "white", "stake/stake_info 兜底白档")
+    eq(RC.stake_blind_req(s, 2, 0), 640, "stake/无 scfg 曲线零漂移")
+
+
+def t_stake_no_conflict():
+    """与牌组/Voucher 同源叠加不冲突 + 合成赌注证明「新增只改数据文件」。"""
+    # 牌组 × 赌注（同一条加算链）
+    s = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="black",
+                       scfg=SCFG, stake="blue")
+    eq((s["hands"], s["discards"]), (3, 2),
+       "conflict/黑牌组 -1 手 + 蓝档 -1 弃牌 各自生效")
+    cfg = dict(SCFG)
+    cfg.update(mk_syn_stake({"money_start": 5, "hands": -1, "hand_size": 1,
+                             "joker_slots": 1, "reroll_base": 2,
+                             "shop_price_pct": 25, "interest_cap": 0},
+                            sid="synth", num=8))
+    s2 = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="yellow",
+                         scfg=cfg, stake="synth")
+    eq(s2["money"], 19, "conflict/黄牌组 +$10 与合成档 +$5 同源叠加")
+    eq((RC.effective_hand_size(s2, CFG), RC.effective_joker_slots(s2)), (9, 6),
+       "conflict/合成档 hand_size+joker_slots 加算生效")
+    # Voucher × 赌注：grabber +1 手 vs 合成档 -1 手；种子基金 vs 利息上限 0
+    s3 = RC.new_session(12345, "t", CFG, scfg=cfg, stake="synth", vcfg=VCFG)
+    s3["vouchers"] = ["grabber"]
+    eq(RC.effective_hands(s3, CFG), 4, "conflict/Voucher +1 手与赌注 -1 手互抵")
+    s3["vouchers"] = ["seed_money"]
+    eq(RC._payout(mk_st("synth", scfg=cfg, money=100,
+                        vouchers=["seed_money"]))["interest"], 0,
+       "conflict/赌注 interest_cap=0 压过 Voucher（min 语义）")
+    # 商店价格加价：先加价后折扣；卖价不吃加价
+    s4 = mk_st("synth", scfg=cfg)
+    eq(RC.discounted_cost(s4, 10), 12, "conflict/购入价 10×(100+25)%=12")
+    eq(RC.sell_value_for(s4, {"cost": 10}), 5, "conflict/卖价不吃加价（10÷2）")
+    s4["vdefs"] = RC.voucher_defs(VCFG)       # mk_st 不带 Voucher 池，补快照
+    s4["vouchers"] = ["clearance_sale"]
+    eq(RC.discounted_cost(s4, 10), 9, "conflict/加价后再吃清仓 75 折（12→9）")
+    # 重掷起价加算
+    s5 = mk_st("synth", scfg=cfg, money=100)
+    force_shop(s5, CFG)
+    eq(s5["rerollCost"], 7, "conflict/重掷起价 5+2=7")
+    # 彩绘牌组 -1 槽 + 合成档 +1 槽 = 5；_can_add_joker 同源（D1 门票纪律）
+    s6 = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="painted",
+                        scfg=cfg, stake="synth")
+    eq(RC.effective_joker_slots(s6), 5, "conflict/彩绘 -1 与合成 +1 同源互抵")
+
+
+def t_stake_compat():
+    """旧会话兼容（上线前开的局无 stakeDefs/stakeId/shopStickers）：全部挂点
+    原样、state.stake 兜底白档、开店无贴纸。"""
+    s = RC.new_session(42, "t", JCFG, ccfg=CCFG)
+    for k in ("stakeDefs", "stakeId", "shopStickers"):
+        s.pop(k, None)
+    force_shop(s, JCFG)
+    eq(s.get("shopStickers") or {}, {}, "compat/旧会话开店无贴纸")
+    rec("compat/货架无 stk 字段",
+        all("stk" not in j for j in RC.shop_view(s, JCFG)["jokers"]))
+    eq((RC.effective_hands(s, JCFG), RC.effective_discards(s, JCFG),
+        RC.effective_hand_size(s, JCFG), RC.effective_joker_slots(s)),
+       (4, 3, 8, 5), "compat/旧会话有效值全部无漂移")
+    eq(RC._payout(s)["base"], 3, "compat/小盲奖励口径不变")
+    eq(RC._payout(s)["interest"], min(s["money"] // 5, 5),
+       "compat/利息口径不变")
+    st = RG.public_state(s)
+    eq((st.get("stake") or {}).get("id"), "white", "compat/state.stake 兜底白档")
+    rec("compat/jokers 展开无 stk/pr",
+        all("stk" not in j and "pr" not in j for j in st.get("jokers") or []))
+    eq(RC.stake_blind_req(s, 2, 0), 640, "compat/曲线零漂移")
+
+
+def t_stake_ui():
+    """前端最小入口的静态检查（同 t_voucher_ui 纪律）：开局页难度入口/弹层/
+    局内徽章/终局行/new 提交带 stake/贴纸角标与 CSS。"""
+    if not FILE_S:
+        rec("ui stakes 配置可用", False, "SCFG 为空")
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 开局页难度入口（pick + 弹层）",
+        'data-rgact="stakepick"' in src and "data-rgstake=" in src
+        and "rgPaintStakes(" in src)
+    rec("ui 局内当前难度徽章（盲注面板 + 终局行）",
+        "rgStakeBadge(" in src and src.count("rgStakeBadge(") >= 2)
+    rec("ui new 提交带 stake",
+        "stake:RG.stakeSel||'white'" in src)
+    rec("ui 难度列表缓存加载", "rgLoadStakes(" in src and "gq-rogue-stake" in src)
+    rec("ui 贴纸角标与提示", "rg2-jstk" in src and "rgStkTipHtml" in src
+        and "rg2-shopstk" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("css 贴纸标识/失效态样式", ".rg2-jstk" in html and ".rg2-jdead" in html
+        and ".rg2-shopstk" in html and ".rg2-tipstk" in html)
+
+
 def t_engine_purity():
     src = open(RC.__file__, encoding="utf-8").read()
     imports = [l.strip() for l in src.splitlines()
@@ -5438,6 +5886,19 @@ def main():
     t_voucher_route_state()
     t_voucher_compat()
     t_voucher_ui()
+    t_stakes_file()
+    t_stake_white()
+    t_stake_red()
+    t_stake_green()
+    t_stake_black()
+    t_stake_blue()
+    t_stake_purple()
+    t_stake_orange()
+    t_stake_gold()
+    t_stake_flow()
+    t_stake_no_conflict()
+    t_stake_compat()
+    t_stake_ui()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
