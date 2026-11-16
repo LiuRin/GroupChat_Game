@@ -100,7 +100,7 @@
 |---|---|---|
 | POST | `/api/reaction/start` → `/api/reaction` | 反应测试：start 发 token + 随机等待 1.6–4.2s（凭证留 10 分钟，一轮 5 测可能拖很久）；交卷 `board=best|avg` 记两榜 |
 | POST | `/api/{chimp,num,seq}/{start,clear,end}` | 记忆三件套（chimp 数字翻牌 / num 验证码记忆 / seq 顺序记忆，共享引擎 `gq/games/memory.py`）：start 发谜面 + token，clear 服务端对答案（错 = 命 -1），end 主动收工结算 |
-| POST | `/api/mines/new` → `/api/mines/click` | 扫雷（`gq/games/mines.py`）：雷图只在服务端、首击后才生成且避开首击 3×3；点击服务端 flood fill，计时也在服务端；`diff=beg|inter|exp` 三难度 |
+| POST | `/api/mines/new` → `/api/mines/click` | 扫雷（`gq/games/mines.py`）：雷图只在服务端、首击后才生成且避开首击 3×3，**四角永不布雷**（协议与回包不变）；点击服务端 flood fill，计时也在服务端；`diff=beg|inter|exp` 三难度 |
 
 防伪 = 硬（判卷与记账全在服务端），结算走 `grant_solo` 过收益递减曲线；规格与计分见两模块 docstring。
 

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """gq.games.mines -- 扫雷（单人，服务端权威）
 
-防伪等级 = 硬：雷图只在服务端（首击后才生成，避开首击 3×3，保证首击必安全），
+防伪等级 = 硬：雷图只在服务端（首击后才生成，避开首击 3×3，保证首击必安全；
+四角也永不布雷——2026-11-16 用户提出，有玩家习惯先点四个角），
 客户端每次点击上报坐标，服务端 flood fill 返回翻开的格子；计时也在服务端
 （首击到最后一击）。插旗纯前端显示，不影响判卷。
 
@@ -89,13 +90,23 @@ def new(handler, payload):
                    "mines": n_mines})
 
 
+def _corners(cols, rows):
+    """四角坐标。四角永不出雷（2026-11-16 用户要求：有玩家就爱先点四个角）。
+
+    只从布雷池里剔掉，不改首击保护区，也不喂给 _solvable：求解器只认玩家看得见的
+    数字推理，四角是「白给的安全格」这层信息不参与免猜判定——多剔几个候选格既不会
+    让盘面变得必须猜（池子远大于雷数），最多偶尔多重掷一两次，代价可忽略。
+    """
+    return {(0, 0), (cols - 1, 0), (0, rows - 1), (cols - 1, rows - 1)}
+
+
 def _gen_mines(s, fx, fy):
-    """首击后才埋雷：首击及其 8 邻必安全（首开=0）。
+    """首击后才埋雷：首击及其 8 邻必安全（首开=0），四角也不布雷。
     I-09 免猜：随机布雷后用 _solvable 试推全盘，必须猜的重掷（上限兜底，
     极端连败时退回纯随机，绝不卡死接口）。"""
     cols, rows, n = s["cols"], s["rows"], s["n"]
-    # 首击 3×3 保护区先从候选池里剔掉：首开必是 0 格，一次 flood 就能展开一片
-    safe = {(fx, fy)} | set(_neighbors(fx, fy, cols, rows))
+    # 首击 3×3 保护区 + 四角先从候选池里剔掉：首开必是 0 格，一次 flood 就能展开一片
+    safe = {(fx, fy)} | set(_neighbors(fx, fy, cols, rows)) | _corners(cols, rows)
     pool = [(x, y) for y in range(rows) for x in range(cols) if (x, y) not in safe]
     k = min(n, len(pool))
     tries = 0
