@@ -86,7 +86,7 @@
 |---|---|---|
 | POST | `/api/quiz/done` | 提交答案，**服务端重新判卷**（`grade_quiz`），每周首次 +10，记 `quiz_card` |
 | POST | `/api/gacha/draw` | 抽卡。`n=1` 花 20，`n=10` 花 180；可选 `pool` 选卡池（缺省 base）。概率/保底/重复返分**全在服务端**，池定义在 `data/gacha.json` |
-| GET | `/api/gacha/pools` | 池列表 + UP 池预览（配置驱动：加池即出现，前端零改动） |
+| GET | `/api/gacha/pools` | 池列表 + UP 池预览（配置驱动：加池即出现，前端零改动）。每池 `{name,label,ssr,rates,locks}`：`ssr` 是锁定的 SSR 成员（预览卡面用），`locks` 是**该池显式锁定的稀有度→张数**（2026-11-16 加）——没锁的稀有度按 `pick_card` 口径回落全图鉴，前端用它算「本池 N 张」，避免 UP 池文案与「SSR 必出本弹 N 张」自相矛盾 |
 
 抽卡概率（`RATES`）：SSR 5% / SR 18% / R 32% / N 45%。重复返分（`DUPE_REFUND`）：N2 / R5 / SR10 / SSR20。
 

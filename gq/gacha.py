@@ -126,13 +126,18 @@ def joker_fx():
 def showcase():
     """前端池列表与预览（/api/gacha/pools）：ssr = 锁池的 SSR 成员（UP 池预览用），
     回落型池（常驻）为 null——前端只给说明不给列表。
+    locks = 该池**显式锁定**的稀有度→张数（没锁的稀有度按 pick_card 的口径回落全图鉴），
+    前端用它算「本池到底有多大」：不锁时只能按 104 张全图鉴说，UP 池就会和
+    「SSR 必出本弹 N 张」自相矛盾（2026-11-16 修）。
     joker_fx 是与池无关的全局贴纸→小丑效果映射（见 joker_fx 的现读约定）。"""
     out = []
     for name, ent in CONF["pools"].items():
         cards = ent.get("cards")
         ssr = cards.get("SSR") if isinstance(cards, dict) else None
+        locks = ({r: len(v) for r, v in cards.items() if v}
+                 if isinstance(cards, dict) else None)
         # rates 原样下发给前端展示概率表，不做归一化：配置写错要能一眼看出来
         out.append({"name": name, "label": ent.get("label", name), "ssr": ssr,
-                    "rates": ent.get("rates", {})})
+                    "locks": locks, "rates": ent.get("rates", {})})
     return {"default": CONF.get("default_pool", "base"), "pools": out,
             "joker_fx": joker_fx()}

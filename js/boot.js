@@ -877,28 +877,32 @@ function setPool(p){
       +picks.map(function(x){ return stickerHtml(x,true); }).join('')+'</div>';
   }
   /* I-06：poolHint 元素已不在标记里（并行批次遗留），判空防炸整条 boot 链。
-     视觉 v3 顺手把算出来的 hint 显示在预览条上方，不再白算一遍。 */
+     2026-11-16：这句话只在 poolHint 显示一次，poolPreview 里不再重复同一句。 */
   var ph=$('poolHint'); if(ph) ph.textContent=hint;
-  $('poolPreview').innerHTML=(hint?'<div class="hint" style="margin:10px 0 2px">'+esc(hint)+'</div>':'')+prev;
-  /* 抽卡页数字同源（DESIGN §11）：总数 / 稀有度分布 / 概率都从当前池配置现算，
-     不再在静态文案硬写「48 张 / SSR14」等（默认池实为全图鉴 104 张，旧文案早已漂移）。 */
+  $('poolPreview').innerHTML=prev;
+  /* 抽卡页数字同源（DESIGN §11）：分布 / 总数 / 概率都从当前池配置现算。
+     locks = 该池**显式锁定**的稀有度→张数（后端 gacha.showcase 下发）；没锁的稀有度按
+     pick_card 的口径回落全图鉴。所以「本池 N 张」= Σ(锁定数 || 全图鉴该稀有度张数)，
+     不再一律按全图鉴 104 张说——否则 UP 池会和上方「SSR 必出本弹 N 张」自相矛盾。 */
   var tot=$('gcTotal'), rules=$('gcRules');
   if(tot) tot.textContent='群里常用的 '+S.STICKERS.length+' 张';
   if(rules){
-    var pool=S.STICKERS;
-    if(cur.cards&&Object.keys(cur.cards).length){
-      var ids=Object.keys(cur.cards);
-      pool=ids.map(function(id){ return S.STK[id]; }).filter(Boolean);
-    }
-    var dist=[]; ['SSR','SR','R','N'].forEach(function(r){
-      var n=pool.filter(function(s){ return s.rarity===r; }).length;
+    var all=S.STICKERS||[], RARS=['SSR','SR','R','N'], locks=cur.locks||null;
+    var dist=[], size=0, locked=false;
+    RARS.forEach(function(r){
+      var allN=all.filter(function(s){ return s.rarity===r; }).length;
+      var lk=(locks&&typeof locks[r]==='number')?locks[r]:null;
+      var n=(lk===null)?allN:lk;
+      if(lk!==null) locked=true;
+      size+=n;
       if(n) dist.push(r+' '+n);
     });
-    var rates=cur.rates||{}, rateTxt=['SSR','SR','R','N'].map(function(r){
+    var rates=cur.rates||{}, rateTxt=RARS.map(function(r){
       return Math.round((rates[r]||0)*100)+'%'; }).join(' / ');
-    rules.textContent='本池 '+dist.join(' · ')+'（共 '+pool.length+' 张）。'
-      +'出货率 '+rateTxt+'；十连必出 SR 以上；抽到重复的按稀有度返分。'
-      +'分从五子棋、反应速度、完成小测和每日首访来，抽到的卡可以直接在五子棋弹幕里甩出去。';
+    rules.textContent='本池 '+dist.join(' · ')+'（共 '+size+' 张'
+      +(locked?' · 锁定的稀有度只出本池成员':'')
+      +'）。出货率 '+rateTxt+'；十连必出 SR 以上；抽到重复的按稀有度返分；'
+      +'十连连着撞脸会触发量产确认。分从五子棋、反应速度、完成小测和每日首访来，抽到的卡可以直接在五子棋弹幕里甩出去。';
   }
 }
 function loadPools(){

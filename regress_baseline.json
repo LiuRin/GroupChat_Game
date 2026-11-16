@@ -882,6 +882,9 @@
    "pools": {
     "list": {
      "label": "群友原声",
+     "locks": {
+      "SSR": "num"
+     },
      "name": "base",
      "rates": {
       "N": "num",
