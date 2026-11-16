@@ -47,8 +47,6 @@ function stocks2Apply(st){
   var se2=document.getElementById('stocks2Status');
   if(se2&&se2.textContent) se2.innerHTML='';
   stocks2Render();
-  sk2DrawChart();
-  sk2DrawPnl();
 }
 
 function fmt(n){ return n==null?'—':Number(n).toFixed(2); }
@@ -73,8 +71,7 @@ function stocks2Render(){
     +'<span class="sk2-topi">模拟大盘 <b class="num">'+Number(st.index).toFixed(2)+'</b> <span class="num '+sk2ChgCls(st.indexChg)+'">'+sk2Pct(st.indexChg)+'</span></span>'
     +'<span class="sk2-topi">涨跌家数 <b class="up">'+st.up+'</b>/<b class="flat">'+st.flat+'</b>/<b class="dn">'+st.down+'</b></span>'
     +(authed?'<span class="sk2-topi">现金 <b class="num">'+fmt(me.cash)+'</b> · 总资产 <b class="num">'+fmt(me.total)+'</b></span>':'<span class="hint">游客只读 · 登录后自动获得 10 万模拟点</span>')
-    +'<span class="sk2-topi text-xs">第 '+st.day+' 交易日 · tick '+st.tick+'/240</span>'
-    +(authed?'<button class="sk2-mini" data-sk2act="reset">重置账户</button>':'')+'</div>'
+    +'<span class="sk2-topi text-xs">第 '+st.day+' 交易日 · tick '+st.tick+'/240</span></div>'
     +'<div class="sk2-annbar hint" style="display:block">'+esc((st.announcements&&st.announcements[0]||{}).text||'暂无公告')+'</div>'
     /* 三栏主体 */
     +'<div class="sk2-layout">'
@@ -124,8 +121,8 @@ function stocks2Render(){
     +'<div class="sk2-panel sk2-annlist"><div class="sk2-k">公告推送（全群同步）</div><div id="sk2Anns"></div></div>'
     +sk2Learn();
   host.innerHTML=html;
-  stocks2Bind(st);
   sk2RenderAll();
+  stocks2Bind();
   var tm=$('sk2TradeMsg');
   if(tm&&SK2.tradeMsg) tm.innerHTML=SK2.tradeMsg;   /* 轮询重绘后回填委托提示 */
   sk2DrawChart();
@@ -188,7 +185,7 @@ function sk2RenderLeft(){
       +(x.halted?'<span class="text-xs up ml-1">停</span>':'')+'</span>'
       +'<span class="num">'+fmt(x.price)+' <span class="text-xs '+sk2ChgCls(x.chg)+'">'+sk2Pct(x.chg)+'</span></span></div>'; }).join('');
   Array.prototype.forEach.call(el.querySelectorAll('[data-pick]'),function(e){
-    e.onclick=function(){ SK2.sel=e.getAttribute('data-pick'); SK2.key=''; stocks2Render(); sk2DrawChart(); };
+    e.onclick=function(){ SK2.sel=e.getAttribute('data-pick'); SK2.key=''; stocks2Render(); };
   });
   var sh=$('sk2Sector');
   if(sh) sh.innerHTML=st.sectorHeat.map(function(x){
@@ -294,23 +291,6 @@ function sk2RenderPanels(){
     var pos=me.holdings.find(function(h){ return h.sid===SK2.sel; });
     oh.innerHTML=t?('涨停 '+fmt(t.upLimit)+' / 跌停 '+fmt(t.dnLimit)+' · 可用 '+fmt(me.availCash)
       +(pos?' · 可卖 '+pos.avail+' 股（T+1）':' · 未持仓')):'—';
-  }
-  var an=$('sk2Anns');
-  if(an) an.innerHTML=(st.announcements||[]).map(function(a){
-    return '<div class="sk2-annrow"><span class="text-slate-500">D'+a.day+'</span> '+esc(a.text)+'</div>'; }).join('')
-    ||'<div class="hint">暂无公告</div>';
-  var hd=$('sk2HeadBox');
-  if(hd){
-    var t2=sk2Stock(SK2.sel);
-    if(t2){
-      var favs=(me&&me.favorites)||[];
-      hd.innerHTML='<div class="sk2-stockhead"><b>'+esc(t2.name)+'</b>'
-        +'<b class="num sk2-price '+sk2ChgCls(t2.chg)+'">'+fmt(t2.price)+'</b>'
-        +'<span class="num '+sk2ChgCls(t2.chg)+'">'+sk2Pct(t2.chg)+'</span>'
-        +(t2.halted?'<span class="sk2-halt">停牌</span>':'')
-        +'<span class="hint">涨停 '+fmt(t2.upLimit)+' · 跌停 '+fmt(t2.dnLimit)+' · 今开 '+(t2.open==null?'—':fmt(t2.open))+' · 最高 '+fmt(t2.high)+' · 最低 '+fmt(t2.low)+' · 换手 '+fmt(t2.turnover)+'% · 量比 '+fmt(t2.volRatio)+'</span>'
-        +(st.me?'<button class="sk2-mini" data-sk2act="fav">'+(favs.includes(SK2.sel)?'★ 已自选':'★ 加自选')+'</button>':'')+'</div>';
-    }
   }
 }
 function sk2RenderAnns(){
@@ -440,7 +420,7 @@ function sk2DrawPnl(){
 }
 
 /* ── 交互 ─────────────────────────────────────────────────────────── */
-function stocks2Bind(st){
+function stocks2Bind(){
   var q=$('sk2Search'); if(q) q.oninput=function(){ sk2RenderAll(); };
   Array.prototype.forEach.call(document.querySelectorAll('[data-tabl]'),function(b){
     b.onclick=function(){ SK2.tabL=b.getAttribute('data-tabl'); sk2RenderLeft(); };
@@ -455,47 +435,42 @@ function stocks2Bind(st){
     };
   });
   var qe=$('sk2Qty'); if(qe) qe.oninput=function(){ SK2.qty=parseInt(qe.value,10)||100; };
-  Array.prototype.forEach.call(document.querySelectorAll('[data-sk2act]'),function(b){
-    var act=b.getAttribute('data-sk2act');
-    b.onclick=function(){
-      if(act==='fav'){
-        apiPost('/api/stocks2/favorite',{pass:S.PASS.id,sig:S.PASS.sig,sid:SK2.sel})
-          .then(function(r){ return r.json(); })
-          .then(function(d){ if(d.ok){ if(st.me) st.me.favorites=d.favorites; sk2RenderAll(); } });
-        return;
-      }
-      if(act==='cancelall'){
-        (st.myOrders||[]).forEach(function(o){
-          apiPost('/api/stocks2/cancel',{pass:S.PASS.id,sig:S.PASS.sig,oid:o.oid}); });
-        toast2('已全部撤单'); setTimeout(stocks2Fetch,600);
-        return;
-      }
-      if(act==='reset'){
-        if(confirm('重置账户将清空所有持仓和盈亏，恢复 10 万模拟点。确定？'))
-          { /* 重置在 Python 端实现 */ }
-        return;
-      }
-      /* buy / sell：限价委托 */
-      if(SK2.busy) return;
-      if(!S.PASS||!S.PASS.id){ roomStatus('stocks2Status','游客只读：请先在主站登录',true); return; }
-      var price=parseFloat(($('sk2Price')||{}).value);
-      var qty=parseInt(($('sk2Qty')||{}).value,10);
-      if(!(price>0)||!(qty>0)){ roomStatus('stocks2Status','限价/数量要填好',true); return; }
-      SK2.busy=true;
-      apiPost('/api/stocks2/order',{pass:S.PASS.id,sig:S.PASS.sig,sid:SK2.sel,side:act,price:price,qty:qty})
+  $('stocks2Game').onclick=function(e){
+    var b=e.target.closest('[data-sk2act]');
+    if(!b) return;
+    var st=SK2.view, act=b.getAttribute('data-sk2act');
+    if(act==='fav'){
+      apiPost('/api/stocks2/favorite',{pass:S.PASS.id,sig:S.PASS.sig,sid:SK2.sel})
         .then(function(r){ return r.json(); })
-        .then(function(d){
-          SK2.busy=false;
-          var el=$('sk2TradeMsg');
-          SK2.tradeMsg=d.ok?'<span class="up">'+(act==='buy'?'买入':'卖出')+'委托已提交（'+esc(d.oid)+'）'
-            +(d.status==='已成'?' · 已成交':(d.status==='部成'?' · 部分成交':' · 已排队'))+'</span>'
-            :'<span class="dn">'+esc(d.error||'委托被拒')+'</span>';
-          if(el) el.innerHTML=SK2.tradeMsg;   /* 存 SK2，轮询重绘后回填，不被擦 */
-          stocks2Fetch();
-        })
-        .catch(function(){ SK2.busy=false; roomStatus('stocks2Status','连不上了，稍后再试',true); });
-    };
-  });
+        .then(function(d){ if(d.ok){ if(st.me) st.me.favorites=d.favorites; sk2RenderAll(); } });
+      return;
+    }
+    if(act==='cancelall'){
+      (st.myOrders||[]).forEach(function(o){
+        apiPost('/api/stocks2/cancel',{pass:S.PASS.id,sig:S.PASS.sig,oid:o.oid}); });
+      toast2('已全部撤单'); setTimeout(stocks2Fetch,600);
+      return;
+    }
+    /* buy / sell：限价委托 */
+    if(SK2.busy) return;
+    if(!S.PASS||!S.PASS.id){ roomStatus('stocks2Status','游客只读：请先在主站登录',true); return; }
+    var price=parseFloat(($('sk2Price')||{}).value);
+    var qty=parseInt(($('sk2Qty')||{}).value,10);
+    if(!(price>0)||!(qty>0)){ roomStatus('stocks2Status','限价/数量要填好',true); return; }
+    SK2.busy=true;
+    apiPost('/api/stocks2/order',{pass:S.PASS.id,sig:S.PASS.sig,sid:SK2.sel,side:act,price:price,qty:qty})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        SK2.busy=false;
+        var el=$('sk2TradeMsg');
+        SK2.tradeMsg=d.ok?'<span class="up">'+(act==='buy'?'买入':'卖出')+'委托已提交（'+esc(d.oid)+'）'
+          +(d.status==='已成'?' · 已成交':(d.status==='部成'?' · 部分成交':' · 已排队'))+'</span>'
+          :'<span class="dn">'+esc(d.error||'委托被拒')+'</span>';
+        if(el) el.innerHTML=SK2.tradeMsg;   /* 存 SK2，轮询重绘后回填，不被擦 */
+        stocks2Fetch();
+      })
+      .catch(function(){ SK2.busy=false; roomStatus('stocks2Status','连不上了，稍后再试',true); });
+  };
 }
 function toast2(msg,isErr){
   var el=$('stocks2Status');

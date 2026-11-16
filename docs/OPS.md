@@ -19,18 +19,14 @@ systemctl start group-quiz           # 3. 起服
 
 停服几秒钟而已，群友最多看到一次刷新失败。
 
-> **例外：维护开关（maint）不用停服**。它每次 API 调用实时读盘检查，ops.py 改完立即生效。服务器运行中直接跑：
+> **2026-11-16 修正：maint 与 honor 写入同样必须停服**。所有写命令在读取前先取得服务使用的独占锁；服务仍运行或其它写命令占用时返回退出码 3，不读改写账本。只读命令可在线运行。维护开关示例在上面的停服/起服步骤之间执行：
 > ```bash
-> python3 ops.py maint mj on "修 bug 中，预计 10 分钟"   # mj 立刻 503
-> python3 ops.py maint mj off                            # mj 恢复
+> python3 ops.py maint mj on "修 bug 中，预计 10 分钟"   # 起服后 mj 返回 503
+> python3 ops.py maint mj off                            # 起服后 mj 恢复
 > ```
 > 拦截面：注册表游戏的 GET `/api/{game}/state` 与 POST 动作都过 `_maint_check`（app.py 两处）。能对谁开由 ops.py 的硬编码白名单决定（`cmd_maint`：gomoku spy draw duel ddz mj）；`gq/registry.py` 的 ROOM_GAMES 实际是 spy/draw/duel/ddz/mj/lianli/liar 七个——lianli/liar 要拦得先把 ops.py 那行白名单补上；gomoku 虽不在 ROOM_GAMES（room_game=False）但在 ops.py 白名单里，`maint gomoku on` 照样拦它。单人玩法（gomokuai/mines/chimp/num/seq/stocks）/留言板/榜不受影响。
 
-> **例外二：荣誉标识（honor）加 `--live` 不用停服**（2026-11-15 实现）。原理：服务**每个请求都重新读盘**（没有内存常驻 state），所以改完立即生效；残余风险只是「服务先 load 了旧副本、我们写完之后它再 save」把改动冲掉，而 honor 是幂等写入（重写同一字段没有副作用）。`--live` 的写法 = 写完 0.25 秒读回确认，丢了就自动重写，最多试 4 次，4 次都抢不到会明确报失败（退出码 3），**绝不谎报成功**：
-> ```bash
-> python3 ops.py honor 小凛 --color violet --pre crown --title 站主 --live   # 服务不停，群友刷新即见
-> ```
-> 实测：20 线程并发刷 `/api/pass/boot`（每个请求都整份写盘）时热改仍然成功（`.tmp/honor-check/live-test.py` 8/8、`tests/honor_tests.py` 两条白盒用例锁住重试与失败语义）。**grant / resetpw 这类要在旧值基础上读改写的操作仍必须停服**——它们被冲掉就是真的丢分/丢密码。
+> **`honor --live` 已停用**：读回荣誉只证明该字段存在，无法发现工具把服务刚写入的积分等其它字段覆盖成旧值。停服后去掉 `--live` 再执行；旧参数会明确拒绝，退出码 2。荣誉内容与查询方式保持原有规则。
 
 ## 二、ops.py 命令
 
@@ -40,11 +36,11 @@ systemctl start group-quiz           # 3. 起服
 | `python3 ops.py grant <uid\|pid\|名字> <±分>` | 发积分 / 扣积分 | `python3 ops.py grant xiaolin +100` |
 | `python3 ops.py resetpw <uid> <新密码>` | 重置登录密码（同 PBKDF2 方案，≥6 位） | `python3 ops.py resetpw xiaolin newpw123` |
 | `python3 ops.py top [N]` | 积分榜前 N | `python3 ops.py top 20` |
-| `python3 ops.py maint <game> on [原因]` | **维护开关**：把某个多人游戏标为「维护中」，API 全部 503，前端显示原因。**不停服、其他游戏照常**（每次调用实时读盘） | `python3 ops.py maint mj on "修 bug 中，预计 10 分钟"` |
+| `python3 ops.py maint <game> on [原因]` | **维护开关**：把某个多人游戏标为「维护中」，API 全部 503，前端显示原因。**停服修改，起服后生效**（每次调用实时读盘） | `python3 ops.py maint mj on "修 bug 中，预计 10 分钟"` |
 | `python3 ops.py maint <game> off` | 恢复该游戏 | `python3 ops.py maint mj off` |
 | `python3 ops.py maint list` | 看哪些在维护中 | |
 | `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
-| `python3 ops.py honor <uid\|pid\|名字> [--color X] [--pre X] [--post X] [--title 文本]` | **荣誉标识**（名字颜色 / 前缀符号 / 后缀符号 / 称号，后台专属，用户侧改不了）。**加 `--live` 不用停服**（写后读回确认 + 自动重试） | `python3 ops.py honor 小凛 --color violet --pre star --title 站主 --live` |
+| `python3 ops.py honor <uid\|pid\|名字> [--color X] [--pre X] [--post X] [--title 文本]` | **荣誉标识**（名字颜色 / 前缀符号 / 后缀符号 / 称号，后台专属，用户侧改不了）。**停服后写入，持有独占锁** | `python3 ops.py honor 小凛 --color violet --pre star --title 站主` |
 | `python3 ops.py honor <key> --clear` | 摘掉荣誉标识（可只清某一项：`--color ""` 这类空串；什么都不带给清空全部） | `python3 ops.py honor 小凛 --clear` |
 | `python3 ops.py honor --list` | 列出所有带荣誉标识的人（只读，服务运行中随时可跑） | `python3 ops.py honor --list` |
 
@@ -60,10 +56,10 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
   - `--pre` / `--post`：`star ✦` / `spark ✧` / `crown ♛` / `fire ⚡` / `flask ⚗` / `heart ♥` / `leaf ❀` / `note ♪` / `gear ⚙` / `flag ⚑`（存令牌，下发才是字符）
   - `--title`：称号，最多 8 字，`<>` 与控制字符自动清掉
 - **部分更新**：只给 `--color` 就只换颜色，其余保持；传空串（`--color ""`）清掉该项；`--clear` 清空全部。
-- **`--live` = 不停服热改**（2026-11-15 加）：服务每请求都重读 `state.json`，所以改完群友刷新（或等下一次轮询）就看到，**不用重启**。写入后 0.25 秒读回确认一次，万一被服务端的整份写盘冲掉会自动重写（最多 4 次）；4 次都没抢到会明确报失败、退出码 3。不带 `--live` 时按老规矩停服改（对 `grant`/`resetpw` 这类读改写**必须**停服，被冲掉就是真丢分）。
+- **写入前停服**：`honor` 与 `grant/resetpw/recheck/maint` 共用账本独占锁；`--live` 已在 2026-11-16 停用，改完再起服。
 - 完整用法与字段含义见 `docs/DATA.md` 的 `honor` 一节。
 - 展示位置：座位 / 大厅、留言与公告、积分榜与各类榜、个人档案与群友档案、通行证弹窗；荣誉颜色优先于铭牌金色，且颜色总与符号/称号同时出现（不单靠颜色表达身份）。
-- 典型场景：内测期帮忙试 bug 的群友 → `--color violet --pre star --post crown --title 内测老兵 --live`。
+- 典型场景：内测期帮忙试 bug 的群友 → `--color violet --pre star --post crown --title 内测老兵`。
 
 ## 二点五、访问记录（access.log）
 
@@ -90,7 +86,7 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
 | 恢复备份 | 停服 → 按下方「备份与恢复」放回两件 → 验证 → 起服 |
 | 改题库/词库 | 见 `docs/RULES.md` 第 2 节（重启生效；卧底/画猜词库可热替换） |
 | 下架 | 见 `docs/DEPLOY.md` 第八节 |
-| 某个多人游戏出 bug，先别让玩家玩 | `python3 ops.py maint mj on "修 bug 中"` ——**不用停服**，修完 `maint mj off` 恢复。详见上方 maint 说明 |
+| 某个多人游戏出 bug，先别让玩家玩 | `python3 ops.py maint mj on "修 bug 中"` ——**停服修改后起服**，修完再停服执行 `maint mj off` 后起服恢复。详见上方 maint 说明 |
 
 ### 备份与恢复（state.json + plays.db）
 

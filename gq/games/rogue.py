@@ -82,8 +82,8 @@ P7-3 增量（消耗品 ×2 槽 + 星球/塔罗 + 补充包，2026-11-14）：
 P7-4 增量（牌面增强 / 版本 / 蜡封，2026-11-14）：
   开局 new_session(ecfg=_ECFG) 把 data/rogue_enhancements.json 整包定格进会话
   edefs（8 增强 / 4 版本 / 4 蜡封，effect+param 数据驱动）；牌结构扩为
-  {r,s,enh?,seal?,ed?}，强化按物理牌身份 (r:s) 记 cardMods 整局持久化（玻璃
-  破碎/塔罗销毁按副本 removed_n 逐张移出，同 r:s 的隐生副本不连带）。商店小丑按 shopEds 带版本（Foil/
+  {cid,r,s,enh?,seal?,ed?}，cardMods 按稳定 cid 保存改点/改色/强化与单张销毁
+  （基础牌 cid=原始 r:s，隐生副本 cid=x:N；旧共享强化/removed_n 载入时迁移）。商店小丑按 shopEds 带版本（Foil/
   Holo/Poly 各 1.5%、Negative 0.5%，rate 在 JSON 可调），负片不占槽（有效槽位
   = 5+负片数，state.jokerCap）。塔罗补 13 张（魔术师/女皇/教皇/恋人/战车/
   正义/恶魔/塔/命运之轮 + 护符/既视感/出神/灵媒），effect 走 apply_enh /
@@ -342,6 +342,7 @@ def _sessions(data):
     for s in sessions.values():
         if isinstance(s, dict):
             rogue_core.ensure_hand_levels(s)
+            rogue_core.ensure_card_ids(s)
     return sessions
 
 
@@ -898,8 +899,9 @@ def rogue_open_pack(h, payload):
 
 
 def rogue_shop(h, payload):
-    """商店动作 buy|upgrade|reroll|cashout。cashout 兼任「离店 → 下一关 /
-    进无尽层」（B.7.4）：引擎里已推进盲注，这里只负责通关三章 +25 的记账与 gain。"""
+    """商店动作 buy|upgrade|reroll|next（cashout 为兼容别名）
+    引擎推进盲注，这里按进入无尽层的状态转换记录通关三章 +25 与 gain
+    """
     token = str(payload.get("token", ""))
     action = str(payload.get("action", ""))
     arg = payload.get("arg")
@@ -910,7 +912,7 @@ def rogue_shop(h, payload):
             h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
             return
         s["activity"] = time.time()
-        was_endless = bool(s["endless"])          # cashout 前的章号，判通关三章用
+        was_endless = bool(s["endless"])          # 离店前的状态，判通关三章用
         was_ante = int(s["ante"])
         try:
             res = rogue_core.shop_action(s, _JCFG, action, arg)
@@ -929,15 +931,18 @@ def rogue_shop(h, payload):
             lst = dex.setdefault(s["pid"], [])
             if arg not in lst:
                 lst.append(str(arg))
+        gain = 0
+        if not was_endless and was_ante >= 3 and s["endless"]:
+            # next/cashout 进入无尽层的同一次状态转换，只记一次三章通关奖励
+            gain = PTS_CLEAR_CH3
+            s["earned"] = s.get("earned", 0) + gain
         out = {"state": public_state(s)}
+        if gain:
+            out["gain"] = gain
         if res.get("pack") is not None:            # buy_pack：展开 3 选 1 内容
             out["pack"] = [_consumable_pub(s, {"id": cid}) for cid in res["pack"]]
-        if s["phase"] == "shop":                  # 离店动作（cashout）后 phase=blind，不带 shop
+        if s["phase"] == "shop":                  # 离店动作后 phase=blind，不带 shop
             out["shop"] = _shop_obj(s)
-        if action == "cashout" and not was_endless and was_ante >= 3 and s["endless"]:
-            # 通关三章一次性 +25（§0）：cashout 把 ante3 Boss 兑成 ante4 无尽层的这一次
-            s["earned"] = s.get("earned", 0) + PTS_CLEAR_CH3
-            out["gain"] = PTS_CLEAR_CH3
         save_state(data)
     h._json(out)
     return
