@@ -636,10 +636,10 @@ function renderBoard(){
         +'<button class="mtag" data-type="'+cid+'" style="--tag:'+t.color+'">'+esc(t.name)+' ?</button>'
         +'<span class="hint">'+groups[cid].length+' 条</span></div>'
         +groups[cid].slice().reverse().map(msgCardHtml).join('')+'</div>';  // 新留言在上面
-    }).join(''):'<div class="empty">还没有人认领任何角色。</div>')+'</div>';
+    }).join(''):'<div class="empty">还没有人认领任何角色。上方挑一个角色，点「认领」就能开始。</div>')+'</div>';
   html+='<div class="board-section"><div class="section-title">随便聊聊</div>'
     +'<span class="hint">没认领角色的留言 · 首页也能看到这些</span>'
-    +(casual.length?casual.slice().reverse().map(msgCardHtml).join(''):'<div class="empty">还没有闲聊。</div>')+'</div>';
+    +(casual.length?casual.slice().reverse().map(msgCardHtml).join(''):'<div class="empty">还没有闲聊。下面输入框写两句，就是第一条。</div>')+'</div>';
   $('boardList').innerHTML=html;
 }
 function replyStkToggle(mid){
@@ -1365,7 +1365,7 @@ function renderHb(){
   } else {
     html+='<div class="hb-big"><b>--</b><span>还没开包 · 在线 '+info.online+' 人'+(info.online<3?'（差 '+(3-info.online)+' 人）':'（已达标，随机开）')+'</span></div>';
   }
-  html+='<div class="hint" style="margin-top:14px;display:block">今日红包池剩余 <b>'+(info.poolLeft!=null?info.poolLeft:'?')+'</b> 分 · 当前在线 '+info.online+' 人</div>';
+  html+='<div class="hint" style="margin-top:14px;display:block">今日红包池剩余 <b>'+(info.poolLeft!=null?info.poolLeft:'?')+'</b> 分'+(act?(' · 当前在线 '+info.online+' 人'):'')+'</div>';
   if(HB.lastList&&HB.lastList.length&&(act&&HB.grabbed[act.id]!=null)){
     html+='<div class="hb-list">'+HB.lastList.map(function(x){
       return '<div class="d-item"><b>'+esc(x.name)+'</b>'+x.amt+' 分</div>';

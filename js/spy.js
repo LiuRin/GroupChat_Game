@@ -90,7 +90,7 @@ function spyRender(){
       var mineSubmitted=st.you&&st.players.filter(function(x){ return x.mine; })[0];
       if(!st.you||!st.you.alive){ /* spectating */ }
       else if(mineSubmitted&&mineSubmitted.submitted){ html+='<div class="hint" style="margin-bottom:14px">已提交，等其他人交齐就一起亮。</div>'; }
-      else html+='<div class="g-form-row" style="max-width:430px;margin-bottom:14px"><input id="spyText" maxlength="40" placeholder="一句话描述你的词（40 字内）"><button class="btn primary" data-sact="describe">交</button></div>';
+      else html+='<div class="g-form-row" style="max-width:430px;margin-bottom:14px"><input id="spyText" maxlength="40" placeholder="一句话描述你的词（40 字内）"><button class="btn primary" data-sact="describe">提交</button></div>';
       // deadline 只在 describe 阶段非 0（服务端口径），秒数用 serverNow 差值算，不掺本地时钟。
       var cd=st.deadline?Math.max(0,Math.ceil((st.deadline-st.serverNow)/1000)):0;
       html+='<div class="hint" style="margin-bottom:10px">交齐 '+descCount(st)+' 人后同时亮出。'
