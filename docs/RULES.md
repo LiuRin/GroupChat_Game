@@ -86,8 +86,8 @@ VENDOR_SUB_EXTS = (".svg", ".js")   # vendor/<子目录>/<文件> 只认这两�
 - **测试别动真 `state.json`。** 两种隔离方式：
   1. **`GQ_STATE` / `GQ_PLAYLOG` 环境变量**：`GQ_STATE=/tmp/test.json GQ_PLAYLOG=/tmp/test-plays.db PORT=8821 python app.py` —— 不复制文件，状态和游玩日志均指到别处。调 API 首选这个；查询该实例的日志时，`ops.py` 使用相同的 `GQ_PLAYLOG`。
   2. **复制目录**（改 `data/*.json` / 静态文件时仍用这个）：把 `app.py` + `gq/` + `data/` + `index.html` + `js/` + `stickers/` + `vendor/` + `mahjong/` 复制到临时目录，起独立 `PORT` 实例。测完整个目录删掉。
-- **同一份 state 只允许一个写实例**：app.py 启动时用 OS 文件锁（`state.json.lock`）非阻塞独占，第二个实例会被拒并提示；进程退出/被杀内核自动释放，无 stale 残留。`ops.py` / `regress.py` 等工具进程不抢锁。
-- 并发写：`save_state` 已用**线程唯一 tmp 名** + `os.replace`，`load_state` 带读取重试。别改成固定 tmp 名、别去掉重试（Windows 上并发读会和 replace 撞共享冲突，静默返回空状态 → 全站白屏）。
+- **同一份 state 只允许一个写实例**：app.py 启动时用 OS 文件锁（`state.json.lock`）非阻塞独占，第二个实例会被拒并提示；进程退出/被杀内核自动释放，无 stale 残留。`ops.py` 写命令使用同一把独占锁并在完成后释放，服务未停时拒绝；只读命令及 `regress.py` / `validate.py` 不抢锁。
+- 并发写：`save_state` 已用**线程唯一 tmp 名** + `os.replace`，`load_state` 带读取重试。别改成固定 tmp 名、别去掉重试（Windows 上并发读会和 replace 撞共享冲突，读取失败不能当成空站）。只有文件不存在才初始化；已有文件损坏或无法读取抛 `StateReadError`。临时写入/替换最终失败抛 `StateWriteError`，禁止直接覆盖原文件，异常详情只记服务端日志。
 - 改 `state.json` 结构 → 用 `setdefault` 补默认值（老用户的记录不会有新字段），参考 `pass_record()`。
 - 部署前清数据：`gomoku.rooms` / `draw.rooms` / `spy.rooms` / `duel.rooms` 清空，**保留** `passes` 和 `users`。
 

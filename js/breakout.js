@@ -118,7 +118,7 @@ function bkStart(diff) {
     if (err || !d || !d.ok) { roomStatus('breakoutStatus', (d && d.error) || '开局失败，稍后再试', true); return; }
     BK.tok = d.token; BK.diff = d.diff; BK.params = d;
     BK.score = 0; BK.bricksN = 0; BK.bricksH = 0; BK.combo = 0; BK.maxCombo = 0;
-    BK.lives = d.lives; BK.done = false; BK.paused = false;
+    BK.lives = d.lives; BK.done = false; BK.paused = false; BK.t0 = Date.now();
     bkInitField(d);
     $('bkStageWrap').hidden = false;
     $('bkOver').hidden = true;
@@ -161,7 +161,6 @@ function bkLaunch() {
   var norm = Math.hypot(b.vx, b.vy);
   b.vx = b.vx / norm * sp; b.vy = b.vy / norm * sp;
   b.stuck = false;
-  BK.t0 = Date.now();
 }
 
 /* ── 主循环 ───────────────────────────────────────────────────── */

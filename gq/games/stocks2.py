@@ -24,8 +24,8 @@
     日切 avail = qty − 未成交卖单冻结量（FIX-2：不再直接恢复全部可卖——
     挂单与日切不能双重释放同一批股票）。
   - **冻结账本按委托精确记账（FIX-3）**：下单冻结 = 委托价本金 + 全额费用预留；
-    部分成交按比例消耗冻结、按实际成交额收实际费用；撤单只退「冻结剩余」——
-    不再按剩余量重算最低佣金导致多退。
+    部分成交按累计成交额只收佣金差额，剩余冻结 = 委托价剩余本金 + 未收佣金；
+    撤单只退「冻结剩余」，最低佣金整笔委托只收一次
   - **身份（FIX-4）**：所有动作以 pass_id(payload)（pass+sig 验签）为唯一身份，
     账本按 pid 挂账，同进程内无 cookie/票据混用。
   - **持久化（FIX-5）**：挂单/冻结/持仓/交割单全部在 state.json——重启后市场
@@ -161,6 +161,40 @@ def _h4(key):
 
 def _r2(x):
     return round(x * 100) / 100
+
+
+def _commission(amount):
+    return _r2(max(FEE_MIN, amount * FEE_RATE)) if amount else 0.0
+
+
+def _buy_frozen(o):
+    """剩余本金 + 整笔委托累计佣金上限的未收部分"""
+    principal = o['price'] * (o['qty'] - o['filled'])
+    fee = max(0.0, _commission(o['filled_amount'] + principal) - o['commission_paid'])
+    return _r2(principal + fee) if principal else 0.0
+
+
+def _migrate_order_fees(root):
+    """旧在途委托用交割单补累计值；记录已截断的部分委托撤余量，不猜历史费用"""
+    changed = False
+    for o in root.get('orders', {}).values():
+        if o['status'] not in ('已报', '部成') or 'filled_amount' in o:
+            continue
+        changed = True
+        port = _port(root, o['uid'])
+        trades = [t for t in port['trades'] if t['oid'] == o['oid']]
+        if sum(t['qty'] for t in trades) != o['filled']:
+            _unfreeze(root, o, o['qty'] - o['filled'])
+            o['status'] = '已撤'
+            o['note'] = '佣金规则更新，历史交割记录不全，剩余委托已撤回'
+            continue
+        o['filled_amount'] = _r2(sum(t['amount'] for t in trades))
+        o['commission_paid'] = _r2(sum(t['commission'] for t in trades))
+        if o['side'] == 'buy':
+            frozen = _buy_frozen(o)
+            port['cash'] = _r2(port['cash'] + o['frozen'] - frozen)
+            o['frozen'] = frozen
+    return changed
 
 
 # ── 行情引擎（全部在 LOCK 内调用；懒推进 + 逐 tick 等值推进）─────────────
@@ -360,6 +394,7 @@ def _settle(mkt, root, orders):
         total = _total(port, mkt, orders, pid)
         port['day_assets'].append({'day': day, 'total': round(total, 2)})
         del port['day_assets'][:-200]
+    root['dragon_acc'] = {}
     mkt['day'] += 1
     mkt['tick'] = 0
 
@@ -463,15 +498,15 @@ def _match(mkt, root, orders, trade_vol):
 
 
 def _exec(mkt, root, orders, o, price, chunk, q, trade_vol):
-    """成交执行：冻结精确分摊（FIX-3）→ 持仓/资金 → 交割单 → 大单冲击 → 量。"""
+    """成交执行：累计佣金差额 → 剩余委托冻结 → 持仓/资金 → 交割单 → 冲击/量"""
     port = _port(root, o['uid'])
-    amount = price * chunk
-    commission = max(FEE_MIN, amount * FEE_RATE)
-    rem = o['qty'] - o['filled']               # 本笔成交前的剩余委托量
-    # 冻结按「本笔 / 成交前剩余」分摊——分母绝不能用总 qty：部分成交会复合衰减，
-    # 2000 股分两笔各 1000 泄漏 2501.25 冻结残、恰好够冻结则 cash 打成负（实测案例）。
-    # 最后一笔（rem <= chunk）把剩余冻结一次性清零，浮点分摊残差同时归零。
-    frozen_used = o['frozen'] if rem <= chunk else _r2(o['frozen'] * (chunk / rem))
+    amount = _r2(price * chunk)
+    o['filled_amount'] = _r2(o['filled_amount'] + amount)
+    commission = _r2(max(0.0, _commission(o['filled_amount']) - o['commission_paid']))
+    o['commission_paid'] = _r2(o['commission_paid'] + commission)
+    o['filled'] += chunk
+    frozen = _buy_frozen(o) if o['side'] == 'buy' else 0.0
+    frozen_used = _r2(o['frozen'] - frozen)
     if o['side'] == 'buy':
         port['cash'] = _r2(port['cash'] + frozen_used - (amount + commission))
         pos = port['positions'].setdefault(o['sid'], {'qty': 0, 'avail': 0, 'cost': 0.0})
@@ -488,8 +523,7 @@ def _exec(mkt, root, orders, o, price, chunk, q, trade_vol):
                 port['positions'].pop(o['sid'], None)
         port['frozen_cash'] = _r2(port.get('frozen_cash', 0.0) + amount - commission - tax)
         port['realized'] = _r2(port['realized'] + (price - cost) * chunk)
-    o['frozen'] = _r2(o['frozen'] - frozen_used)
-    o['filled'] += chunk
+    o['frozen'] = frozen
     o['status'] = '已成' if o['filled'] >= o['qty'] else '部成'
     port['fees'] = _r2(port['fees'] + commission + (tax if o['side'] == 'sell' else 0))
     trade = {'no': len(port['trades']) + 1, 'ts': time.time(), 'day': mkt['day'],
@@ -530,6 +564,7 @@ def _unfreeze(root, o, qty):
     port = _port(root, o['uid'])
     if o['side'] == 'buy':
         port['cash'] = _r2(port['cash'] + o['frozen'])
+        o['frozen'] = 0.0
     else:
         pos = port['positions'].get(o['sid'])
         if pos:
@@ -692,17 +727,24 @@ def stocks_state(h):
         sel_sid = STOCK_DEFS[0]['sid']
     with LOCK:
         data = load_state()
+        old_market = data.get('stocks2', {}).get('market')
         mkt = _market(data)
-        trade_vol = data['stocks2'].get('trade_vol', {}) or {}
+        root = data['stocks2']
+        changed = _migrate_order_fees(root) or mkt is not old_market
+        trade_vol = root.get('trade_vol', {}) or {}
         target = int(time.time() // BUCKET_SECS)
-        advanced = _advance(mkt, target, trade_vol, data['stocks2'])
-        data['stocks2']['trade_vol'] = {}
+        advanced = _advance(mkt, target, trade_vol, root)
+        root['trade_vol'] = {}
         if pid:
-            port = _port(data['stocks2'], pid)
+            new_port = not root.get('ports', {}).get(pid)
+            port = _port(root, pid)
+            old_rec = dict(data.get('passes', {}).get(pid) or {})
+            old_peak = (old_rec.get('st') or {}).get('sk2_peak')
             rec = pass_record(data, pid)
             st_max(rec, 'sk2_peak', int(_total(port, mkt, root_orders(data), pid)))
-        if advanced:
-            save_state(data)   # 推进了才落盘：行情跨刷新/跨重启保持，且不写穿 state.json
+            changed = changed or new_port or old_rec != rec or old_peak != rec['st']['sk2_peak']
+        if advanced or changed or trade_vol:
+            save_state(data)   # 初始化/开户/纪录变更也落盘，同 bucket 无变化轮询不写盘
         h._json({'ok': True, 'uid': pid or None,
                  'state': stocks_view(data, pid, sel_sid)})
     return
@@ -716,6 +758,7 @@ def stocks_order(h, payload):
         if not pid or not registered_pass(data, pid):
             return _fail(h, '注册后才能交易，注册后会自动回到这里', 403)
         mkt = _market(data)
+        _migrate_order_fees(data['stocks2'])
         _advance(mkt, int(time.time() // BUCKET_SECS), data['stocks2'].get('trade_vol', {}) or {}, data['stocks2'])
         sid = str(payload.get('sid', ''))
         d = STOCK_BY_ID.get(sid)
@@ -750,7 +793,7 @@ def stocks_order(h, payload):
             avail = pos['avail'] if pos else 0
             if avail < qty:
                 return _fail(h, '可卖数量不足（T+1：今日买入明日才可卖，可卖 %d）' % avail)
-        fee_reserve = max(FEE_MIN, price * qty * FEE_RATE)
+        fee_reserve = _commission(price * qty)
         frozen = _r2(price * qty + fee_reserve) if side == 'buy' else 0.0
         if side == 'buy' and port['cash'] < frozen:
             return _fail(h, '可用资金不足：需 %.2f（含佣金），可用 %.2f' % (frozen, port['cash']))
@@ -758,6 +801,7 @@ def stocks_order(h, payload):
                            len(root_orders(data)) % 10000)
         order = {'oid': oid, 'uid': pid, 'sid': sid, 'name': d['name'], 'side': side,
                  'price': price, 'qty': qty, 'filled': 0, 'status': '已报',
+                 'filled_amount': 0.0, 'commission_paid': 0.0,
                  'ts': time.time(), 'day': mkt['day'], 'frozen': frozen,
                  'cost': (port['positions'].get(sid) or {}).get('cost', 0.0)}
         root_orders(data)[oid] = order
@@ -796,17 +840,21 @@ def stocks_cancel(h, payload):
         if not pid or not registered_pass(data, pid):
             return _fail(h, '注册后才能交易，注册后会自动回到这里', 403)
         mkt = _market(data)
-        _advance(mkt, int(time.time() // BUCKET_SECS), data['stocks2'].get('trade_vol', {}) or {}, data['stocks2'])
         oid = str(payload.get('oid', ''))
         orders = root_orders(data)
         o = orders.get(oid)
+        was_open = o and o['status'] in ('已报', '部成')
+        _migrate_order_fees(data['stocks2'])
+        migrated_cancel = was_open and o['status'] == '已撤'
+        _advance(mkt, int(time.time() // BUCKET_SECS), data['stocks2'].get('trade_vol', {}) or {}, data['stocks2'])
         if not o or o['uid'] != pid:
             return _fail(h, '委托不存在', 404)
-        if o['status'] not in ('已报', '部成'):
+        if o['status'] in ('已报', '部成'):
+            rem = o['qty'] - o['filled']
+            _unfreeze(data['stocks2'], o, rem)      # FIX-3：只退冻结剩余（精确，无多退）
+            o['status'] = '已撤'
+        elif not migrated_cancel:
             return _fail(h, '委托状态「%s」不可撤' % o['status'])
-        rem = o['qty'] - o['filled']
-        _unfreeze(data['stocks2'], o, rem)      # FIX-3：只退冻结剩余（精确，无多退）
-        o['status'] = '已撤'
         save_state(data)
         h._json({'ok': True, 'state': stocks_view(data, pid, o['sid'])})
     return

@@ -64,6 +64,10 @@
 | POST | `/api/auth/profile` | 改用户名（登录后自助，2026-11-14 拍板）：body `pass`+`sig`+`name`。空名/超 16 字/带换行制表符一律 400（**不静默截断**）；未绑定账号 403 `needRegister`。回包 `{name}`。会同时写 `users[].name` 与 `passes[pass].name`（`pass_display` 先读档案名），所以历史留言/战报署名立刻跟着变。ID 是登录键，**不开放修改** |
 | POST | `/api/auth/password` | 改密码：body `pass`+`sig`+`old`+`new`。新密码 6–64 位；`old` 错 403「当前密码不对」并计入 `AUTH_FAILS`（与登录共用一套限流：同 pass 连错 8 次锁 5 分钟——否则这里就是绕过登录限流的爆破口）。成功只换 `salt`+`hash`，`pass` 不变，别的设备登录态不掉。回包 `{ok: true}` |
 
+前端只在 boot HTTP 成功后更新身份；500 等失败保留原 `pass/sig`，由心跳重试。退出登录清除本机账号凭证、房间/单人续局凭证与个人缓存，再以匿名身份载入；账号积分和图鉴保留在服务端。
+
+注册名额满 50 后，中央门禁按服务端保存的座位或单人局 token 识别注册身份：`/api/room/leave` 依据 body 的 `game/room/token` 查座位；记忆三件、扫雷、打砖块查内存会话；肉鸽、人机五子棋查持久会话。记忆三件的 token 还须匹配游戏名。伪造、已消费或未绑定注册账号的 token 不放行；单人开局仍须 `pass/sig`，不能用旧局 token 代替。
+
 注册 ID：`^[A-Za-z0-9_]{3,16}$`，小写唯一。同 ID 连错 8 次锁 5 分钟（`AUTH_FAILS`，内存）。
 
 ### 荣誉标识字段（`honor` / `h` / `hons`，2026-11-15）
@@ -141,7 +145,16 @@
 | liar | `gq/games/liar.py` | create join start play challenge | 2–4 人；room_game=True；view+tick；规格样例见下 |
 | lianli | `gq/games/lianli.py` | create join start click | 2–4 人轮流消除计分；room_game=True；state_fn；段位 |
 | gomokuai | `gq/games/gomokuai.py` | new move resign | 单人 vs AI（引擎封装 `gq/games/gomoku_ai.py` = rapfi）；room_game=False 不占房号；押注局仅 D3-5（D4 ×5 / D5 ×25，押金托管） |
+| rogue | `gq/games/rogue.py` | new state play discard skip shop use open_pack reorder dex concede decks | 商店 `next` 与兼容别名 `cashout` 进入无尽层时一次性记三章 +25 名义积分；终局统一按收益曲线实际发放 |
+| stocks2 | `gq/games/stocks2.py` | order cancel favorite | 独立 10 万模拟现金与 T+1；每笔委托按累计成交额计佣，分片只收差额；首次行情/开户落盘 |
+| breakout | `gq/games/breakout.py` | new end | 计数和分数服务端重算；前端 `secs` 为整局用时，掉命再次发球不重置 |
 | stocks | `gq/games/stocks.py` | trade | **游戏股**：股价=游玩热度驱动（每小时收盘、信号=去重真实玩家数）；`side = buy/sell/short/cover` 积分直连、盈利过全站收益曲线、做空全额保证金涨破 2×p0 惰性爆仓；池子白名单 `data/stocks.json`，GET state 匿名可看盘，轮询即推进 |
+
+共享牌桌 `ddz/mj/liar` 的 join：原 token 或验签后的相同 pass 均续原座，局中沿用手牌，大厅继续按既有换 token/房主规则处理。终局 `phase=over` 且原座已离场、宽限已过时，优先补回自己的空位并换发 token，不降为观战或占用另一空位；仅凭原 token 重进也保留该座位的账号绑定。
+
+第二炒股旧部分成交委托的历史交割流水不全时，撤回余量并退冻结资金/股数。客户端直接 `cancel` 触发该迁移时，本次请求返回成功并保存；对已经持久化为“已撤”的委托重复撤单仍返回 400，不重复退款或解冻。
+
+肉鸽 `state.hand[]` 新增稳定的物理牌标识 `cid`，原有 `r/s/enh/seal/ed` 含义不变；`play/discard/use` 仍按当前手牌下标提交，客户端不需要生成或回传 cid。改点、改色、复制与销毁的持久化及旧会话兼容见 `DATA.md`。
 
 ### 行为要点（散在源码里的跨请求契约）
 
@@ -153,7 +166,7 @@
 
 **spy**：describe 全员交齐同时亮（同文拒收，改稿释放旧说法）；投票隐藏、放逐亮身份。倒计时 describe 90s / vote 60s，由 state 轮询惰性执行（`spy_tick`）——describe 超时记「未提交」直接开投，vote 超时按弃权；在场 <3 立即解散（`winner=None`，`endReason="short"`，不计积分）；连续两轮平票 `endReason="tie"`。**结算只计在场者**（`left` 为假，含已出局者）；主动离开或宽限内被动离开的人**完全不发分**：不记 `sp_n`/`sp_w`、不进 `_gains`、不上战报。奖励：胜方 +8 / 卧底胜 +12 / 败方 +2，每天 5 局；词对每次开局重读 `data/spy_words.json`。**迎新礼包**：注册送 180 分**每个 IP 每天只发一次**（`state.welcomeIP`），堵「注册→退→匿名玩→再注册」的刷分循环。
 
-**draw**：state 只发 `since` 之后的笔画**增量** + 权威 `strokesLen`；同一 `seq` 被原地覆盖后，游标已越过它的观众会收到该 `seq` 的**终态补笔**。`stroke` 响应带权威 `len`，客户端失步就全量重拉（`drwReconcile`）；`drwPostStroke` 是串行队列，别改并发 POST（会乱序丢笔画）。猜词空格/大小写不敏感、首中即结算；**已离场（`left`）者一律 403**。奖励：猜者 +8 / 画者 +6，每天 15 轮；坐标 0–1000 归一化，服务端不存像素；词库 `data/draw_words.json` 每次开局重读。作品存档（`art`）与作品反应（`react`，赞/踩聚合计、不折算积分）随轮次存、跟房间同生命周期。
+**draw**：state 只发 `since` 之后的笔画**增量** + 权威 `strokesLen`；同一 `seq` 被原地覆盖后，游标已越过它的观众会收到该 `seq` 的**终态补笔**。`stroke` 响应带权威 `len`，客户端失步就全量重拉（`drwReconcile`）；`drwPostStroke` 是串行队列，别改并发 POST（会乱序丢笔画）。猜词空格/大小写不敏感、命中即记分，当前在场且非画师的玩家全部命中才提前收轮；离场者历史命中不占活跃猜题名额；**已离场（`left`）者一律 403**。奖励：猜者 +8 / 画者 +6，每天 15 轮；坐标 0–1000 归一化，服务端不存像素；词库 `data/draw_words.json` 每次开局重读。作品存档（`art`）与作品反应（`react`，赞/踩聚合计、不折算积分）随轮次存、跟房间同生命周期。
 
 ### 骗子酒馆（liar，2026-11-12）——新游戏的规格样例
 

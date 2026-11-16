@@ -54,8 +54,8 @@ SECRET 由调用方掺进 seed。牌 {r:2..14, s:0..3}（s：0♠摸鱼 1♥加�
                     都算，卖出也不回收；池耗尽回退全池并允许重复）
   shopPackKind      str    P7-5 本店补充包类型 arcane|celestial|spectral
   pendingPackKind   str    P7-5 已购待选补充包类型（open_pack 后清空）
-  extraCards        [{r,s}..]  P7-5 隐生复制出的额外牌（每关重洗时并回牌组，
-                    牌组总数允许 >52；被永久移除的 r:s 副本一并消失）
+  extraCards        [{cid,r,s,enh?,seal?,ed?}..] 隐生副本，保留复制时的完整牌面
+                    每关重洗并回牌组，允许 >52；销毁按独立 cid 逐张移除
   rerollCost        int    本店当前重掷价（$5 起，付费重掷每次 +$1；免费
                            重掷不推高价，换店重置）
   freeRerolls       int    本店剩余免费重掷次数（Chaos the Clown）
@@ -162,13 +162,12 @@ effect 词表：
 
 P7-4 牌面增强 / 版本 / 蜡封（数据驱动；定义在 data/rogue_enhancements.json，
 服务端开局整包传入 new_session(ecfg=…)，引擎只认 effect 词表与 param 键）：
-  牌结构 {r,s,enh?,seal?,ed?}（增强/蜡封/版本，缺省即普通牌）
+  牌结构 {cid,r,s,enh?,seal?,ed?}，cid 不随牌面改变；基础牌为原始 r:s，副本 x:N
   edefs      {enhancements:{}, editions:{}, seals:{}}  开局定格快照（旧会话
              无此字段回落引擎内建 ENH_DEFAULTS，数值与数据文件一致）
-  cardMods   {"r:s": {enh?,seal?,ed?,removed?,removed_n?}}  强化按物理牌身份
-             （点数+花色）持久化到整局：每关重洗后由 _new_deck 重新贴上；
-             removed=true = 旧存档/整组已全部移出；removed_n = 已销毁副本数
-             （同 r:s 的隐生副本逐张销毁，不连带其它副本）
+  cardMods   {cid: {r?,s?,enh?,seal?,ed?,removed?,removed_n?}} 单张牌的持久改造
+             每关重洗后由 _new_deck 重新贴上；removed=true/removed_n=1 只移除该张
+  cardIds    物理身份迁移标志；旧 r:s 共享强化与 removed_n 首次载入按副本展开
   lastHandType str  本关最终出牌的牌型（蓝封关底生成星球用；每关推进不清，
              蓝封只在关底读）
   consUseNo  int   已用消耗品次数（Wheel of Fortune 概率流锚点）
@@ -656,31 +655,82 @@ def shuffle_deck(seed, extra):
     return deck
 
 
-# ---------- P7-4 牌面强化持久化（按物理牌身份 r:s 记整局） ----------
+# ---------- 物理牌身份与牌面持久化 ----------
 
 def _card_key(c):
-    return "%d:%d" % (int(c["r"]), int(c["s"]))
+    return c.get("cid") or "%d:%d" % (int(c["r"]), int(c["s"]))
 
 
 def _removed_n(m):
-    """该牌身份已永久销毁的副本数。旧存档只有 removed=true（语义=全消失）：
-    这里返回 1 供计数兜底，真正生成牌堆时由 _new_deck 按 removed 整体跳过。"""
+    """兼容旧存档按同点同花累计的销毁数，新存档每个 cid 只销毁一张"""
     if not isinstance(m, dict):
         return 0
-    try:
-        n = int(m.get("removed_n") or 0)
-    except (TypeError, ValueError):
-        n = 0
-    if m.get("removed"):
-        return max(1, n)
-    return max(0, n)
+    return max(int(m.get("removed_n") or 0), int(bool(m.get("removed"))))
 
 
-def _card_copies(sess, c):
-    """该 r:s 在本局牌组里的总副本数（基础 1 张 + 隐生 extraCards）。"""
-    k = _card_key(c)
-    return 1 + sum(1 for x in (sess.get("extraCards") or [])
-                   if _card_key(x) == k)
+def _card_bases(sess):
+    cards = [{"r": r, "s": s, "cid": "%d:%d" % (r, s)}
+             for s in range(4) for r in range(2, 15)]
+    return cards + list(sess.get("extraCards") or [])
+
+
+def ensure_card_ids(sess):
+    """旧局按存续牌分配独立身份，未分配的身份才是永久销毁牌
+
+    老版本销毁记在可变牌面上，removed/removed_n 不能直接对应物理身份；
+    先匹配手牌、牌堆和弃牌堆的牌面，剩余身份对应改过牌面的牌
+    """
+    legacy = not sess.get("cardIds")
+    if legacy:
+        old = sess.get("cardMods") or {}
+        for n, c in enumerate(sess.get("extraCards") or [], 1):
+            c["cid"] = "x:%d" % n
+        mods = {}
+        for c in _card_bases(sess):
+            face = "%d:%d" % (int(c["r"]), int(c["s"]))
+            m = dict(old.get(face) or {})
+            m.pop("removed_n", None)
+            m.pop("removed", None)
+            if m:
+                mods[c["cid"]] = m
+        sess["cardMods"] = mods
+    cards = [c for key in ("hand", "deck", "discardPile")
+             for c in (sess.get(key) or [])]
+    missing = [c for c in cards if not c.get("cid")]
+    if not legacy and not missing:
+        return
+    mods = sess["cardMods"]
+    used = {c["cid"] for c in cards if c.get("cid")}
+    available = [c for c in _card_bases(sess)
+                 if c["cid"] not in used and not (mods.get(c["cid"]) or {}).get("removed")]
+    pending = []
+    for c in missing:
+        match = next((i for i, base in enumerate(available)
+                      if (base["r"], base["s"]) == (c["r"], c["s"])), None)
+        if match is None:
+            pending.append(c)
+        else:
+            c["cid"] = available.pop(match)["cid"]
+    for c in pending:
+        c["cid"] = available.pop(0)["cid"]
+    bases = {c["cid"]: c for c in _card_bases(sess)}
+    for c in missing:
+        m = dict(mods.get(c["cid"]) or {})
+        base = bases[c["cid"]]
+        for k in ("r", "s"):
+            if c[k] != base[k]:
+                m[k] = c[k]
+        for k in ("enh", "seal", "ed"):
+            if c.get(k):
+                m[k] = c[k]
+            elif m.get(k):
+                c[k] = m[k]
+        if m:
+            mods[c["cid"]] = m
+    if legacy:
+        for c in available:
+            mods[c["cid"]] = {"removed": True, "removed_n": 1}
+        sess["cardIds"] = True
 
 
 def _card_mod(sess, c):
@@ -688,20 +738,20 @@ def _card_mod(sess, c):
 
 
 def _apply_card_mods(sess, c):
-    """把持久化强化贴到一张新造的牌上（removed 牌由调用方过滤）。"""
+    """把当前牌面贴到稳定身份上，销毁牌由调用方过滤"""
     m = _card_mod(sess, c)
-    for k in ("enh", "seal", "ed"):
-        if m.get(k):
+    for k in ("r", "s", "enh", "seal", "ed"):
+        if k in m:
             c[k] = m[k]
     return c
 
 
 def _set_card_mod(sess, c, key, val):
-    """写持久化强化（enh/seal/ed）。val 空 = 清除该项；整条空则删掉键。"""
+    """写单张物理牌的牌面，花色 0 也是有效值"""
     k = _card_key(c)
     mods = sess.setdefault("cardMods", {})
     m = dict(mods.get(k) or {})
-    if val:
+    if val or key in ("r", "s"):
         m[key] = val
     else:
         m.pop(key, None)
@@ -712,98 +762,41 @@ def _set_card_mod(sess, c, key, val):
 
 
 def _remove_card_forever(sess, c):
-    """永久销毁一张牌（玻璃破碎/塔罗销毁/献祭）：只减 1 个副本。
-    同 r:s 的隐生副本各自独立——旧版按 r:s 打 removed 会把五张同点同花
-    玻璃牌一起判死（2026-11-15 用户实报「灵魂锁链」）。副本全烧完才写
-    removed=true；旧存档的 removed=true 仍按整体消失兼容。"""
-    k = _card_key(c)
-    mods = sess.setdefault("cardMods", {})
-    m = dict(mods.get(k) or {})
-    if m.get("removed"):
-        return                               # 旧语义已整组消失
-    total = _card_copies(sess, c)
-    n = _removed_n(m) + 1
-    if n >= total:
-        m["removed"] = True
-        m.pop("enh", None)
-        m.pop("seal", None)
-        m.pop("ed", None)
-        n = total
-    m["removed_n"] = n
-    mods[k] = m
+    """永久销毁这一张物理牌，不连带同点同花副本"""
+    sess.setdefault("cardMods", {})[_card_key(c)] = {"removed": True, "removed_n": 1}
     pile = sess.get("discardPile")
     if pile:
         for i, x in enumerate(pile):
-            if x is c:                        # 只摘掉这一张实例，不清同 r:s 的其它副本
+            if _card_key(x) == _card_key(c):
                 del pile[i]
                 break
 
 
 def deck_total(sess):
-    """本局牌组总张数 = 52 张基础牌 + 隐生副本 − 已永久销毁副本数。
-    副本按物理牌身份共享强化，但销毁按张数计（同 r:s 的 5 张玻璃可逐张碎）。
-    旧会话无 cardMods/extraCards = 52。"""
-    counts = {"%d:%d" % (r, s): 1 for s in range(4) for r in range(2, 15)}
-    for c in (sess.get("extraCards") or []):
-        k = _card_key(c)
-        counts[k] = counts.get(k, 0) + 1
-    for k, m in (sess.get("cardMods") or {}).items():
-        if isinstance(m, dict) and m.get("removed"):
-            counts[k] = 0                    # 旧语义/全烧完 = 整组消失
-        else:
-            counts[k] = max(0, counts.get(k, 0) - _removed_n(m))
-    return sum(counts.values())
+    """52 张基础牌 + 隐生副本 − 已永久销毁的物理牌"""
+    ensure_card_ids(sess)
+    return 52 + len(sess.get("extraCards") or []) - cards_removed(sess)
 
 
 def cards_removed(sess):
-    """P9 Erosion：本局已永久销毁的牌张数（按副本计数）。
-    玻璃破碎 / 塔罗销毁 / 幻灵献祭都走 _remove_card_forever，天然累计。"""
-    n = 0
-    for m in (sess.get("cardMods") or {}).values():
-        if isinstance(m, dict):
-            n += _removed_n(m)
-    return n
+    """P9 Erosion：本局已永久销毁的牌张数"""
+    ensure_card_ids(sess)
+    return sum(_removed_n(m) for m in (sess.get("cardMods") or {}).values())
 
 
 def _new_deck(sess, extra):
-    """整副重洗并贴上持久化强化（removed 的牌永久缺席），再把隐生副本
-    （extraCards）洗进同一副牌（P7-5：牌组允许 >52，跨关持久）。
-    销毁按副本数裁剪：基础牌先占 1 张，removed_n 超出部分从 extraCards 扣；
-    同 r:s 的 5 张玻璃碎 3 张后，下关只重建 2 张。"""
-    mods = sess.get("cardMods") or {}
+    """按稳定身份重建整副牌，牌面改造与副本跨关持久"""
+    ensure_card_ids(sess)
     out = []
     for c in shuffle_deck(sess["seed"], extra):
-        m = mods.get(_card_key(c))
-        if m and m.get("removed"):
-            continue
-        if m and _removed_n(m) >= 1:         # 基础牌这一张已被销毁
-            continue
-        if m:
-            for k in ("enh", "seal", "ed"):
-                if m.get(k):
-                    c[k] = m[k]
-        out.append(c)
-    taken = [dict(c) for c in (sess.get("extraCards") or [])]
+        c["cid"] = _card_key(c)
+        if not _card_mod(sess, c).get("removed"):
+            out.append(_apply_card_mods(sess, c))
+    taken = sess.get("extraCards") or []
     if taken:
-        skip = {}
         for c in taken:
-            c["r"] = int(c["r"])
-            c["s"] = int(c["s"])
-            key = _card_key(c)
-            m = mods.get(key)
-            if m and m.get("removed"):
-                continue
-            n = _removed_n(m) if m else 0
-            left = skip.get(key, max(0, n - 1))
-            if left > 0:
-                skip[key] = left - 1
-                continue
-            skip[key] = 0
-            if m:
-                for k in ("enh", "seal", "ed"):
-                    if m.get(k):
-                        c[k] = m[k]
-            out.append(c)
+            if not _card_mod(sess, c).get("removed"):
+                out.append(_apply_card_mods(sess, dict(c)))
         rng = _Rng(sess["seed"], "deckextra", extra)
         for i in range(len(out) - 1, 0, -1):
             j = rng.draw() % (i + 1)
@@ -1646,6 +1639,7 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         # P7-4 增强/版本/蜡封（开局定格；旧存档无 edefs = 内建兜底）
         "edefs": enhancement_defs(ecfg),
         "cardMods": {},
+        "cardIds": True,
         "lastHandType": "",
         "consUseNo": 0,
         "shopEds": {},
@@ -1662,8 +1656,8 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
 def _deal(sess, jcfg):
     """补手牌。P7-3.5：牌堆抽空时把弃牌堆按 seed 洗回（Balatro 同款——
     出牌/弃牌进弃牌堆，不立刻回堆，抽空才洗回）。洗回序号进 RNG 锚点，
-    同 seed 序列可重放。P7-5：弃牌堆里的隐生副本（同一 r:s 多张）在基础
-    52 张之外按多重集补回，保证副本不会在洗回时凭空消失。"""
+    同 seed 序列可重放。直接洗回弃牌堆里的物理牌，保留副本身份与独立牌面。"""
+    ensure_card_ids(sess)
     want = effective_hand_size(sess, jcfg)
     while len(sess["hand"]) < want:
         if not sess["deck"]:
@@ -1671,37 +1665,11 @@ def _deal(sess, jcfg):
             if not pile:
                 break                      # 牌堆与弃牌堆都空：不补
             sess["reshuffleNo"] = sess.get("reshuffleNo", 0) + 1
-            sess["deck"] = _new_deck(sess, "reshuffle-%d" % sess["reshuffleNo"])
-            # shuffle_deck 产 52 张全副，按弃牌堆多重集裁剪（弃牌堆是牌堆的子集）
-            want_n = {}
-            for c in pile:
-                want_n[(c["r"], c["s"])] = want_n.get((c["r"], c["s"]), 0) + 1
-            kept = []
-            for c in sess["deck"]:
-                k = (c["r"], c["s"])
-                if want_n.get(k, 0) > 0:
-                    want_n[k] -= 1
-                    kept.append(c)
-            # P7-5：基础牌只有 1 张的 r:s 若在弃牌堆出现 N 次，多出的 N-1 张
-            # 是隐生副本——补回来（按 seed 派生位置插入，保持可重放）。
-            surplus = []
-            for (r, s), cnt in sorted(want_n.items()):
-                if cnt <= 0:
-                    continue
-                m = (sess.get("cardMods") or {}).get("%d:%d" % (r, s))
-                if m and m.get("removed"):
-                    continue
-                for i in range(cnt):
-                    c = {"r": r, "s": s}
-                    if m:
-                        for kk in ("enh", "seal", "ed"):
-                            if m.get(kk):
-                                c[kk] = m[kk]
-                    pos = rand(sess["seed"], "reshuffle", sess["reshuffleNo"],
-                               len(surplus) + i) % (len(kept) + 1)
-                    kept.insert(pos, c)
-                surplus.append((r, s))
-            sess["deck"] = kept
+            rng = _Rng(sess["seed"], "discard", sess["reshuffleNo"])
+            for i in range(len(pile) - 1, 0, -1):
+                j = rng.draw() % (i + 1)
+                pile[i], pile[j] = pile[j], pile[i]
+            sess["deck"] = pile
             sess["discardPile"] = []
         sess["hand"].append(_apply_card_mods(sess, sess["deck"].pop(0)))
 
@@ -2222,6 +2190,7 @@ def play_hand(sess, jcfg, cards):
         raise ValueError("当前不在盲注阶段")
     if sess["hands"] <= 0:
         raise ValueError("没有剩余出牌手数")
+    ensure_card_ids(sess)
     fx = _boss_fx(sess)
     eff = fx.get("effect")
     if eff == "psychic" and len(cards) != 5:      # The Psychic：必须打满 5 张
@@ -2270,11 +2239,10 @@ def play_hand(sess, jcfg, cards):
         sess["glassBroken"] = int(sess.get("glassBroken") or 0) + len(broken)
     kept = [c for i, c in enumerate(played) if i not in broken]
 
-    # 牌进弃牌堆（破碎的玻璃牌直接消失），补手牌
+    # 牌进弃牌堆，只有继续本关时补手牌；关底持有效果按真实剩余手牌结算
     for i in sorted(played_hand_idx, reverse=True):
         sess["hand"].pop(i)
     _push_bottom(sess, kept)
-    _deal(sess, jcfg)
 
     cleared = sess["roundScore"] >= sess["blindReq"]
     over = False
@@ -2290,6 +2258,8 @@ def play_hand(sess, jcfg, cards):
         sess["phase"] = "over"
         sess["over"] = True
         over = True
+    else:
+        _deal(sess, jcfg)
     return {"score": score, "handType": htype, "breakdown": br,
             "state": sess, "blindCleared": cleared, "over": over,
             "played": [dict(c) for c in played]}
@@ -2859,6 +2829,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
     phase = sess.get("phase")
     if phase not in ("blind", "shop"):
         raise ValueError("本局已经结束")
+    ensure_card_ids(sess)
     slots = sess.setdefault("consumables", [])
     slot = next((x for x in slots if str(x.get("uid")) == str(uid)), None)
     if slot is None:
@@ -2912,6 +2883,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
             if _is_stone(sess["hand"][i]):
                 continue                       # 石头牌无花色，改色无效
             sess["hand"][i]["s"] = s
+            _set_card_mod(sess, sess["hand"][i], "s", s)
         detail = {"suit": s, "cards": list(idxs)}
     elif eff == "rank_up":
         for i in idxs:
@@ -2919,6 +2891,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
                 continue                       # 石头牌无点数，升点无效
             r = int(sess["hand"][i]["r"]) + 1
             sess["hand"][i]["r"] = 2 if r > 14 else r     # K→A、A→2 回绕
+            _set_card_mod(sess, sess["hand"][i], "r", sess["hand"][i]["r"])
         detail = {"cards": list(idxs)}
     elif eff == "destroy_cards":
         for i in sorted(idxs, reverse=True):
@@ -2958,6 +2931,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
             if _is_stone(c):
                 continue
             c["s"] = s
+            _set_card_mod(sess, c, "s", s)
             changed.append(i)
         detail = {"suit": s, "cards": changed}
     elif eff == "copy_card":
@@ -2966,9 +2940,11 @@ def use_consumable(sess, jcfg, uid, cards=None):
         src = sess["hand"][idxs[0]]
         copies = max(1, int(param.get("copies", 2)))
         for _ in range(copies):
-            sess["hand"].append(dict(src))
-            sess.setdefault("extraCards", []).append(
-                {"r": int(src["r"]), "s": int(src["s"])})
+            extra = sess.setdefault("extraCards", [])
+            c = dict(src)
+            c["cid"] = "x:%d" % (len(extra) + 1)
+            extra.append(dict(c))
+            sess["hand"].append(c)
         detail = {"card": idxs[0], "copies": copies,
                   "handLeft": len(sess["hand"]),
                   "extra": len(sess.get("extraCards") or [])}

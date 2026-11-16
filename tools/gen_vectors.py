@@ -106,8 +106,9 @@ def mk_sess(hand, jokers, hands, discards, money, deckLeft,
         "planetsUsed": planets_used,
         "cardMods": {"%d:0" % (2 + i): {"removed": True}
                      for i in range(int(cards_removed))},
+        "cardIds": True,  # 裁剪牌堆的算分向量不走完整旧存档迁移
         "blindNo": int(blind_no),
-        "hand": list(hand),
+        "hand": [dict(c) for c in hand],
         "deck": [{"r": 0, "s": 0}] * deckLeft,   # 只取 len（deck_left scaler）
         "jokers": [dict({"uid": i + 1, "id": j["id"], "g": list(j.get("g") or [])},
                         **({"ed": j["ed"]} if j.get("ed") else {}))

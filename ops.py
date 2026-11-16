@@ -13,14 +13,13 @@
   python3 ops.py hands [天数] [--ym]     麻将牌谱（--ym 只看役满级炸裂局）
   python3 ops.py honor <uid|pid|名字> [--color amber|violet|mint|sky|rose]
                           [--pre star|spark|crown|fire|flask|heart|leaf|note|gear|flag]
-                          [--post 同上] [--title 称号(≤8字)] [--clear] [--live]
+                          [--post 同上] [--title 称号(≤8字)] [--clear]
                                          荣誉表标识（名字颜色/前后缀/称号，后台专属）
   python3 ops.py honor --list            列出所有带荣誉标识的人
 
-铁律：show/grant/resetpw/top/recheck 必须先 systemctl stop group-quiz，跑完再 start。
-服务运行时改 state.json 会被下次 save_state 覆盖（docs/RULES.md 第 5 节）。
-例外：honor 加 --live 可不停服热改（写完读回确认 + 自动重试，见 cmd_honor 头注）。
-scan 只读 access.log，服务运行中随时可看。
+铁律：grant/resetpw/recheck/honor/maint 写命令必须先停服，跑完再启动。
+写命令先取得与服务相同的独占锁，服务仍运行时拒绝，避免整份写盘冲掉其它更新。
+honor --live 已停用；show/top/scan/plays/hands/honor --list/maint list 只读可在线查看。
 
 设计说明：直接 import app 复用 load_state / save_state / hash_pw，
 哈希方案和数据格式永远跟主程序一致，不会造出第二种格式。
@@ -28,7 +27,6 @@ scan 只读 access.log，服务运行中随时可看。
 import json
 import os
 import sys
-import time
 from collections import Counter
 
 try:  # Windows 控制台是 GBK：打印荣誉符号（✦♛⚡…）会 UnicodeEncodeError，转义输出不炸
@@ -38,6 +36,7 @@ except Exception:
 
 import app
 from gq.points import HONOR_COLORS, HONOR_SYMBOLS, honor_text, set_honor
+from gq.store import acquire_state_lock, release_state_lock
 
 
 def find_pass(data, key):
@@ -297,39 +296,18 @@ def cmd_hands(data, args):
     return 0
 
 
-def _honor_apply(key, opts, clear, verify):
-    """读 → 改 → 写；verify=True 时读回确认没被服务端的整份写盘冲掉（最多试 4 次）。
-
-    为什么需要这个：服务每个请求都是 `load_state()` → 改 → `save_state()` 整份覆盖。
-    运行中改 state 的理论风险是「它先 load 了旧副本、我们写完之后它再 save」→ 我们的
-    改动被冲掉。honor 是幂等的（重写同一字段没有任何副作用），所以热改完全可行，
-    只要写完 0.25 秒后读回确认一次；真撞上了就重写一遍（窗口是毫秒级的）。
-
-    返回 (status, pid, name, before, msg)：status = ok / notfound / reject / lost。
-    """
-    pid = name = before = msg = None
-    tries = 4 if verify else 1
-    for attempt in range(tries):
-        data = app.load_state()
-        pid, rec = find_pass(data, key)
-        if not rec:
-            return "notfound", key, None, None, None
-        name = rec.get("name") or pid
-        before = honor_text(rec)
-        ok, msg = set_honor(rec, clear=clear, **opts)
-        if not ok:
-            return "reject", pid, name, before, msg
-        want = dict(rec.get("honor") or {})
-        app.save_state(data)
-        if not verify:
-            return "ok", pid, name, before, msg
-        time.sleep(0.25)
-        _, back = find_pass(app.load_state(), key)
-        if back is not None and (back.get("honor") or {}) == want:
-            return "ok", pid, name, before, msg
-        if attempt < tries - 1:
-            time.sleep(0.2)
-    return "lost", pid, name, before, msg
+def _honor_apply(data, key, opts, clear):
+    """在 main 已取得独占锁的快照上修改荣誉，单次保存"""
+    pid, rec = find_pass(data, key)
+    if not rec:
+        return "notfound", key, None, None, None
+    name = rec.get("name") or pid
+    before = honor_text(rec)
+    ok, msg = set_honor(rec, clear=clear, **opts)
+    if not ok:
+        return "reject", pid, name, before, msg
+    app.save_state(data)
+    return "ok", pid, name, before, msg
 
 
 def cmd_honor(data, args):
@@ -338,9 +316,7 @@ def cmd_honor(data, args):
     用户侧接口不开放这个字段，只有这里和直接改 state.json 两条路 —— 这就是
     「只有后台改数据才能有」的口径。
 
-    `--live` = 不重启服务器直接热改（服务每请求都读盘，改完群友刷新即可看到）：
-    写入后 0.25 秒读回确认，被并发写盘冲掉就自动重写，最多试 4 次。
-    不带 `--live` 时按老规矩停服→改→起服（对 grant/resetpw 这类读改写仍应如此）。
+    按停服→取得独占锁→修改→起服的顺序执行；--list 在线只读。
     """
     if args and args[0] in ("--list", "list"):
         rows = [(pid, rec) for pid, rec in data.get("passes", {}).items() if (rec or {}).get("honor")]
@@ -354,7 +330,6 @@ def cmd_honor(data, args):
     key = args[0]
     opts = {"color": None, "pre": None, "post": None, "title": None}
     clear = False
-    live = False
     i = 1
     while i < len(args):
         a = args[i]
@@ -363,9 +338,8 @@ def cmd_honor(data, args):
             i += 1
             continue
         if a == "--live":
-            live = True
-            i += 1
-            continue
+            print("--live 已停用：整份写盘会丢失并发更新，请停服后去掉 --live 再执行")
+            return 2
         if a.startswith("--") and "=" in a:
             k, v = a[2:].split("=", 1)
         elif a.startswith("--") and i + 1 < len(args):
@@ -380,22 +354,16 @@ def cmd_honor(data, args):
         opts[k] = v
         i += 1
 
-    status, pid, name, before, msg = _honor_apply(key, opts, clear, live)
+    status, pid, name, before, msg = _honor_apply(data, key, opts, clear)
     if status == "notfound":
         print("没找到：%s" % key)
         return 1
     if status == "reject":
         print(msg)
         return 2
-    if status == "lost":
-        print("%s（%s）写进去了，但 4 次都被服务端的整份写盘覆盖（竞态没抢到）。" % (name, pid))
-        print("隔一秒再跑一次；或按老规矩停服后跑（去掉 --live）。")
-        return 3
-    _, rec = find_pass(app.load_state(), key)
+    _, rec = find_pass(data, key)
     print("%s（%s）荣誉：%s -> %s" % (name, pid, before, honor_text(rec) if rec else "(空)"))
     print(msg)
-    if live:
-        print("已热改，服务不用重启；群友刷新页面就能看到（轮询也会自己刷到）。")
     return 0
 
 
@@ -422,8 +390,20 @@ def main(argv):
     if len(args) < nargs or (argv[0] in ("top", "scan") and args and not args[0].isdigit()):
         print("参数不对，看上面的用法")
         return 2
-    data = app.load_state()
-    return fn(data, args)
+    cmd = argv[0]
+    writes = (cmd in ("grant", "resetpw", "recheck")
+              or (cmd == "honor" and args[0] not in ("--list", "list"))
+              or (cmd == "maint" and args[0] != "list"
+                  and len(args) > 1 and args[1] in ("on", "off")))
+    if writes and not acquire_state_lock():
+        print("账本正在由服务或其它运维命令使用，请先停服，完成修改后再启动")
+        return 3
+    try:
+        data = app.load_state()
+        return fn(data, args)
+    finally:
+        if writes:
+            release_state_lock()
 
 
 if __name__ == "__main__":
