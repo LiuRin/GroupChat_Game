@@ -215,6 +215,16 @@
 - 本地化偏离（数据文件 meta.deviations 同步）：① 无跨局解锁系统（同 Blank Voucher 口径），八档全部可选；② blind_scale 乘比 = Balatro 需求表逐档相除的分数（Ante2 800→900=9/8 … Ante8 50000→100000=2/1），Green×Purple 累积相乘逐位复现原表（A8 = 4 倍），Ante>8 沿用 Ante 8；③ 本站无尽层（ante≥4）同样吃加压。
 - 验收：`tests/rogue_tests.py` S1 组 12 个测试函数（数据表八档/词表 + white 零漂移 + red 覆盖 + green/purple 乘比逐档黄金值 + black 永恒掷骰/卖拒/自毁豁免 + blue 弃牌与牌组互抵/The Water 压制 + orange 互斥/倒计时/mod 停摆/占槽可卖/rounds 参数 + gold 掷骰/钉价/逐张扣费/账序 + 开局流程路由/400/缺省 + 合成赌注证明「只改数据文件」可扩展 + 旧会话兼容 + 前端静态检查）；四门禁全绿（validate / rogue 1383 / scenario 141 / regress 204 零漂移）。
 
+### PC 补充包完整化（2026-11-17 立项施工；§8.1 缺口 #4 落地）
+
+- 目标：补充包做成完整可扩展框架——**后续新增/调整包类型、尺寸、内容池、掉率只改 `data/rogue_packs.json`，不改引擎/路由/前端逻辑**（同 V1/S1 纪律）。
+- 数据：`data/rogue_packs.json` 的 `packs[]` = Balatro 全 15 包（5 类 × 3 尺寸，balatrowiki.org/w/Booster_Packs 2026-11-17 原表）。字段 `id/name/desc/cost/size/choose/kind/weight/family/icon/first_run/note`：cost $4/$6/$8；size 奥术/天界/标准 3/5/5、小丑/幻灵 2/4/4；choose Normal/Jumbo=1、Mega=2；weight = wiki 原表 4/2/0.5、1.2/0.6/0.15、0.6/0.3/0.07 ×100 整数化；kind 词表 `tarot|planet|spectral|joker|card`（词表外不上架——数据先行）；family 是 Voucher pack_mix/pack_planet_first 的匹配键（尺寸变体与基础版同族）；first_run=每局第一家商店包位 0 必出小丑包（wiki 原文）。
+- 引擎（`rogue_core.py`「Pack 补充包」段）：会话增量 `pdefs`（开局定格快照，旧存档无 = 内建三包兜底 PACK_DEF_FALLBACK 均匀三选一零漂移）/ `shopPacks`（[{key,items}]，基础 2 位 + Voucher pack_slots 引擎位）/ `pendingPackKind`。挂点：`_open_shop` 每位独立抽包（weight × kind_weight 加权、first_run 规则、池不足该尺寸下架）、重掷不刷新（既有口径）、`shop_action("buy_pack", arg=包位下标)` 各位独立买入（同刻至多一个待选包）、`open_pack(idx)` 支持单下标/数组/skip、内容按 kind 落位（消耗品进槽 / 小丑经本局池排除已持有直接进槽不记 jokerSeen / 扑克牌经 `_give_extra_card` 记 extraCards 与隐生副本同管线）；Mega 没拿满（张数 < choose）也计一次 packsSkipped（wiki Red Card 口径）；pack_cost/pack_size/pack_slots 三个 Voucher 引擎位全部接通（32 张正式表无此需求，合成卡可测）。
+- 路由：买包复用 `POST /api/rogue/shop {action:"buy_pack", arg:<包位下标>}`（无新动词）；开包 `POST /api/rogue/open_pack {token, arg}` arg=单下标（旧口径）或下标数组或 skip；新增 `POST /api/rogue/packs`（公开只读，同 decks/stakes 口径）。shop 增量 `packs` 数组（含 slot/name/kind/icon/cost/size/choose，未购前内容不下发）+ `pendingPackChoose`；`pack` 保留为第一个在售包位的旧形状镜像。旧会话由 `_sessions` 的 `_migrate_packs` 补 pdefs 快照 + 把 shopPackKind/shopPack 迁移成 shopPacks 单包位（正在逛的店不重生成）。
+- UI：货架 2 包位循环渲染（`sh.packs`），尺寸徽章「N 张 · 选 M」+ 加大/超级边框分级；弹层选 1（点卡即选，旧口径）与选 2（点卡多选 + 「带走已选」确认，`aria-pressed` 同步）；内容三形态（消耗品 icon 卡 / 小丑贴图卡 / 扑克牌白卡面）；选数按槽位余量夹紧（消耗品/小丑分槽，标准包无槽位限制）。
+- 本地化偏离（数据文件 meta.deviations 同步）：① 开包只在商店阶段（原版盲注中也可）；② 包内容互不重复（原版可能重复）；③ 包内小丑不做稀有度加权、不带版本/贴纸掷骰；④ Standard 包只出普通牌面（增强/版本/蜡封不在包内掷骰）；⑤ weight ×100 整数化。
+- 验收：`tests/rogue_tests.py` PC 组 11 个测试函数（数据表 wiki 原值/快照/词表 + 多包位/独立买入/重掷不刷新/pack_slots 引擎位 + 选 1 选 2/少拿计跳包/槽位夹紧 + 标准包入牌组/重洗回归 + 小丑包池过滤/槽满拒绝 + first_run 首包规则 + Voucher/赌注挂点 + 旧会话兼容/迁移 + 路由/前端静态检查）；改造既有 t_pack/t_reroll_keeps_pack/t_pack_kinds/t_voucher_pack/t_voucher_merchant 五个测试到新形状（语义保持）。四门禁全绿（validate / rogue 1528 / scenario 141 / regress 204 零漂移）。
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。

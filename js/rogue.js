@@ -21,8 +21,10 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
            playBase:null, burst:false, cashing:false, jokerChips:0, refMap:null,
            skipConfirm:false, tagReveal:null,
            /* P7-3 消耗品：consUid=详情弹层选中的槽 uid；useMode=目标类塔罗
-              选牌模式 {uid,max,name}；pack=补充包 3 选 1 内容（买后/恢复时） */
-           consUid:null, useMode:null, pack:null,
+              选牌模式 {uid,max,name}；pack=补充包待选内容（买后/恢复时；
+              PC：packChoose=最多可选张数 Normal/Jumbo 1、Mega 2，
+              packSel=多选模式的已选下标集合，packName=包名展示） */
+           consUid:null, useMode:null, pack:null, packChoose:1, packSel:[], packName:'',
            /* P11 图鉴分档筛选（纯前端视图态，不影响服务端回包） */
            dexFilter:'all',
            /* 牌组选择（2026-11-15）：decks=服务端列表缓存；deckSel 存本地，
@@ -817,12 +819,20 @@ function rgJrowHtml(st){
    其余（星球/钱类/黑洞）点使用即结算；献祭/印记仅盲注阶段可用。 */
 var RG_TARGET_FX = ['suit_convert','rank_up','destroy_cards','apply_enh','apply_seal','copy_card'];
 var RG_BLIND_FX = ['destroy_random','suit_random'];
-var RG_KIND_CN = {planet:'星球卡',tarot:'塔罗牌',spectral:'幻灵卡'};
+var RG_KIND_CN = {planet:'星球卡',tarot:'塔罗牌',spectral:'幻灵卡',joker:'小丑',card:'扑克牌'};
 var RG_KIND_SUB = {planet:'星球 ｜ 升级牌型',tarot:'塔罗 ｜ 一次性',spectral:'幻灵 ｜ 高风险高回报'};
-var RG_PACK_CN = {tarot:'奥术包',planet:'天界包',spectral:'幻灵包'};
+var RG_PACK_CN = {tarot:'奥术包',planet:'天界包',spectral:'幻灵包',joker:'小丑包',card:'标准包'};
 function rgKindCn(kind){ return RG_KIND_CN[kind]||'消耗品'; }
-function rgKindNoun(kind){ return kind==='planet'?'星球':(kind==='spectral'?'幻灵':'塔罗'); }
+function rgKindNoun(kind){ return kind==='planet'?'星球':(kind==='spectral'?'幻灵'
+  :(kind==='joker'?'小丑':(kind==='card'?'扑克牌':'塔罗'))); }
 function rgPackName(kind){ return RG_PACK_CN[kind]||'补充包'; }
+function rgPackItemMax(p){ /* 选包弹层的最多可选张数：按内容 kind 对应槽位余量夹紧 */
+  var ch=Number(p&&p.choose)||1, st=RG.st||{};
+  var kind=(p&&p.kind)||((p&&p.items&&p.items[0]&&p.items[0].kind)||'');
+  if(kind==='joker') return Math.max(0,Math.min(ch,(Number(st.jokerCap)||5)-(st.jokers||[]).length));
+  if(kind==='card') return ch;
+  return Math.max(0,Math.min(ch,(Number(st.consCap)||2)-(st.consumables||[]).length));
+}
 function rgConsList(st){ return (st&&st.consumables)||[]; }
 function rgConsIcon(c){ return (c&&c.icon)||(c&&c.kind==='planet'?'✦':(c&&c.kind==='spectral'?'✶':'✧')); }
 function rgConsByUid(uid){
@@ -1183,25 +1193,39 @@ function rgPaintShop(){
       +((poorV||RG.pending)?' disabled':'')+'>'
       +(poorV?('还差 $'+((Number(v.cost)||0)-st.money)):'买入 · 本局永久')+'</button></div>';
   }
-  var packCard='';
+  /* PC 补充包：货架 2 包位（服务端 sh.packs 数组逐位下发，含尺寸/选张数）；
+     待选包优先给「继续选包」卡，其余包位仍可见但买不了（服务端一包未选完）。 */
+  var fullJ=(st.jokers||[]).length>=(Number(st.jokerCap)||5);
+  var packCards='';
   if(pending.length){
-    var pkind=sh.pendingPackKind||((pending[0]||{}).kind)||'';
-    var pn=(sh.pendingPackName||rgPackName(pkind));
-    packCard='<div class="rg2-shopcard rg2-pack-shop" data-rgid="packpending" style="--rg2-i:3">'
+    var pk0=(sh.pendingPackName||rgPackName((pending[0]||{}).kind));
+    var pch=Number(sh.pendingPackChoose)||1;
+    packCards+='<div class="rg2-shopcard rg2-pack-shop" data-rgid="packpending" style="--rg2-i:3">'
       +'<span class="rg2-price">已购</span><div class="rg2-cicon big" aria-hidden="true">🎁</div>'
-      +'<b>'+esc(pn)+'待选</b><span class="rg2-shopdesc">'+pending.length+' 张'+esc(rgKindNoun(pkind))+'里选 1 张带走（其余弃掉；槽满可跳过）</span>'
+      +'<b>'+esc(pk0)+'待选</b><span class="rg2-shopdesc">'+pending.length+' 张里最多选 '+pch
+      +' 张带走（其余弃掉；没拿满也按跳包计）</span>'
       +'<button type="button" class="rg2-buy" data-rgact="openpack"'
-      +(RG.pending?' disabled':'')+'>'+(fullC?'槽满 · 可跳过':'继续选包 →')+'</button></div>';
-  } else if(sh.pack){
-    var poorP=st.money<sh.pack.cost;
-    var pkName=sh.pack.name||rgPackName(sh.pack.kind);
-    packCard='<div class="rg2-shopcard rg2-pack-shop" data-rgid="pack" style="--rg2-i:3">'
-      +'<span class="rg2-price">$'+sh.pack.cost+'</span><div class="rg2-cicon big" aria-hidden="true">🎁</div>'
-      +'<b>'+esc(pkName)+'</b><span class="rg2-shopdesc">开启后从 '+sh.pack.size+' 张'+esc(rgKindNoun(sh.pack.kind))+'里选 1 张（内容由本局 seed 定）</span>'
-      +'<button type="button" class="rg2-buy" data-rgact="buy_pack" data-rgarg="pack"'
-      +((poorP||fullC||RG.pending)?' disabled':'')+'>'
-      +(poorP?('还差 $'+(Number(sh.pack.cost||0)-st.money)):(fullC?'槽满 · 先用一张':'购买 · 3 选 1'))+'</button></div>';
+      +(RG.pending?' disabled':'')+'>继续选包 →</button></div>';
   }
+  (sh.packs||[]).forEach(function(p){
+    var poorP=st.money<Number(p.cost||0);
+    var ch=Number(p.choose)||1;
+    var sz=Number(p.size)||0;
+    var sizeCls=sz>=5?' rg2-pack-jumbo':(ch>1?' rg2-pack-mega':'');
+    /* 槽位按内容 kind 对应：小丑包看小丑槽、标准包无槽位限制、其余看消耗品槽 */
+    var kindFull=(p.kind==='joker')?fullJ:((p.kind==='card')?false:fullC);
+    packCards+='<div class="rg2-shopcard rg2-pack-shop'+sizeCls+'" data-rgid="pack:'+esc(p.key)+'" style="--rg2-i:'+(3+Number(p.slot||0))+'">'
+      +'<span class="rg2-price">$'+p.cost+'</span>'
+      +'<span class="rg2-pksize">'+sz+' 张 · 选 '+ch+'</span>'
+      +'<div class="rg2-cicon big" aria-hidden="true">'+esc(p.icon||'🎁')+'</div>'
+      +'<b>'+esc(p.name||rgPackName(p.kind))+'</b><span class="rg2-shopdesc">'+esc(p.desc||'')+'</span>'
+      +'<button type="button" class="rg2-buy" data-rgact="buy_pack" data-rgarg="'+Number(p.slot||0)+'"'
+      +((poorP||RG.pending||pending.length||kindFull)?' disabled':'')+'>'
+      +(pending.length?'先开完待选包':(poorP?('还差 $'+(Number(p.cost||0)-st.money))
+        :(kindFull?(p.kind==='joker'?'小丑槽已满':'槽满 · 先用一张')
+        :(ch>1?('购买 · 选 '+ch+' 张'):'购买 · 选 1 张'))))+'</button></div>';
+  });
+  var packCard=packCards;
   var active='';
   if(free) active+='<div class="rg2-tagactive">优惠券生效 · 本店小丑免费</div>';
   if(sh.rerollCost===0) active+='<div class="rg2-tagactive">D6 生效 · 本店首次重掷免费</div>';
@@ -1693,7 +1717,7 @@ function rgShowHome(){
     RG.dexData.me.bestDepth=Math.max(Number(RG.dexData.me.bestDepth)||0,depth);
   rgClear(); RG.token=null; RG.st=null; RG.shop=null; RG.sel=[];
   RG.played=null; RG.anim=false; RG.modal=null; RG.typeOpen=null;
-  RG.useMode=null; RG.pack=null; RG.consUid=null;
+  RG.useMode=null; RG.pack=null; RG.packSel=[]; RG.packChoose=1; RG.packName=''; RG.consUid=null;
   RG.lbCache={depth:null,hand:null};
   rgPrefetchDex(true);
   rgPaintHome();
@@ -1739,27 +1763,64 @@ function rgPaintModal(){
   if(card) card.scrollTop=0;
 }
 
-/* P7-3 补充包 3 选 1（买后弹层；选 1 进槽，其余弃掉）。点卡即选，无二次确认；
-   关掉弹层不丢包——商店货架会留「补充包待选 · 继续选包」入口。 */
+/* P7-3 补充包选牌弹层（买后弹出；PC：Normal/Jumbo 选 1、Mega 选 2）。
+   选 1：点卡即选，无二次确认（旧口径）；选 2：点卡多选（再点取消），确认按钮
+   统一带走。内容三种形态：消耗品（icon 卡）/ 小丑（贴图卡）/ 扑克牌（牌面卡，
+   加入牌组）。关掉弹层不丢包——商店货架会留「待选 · 继续选包」入口。 */
+function rgPackItemBody(c){
+  if(c.kind==='joker'){
+    return '<img src="'+rgSticker(c)+'" alt="" width="48" height="48">'
+      +'<b>'+esc(c.name||'')+'</b><span>'+esc(c.desc||'')+'</span>';
+  }
+  if(c.kind==='card'){
+    var cd=c.card||{};
+    var sym=rgConsIcon(c);
+    var rlab={11:'J',12:'Q',13:'K',14:'A'}[cd.r]||cd.r;
+    return '<span class="rg2-pccard'+(cd.s===1||cd.s===3?' red':'')+'" aria-hidden="true">'
+      +'<b>'+esc(String(sym))+esc(String(rlab))+'</b></span>'
+      +'<b>'+esc(c.name||'')+'</b><span>加入本局牌组（下一关洗入）</span>';
+  }
+  return '<span class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c))+'</span>'
+    +'<b>'+esc(c.name)+'</b><span>'+esc(c.desc||'')+'</span>';
+}
 function rgPaintPack(){
   var host=$('rgModalHost'); if(!host) return;
   var items=RG.pack||[];
-  var pkName=rgPackName(((items[0]||{}).kind)||'');
-  var full=(RG.st&&(RG.st.consumables||[]).length>=(Number(RG.st.consCap)||2));
+  var choose=Number(RG.packChoose)||1;
+  var pkName=RG.packName||rgPackName(((items[0]||{}).kind)||'');
+  var maxN=rgPackItemMax({choose:choose,kind:((items[0]||{}).kind),items:items});
+  var sel=(RG.packSel||[]);
+  var multi=choose>1;
+  var slotClamped=maxN<choose;              /* 槽位把可选数压到低于包 choose（真「槽满」） */
   var cards=items.map(function(c,i){
+    var on=sel.indexOf(i)>=0;
+    var full=(multi?sel.length>=maxN:on||maxN<1);
+    var noMore=(!on&&full)||maxN<1;
+    var noMoreTxt=on?null:(maxN<1?'槽满':(slotClamped?'槽满':'选满'));
     return '<button type="button" class="rg2-packcard '+rgConsCls(c)
-      +'" data-rgpack="'+i+'" aria-label="选择 '+esc(c.name)+'"'
-      +(full?' disabled':'')+'>'
-      +'<span class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c))+'</span>'
-      +'<b>'+esc(c.name)+'</b><span>'+esc(c.desc||'')+'</span>'
-      +'<i>'+(full?'槽满':'选这张')+'</i></button>';
+      +(on?' sel':'')+'" data-rgpack="'+i+'" aria-pressed="'+(on?'true':'false')+'"'
+      +' aria-label="选择 '+esc(c.name||'')+'"'
+      +(noMore?' disabled':'')+'>'
+      +rgPackItemBody(c)
+      +'<i>'+(on?(multi?'已选':'选这张'):(noMore?noMoreTxt:(multi?'选/取消':'选这张')))+'</i></button>';
   }).join('');
-  /* P10a Red Card：3 选 1 界面可跳过这包（不拿卡，计数 +1；槽满也能跳） */
-  host.innerHTML=rgModalShell(pkName+' · 3 选 1',
-    '<p class="rg-tnote" style="margin:0 0 14px">买下的补充包已扣钱：从下面 3 张里选 1 张进消耗品槽，其余弃掉。</p>'
-    +'<div class="rg2-packgrid">'+cards+'</div>'
-    +'<div class="rg2-packskiprow"><button type="button" class="btn ghost" data-rgact="packskip">'
-    +'跳过这包 →</button><small>不拿卡；若场上有 Red Card，跳过会 +3 倍率</small></div>');
+  var head=pkName+' · '+(choose>1?('最多选 '+Math.max(1,maxN)+' 张'):'选 1');
+  var body='<p class="rg-tnote" style="margin:0 0 14px">'
+    +(choose>1
+      ?'买下的补充包已扣钱：从下面 '+items.length+' 张里最多选 '+Math.max(1,maxN)+' 张（可以少拿，没拿满按跳包计）。'
+      :'买下的补充包已扣钱：从下面 '+items.length+' 张里选 1 张带走，其余弃掉。')
+    +'</p><div class="rg2-packgrid'+(items.length>4?' wide':'')+'">'+cards+'</div>';
+  if(multi){
+    body+='<div class="rg2-packskiprow"><button type="button" class="btn primary" data-rgact="packtake"'
+      +(sel.length?'':' disabled')+'>带走已选 '+sel.length+' 张</button>'
+      +'<button type="button" class="btn ghost" data-rgact="packskip">跳过剩下的 →</button>'
+      +'<small>没拿满也按跳包计；若场上有 Red Card，会 +3 倍率</small></div>';
+  }else{
+    /* P10a Red Card：选 1 界面可跳过这包（不拿卡，计数 +1；槽满也能跳） */
+    body+='<div class="rg2-packskiprow"><button type="button" class="btn ghost" data-rgact="packskip">'
+      +'跳过这包 →</button><small>不拿卡；若场上有 Red Card，跳过会 +3 倍率</small></div>';
+  }
+  host.innerHTML=rgModalShell(head, body);
 }
 
 /* P7-1 标签获取弹层（Balatro 标签小卡）：图标 + 名 + 一句效果；
@@ -2502,7 +2563,7 @@ function rgNew(){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
     RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.cashing=false;
-    RG.useMode=null; RG.pack=null; RG.consUid=null; RG.modal=null;
+    RG.useMode=null; RG.pack=null; RG.packSel=[]; RG.packChoose=1; RG.packName=''; RG.consUid=null; RG.modal=null;
     rgSave(); rgPaint();
   });
 }
@@ -2694,12 +2755,21 @@ function rgUseCancel(){
 }
 function rgOpenPack(items){
   if(!RG.st) return;
-  var arr=items||((RG.shop&&RG.shop.pendingPack)||[]);
+  var sh=RG.shop||{};
+  var arr=items||sh.pendingPack||[];
   if(!arr.length) return;
-  /* P10a：槽满不再拦弹层——3 选 1 界面的「跳过这包」槽满也能用（Red Card） */
-  if((RG.st.consumables||[]).length>=2)
+  /* P10a：槽满不再拦弹层——选包界面的「跳过这包」槽满也能用（Red Card）。
+     PC：choose/包名随 shop 下发（Mega 选 2 走多选确认）。 */
+  var kind0=(arr[0]||{}).kind;
+  if(kind0!=='joker'&&kind0!=='card'
+     &&(RG.st.consumables||[]).length>=(Number(RG.st.consCap)||2))
     rgMsg('消耗品槽已满：可以跳过这包，或先用掉一张再回来选',true);
+  if(kind0==='joker'&&(RG.st.jokers||[]).length>=(Number(RG.st.jokerCap)||5))
+    rgMsg('小丑槽已满：可以跳过这包，或先卖掉一张',true);
   RG.pack=arr.slice();
+  RG.packChoose=Number(sh.pendingPackChoose)||1;
+  RG.packName=sh.pendingPackName||'';
+  RG.packSel=[];
   rgPaintModal();
 }
 /* 2026-11-16 决策权批：花钱换一个 Boss 词条（盲掷——换完立刻显示新词条，
@@ -2725,14 +2795,14 @@ function rgSkipPack(){
   if(RG.pending||RG.anim||!RG.pack) return;
   RG.pending=true;
   Array.prototype.forEach.call(
-    document.querySelectorAll('#rgModalHost [data-rgpack],#rgModalHost [data-rgact="packskip"]'),
+    document.querySelectorAll('#rgModalHost [data-rgpack],#rgModalHost [data-rgact="packskip"],#rgModalHost [data-rgact="packtake"]'),
     function(b){ b.disabled=true; });
   var skipped=RG.pack.length;
   rgPost('open_pack',{token:RG.token,skip:true},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintModal(); return; }
     if(d.state&&d.state.token!==RG.token){ rgPaintModal(); return; }
-    RG.pack=null; RG.st=d.state;
+    RG.pack=null; RG.packSel=[]; RG.st=d.state;
     if(d.shop) RG.shop=d.shop;
     rgSave(); rgPaint();
     rgMsg('跳过补充包'+(skipped?'（'+skipped+' 张没拿）':'')+'：Red Card 会记一次');
@@ -2741,16 +2811,50 @@ function rgSkipPack(){
 function rgChoosePack(i){
   if(RG.pending||RG.anim||!RG.pack) return;
   RG.pending=true;
-  var btns=document.querySelectorAll('#rgModalHost [data-rgpack],#rgModalHost [data-rgact="packskip"]');
+  var btns=document.querySelectorAll('#rgModalHost [data-rgpack],#rgModalHost [data-rgact="packskip"],#rgModalHost [data-rgact="packtake"]');
   Array.prototype.forEach.call(btns,function(b){ b.disabled=true; });
   rgPost('open_pack',{token:RG.token,arg:i},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintModal(); return; }
     if(d.state&&d.state.token!==RG.token) return;
-    RG.pack=null; RG.st=d.state;
+    RG.pack=null; RG.packSel=[]; RG.st=d.state;
     if(d.shop) RG.shop=d.shop;
     rgSave(); rgPaint();
-    rgMsg('补充包拿到：'+(d.picked?d.picked.name:'消耗品'));
+    var pk=(d.picked&&d.picked[0])||null;
+    rgMsg('补充包拿到：'+(pk?pk.name:'消耗品')+(pk&&pk.kind==='card'?'（已加入牌组）':''));
+  });
+}
+/* PC Mega 选 2：多选模式——点卡 toggle，确认按钮统一下单（arg=下标数组） */
+function rgPackToggle(i){
+  if(RG.pending||RG.anim||!RG.pack) return;
+  var idx=(RG.packSel||[]).indexOf(i);
+  if(idx>=0) RG.packSel.splice(idx,1);
+  else {
+    var maxN=rgPackItemMax({choose:Number(RG.packChoose)||1,
+                            kind:((RG.pack[0]||{}).kind),items:RG.pack});
+    if((RG.packSel||[]).length>=maxN){
+      rgMsg('最多选 '+maxN+' 张：槽位不够就先拿现有的，或跳过剩下的',true);
+      return;
+    }
+    RG.packSel=(RG.packSel||[]).concat([i]);
+  }
+  rgPaintModal();
+}
+function rgPackTake(){
+  if(RG.pending||RG.anim||!RG.pack||!(RG.packSel||[]).length) return;
+  RG.pending=true;
+  var choose=Number(RG.packChoose)||1;
+  var btns=document.querySelectorAll('#rgModalHost [data-rgpack],#rgModalHost [data-rgact="packskip"],#rgModalHost [data-rgact="packtake"]');
+  Array.prototype.forEach.call(btns,function(b){ b.disabled=true; });
+  rgPost('open_pack',{token:RG.token,arg:RG.packSel.slice().sort(function(a,b){return a-b;})},function(err,d){
+    RG.pending=false;
+    if(err){ rgMsg(String(err.error||err),true); rgPaintModal(); return; }
+    if(d.state&&d.state.token!==RG.token) return;
+    var n=(d.picked&&d.picked.length)||0;
+    RG.pack=null; RG.packSel=[]; RG.st=d.state;
+    if(d.shop) RG.shop=d.shop;
+    rgSave(); rgPaint();
+    rgMsg('补充包拿到 '+n+' 张'+(n<choose?'（没拿满按跳包计）':''));
   });
 }
 
@@ -2781,7 +2885,12 @@ function rgShopAct(action,arg,anchor){
     if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
     RG.st=d.state;
     RG.shop=(action==='next')?null:(d.shop||RG.shop);           /* next = 离店（B.7.4）；sell 留在店 */
-    if(action==='buy_pack') RG.pack=(d.pack||null);             /* P7-3：买后弹 3 选 1 */
+    if(action==='buy_pack'){
+      RG.pack=(d.pack||null);                                   /* P7-3：买后弹选包 */
+      RG.packChoose=Number(d.packChoose)||1;                    /* PC：Mega 选 2 */
+      RG.packName=((RG.shop||{}).pendingPackName)||'';
+      RG.packSel=[];
+    }
     if(action==='buy'&&(d.state.jokers||[]).length>fx.prevUids.length)
       RG.dexData=null;                                          /* 买过即解锁：下次开图鉴重拉 */
     rgMsg('');
@@ -2998,14 +3107,19 @@ document.addEventListener('click',function(e){
          空白处无操作——否则任何卡内点击都会先命中这里把弹层关掉 */
       if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdeck]')) return;
     } else {
-      if(RG.pack){ RG.pack=null; rgPaintModal(); return; }   /* 关掉也保留待选包 */
+      if(RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }   /* 关掉也保留待选包 */
       RG.modal=null; rgPaintModal(); return;
     }
   }
   var df=e.target.closest('[data-rgdex]');
   if(df){ RG.dexFilter=df.getAttribute('data-rgdex')||'all'; rgPaintModal(); return; }
   var pk=e.target.closest('[data-rgpack]');
-  if(pk){ rgChoosePack(Number(pk.getAttribute('data-rgpack'))); return; }
+  if(pk){
+    var pi=Number(pk.getAttribute('data-rgpack'));
+    if((Number(RG.packChoose)||1)>1) rgPackToggle(pi);   /* PC Mega：多选 toggle */
+    else rgChoosePack(pi);
+    return;
+  }
   var tb=e.target.closest('[data-rgtag]');
   if(tb){                                       /* P7-1 标签：点按钉住效果气泡 */
     var ti=Number(tb.getAttribute('data-rgtag')), ttag=rgTagAt(ti);
@@ -3149,6 +3263,7 @@ document.addEventListener('click',function(e){
   if(act==='usecancel'){ rgUseCancel(); return; }
   if(act==='openpack'){ rgOpenPack(); return; }
   if(act==='packskip'){ rgSkipPack(); return; }
+  if(act==='packtake'){ rgPackTake(); return; }
   if(act==='railfold'){
     var box=document.getElementById('rgRailMore');
     if(box){
@@ -3173,7 +3288,7 @@ document.addEventListener('click',function(e){
   else if(act==='concede') rgConcede();
   else if(act==='types'||act==='deckmx') rgOpenModal(act);   /* P6-2/P6-4 弹层 */
   else if(act==='dex') rgOpenDex();                          /* P6-3 收藏图鉴 */
-  else if(act==='closemodal'){ RG.pack=null; RG.modal=null; rgPaintModal(); }
+  else if(act==='closemodal'){ RG.pack=null; RG.packSel=[]; RG.modal=null; rgPaintModal(); }
   else if(act==='sort'){
     RG.sort=RG.sort==='rank'?'suit':'rank';     /* 纯前端排序，不影响服务端（B.2） */
     rgPaint();
@@ -3186,7 +3301,7 @@ document.addEventListener('click',function(e){
 document.addEventListener('keydown',function(e){
   if(S.view!=='rogue'||RG.pending||RG.anim) return;
   if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-  if(e.key==='Escape'&&RG.pack){ RG.pack=null; rgPaintModal(); return; }
+  if(e.key==='Escape'&&RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }
   if(e.key==='Escape'&&RG.useMode){ rgUseCancel(); return; }
   if(e.key==='Escape'&&RG.modal){ RG.modal=null; rgPaintModal(); return; }
   if(RG.modal||!RG.st||RG.st.phase!=='blind') return;
@@ -3234,7 +3349,7 @@ export function renderRogue(){
   RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.hold=null; RG.cashing=false;
   RG.playBase=null; RG.refMap=null;
   RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
-  RG.useMode=null; RG.pack=null; RG.consUid=null;
+  RG.useMode=null; RG.pack=null; RG.packSel=[]; RG.packChoose=1; RG.packName=''; RG.consUid=null;
   var panel=$('roguePanel');
   if(!panel) return;
   /* P6.7 #6：恢复/状态提示挪到面板底部，不再占顶部空间 */

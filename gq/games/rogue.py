@@ -16,6 +16,7 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
                                                             stake 缺省 white）
   POST /api/rogue/decks           → {decks:[...]}           开局页牌组列表（公开只读）
   POST /api/rogue/stakes          → {stakes:[...]}          开局页赌注难度列表（公开只读，S1）
+  POST /api/rogue/packs           → {packs:[...]}           补充包一览（公开只读，PC）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
@@ -179,6 +180,25 @@ S1 Stake 赌注难度（2026-11-17，Balatro 8 档全表数据驱动）：
   小丑卡带 stk，租借贴纸买入价钉 $1（服务端算好）；引擎挂点全文见
   rogue_core「Stake 赌注难度」段。旧会话不补快照——stake_info/阶梯全部
   兜底白色档，零漂移。
+
+PC 补充包完整化（2026-11-17，Balatro 15 包全表数据驱动；ROGUE-PLAN §8.1 缺口 #4）：
+  data/rogue_packs.json 的 packs[]（Arcana/Celestial/Standard/Buffoon/Spectral ×
+  Normal/Jumbo/Mega，cost $4/$6/$8、内容张数与货架权重照 balatrowiki.org 原表
+  ×100 整数化；Mega 选 2）。开局 new_session(pcfg=_PCFG) 整包定格进会话 pdefs。
+  商店货架 2 个补充包位（引擎 pack_slots_of = 2 + Voucher pack_slots 引擎位），
+  各位独立抽包（weight × kind_weight 加权；每局第一家商店包位 0 必出小丑包，
+  wiki first-pack 规则）；**重掷不刷新补充包**（Balatro 同款，既有口径不变）。
+  购买复用 POST /api/rogue/shop {action:"buy_pack", arg:<包位下标>}，回包 pack =
+  内容条目展开列表 + packChoose；开包 POST /api/rogue/open_pack {token, arg}，
+  arg = 单下标（选 1，旧口径）或下标数组（Mega 选 2，去重 ≤choose）或 skip:true。
+  内容落位按 kind：塔罗/星球/幻灵进消耗品槽、小丑直接进小丑槽（走本局池、排除
+  已持有）、扑克牌经 extraCards 加入本局牌组（下一关洗入，与隐生副本同一管线）。
+  拿的张数 < choose 也计一次 packsSkipped（wiki Red Card 口径）。
+  新路由 POST /api/rogue/packs（公开只读，同 decks/stakes 口径）。
+  兼容：旧会话载入时 _migrate_packs 补 pdefs 快照并把 shopPackKind/shopPack
+  迁移成 shopPacks 单包位（正在逛的店不重生成）；pendingPack 纯 cid 列表规范
+  化成条目 dict；引擎读取全部容忍旧形状。shop 对象增量：packs 数组（2 包位）
+  + pendingPackChoose；pack 保留为第一个在售包位的旧形状镜像。
 
 gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
   play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
@@ -386,6 +406,23 @@ def _load_scfg():
 _SCFG = _load_scfg()
 
 
+def _load_pcfg():
+    """读 data/rogue_packs.json（PC 补充包，{meta, packs:[...]}）→ {id: def}。
+    与 _load_jcfg/_load_vcfg 同纪律：import 期读一次，坏文件回落空表
+    （空表 = 引擎内建三包兜底，均匀三选一零漂移）。"""
+    path = os.path.join(ROOT, "data", "rogue_packs.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["packs"] if isinstance(raw, dict) and "packs" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_PCFG = _load_pcfg()
+
+
 def _seed():
     """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
     牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
@@ -412,7 +449,32 @@ def _sessions(data):
             if not isinstance(s.get("vdefs"), dict):
                 s["vdefs"] = rogue_core.voucher_defs(_VCFG)
             s.setdefault("vouchers", [])
+            _migrate_packs(s)
     return sessions
+
+
+def _migrate_packs(s):
+    """补充包兼容（PC 2026-11-17）：上线前开的旧会话没有 pdefs/shopPacks——
+    ① 补包池快照（下次进店即用 15 包表，同 vdefs 兜底口径）；
+    ② 旧双字段 shopPackKind/shopPack（str + [cid…]）迁移成 shopPacks 单包位
+    （正在逛的店不重生成，保持玩家所见不变），并按包位数补齐空位；
+    ③ 旧 pendingPack 纯 cid 字符串列表规范化成 item dict。"""
+    if not isinstance(s.get("pdefs"), dict) or not s.get("pdefs"):
+        s["pdefs"] = rogue_core.pack_defs(_PCFG)
+    if not isinstance(s.get("shopPacks"), list) or not s.get("shopPacks"):
+        kind = str(s.get("shopPackKind") or "")
+        items = s.get("shopPack") or []
+        if kind or items:
+            slots = [{"key": kind,
+                      "items": rogue_core._norm_pack_items(items)}]
+        else:
+            slots = []
+        if slots:
+            s["shopPacks"] = slots + [{"key": "", "items": []}] * max(
+                0, rogue_core.pack_slots_of(s) - len(slots))
+    if s.get("pendingPack") and any(not isinstance(x, dict)
+                                    for x in (s.get("pendingPack") or [])):
+        s["pendingPack"] = rogue_core._norm_pack_items(s.get("pendingPack"))
 
 
 def _sweep(sessions):
@@ -536,6 +598,32 @@ def _last_cons_pub(s):
     if (d.get("kind") or "") not in ("tarot", "planet"):
         return None
     return _consumable_pub(s, {"id": cid})
+
+
+def _pack_item_pub(s, item):
+    """补充包内容条目下发展开（PC）：{cid} → 消耗品条目（_consumable_pub 形状）
+    或小丑条目（含 sticker，前端画牌面）；{card} → 扑克牌条目（kind=card，
+    card={r,s} 供前端复用手牌渲染）。坏条目返回 None（路由层过滤）。"""
+    item = rogue_core._norm_pack_item(item)
+    if not item:
+        return None
+    if "card" in item:
+        c = item["card"]
+        sym = rogue_core._PACK_SUIT_CHARS[c["s"]] \
+            if 0 <= c["s"] < len(rogue_core._PACK_SUIT_CHARS) else "?"
+        lab = {11: "J", 12: "Q", 13: "K", 14: "A"}.get(c["r"], str(c["r"]))
+        return {"card": dict(c), "kind": "card", "icon": sym,
+                "name": "%s%s" % (sym, lab),
+                "desc": "加入本局牌组（下一关洗入）"}
+    cid = str(item["cid"])
+    if cid in (s.get("cdefs") or {}) or cid in _CCFG:
+        return _consumable_pub(s, {"id": cid})
+    jd = _JCFG.get(cid) or {}
+    if jd:
+        return {"id": cid, "kind": "joker", "icon": "🃏",
+                "name": jd.get("name", cid), "desc": jd.get("desc", ""),
+                "sticker": jd.get("sticker", ""), "cost": jd.get("cost", 0)}
+    return None
 
 
 def public_state(s):
@@ -720,6 +808,16 @@ def rogue_stakes(h, payload):
     return
 
 
+def rogue_packs(h, payload):
+    """补充包一览（公开只读，PC）：{packs:[{id,name,desc,cost,size,choose,kind,
+    weight,family,icon}]}，按 id 排序（与引擎快照同序）。数据文件缺失时回引擎
+    内建三包兜底，保证展示面永远可用。纯展示（商店在售位随 shop 对象下发）。"""
+    snap = rogue_core.pack_defs(_PCFG)
+    rows = [dict(d) for _, d in sorted(snap.items())]
+    h._json({"packs": rows})
+    return
+
+
 def rogue_new(h, payload):
     """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
     P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
@@ -753,7 +851,7 @@ def rogue_new(h, payload):
                                    tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
                                    pool=_joker_pool_for(owned),
                                    dcfg=_DCFG, deck=deck, vcfg=_VCFG,
-                                   scfg=_SCFG, stake=stake)
+                                   scfg=_SCFG, stake=stake, pcfg=_PCFG)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -1026,10 +1124,13 @@ def rogue_use(h, payload):
 
 
 def rogue_open_pack(h, payload):
-    """补充包 3 选 1（P7-3）：{token, arg}（arg = 0..2）→ {state, shop?, picked}。
-    选中的进消耗品槽，其余弃掉；槽满/待选包不存在/下标非法 → 400。
-    P10a：{token, skip:true}（或 arg="skip"/null）= 跳过这包（Red Card 计数），
-    回包带 skipped:true、不带 picked；槽满也能跳。"""
+    """补充包开包（P7-3 起，PC 扩展）：{token, arg} → {state, shop?, picked?}。
+    arg = 单个下标（0..len-1，选 1 张，旧口径）或下标数组（Mega 选 2：
+    去重、张数 ≤ 包 choose）；{token, skip:true}（或 arg="skip"/null）= 跳过
+    这包（Red Card 计数，槽满也能跳）。拿的张数 < choose 也计一次跳包
+    （wiki Red Card 口径）。选中的内容按 kind 落位：消耗品进槽、小丑进小丑
+    槽、扑克牌加入本局牌组。回包 picked = 选中条目展开列表（旧口径单条）。
+    待选包不存在/下标非法/槽满 → 400。"""
     token = str(payload.get("token", ""))
     idx = payload.get("arg", payload.get("idx"))
     if payload.get("skip") or idx in (None, "skip", "skip_pack"):
@@ -1047,10 +1148,14 @@ def rogue_open_pack(h, payload):
             h._json({"error": str(e)}, 400)
             return
         out = {"state": public_state(s)}
+        picked = [_pack_item_pub(s, it) for it in (res.get("picked") or [])]
+        picked = [p for p in picked if p]
         if res.get("skipped"):
             out["skipped"] = True
         else:
-            out["picked"] = _consumable_pub(s, {"id": res["id"]})
+            out["picked"] = picked
+            if picked:
+                out["pickedId"] = str(picked[0].get("id") or "")
         if s["phase"] == "shop":
             out["shop"] = _shop_obj(s)
         save_state(data)
@@ -1099,8 +1204,13 @@ def rogue_shop(h, payload):
         out = {"state": public_state(s)}
         if gain:
             out["gain"] = gain
-        if res.get("pack") is not None:            # buy_pack：展开 3 选 1 内容
-            out["pack"] = [_consumable_pub(s, {"id": cid}) for cid in res["pack"]]
+        if res.get("pack") is not None:
+            # buy_pack：包内容展开下发（PC：条目 = {cid}/{card}，选 1~2 张走
+            # open_pack；旧口径单条消耗品展开已由 picked 列表承接）
+            out["pack"] = [p for p in (_pack_item_pub(s, it)
+                                       for it in res["pack"]) if p]
+            out["packChoose"] = max(1, int((rogue_core._pack_def_of(
+                s, str(s.get("pendingPackKind") or "")).get("choose")) or 1))
         if s["phase"] == "shop":                  # 离店动作后 phase=blind，不带 shop
             out["shop"] = _shop_obj(s)
         save_state(data)
@@ -1177,7 +1287,7 @@ def rogue_dex(h, payload=None):
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
            "reroll_boss": rogue_reroll_boss,
-           "decks": rogue_decks, "stakes": rogue_stakes,
+           "decks": rogue_decks, "stakes": rogue_stakes, "packs": rogue_packs,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)

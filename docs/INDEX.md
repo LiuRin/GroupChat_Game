@@ -140,6 +140,7 @@
 | `data/rogue_decks.json` | 肉鸽牌局开局牌组六套（D1，普通/红/黄/蓝/黑/彩绘；effect=deck_stats，见 `docs/ROGUE-PLAN.md` D1） | ✅ | 重启 |
 | `data/rogue_vouchers.json` | 肉鸽牌局 Voucher 信物 32 张（V1，Balatro 16 对全表；effect 词表见 `rogue_core.py`「Voucher」段，见 `docs/ROGUE-PLAN.md` V1） | ✅ | 重启 |
 | `data/rogue_stakes.json` | 肉鸽牌局赌注难度 8 档（S1，White..Gold 累积式全表；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段，见 `docs/ROGUE-PLAN.md` S1） | ✅ | 重启 |
+| `data/rogue_packs.json` | 肉鸽牌局补充包 15 包 = 5 类 × 3 尺寸（PC，Balatro 全表；cost/size/choose/weight/family 字段词表见 `rogue_core.py`「Pack 补充包」段，见 `docs/ROGUE-PLAN.md` PC） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |

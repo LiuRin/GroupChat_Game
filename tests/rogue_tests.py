@@ -158,6 +158,26 @@ def _load_stakes():
 FILE_S = _load_stakes()
 SCFG = {s["id"]: s for s in FILE_S} if FILE_S else {}
 
+
+def _load_packs():
+    p = os.path.join(ROOT, "data", "rogue_packs.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["packs"] if isinstance(raw, dict) and "packs" in raw else raw
+    return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+
+
+FILE_P = _load_packs()
+PCFG = FILE_P if FILE_P else {}
+# PC 包 id 常量（数据表顺序 = wiki 原表 5 类 × 3 尺寸）
+PACK_IDS = ["arcane", "arcane_jumbo", "arcane_mega",
+            "celestial", "celestial_jumbo", "celestial_mega",
+            "standard", "standard_jumbo", "standard_mega",
+            "buffoon", "buffoon_jumbo", "buffoon_mega",
+            "spectral", "spectral_jumbo", "spectral_mega"]
+
 # S1 贴纸掷骰种子：扫描 seed 使 _shop_stickers 在 (shopNo=1, 槽0) 命中指定贴纸。
 # 掷骰锚点 = rand(seed,'stk',shopNo,槽位,贴纸序)（STICKER_ORDER：eternal=0 /
 # perishable=1 / rental=2；率 0 的贴纸不消耗锚点，所以各档只掷自己那类）。
@@ -240,12 +260,13 @@ def rehand(s, hand, deck=None):
 
 
 def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, ccfg=None, ecfg=None,
-       **over):
+       pcfg=None, **over):
     """造一个手牌/牌堆/小丑完全受控的会话（绕开洗牌，黄金向量要确定性）。
     jokers 元素为 id（自动建 uid/g）或完整槽位 dict。ccfg = 消耗品池
     （P7-3 用例传 CCFG；不传 = 旧会话无消耗品，兼容基线）。
-    ecfg = 增强/版本/蜡封池（P7-4 用例传 ECFG；不传 = 引擎内建兜底）。"""
-    s = RC.new_session(seed, "t", jcfg, ccfg=ccfg, ecfg=ecfg)
+    ecfg = 增强/版本/蜡封池（P7-4 用例传 ECFG；不传 = 引擎内建兜底）。
+    pcfg = 补充包池（PC 用例传 PCFG；不传 = 引擎内建三包兜底，旧口径零漂移）。"""
+    s = RC.new_session(seed, "t", jcfg, ccfg=ccfg, ecfg=ecfg, pcfg=pcfg)
     s["hand"] = [dict(c) for c in hand]
     s["deck"] = [dict(c) for c in deck]
     js = []
@@ -359,6 +380,26 @@ def _need_vouchers():
         skip("voucher 全组", "data/rogue_vouchers.json 尚未产出")
         return True
     return False
+
+
+def _need_packs():
+    if not PCFG:
+        skip("packs 全组", "data/rogue_packs.json 尚未产出")
+        return True
+    return False
+
+
+def _force_slot(s, pid, slot=0, jcfg=CFG):
+    """测试脚手架：把会话的某个包位定格成指定包（内容用引擎同一生成函数，
+    保持「包定义 → 内容」口径真实）；其余位保持原样（多次调用互不覆盖）。"""
+    n = RC.pack_slots_of(s)
+    slots = s.get("shopPacks")
+    if not (isinstance(slots, list) and len(slots) == n):
+        slots = [{"key": "", "items": []} for _ in range(n)]
+        s["shopPacks"] = slots
+    slots[slot] = {"key": pid,
+                   "items": RC._pack_items(s, pid, slot, jcfg)}
+    return slots[slot]
 
 
 def _weighted_expect(items, weights, r):
@@ -1806,8 +1847,8 @@ SPECTRAL_SPEC = {
     "mute": ("boss_null", {}),
     "black_hole": ("hand_level_all", {"levels": 1}),
 }
-PACK_KIND_ORDER = ["arcane", "celestial", "spectral"]
-PACK_KIND_KIND = {"arcane": "tarot", "celestial": "planet", "spectral": "spectral"}
+# PC：包 id/kind 映射收进 PACK_IDS（文件顶部）与 data/rogue_packs.json 权威，
+# 旧 PACK_KIND_ORDER/PACK_KIND_KIND 常量随之退役。
 
 
 def _need_cons(tag):
@@ -2099,11 +2140,11 @@ def t_consumable_slots():
         rec("slots 槽满买消耗品拒绝", False, "未抛错")
     else:
         rec("slots 槽满买消耗品拒绝", bool(cid))
-    if raises_ve(RC.shop_action, s, JCFG, "buy_pack") is None:
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack", 0) is None:
         rec("slots 槽满买补充包拒绝", False, "未抛错")
     else:
         rec("slots 槽满买补充包拒绝", True)
-    s["pendingPack"] = [cid or "pluto"]
+    s["pendingPack"] = [{"cid": cid or "pluto"}]
     if raises_ve(RC.open_pack, s, 0) is None:
         rec("slots 槽满开补充包拒绝", False, "未抛错")
     else:
@@ -2131,42 +2172,47 @@ def t_consumable_slots():
     b = RC.new_session(777, "b", JCFG, ccfg=CCFG)
     force_shop(a, JCFG)
     force_shop(b, JCFG)
-    eq((a["shopConsumable"], a["shopPack"]), (b["shopConsumable"], b["shopPack"]),
+    eq((a["shopConsumable"], a["shopPacks"]), (b["shopConsumable"], b["shopPacks"]),
        "slots 消耗品/补充包同 seed 确定性")
 
 
 def t_pack():
+    """P7-3 补充包基础流（PC 适配：包位 = shopPacks 数组；3 张选 1 的旧口径
+    语义不变）。包位内容用 _force_slot 定格，消除随机抽包干扰。"""
     if _need_cons("补充包"):
         return
-    s = mk([C(7, 0)], ccfg=CCFG, money=100)
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=100)
     force_shop(s, JCFG)
     s["money"] = 100
+    slot = _force_slot(s, "arcane", 0, JCFG)
+    items = [x["cid"] for x in slot["items"]]
     sv = RC.shop_view(s, JCFG)
-    eq(set(sv["pack"] or {}), {"cost", "size", "kind", "name", "key"},
-       "pack 未购前只下发价格/张数/类型")
-    eq(sv["pack"]["cost"], 4, "pack 定价 $4")
-    rec("pack 类型在奥术/天界/幻灵三选一",
-        sv["pack"].get("key") in PACK_KIND_ORDER and bool(sv["pack"].get("name")),
-        repr(sv["pack"]))
-    eq(sv["pack"].get("kind"), PACK_KIND_KIND.get(sv["pack"].get("key")),
-       "pack 类型 key↔kind 对齐")
-    items = list(s["shopPack"])
-    eq(len(items), 3, "pack 内容 3 张")
+    rec("pack packs 数组有这一位",
+        any(p["key"] == "arcane" and p["slot"] == 0 for p in sv["packs"]),
+        repr([p["key"] for p in sv["packs"]]))
+    p0 = sv["packs"][0]
+    eq(set(p0), {"key", "slot", "name", "desc", "kind", "icon", "cost",
+                 "size", "choose"}, "pack 未购前只下发元信息/价格/张数/选数")
+    eq(p0["cost"], 4, "pack 定价 $4")
+    eq((p0["key"], p0["kind"], p0["choose"]), ("arcane", "tarot", 1),
+       "pack 类型/内容池/选张数对齐")
+    eq(p0["size"], 3, "pack 内容 3 张")
     eq(len(set(items)), 3, "pack 内容不重复")
-    eq({(CCFG.get(x) or {}).get("kind") for x in items}, {sv["pack"]["kind"]},
+    eq({(CCFG.get(x) or {}).get("kind") for x in items}, {"tarot"},
        "pack 内容与包类型一致")
-    res = RC.shop_action(s, JCFG, "buy_pack")
-    eq(res.get("pack"), items, "pack 购买回包带 3 张内容")
+    res = RC.shop_action(s, JCFG, "buy_pack", 0)
+    eq([x["cid"] for x in res.get("pack") or []], items,
+       "pack 购买回包带 3 张内容（条目展开）")
     eq(s["money"], 96, "pack 购买扣 $4")
-    eq(s["pendingPack"], items, "pack 待选暂存")
-    eq(s["pendingPackKind"], sv["pack"]["key"], "pack 待选类型定格")
-    eq(s["shopPack"], [], "pack 买后货架移除")
+    eq([x["cid"] for x in s["pendingPack"]], items, "pack 待选暂存")
+    eq(s["pendingPackKind"], "arcane", "pack 待选包 id 定格")
+    eq([p["key"] for p in RC.shop_view(s, JCFG)["packs"]],
+       [p["key"] for p in sv["packs"] if p["slot"] != 0],
+       "pack 买后该包位从货架消失（另一位不受影响）")
     sv = RC.shop_view(s, JCFG)
-    eq(sv["pack"], None, "pack 买后 shop.pack 为空")
     eq([x["id"] for x in sv["pendingPack"]], items, "pack 待选态下发 3 张（恢复用）")
-    eq((sv["pendingPackKind"], sv["pendingPackName"]),
-       (s["pendingPackKind"], RC._pack_meta(s["pendingPackKind"])["name"]),
-       "pack 待选态下发类型/名")
+    eq((sv["pendingPackKind"], sv["pendingPackName"], sv["pendingPackChoose"]),
+       ("arcane", "奥术包", 1), "pack 待选态下发包 id/名/最多选 1")
     if raises_ve(RC.shop_action, s, JCFG, "next") is None:
         rec("pack 待选时不许离店", False, "未抛错")
     else:
@@ -2175,6 +2221,7 @@ def t_pack():
     eq(picked["id"], items[1], "pack 3 选 1 选中第 2 张")
     eq([x["id"] for x in s["consumables"]], [items[1]], "pack 选中进槽")
     eq(s["pendingPack"], [], "pack 其余弃掉/待选清空")
+    eq(picked.get("skipped"), False, "pack 拿了 1 张不算跳包")
     if raises_ve(RC.open_pack, s, 0) is None:
         rec("pack 重复开包拒绝", False, "未抛错")
     else:
@@ -2186,32 +2233,40 @@ def t_pack():
     RC.shop_action(s, JCFG, "next")
     eq(s["phase"], "blind", "pack 选完后可正常离店")
     # 同 seed 补充包内容确定
-    a = RC.new_session(888, "a", JCFG, ccfg=CCFG)
-    b = RC.new_session(888, "b", JCFG, ccfg=CCFG)
+    a = RC.new_session(888, "a", JCFG, ccfg=CCFG, pcfg=PCFG)
+    b = RC.new_session(888, "b", JCFG, ccfg=CCFG, pcfg=PCFG)
     force_shop(a, JCFG)
     force_shop(b, JCFG)
-    eq(a["shopPack"], b["shopPack"], "pack 同 seed 内容确定性")
+    eq(a["shopPacks"], b["shopPacks"], "pack 同 seed 包位/内容确定性")
+    # 旧形状镜像：pack = 第一个在售包位（旧前端兼容位）
+    s2 = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=100)
+    force_shop(s2, JCFG)
+    _force_slot(s2, "spectral", 0, JCFG)
+    s2["shopPacks"][1] = {"key": "", "items": []}
+    sv2 = RC.shop_view(s2, JCFG)
+    rec("pack 旧形状镜像指向在售位", bool(sv2["pack"])
+        and sv2["pack"]["key"] == "spectral", repr(sv2["pack"]))
 
 
 def t_reroll_keeps_pack():
     """2026-11-15 用户发现无限幻灵包：重掷只换商店卡牌，补充包不刷新
-    （Balatro 同款）。否则同一家店可无限刷幻灵包/复制。"""
+    （Balatro 同款）。否则同一家店可无限刷幻灵包/复制。PC：包位同样不刷新。"""
     if _need_cons("重掷不刷新补充包"):
         return
-    s = mk([C(7, 0)], ccfg=CCFG, money=100)
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=100)
     force_shop(s, JCFG)
     s["money"] = 100
-    kind, pack = s["shopPackKind"], list(s["shopPack"])
+    slots = [dict(x) for x in s["shopPacks"]]
     RC.shop_action(s, JCFG, "reroll")
-    eq((s["shopPackKind"], s["shopPack"]), (kind, pack),
-       "reroll 不刷新补充包（类型/content 原样）")
-    # 买掉后重掷也不能重生
-    RC.shop_action(s, JCFG, "buy_pack")
-    eq(s["shopPack"], [], "买包后货架为空")
-    pending = list(s["pendingPack"])
+    eq(s["shopPacks"], slots,
+       "reroll 不刷新补充包（包位/内容原样）")
+    # 买掉后重掷也不能重生（买走的位置保持空）
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    eq(s["shopPacks"][0], {"key": "", "items": []}, "买包后该包位为空")
+    pending = [dict(x) for x in s["pendingPack"]]
     RC.shop_action(s, JCFG, "reroll")
-    eq((s["shopPackKind"], s["shopPack"], s["pendingPack"]),
-       (kind, [], pending), "买包后 reroll 不重生、待选内容不变")
+    eq((s["shopPacks"][0], s["pendingPack"]),
+       ({"key": "", "items": []}, pending), "买包后 reroll 不重生、待选内容不变")
 
 
 def t_spectrals():
@@ -2389,62 +2444,66 @@ def t_glass_copies():
        "剩余 A♥ 仍是玻璃")
 
 
-def _pack_seed_for(kind_key, limit=5000):
-    """扫 seed：force_shop 后本店补充包类型恰为 kind_key。"""
+def _pack_seed_for(pid, slot=1, limit=20000):
+    """扫 seed：shopNo=1 的包位 slot 恰刷出 pid（PC）。用 _pick_pack_id 直接扫，
+    一个会话反复改 seed，不必逐 seed 重开局（快）。"""
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG)
     for seed in range(limit):
-        s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
-        force_shop(s, JCFG)
-        if s["shopPackKind"] == kind_key:
+        s["seed"] = seed
+        if RC._pick_pack_id(s, slot, JCFG) == pid:
+            s["seed"] = seed
             return seed
-    raise AssertionError("pack_seed_for: %d seed 内没找到 %s" % (limit, kind_key))
+    raise AssertionError("pack_seed_for: %d seed 内没找到 %s" % (limit, pid))
 
 
 def t_pack_kinds():
-    """P7-5 补充包三类型：奥术=塔罗 / 天界=星球 / 幻灵=幻灵；幻灵只从幻灵包出。"""
-    if _need_cons("补充包三类型"):
+    """P7-5/PC 补充包内容池映射：奥术=塔罗 / 天界=星球 / 幻灵=幻灵（幻灵仍只从
+    幻灵包出）；内容与包 kind 一致、互不重复。"""
+    if _need_cons("补充包三类型") or _need_packs():
         return
     bad_shelf = []
     bad_pack = []
-    seen_kinds = set()
-    for seed in range(80):
-        s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
+    for seed in range(60):
+        s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=seed)
         force_shop(s, JCFG)
-        key = s["shopPackKind"]
-        seen_kinds.add(key)
-        meta = RC._pack_meta(key)
         if CCFG.get(s["shopConsumable"], {}).get("kind") == "spectral":
             bad_shelf.append((seed, s["shopConsumable"]))
-        if len(s["shopPack"]) != 3:
-            bad_pack.append((seed, "size", s["shopPack"]))
-        for cid in s["shopPack"]:
-            if (CCFG.get(cid) or {}).get("kind") != meta.get("kind"):
-                bad_pack.append((seed, key, cid))
-    rec("pack 三类型都抽得到", seen_kinds == set(PACK_KIND_ORDER), repr(seen_kinds))
-    rec("pack 内容与类型一致（80 seed）", not bad_pack, repr(bad_pack[:3]))
-    rec("pack 幻灵不进 $3 单张货架（80 seed）", not bad_shelf, repr(bad_shelf[:3]))
-    # 幻灵包内容只含幻灵（4 张池里出 3 张、互不相同）
-    seed = _pack_seed_for("spectral")
-    s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
-    force_shop(s, JCFG)
-    eq(s["shopPackKind"], "spectral", "pack 幻灵包 seed 可复现")
-    eq({CCFG[x]["kind"] for x in s["shopPack"]}, {"spectral"},
+        for ps in s["shopPacks"]:
+            meta = RC._pack_def_of(s, ps.get("key") or "")
+            if not meta:
+                continue
+            for it in ps["items"]:
+                if "card" in it:
+                    kind = "card"
+                elif it.get("cid") in CCFG:
+                    kind = CCFG[it["cid"]].get("kind")
+                elif it.get("cid") in JCFG:
+                    kind = "joker"
+                else:
+                    kind = None
+                if kind != meta.get("kind"):
+                    bad_pack.append((seed, ps["key"], it))
+    rec("pack 内容与类型一致（60 seed 全部包位）", not bad_pack, repr(bad_pack[:3]))
+    rec("pack 幻灵不进 $3 单张货架（60 seed）", not bad_shelf, repr(bad_shelf[:3]))
+    # 幻灵包内容只含幻灵（5 张池；加大/超级包 4 张互不相同）
+    seed = _pack_seed_for("spectral_jumbo")
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=seed)
+    items = RC._pack_items(s, "spectral_jumbo", 1, JCFG)
+    eq({CCFG[x["cid"]]["kind"] for x in items}, {"spectral"},
        "pack 幻灵包内容只含幻灵")
-    eq(len(set(s["shopPack"])), 3, "pack 幻灵包 3 张不重复")
-    eq(set(s["shopPack"]) <= {"immolate", "sigil", "cryptid", "mute", "black_hole"}, True,
-       "pack 幻灵包内容来自 5 张幻灵池")
-    sv = RC.shop_view(s, JCFG)
-    eq((sv["pack"]["key"], sv["pack"]["name"], sv["pack"]["kind"]),
-       ("spectral", "幻灵包", "spectral"), "pack 幻灵包展示元信息")
-    # 天界/奥术包不含幻灵
-    for key in ("arcane", "celestial"):
-        seed = _pack_seed_for(key)
-        s = mk([C(7, 0)], ccfg=CCFG, seed=seed)
-        force_shop(s, JCFG)
-        eq({CCFG[x]["kind"] for x in s["shopPack"]}, {PACK_KIND_KIND[key]},
-           "pack %s 内容只有 %s" % (key, PACK_KIND_KIND[key]))
-        rec("pack %s 不含幻灵" % key,
-            not any((CCFG.get(x) or {}).get("kind") == "spectral"
-                    for x in s["shopPack"]))
+    eq(len({x["cid"] for x in items}), 4, "pack 幻灵加大包 4 张不重复")
+    eq({x["cid"] for x in items} <= {"immolate", "sigil", "cryptid", "mute", "black_hole"},
+       True, "pack 幻灵包内容来自 5 张幻灵池")
+    # 天界/奥术（含加大/超级）不含幻灵、幻灵包不含塔罗
+    for pid, kind in (("arcane_jumbo", "tarot"), ("celestial_jumbo", "planet")):
+        seed = _pack_seed_for(pid)
+        s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=seed)
+        items = RC._pack_items(s, pid, 1, JCFG)
+        eq({CCFG[x["cid"]]["kind"] for x in items}, {kind},
+           "pack %s 内容只有 %s" % (pid, kind))
+        rec("pack %s 不含幻灵" % pid,
+            not any((CCFG.get(x["cid"]) or {}).get("kind") == "spectral"
+                    for x in items))
 
 
 def t_joker_pool():
@@ -2681,15 +2740,17 @@ def t_hand_levels_compat():
 
 
 def t_consumable_compat():
-    """旧会话（P7-3 上线前开的局）无 cdefs/consumables 字段：商店/推进/拒绝都干净。"""
+    """旧会话（P7-3 上线前开的局）无 cdefs/consumables 字段：商店/推进/拒绝都干净。
+    PC：旧会话同时没有 pdefs/shopPacks——读取兜底内建三包（空池 → 包位空）。"""
     s = RC.new_session(42, "t", JCFG)
     for k in ("cdefs", "consumables", "consumableSeq", "lastConsumable",
-              "shopConsumable", "shopPack", "pendingPack", "handLevelNums"):
+              "shopConsumable", "shopPacks", "pendingPack", "handLevelNums"):
         s.pop(k, None)
     force_shop(s, JCFG)
     sv = RC.shop_view(s, JCFG)
-    eq((sv["consumables"], sv["pack"], sv["pendingPack"]), ([], None, []),
-       "compat 旧会话商店无消耗品/补充包")
+    eq((sv["consumables"], sv["pack"], sv["packs"], sv["pendingPack"]),
+       ([], None, [], []),
+       "compat 旧会话商店无消耗品/补充包（pdefs 兜底但空池无包可开）")
     eq(len(s["handLevelNums"]), 12, "compat 旧会话按需补等级号表（12 型）")
     RC.shop_action(s, JCFG, "next")
     eq(s["phase"], "blind", "compat 旧会话可正常推进")
@@ -4664,54 +4725,82 @@ def t_voucher_merchant():
         if RC._shop_consumable(s1) != want1:
             bad.append(("weighted", sd))
     rec("voucher/货架加权黄金向量 60 seed 全对", not bad, repr(bad[:4]))
-    # 补充包类型权重：星球商人 → 天界包权重 ×2（choices=[arcane,celestial,spectral]）
+    # 补充包加权（PC）：星球商人 → 天界族（3 个尺寸变体）权重 ×2。
+    # 期望值按引擎同一条公式重走：weight × kind_weight 对全部可上架包。
     bad2 = []
     for sd in range(60):
-        s2 = mk_v(["planet_merchant"], ccfg=CCFG, seed=sd)
-        want = _weighted_expect(["arcane", "celestial", "spectral"], [1, 2, 1],
-                                RC.rand(sd, "packkind", 0, 0) % 4)
-        if RC._shop_pack_kind(s2) != want:
+        s2 = mk_v(["planet_merchant"], ccfg=CCFG, pcfg=PCFG, seed=sd)
+        s2["seed"] = sd
+        pairs = RC._eligible_packs(s2, JCFG)
+        pids = [pid for pid, _ in pairs]
+        weights = [max(1, int(d.get("weight") or 0))
+                   * RC._kind_weight(s2, str(d.get("kind") or ""))
+                   for _, d in pairs]
+        want = _weighted_expect(pids, weights,
+                                RC.rand(sd, "packkind", 0, 1) % sum(weights))
+        if RC._pick_pack_id(s2, 1, JCFG) != want:
             bad2.append(sd)
-    rec("voucher/补充包类型加权黄金向量 60 seed 全对", not bad2, repr(bad2[:4]))
+    rec("voucher/补充包加权黄金向量 60 seed 全对（天界族 ×2）", not bad2, repr(bad2[:4]))
+    rec("voucher/星球商人让天界族总权重翻倍",
+        sum(int(d.get("weight") or 0) for pid, d in
+            RC._eligible_packs(mk_v(["planet_merchant"], ccfg=CCFG, pcfg=PCFG), JCFG)
+            if d.get("family") == "celestial") * 2
+        == sum(max(1, int(d.get("weight") or 0)) * RC._kind_weight(
+            mk_v(["planet_merchant"], ccfg=CCFG, pcfg=PCFG), str(d.get("kind") or ""))
+            for pid, d in RC._eligible_packs(
+                mk_v(["planet_merchant"], ccfg=CCFG, pcfg=PCFG), JCFG)
+            if d.get("family") == "celestial"))
 
 
 def t_voucher_pack():
-    """补充包家族：Omen Globe（奥术池并入幻灵）、Telescope（天界包首张钉
-    最常打牌型的星球）、pack_size 引擎位（后续 JSON 只改数据即可用）。"""
+    """补充包家族：Omen Globe（奥术族池并入幻灵，全系生效）、Telescope（天界族
+    首张钉最常打牌型的星球，全系生效）、pack_size/pack_cost 引擎位（后续 JSON
+    只改数据即可用）。"""
     if _need_vouchers():
         return
-    s = mk_v(["omen_globe"], ccfg=CCFG)
+    s = mk_v(["omen_globe"], ccfg=CCFG, pcfg=PCFG)
     sp = {cid for cid, d in RC._cdefs(s).items() if d.get("kind") == "spectral"}
-    pool = RC._pack_pool(s, "arcane", "tarot")
-    rec("voucher/omen_globe 奥术池并入幻灵", sp <= set(pool),
-        "缺 %r" % sorted(sp - set(pool)))
+    for pid in ("arcane", "arcane_jumbo", "arcane_mega"):
+        pool = {x["cid"] for x in RC._pack_pool_for(s, pid, JCFG)}
+        rec("voucher/omen_globe %s 池并入幻灵" % pid, sp <= pool,
+            "缺 %r" % sorted(sp - pool))
     found = []
     for sd in range(60):
-        s2 = mk_v(["omen_globe"], ccfg=CCFG, seed=sd)
-        s2["shopPackKind"] = "arcane"
-        if any(x in sp for x in RC._shop_pack(s2)):
+        s2 = mk_v(["omen_globe"], ccfg=CCFG, pcfg=PCFG, seed=sd)
+        s2["seed"] = sd
+        if any((x.get("cid") or "") in sp for x in RC._pack_items(s2, "arcane", 1, JCFG)):
             found.append(sd)
     rec("voucher/omen_globe 奥术包开得出幻灵", bool(found),
         "60 seed 命中 %d 次" % len(found))
     # Telescope：天界包第一张 = 本局最常打牌型的星球（mercury = 对子）
-    s = mk_v(["telescope"], ccfg=CCFG)
+    s = mk_v(["telescope"], ccfg=CCFG, pcfg=PCFG)
     s["handTypeCounts"] = {"pair": 2}
-    s["shopPackKind"] = "celestial"
-    eq(RC._shop_pack(s)[0], "mercury", "voucher/telescope 天界包首张钉星球")
-    eq(len(RC._shop_pack(s)), 3, "voucher/telescope 包仍 3 张")
-    s = mk_v([], ccfg=CCFG)
+    items = RC._pack_items(s, "celestial", 1, JCFG)
+    eq(items[0].get("cid"), "mercury", "voucher/telescope 天界包首张钉星球")
+    eq(len(items), 3, "voucher/telescope 包仍 3 张")
+    items_j = RC._pack_items(s, "celestial_mega", 1, JCFG)
+    eq(items_j[0].get("cid"), "mercury", "voucher/telescope 超级天界包同族生效")
+    eq(len(items_j), 5, "voucher/telescope 超级包 5 张")
+    s = mk_v([], ccfg=CCFG, pcfg=PCFG)
     s["handTypeCounts"] = {"pair": 2}
-    s["shopPackKind"] = "celestial"
-    eq(len(RC._shop_pack(s)), 3, "voucher/无望远镜包结构不变（3 张）")
-    # pack_size：合成引擎位（32 张正式表没有，验证「补 JSON 即生效」）
+    eq(len(RC._pack_items(s, "celestial", 1, JCFG)), 3,
+       "voucher/无望远镜包结构不变（3 张）")
+    # pack_size / pack_cost：合成引擎位（32 张正式表没有，验证「补 JSON 即生效」）
     SYN_V = {"big_pack": {"id": "big_pack", "name": "大包", "desc": "",
                           "cost": 10, "effect": "pack_size", "param": {"n": 1},
-                          "tier": 1, "up": "", "req": ""}}
-    s = mk_v(["big_pack"], vcfg=SYN_V, ccfg=CCFG)
-    s["shopPackKind"] = "celestial"
-    eq(len(RC._shop_pack(s)), 4, "voucher/pack_size 引擎位 +1 张")
-    eq(RC.pack_size_of(s), 4, "voucher/pack_size_of")
-    eq(RC.pack_cost_of(mk_v([])), 4, "voucher/无 pack_cost 卡价格仍 $4")
+                          "tier": 1, "up": "", "req": ""},
+             "cheap_pack": {"id": "cheap_pack", "name": "包便宜", "desc": "",
+                            "cost": 10, "effect": "pack_cost", "param": {"n": -1},
+                            "tier": 1, "up": "", "req": ""}}
+    s = mk_v(["big_pack"], vcfg=SYN_V, ccfg=CCFG, pcfg=PCFG)
+    d = RC._pack_def_of(s, "celestial")
+    eq(len(RC._pack_items(s, "celestial", 1, JCFG)), 4,
+       "voucher/pack_size 引擎位 +1 张")
+    eq(RC.pack_size_of(s, d), 4, "voucher/pack_size_of")
+    s = mk_v(["cheap_pack"], vcfg=SYN_V, ccfg=CCFG, pcfg=PCFG)
+    eq(RC.pack_cost_of(s, RC._pack_def_of(s, "arcane")), 3,
+       "voucher/pack_cost 引擎位 -1 价")
+    eq(RC.pack_cost_of(mk_v([]), None), 4, "voucher/无 pack_cost 卡价格仍 $4")
 
 
 def t_voucher_observatory():
@@ -5288,6 +5377,507 @@ def t_stake_ui():
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
     rec("css 贴纸标识/失效态样式", ".rg2-jstk" in html and ".rg2-jdead" in html
         and ".rg2-shopstk" in html and ".rg2-tipstk" in html)
+
+
+# ==================== PC 补充包完整化（2026-11-17） ====================
+
+def t_packs_file():
+    """包表（data/rogue_packs.json）：15 包 = 5 类 × 3 尺寸、wiki 原值
+    （cost $4/$6/$8、内容张数、选 1/2、权重 ×100）、快照函数坏行忽略 +
+    字段归一；词表外 kind 不上架（数据先行）。"""
+    if not FILE_P:
+        rec("packs 文件可读", False, "data/rogue_packs.json 缺失/损坏")
+        return
+    rec("packs 文件可读", True)
+    eq(sorted(FILE_P), sorted(PACK_IDS), "packs 15 包 id 齐全（5 类 × 3 尺寸）")
+    for pid in PACK_IDS:
+        d = FILE_P[pid]
+        rec("pack/%s 有名称/说明/图标/family" % pid,
+            bool(d.get("name")) and bool(d.get("desc"))
+            and bool(d.get("icon")) and bool(d.get("family")))
+    # wiki 原值抽查（balatrowiki.org Booster_Packs 表，2026-11-17）
+    want = {
+        "arcane": (4, 3, 1, "tarot", 400), "arcane_jumbo": (6, 5, 1, "tarot", 200),
+        "arcane_mega": (8, 5, 2, "tarot", 50),
+        "celestial": (4, 3, 1, "planet", 400), "celestial_jumbo": (6, 5, 1, "planet", 200),
+        "celestial_mega": (8, 5, 2, "planet", 50),
+        "standard": (4, 3, 1, "card", 400), "standard_jumbo": (6, 5, 1, "card", 200),
+        "standard_mega": (8, 5, 2, "card", 50),
+        "buffoon": (4, 2, 1, "joker", 120), "buffoon_jumbo": (6, 4, 1, "joker", 60),
+        "buffoon_mega": (8, 4, 2, "joker", 15),
+        "spectral": (4, 2, 1, "spectral", 60), "spectral_jumbo": (6, 4, 1, "spectral", 30),
+        "spectral_mega": (8, 4, 2, "spectral", 7),
+    }
+    for pid, (cost, size, choose, kind, weight) in want.items():
+        d = FILE_P[pid]
+        eq((d.get("cost"), d.get("size"), d.get("choose"), d.get("kind"),
+            d.get("weight")), (cost, size, choose, kind, weight),
+           "pack/%s wiki 原值" % pid)
+    eq(FILE_P["buffoon"].get("first_run"), True, "pack/buffoon first_run（wiki 首包规则）")
+    rec("pack/其他包不带 first_run",
+        not any(FILE_P[pid].get("first_run") for pid in PACK_IDS if pid != "buffoon"))
+    # 快照函数：字段归一 + 坏行忽略 + 空表回落内建三包
+    snap = RC.pack_defs(FILE_P)
+    eq(sorted(snap), sorted(PACK_IDS), "pack_defs 快照保全体")
+    eq((snap["arcane_mega"]["cost"], snap["arcane_mega"]["choose"]), (8, 2),
+       "pack_defs 数值透传")
+    eq(snap["arcane_mega"]["family"], "arcane", "pack_defs family 缺省=包 id 兜底")
+    eq(sorted(RC.pack_defs({"bad": {"id": "x"}, "good": {"id": "y", "kind": "tarot"}})),
+       ["y"], "pack_defs 坏行（无 kind）忽略、好行保留")
+    eq(RC.pack_defs({"bad": {"id": "x"}, "bad2": {}}),
+       {k: dict(v) for k, v in RC.PACK_DEF_FALLBACK.items()},
+       "pack_defs 全坏行 → 内建三包兜底")
+    eq(sorted(RC.pack_defs(None)), ["arcane", "celestial", "spectral"],
+       "pack_defs(None) = 内建三包（旧会话/单测零漂移）")
+    eq(RC.pack_defs(None)["arcane"]["weight"], 400,
+       "pack_defs(None) 三包等权重（旧均匀口径）")
+    # 词表外 kind 不上架（数据先行）
+    s = mk([C(7, 0)], pcfg={"weird": {"id": "weird", "name": "?", "cost": 4,
+                                      "size": 2, "choose": 1, "kind": "alien",
+                                      "weight": 900, "family": "weird"}})
+    rec("pack/词表外 kind 不上架",
+        all(pid != "weird" for pid, _ in RC._eligible_packs(s, JCFG)))
+    rec("pack/weight 0 不上架",
+        all(pid != "zero" for pid, _ in RC._eligible_packs(
+            mk([C(7, 0)], pcfg={"zero": {"id": "zero", "kind": "tarot",
+                                         "weight": 0, "size": 2}}), JCFG)))
+
+
+def t_pack_slots():
+    """多包位：基础 2 位、各位独立抽包/独立买入（arg=包位下标）、买走即空、
+    同一时刻至多一个待选包、重掷不刷新、待选拦截离店、pack_slots 引擎位。"""
+    if _need_cons("多包位") or _need_packs():
+        return
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    eq(len(s["shopPacks"]), 2, "pack 基础 2 包位")
+    rec("pack 两位各自有包与内容",
+        all(p.get("key") and len(p.get("items") or []) >= 2 for p in s["shopPacks"]),
+        repr([(p.get("key"), len(p.get("items") or [])) for p in s["shopPacks"]]))
+    sv = RC.shop_view(s, JCFG)
+    eq(len(sv["packs"]), 2, "pack 商店下发 2 包位")
+    eq([p["slot"] for p in sv["packs"]], [0, 1], "pack 包位带 slot 下标")
+    # 定格两位成不同包，分别买入
+    a = _force_slot(s, "arcane", 0, JCFG)
+    b = _force_slot(s, "celestial_mega", 1, JCFG)
+    sv = RC.shop_view(s, JCFG)
+    eq([(p["key"], p["choose"]) for p in sv["packs"]],
+       [("arcane", 1), ("celestial_mega", 2)], "pack 两位类型/选数独立下发")
+    eq((sv["packs"][0]["cost"], sv["packs"][1]["cost"]), (4, 8), "pack 两位价格独立")
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    eq(s["pendingPackKind"], "arcane", "pack 买位 0 待选奥术包")
+    # 待选期间买另一位 → 拒绝
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack", 1) is None:
+        rec("pack 待选期间不能买下一包", False, "未抛错")
+    else:
+        rec("pack 待选期间不能买下一包", True)
+    RC.open_pack(s, None, JCFG)          # 跳过奥术包（不占槽，腾出容量）
+    RC.shop_action(s, JCFG, "buy_pack", 1)
+    eq(s["pendingPackKind"], "celestial_mega", "pack 选完再买位 1")
+    RC.open_pack(s, [0, 1], JCFG)
+    eq(len(s["consumables"]), 2, "pack 超级包 2 张都进槽")
+    # 买走的位清空且重掷不补
+    eq(s["shopPacks"], [{"key": "", "items": []}, {"key": "", "items": []}],
+       "pack 两位买完都空")
+    slots_before = [dict(x) for x in s["shopPacks"]]
+    RC.shop_action(s, JCFG, "reroll")
+    eq(s["shopPacks"], slots_before, "pack 重掷不补货（Balatro 同款）")
+    # arg 越界 / 空位买入拒绝
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack", 9) is None:
+        rec("pack 包位越界拒绝", False, "未抛错")
+    else:
+        rec("pack 包位越界拒绝", True)
+    s["shopPacks"] = [{"key": "arcane", "items": RC._pack_items(s, "arcane", 0, JCFG)},
+                      {"key": "", "items": []}]
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack", 1) is None:
+        rec("pack 空位买入拒绝", False, "未抛错")
+    else:
+        rec("pack 空位买入拒绝", True)
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack", "bogus") is None:
+        rec("pack 包位参数非法拒绝", False, "未抛错")
+    else:
+        rec("pack 包位参数非法拒绝", True)
+    # pack_slots 引擎位（32 张正式表没有，验证「补 JSON 即生效」）
+    SYN_V = {"more_packs": {"id": "more_packs", "name": "包位+", "desc": "",
+                            "cost": 10, "effect": "pack_slots", "param": {"n": 1},
+                            "tier": 1, "up": "", "req": ""}}
+    s = mk_v(["more_packs"], vcfg=SYN_V, ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    eq(RC.pack_slots_of(s), 3, "voucher/pack_slots 引擎位 3 包位")
+    eq(len(s["shopPacks"]), 3, "voucher/pack_slots 商店生成 3 位")
+    # 小丑槽满 → 小丑包买入拒绝（消耗品包不受影响）
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000,
+           jokers=["joker4", "joker5", "mult10", "cav", "hl"])
+    force_shop(s, JCFG)
+    _force_slot(s, "buffoon", 0, JCFG)
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack", 0) is None:
+        rec("pack 小丑槽满拒买小丑包", False, "未抛错")
+    else:
+        rec("pack 小丑槽满拒买小丑包", True)
+    s["shopPacks"][0] = {"key": "arcane", "items": RC._pack_items(s, "arcane", 0, JCFG)}
+    rec("pack 小丑槽满不影响奥术包买入",
+        RC.shop_action(s, JCFG, "buy_pack", 0).get("pack") is not None)
+
+
+def t_pack_choose():
+    """选张数：choose=1 旧口径（多选拒绝）；choose=2 全拿/少拿（计跳包）/
+    超拿拒绝/下标去重；槽位夹紧（消耗品槽 1 空 → 只能拿 1）。"""
+    if _need_cons("选张数") or _need_packs():
+        return
+    # choose=1：数组 arg 多选拒绝
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane", 0, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    if raises_ve(RC.open_pack, s, [0, 1], JCFG) is None:
+        rec("choose/选 1 包多选拒绝", False, "未抛错")
+    else:
+        rec("choose/选 1 包多选拒绝", True)
+    RC.open_pack(s, 0, JCFG)
+    eq(len(s["consumables"]), 1, "choose/选 1 包正常拿 1 张")
+    # choose=2：全拿 2 张
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane_mega", 0, JCFG)
+    eq(len(s["shopPacks"][0]["items"]), 5, "choose/超级奥术包 5 张内容")
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    res = RC.open_pack(s, [0, 1], JCFG)
+    eq(sorted(res["picked"], key=str),
+       sorted([{"cid": s["consumables"][0]["id"]}, {"cid": s["consumables"][1]["id"]}],
+              key=str), "choose/Mega 数组 arg 拿 2 张")
+    eq(len(s["consumables"]), 2, "choose/Mega 2 张都进槽")
+    eq(s["pendingPack"], [], "choose/Mega 拿满其余弃掉")
+    eq(s["packsSkipped"], 0, "choose/拿满不计跳包")
+    # 下标去重：[0,0] 只算 1 张
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane_mega", 0, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    RC.open_pack(s, [0, 0], JCFG)
+    eq(len(s["consumables"]), 1, "choose/重复下标去重只拿 1 张")
+    # 超拿拒绝
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane_mega", 0, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    if raises_ve(RC.open_pack, s, [0, 1, 2], JCFG) is None:
+        rec("choose/超 choose 拒绝", False, "未抛错")
+    else:
+        rec("choose/超 choose 拒绝", True)
+    # 少拿：Mega 只拿 1 张 → packsSkipped+1（wiki Red Card 口径）
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane_mega", 0, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    RC.open_pack(s, [2], JCFG)
+    eq(len(s["consumables"]), 1, "choose/少拿也落位")
+    eq(s["packsSkipped"], 1, "choose/Mega 没拿满计一次跳包")
+    # skip：全部跳过
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane_mega", 0, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    res = RC.open_pack(s, None, JCFG)
+    eq(res.get("skipped"), True, "choose/skip 回包 skipped")
+    eq(s["packsSkipped"], 1, "choose/skip 计一次跳包")
+    eq(s["consumables"], [], "choose/skip 不拿卡")
+    # 槽位夹紧：消耗品槽只剩 1 空 → 拿 2 张拒绝、拿 1 张放行
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane_mega", 0, JCFG)
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    s["consumables"] = [{"uid": 1, "id": "mercury"}]   # 槽 2 占 1
+    s["consumableSeq"] = 2
+    if raises_ve(RC.open_pack, s, [0, 1], JCFG) is None:
+        rec("choose/槽位不够拿 2 张拒绝", False, "未抛错")
+    else:
+        rec("choose/槽位不够拿 2 张拒绝", True)
+    RC.open_pack(s, [0], JCFG)
+    eq(len(s["consumables"]), 2, "choose/槽位不够少拿 1 张放行")
+
+
+def t_pack_standard():
+    """标准包（kind=card）：内容是 52 张里的不同牌面、选中经 extraCards 加入
+    本局牌组（下一关洗入、牌组 >52 合法）、同 seed 确定性。"""
+    if _need_cons("标准包") or _need_packs():
+        return
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "standard", 0, JCFG)
+    items = s["shopPacks"][0]["items"]
+    eq(len(items), 3, "standard/内容 3 张")
+    faces = {tuple(sorted(x["card"].items())) for x in items}
+    eq(len(faces), 3, "standard/3 张互不重复")
+    rec("standard/牌面都在 52 张内",
+        all(2 <= x["card"]["r"] <= 14 and 0 <= x["card"]["s"] <= 3 for x in items))
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    sv = RC.shop_view(s, JCFG)
+    rec("standard/待选条目带 card 字段与牌面名",
+        all("card" in x and x.get("kind") == "card" and x.get("name")
+            for x in sv["pendingPack"]), repr([x.get("name") for x in sv["pendingPack"]]))
+    before = RC.deck_total(s)
+    picked = RC.open_pack(s, 1, JCFG)
+    eq(s["pendingPack"], [], "standard/其余弃掉")
+    eq(len(s["extraCards"]), 1, "standard/选中进 extraCards")
+    eq((s["extraCards"][0]["r"], s["extraCards"][0]["s"]),
+       (picked["picked"][0]["card"]["r"], picked["picked"][0]["card"]["s"]),
+       "standard/extraCards 牌面与选中一致")
+    eq(RC.deck_total(s), before + 1, "standard/牌组总数 +1（>52 合法）")
+    # 下一关重洗后新牌在牌堆里
+    RC._advance_blind(s, JCFG)
+    have = {(c["r"], c["s"]) for c in s["deck"]}
+    want = (picked["picked"][0]["card"]["r"], picked["picked"][0]["card"]["s"])
+    rec("standard/下一关牌堆含新牌", want in have, repr(sorted(have)[:4]))
+    eq(RC.deck_total(s), before + 1, "standard/重洗后牌组总数保持")
+    # 确定性：同 seed 内容一致
+    a = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=777)
+    b = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=777)
+    eq(RC._pack_items(a, "standard_mega", 1, JCFG),
+       RC._pack_items(b, "standard_mega", 1, JCFG), "standard/同 seed 内容确定性")
+    eq(len(RC._pack_items(a, "standard_mega", 1, JCFG)), 5,
+       "standard/超级标准包 5 张")
+
+
+def t_pack_buffoon():
+    """小丑包（kind=joker）：内容来自本局小丑池、排除已持有、买下直接进小丑槽
+    （带 uid/g 实例）、小丑槽满时开包拒绝。"""
+    if _need_packs():
+        return
+    names = sorted(JCFG)
+    s = mk([C(7, 0)], pcfg=PCFG, money=1000)
+    s["jokerPool"] = names[:12]
+    force_shop(s, JCFG)
+    _force_slot(s, "buffoon_jumbo", 0, JCFG)
+    items = [x["cid"] for x in s["shopPacks"][0]["items"]]
+    eq(len(items), 4, "buffoon/加大包 4 张")
+    eq(len(set(items)), 4, "buffoon/4 张不重复")
+    eq(set(items) <= set(names[:12]), True, "buffoon/内容来自本局池")
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    RC.open_pack(s, 0, JCFG)
+    eq([j["id"] for j in s["jokers"]], [items[0]], "buffoon/选中直接进小丑槽")
+    rec("buffoon/实例带 uid 与 g 数组",
+        s["jokers"][0].get("uid") and isinstance(s["jokers"][0].get("g"), list))
+    # 已持有排除
+    s = mk([C(7, 0)], pcfg=PCFG, money=1000, jokers=[names[0]])
+    s["jokerPool"] = names[:12]
+    pool = {x["cid"] for x in RC._pack_pool_for(s, "buffoon", CFG)}
+    rec("buffoon/已持有不在包池", names[0] not in pool and len(pool) == 11,
+        repr(sorted(pool))[:60])
+    # 小丑槽满：买入拒绝 + 直接置待选后开包也拒绝
+    s = mk([C(7, 0)], pcfg=PCFG, money=1000,
+           jokers=["joker4", "joker5", "mult10", "cav", "hl"])
+    s["jokerPool"] = names[:12]
+    force_shop(s, JCFG)
+    _force_slot(s, "buffoon", 0, JCFG)
+    if raises_ve(RC.shop_action, s, JCFG, "buy_pack", 0) is None:
+        rec("buffoon/小丑槽满买入拒绝", False, "未抛错")
+    else:
+        rec("buffoon/小丑槽满买入拒绝", True)
+    s["pendingPack"] = list(s["shopPacks"][0]["items"])
+    s["pendingPackKind"] = "buffoon"
+    if raises_ve(RC.open_pack, s, 0, JCFG) is None:
+        rec("buffoon/小丑槽满开包拒绝", False, "未抛错")
+    else:
+        rec("buffoon/小丑槽满开包拒绝", True)
+    # 池不足该尺寸 → 包不上架（2 张池开不了 4 张加大包）
+    s = mk([C(7, 0)], pcfg=PCFG, money=1000)
+    s["jokerPool"] = names[:2]
+    elig = [pid for pid, _ in RC._eligible_packs(s, CFG)]
+    rec("buffoon/池不足下架（2 张池开不了加大包）",
+        "buffoon_jumbo" not in elig and "buffoon_mega" not in elig
+        and "buffoon" in elig, repr(elig))
+
+
+def t_pack_first_run():
+    """wiki 首包规则：每局第一家商店（shopNo==1）包位 0 必出小丑包
+    （first_run）；下一家店恢复加权抽取。"""
+    if _need_packs():
+        return
+    hits = 0
+    for sd in range(40):
+        s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=sd)
+        force_shop(s, JCFG)
+        hits += (s["shopPacks"][0]["key"] == "buffoon")
+    eq(hits, 40, "first_run/shopNo=1 包位 0 恒小丑包（40 seed 全命中）")
+    rec("first_run/包位 1 不受规则约束",
+        any((RC._pick_pack_id(mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=sd), 1, JCFG)
+             != "buffoon") for sd in range(40)))
+    # 第二家店（shopNo=2）不再钉包位 0
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=9)
+    force_shop(s, JCFG)                       # shopNo 1
+    RC._open_shop(s, JCFG)                    # shopNo 2
+    eq(s["shopNo"], 2, "first_run/推进到第二家店")
+    rec("first_run/第二家店包位 0 恢复加权",
+        RC._pick_pack_id(s, 0, JCFG) in RC._pdefs(s))
+    non_buffoon = 0
+    for sd in range(60):
+        s["seed"] = sd
+        if RC._pick_pack_id(s, 0, JCFG) != "buffoon":
+            non_buffoon += 1
+    rec("first_run/第二家店包位 0 可出其他包", non_buffoon > 0,
+        "60 seed 非小丑包 %d 次" % non_buffoon)
+
+
+def t_pack_hooks():
+    """Voucher/赌注挂点与包框架的交界：清仓甩卖作用于包价、赌注加价 +
+    折扣同一条 discounted_cost 链（先加价后折扣）、包系统不碰计分。"""
+    if _need_vouchers() or _need_packs():
+        return
+    # 清仓甩卖：奥术包 $4 → $3
+    s = mk_v(["clearance_sale"], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane", 0, JCFG)
+    eq(RC.shop_view(s, JCFG)["packs"][0]["cost"], 3, "hooks/清仓甩卖包价 75 折")
+    # 赌注加价 + 折扣链（先加价后折扣，与商店小丑同一条 discounted_cost）：
+    # $4 ×(100+50)% = $6 → ×(100-25)% = $4（整数向下取整）
+    cfg = dict(SCFG)
+    cfg.update(mk_syn_stake({"shop_price_pct": 50}, sid="synth", num=8))
+    s = mk_st("synth", scfg=cfg, ccfg=None)
+    s["pdefs"] = RC.pack_defs(PCFG)
+    s["vdefs"] = RC.voucher_defs(VCFG)
+    s["vouchers"] = ["clearance_sale"]
+    s["cdefs"] = RC.consumable_defs(CCFG)
+    s["money"] = 1000
+    force_shop(s, CFG)
+    _force_slot(s, "arcane", 0, JCFG)
+    eq(RC.shop_view(s, CFG)["packs"][0]["cost"], 4, "hooks/加价 50% 再清仓 75 折（4→6→4）")
+    eq(RC.discounted_cost(s, 4), 4, "hooks/同一条链与商店小丑口径一致")
+
+
+def t_packs_compat():
+    """旧会话兼容（上线前开的局无 pdefs/shopPacks、双字段旧形状）：读取不炸、
+    流程可走完；载入层迁移补快照后下次开店用新框架；无 pcfg = 内建三包零漂移。"""
+    if _need_cons("packs 兼容") or _need_packs():
+        return
+    # ① 引擎读兼容：legacy 双字段直接买/开
+    s = RC.new_session(42, "t", JCFG, ccfg=CCFG)          # 未传 pcfg = 内建三包
+    for k in ("pdefs", "shopPacks"):
+        s.pop(k, None)
+    s["phase"] = "shop"
+    RC._settle_blind(s, JCFG)
+    RC._open_shop(s, JCFG)
+    s.pop("shopPacks", None)                              # 还原 legacy 形状
+    s["shopPackKind"] = "spectral"
+    s["shopPack"] = ["immolate", "sigil"]
+    sv = RC.shop_view(s, JCFG)
+    eq([p["key"] for p in sv["packs"]], ["spectral"], "compat/legacy 包位可读")
+    eq(sv["packs"][0]["choose"], 1, "compat/legacy 包位选 1")
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    eq(s["pendingPackKind"], "spectral", "compat/legacy 买入待选")
+    rec("compat/legacy pending 规范化为条目",
+        all(isinstance(x, dict) and "cid" in x for x in s["pendingPack"]),
+        repr(s["pendingPack"]))
+    res = RC.open_pack(s, 0, JCFG)
+    eq(res["picked"][0]["cid"], "immolate", "compat/legacy 开包选 1")
+    eq(len(s["consumables"]), 1, "compat/legacy 开包落槽")
+    eq(s["shopPacks"][0], {"key": "", "items": []},
+       "compat/legacy 买后写回规范化 shopPacks")
+    # ② 载入层迁移：pdefs 补快照 + 双字段 → shopPacks 单包位补齐位
+    s = RC.new_session(42, "t", JCFG, ccfg=CCFG)
+    for k in ("pdefs", "shopPacks"):
+        s.pop(k, None)
+    s["shopPackKind"] = "celestial"
+    s["shopPack"] = ["mercury", "venus", "earth"]
+    out = RG._sessions({"rogue": {"sessions": {"tok": s}}})["tok"]
+    eq(len(out["pdefs"]), len(PCFG), "compat/载入补 pdefs 快照（15 包）")
+    eq(len(out["shopPacks"]), RC.pack_slots_of(out), "compat/迁移后包位数补齐")
+    eq(out["shopPacks"][0],
+       {"key": "celestial",
+        "items": [{"cid": "mercury"}, {"cid": "venus"}, {"cid": "earth"}]},
+       "compat/双字段迁移成单包位")
+    rec("compat/旧 pendingPack cid 列表规范化",
+        (not out.get("pendingPack"))
+        or all(isinstance(x, dict) for x in out["pendingPack"]))
+    # ③ 无 pcfg：内建三包等权（均匀三选一零漂移）+ 无 pdefs 快照读取兜底
+    s = RC.new_session(42, "t", JCFG, ccfg=CCFG)
+    eq(sorted(s["pdefs"]), ["arcane", "celestial", "spectral"],
+       "compat/无 pcfg 内建三包")
+    s.pop("pdefs", None)
+    eq(sorted(RC._pdefs(s)), ["arcane", "celestial", "spectral"],
+       "compat/pdefs 缺失读取兜底三包")
+    # ④ 有效值零漂移：包系统不碰手数/弃牌/槽位/利息
+    eq((RC.effective_hands(s, JCFG), RC.effective_discards(s, JCFG),
+        RC.effective_hand_size(s, JCFG), RC.effective_joker_slots(s),
+        RC.effective_consumable_slots(s)), (4, 3, 8, 5, 2),
+       "compat/有效值全部无漂移")
+
+
+def t_packs_route():
+    """服务端编排层：/api/rogue/packs 一览；shop buy_pack 带 arg=包位；open_pack
+    数组 arg（Mega 选 2）与 skip；shop 对象 packs/pendingPackChoose 下发。"""
+    if _need_cons("packs 路由") or _need_packs():
+        return
+    # 一览接口（公开只读）
+    h = _FakeHandler()
+    RG.rogue_packs(h, {})
+    eq(h.code, 200, "packs 路由列表 200")
+    rows = (h.body or {}).get("packs") or []
+    eq(sorted(r.get("id") for r in rows), sorted(PACK_IDS), "packs 路由 15 包")
+    rec("packs 路由行带展示字段",
+        all(r.get("name") and r.get("kind") and r.get("cost") for r in rows))
+    # 会话流：买包位 + Mega 数组开包
+    s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s, JCFG)
+    _force_slot(s, "arcane_mega", 0, JCFG)
+    _force_slot(s, "standard_jumbo", 1, JCFG)
+    save_state({"rogue": {"sessions": {"ptok": s}}})
+    h = _FakeHandler()
+    RG.rogue_shop(h, {"token": "ptok", "action": "buy_pack", "arg": 0})
+    eq(h.code, 200, "packs 路由 buy_pack 位 0 200")
+    body = h.body or {}
+    rec("packs 路由 buy_pack 回包带内容与选数",
+        len(body.get("pack") or []) == 5 and body.get("packChoose") == 2,
+        repr(body.get("packChoose")))
+    h2 = _FakeHandler()
+    RG.rogue_open_pack(h2, {"token": "ptok", "arg": [0, 2]})
+    eq(h2.code, 200, "packs 路由 open_pack 数组 arg 200")
+    st = (h2.body or {}).get("state") or {}
+    eq(len(st.get("consumables") or []), 2, "packs 路由 Mega 2 张进槽")
+    rec("packs 路由 picked 展开列表带 kind",
+        all(p.get("kind") == "tarot" for p in (h2.body or {}).get("picked") or []))
+    # 标准包：picked 条目带 card
+    s["pendingPack"] = []
+    s["pendingPackKind"] = ""
+    h3 = _FakeHandler()
+    RG.rogue_shop(h3, {"token": "ptok", "action": "buy_pack", "arg": 1})
+    h4 = _FakeHandler()
+    RG.rogue_open_pack(h4, {"token": "ptok", "arg": 0})
+    eq(h4.code, 200, "packs 路由标准包开包 200")
+    pk = ((h4.body or {}).get("picked") or [{}])[0]
+    rec("packs 路由标准包条目带 card/kind",
+        "card" in pk and pk.get("kind") == "card", repr(pk))
+    st = (h4.body or {}).get("state") or {}
+    eq(st.get("deckTotal"), 53, "packs 路由 standard 牌组 53")
+    # shop 对象形状
+    sv = (h4.body or {}).get("shop") or {}
+    rec("packs 路由 shop.packs 数组与 pending 字段",
+        isinstance(sv.get("packs"), list) and "pendingPackChoose" in sv
+        and "pendingPackName" in sv)
+
+
+def t_packs_ui():
+    """前端最小入口的静态检查（同 t_voucher_ui/t_stake_ui 纪律）：货架多包位
+    循环、尺寸/选数徽章、buy_pack 带包位下标、弹层选 1/选 2 双模式、CSS。"""
+    if _need_packs():
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 货架循环读 sh.packs 并带 slot 下标",
+        "(sh.packs||[]).forEach" in src and "data-rgarg=\"'+Number(p.slot||0)" in src)
+    rec("ui 尺寸/选数徽章与包位卡样式类",
+        "rg2-pksize" in src and ("rg2-pack-jumbo" in src or "rg2-pack-mega" in src))
+    rec("ui 买包走 buy_pack 动作", "data-rgact=\"buy_pack\"" in src)
+    rec("ui 弹层选 1（点卡即选）与选 2（多选 + 确认）双模式",
+        "rgPackToggle(" in src and "rgPackTake(" in src
+        and "data-rgact=\"packtake\"" in src)
+    rec("ui 选数夹紧读槽位余量", "rgPackItemMax(" in src)
+    rec("ui 待选态读 pendingPackChoose", "pendingPackChoose" in src)
+    rec("ui 跳包按钮保留（packskip）", 'data-rgact="packskip"' in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("css 包位徽章/选中态/牌面样式",
+        ".rg2-pksize" in html and ".rg2-packcard.sel" in html
+        and ".rg2-pccard" in html and ".rg2-packgrid.wide" in html)
 
 
 def t_engine_purity():
@@ -5899,6 +6489,16 @@ def main():
     t_stake_no_conflict()
     t_stake_compat()
     t_stake_ui()
+    t_packs_file()
+    t_pack_slots()
+    t_pack_choose()
+    t_pack_standard()
+    t_pack_buffoon()
+    t_pack_first_run()
+    t_pack_hooks()
+    t_packs_compat()
+    t_packs_route()
+    t_packs_ui()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
