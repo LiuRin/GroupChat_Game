@@ -3101,7 +3101,13 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-pack-shop{background:linear-gradient(170deg,#2A2313,#151007);
   border-color:rgba(242,181,68,.45)}
 .rg2-pack-shop .rg2-cicon.big{font-size:42px;margin:2px 0 4px}
+/* PC 尺寸档（Normal/Jumbo/Mega）：徽章常显「N 张 · 选 M」，加大/超级加边框强弱 */
+.rg2-pksize{font-size:11px;font-weight:500;letter-spacing:.02em;color:var(--rg2-amber);
+  border:1px solid rgba(242,181,68,.5);border-radius:20px;padding:2px 10px;white-space:nowrap}
+.rg2-pack-shop.rg2-pack-jumbo{border-color:rgba(242,181,68,.75);box-shadow:0 0 0 1px rgba(242,181,68,.25)}
+.rg2-pack-shop.rg2-pack-mega{border-color:#F2B544;box-shadow:0 0 0 1.5px rgba(242,181,68,.45),0 10px 22px rgba(0,0,0,.2)}
 .rg2-packgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rg2-packgrid.wide{grid-template-columns:repeat(4,minmax(0,1fr))}
 .rg2-packcard{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:190px;
   padding:14px 12px;border-radius:12px;cursor:pointer;text-align:center;color:#EDE6FF;
   border:1px solid rgba(167,139,250,.45);background:linear-gradient(165deg,#2B2142,#141020);
@@ -3110,6 +3116,17 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-color:rgba(78,168,240,.5);color:#DCEBFA}
 .rg2-packcard:hover:not(:disabled){transform:translateY(-4px);filter:brightness(1.12)}
 .rg2-packcard:disabled{opacity:.55;cursor:wait}
+/* PC 多选（Mega 选 2）：选中态 = 琥珀描边 + 位置上移 + 徽标反色，不只靠颜色
+   （aria-pressed 同步；reduced-motion 下 transform 被全局关闭仍有描边可辨） */
+.rg2-packcard.sel{border-color:var(--rg2-amber);background:linear-gradient(165deg,#3A2E17,#1B150B);
+  transform:translateY(-6px);box-shadow:0 0 0 1.5px rgba(242,181,68,.6)}
+.rg2-packcard.sel i{background:var(--rg2-amber);color:#151007}
+/* 标准包扑克牌面：白卡落台面（同手牌 .pcard 口径），红花色红字 */
+.rg2-pccard{display:flex;align-items:center;justify-content:center;width:52px;height:72px;
+  border-radius:8px;background:#F4F0E6;color:#1A2432;font-size:20px;line-height:1;
+  box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.rg2-pccard.red{color:#C03A34}
+.rg2-pccard b{font-size:20px}
 .rg2-packcard b{font-size:16px}
 .rg2-packcard span{font-size:12px;line-height:1.6;color:#C9BEE8;flex:1}
 .rg2-packcard i{font-style:normal;font-size:11.5px;color:var(--rg2-amber);
@@ -3237,6 +3254,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-cbtn b{font-size:8.5px}
   .rg2-usebar{font-size:9.5px;padding:4px 6px}
   .rg2-packgrid{gap:6px}
+  .rg2-packgrid.wide{grid-template-columns:repeat(2,minmax(0,1fr))}
   .rg2-packcard{min-height:110px;padding:7px;gap:4px}
   .rg2-packcard .rg2-cicon.big{font-size:26px}
   .rg2-packcard b{font-size:11.5px}

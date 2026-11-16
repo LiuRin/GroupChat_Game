@@ -80,6 +80,8 @@
 
 ## 当前状态
 
+- **2026-11-17：肉鸽三连批（worktree `group_quiz-rogue-full` 分支 `rogue-full`，V1→S1→PC 未合 main）**：Voucher 信物全框架（32 张数据驱动，commit 8513550）→ Stake 赌注难度八档（累积式 + 永恒/易逝/租借贴纸，commit b2659a8）→ **PC 补充包完整化**（`data/rogue_packs.json` 15 包 = 5 类 × 3 尺寸，wiki 原表；2 包位、Mega 选 2、新增标准包/小丑包、首店首包必小丑包、权重 ×100 整数化；后续调包只改数据文件）。规范/挂点全文见 `docs/ROGUE-PLAN.md` PC 段。四门禁全绿：validate / rogue 1528 / scenario 141 / regress 204 零漂移。未 commit（等用户验收）、未部署。
+
 - **2026-11-13：rapfi 兼容运行时脚本化重建（tools/build_rapfi_compat.sh，已入库 main）**：判据——仓库自带 linux 引擎要 glibc 2.34，部署机 Ubuntu 20.04 是 2.31，直跑报 `GLIBC_2.34 not found`；而引擎起不来时 `gq/games/gomoku_ai.py` 会**静默退回随机落子**（D3-5「高手/必胜级」实际乱下，押注 ×5/×25 可被稳赚），属经济安全问题。脚本固化镜像 URL 与 jammy 包版本（libc6 2.35 / libstdc++ 12）、内置 START 15 自检与 sha256 输出，在目标服务器跑一次即重建 compat 运行时。**compat 产物与 run-rapfi.sh 不入 git**（.gitignore 已挡）；systemd 单元必须加 `Environment=GQ_RAPFI_BIN=<仓库>/vendor/rapfi/run-rapfi.sh` 指路，否则代码仍走默认路径。服务器 glibc ≥ 2.34（如升 22.04+）后整层可删。（来源：tools/build_rapfi_compat.sh 头注 + docs/README 部署记录）
 
 - **2026-11-12：五子棋人机批（用户拍板，已入库 main）**：五档 AI——D1/D2 内置 Python 启发式（实测结论：rapfi 压到 100ms 一手对休闲玩家仍碾压，低档不用引擎）、D3-5 rapfi 引擎按每手 300ms/3s/12s 切档。押注仅 D3-5：10~100 分、5 的倍数、3 局/天，创建时**先扣押金托管**（弃局/过期=认输、押金沉没，防「快输就关页」白嫖），赢=退押金+押金×**2/5/25**、**赢利直接进 pts 不走曲线**（「翻倍」是明确承诺，被降速偷偷打折=诈骗），平退押金。**执白加成 `WHITE_BOOST=2` 仅 D3-5**：赢局奖励与押注倍数 ×2；D1/D2 执白不翻（否则「执白打 D1」成最优刷分路线）。D1~D5 胜率 90/75/50/20/3~5% 全是拍板时的推测，**上线后按 plays.db 分难度×分颜色胜率回校**（log extra 记了 color）。（来源：gq/games/gomokuai.py + tests/gomokuai_tests.py 29 条）
