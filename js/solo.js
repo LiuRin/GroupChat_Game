@@ -28,7 +28,7 @@ function soloLb(board,elId,unit){
 }
 function soloOver(stageId,game,label,unit,over,gain,restart){
   var s=$(stageId);
-  s.innerHTML='<div class="solo-result"><div class="tag">GAME OVER</div>'
+  s.innerHTML='<div class="solo-result"><div class="tag">本局结束</div>'
     +'<div style="margin:12px 0">最高 <b>'+over.level+'</b> '+unit+' · '+esc(over.tier||'')+'</div>'
     +'<div class="hint">'+(gain?('+'+gain+' 分已入账（今天头 150 分全额，往后越玩越少）'):'这局没拿到分，再来一把')+'</div>'
     +'<div style="margin-top:16px"><button class="btn primary" id="'+game+'Go">再来一局</button></div></div>';

@@ -68,11 +68,11 @@ function stocks2Render(){
   var html='<div class="section-title">屁股 · 群友纸上交易所</div>'
     /* 顶栏 */
     +'<div class="sk2-topbar">'
-    +'<span class="sk2-topi">模拟大盘 <b class="num">'+Number(st.index).toFixed(2)+'</b> <span class="num '+sk2ChgCls(st.indexChg)+'">'+sk2Pct(st.indexChg)+'</span></span>'
-    +'<span class="sk2-topi">涨跌家数 <b class="up">'+st.up+'</b>/<b class="flat">'+st.flat+'</b>/<b class="dn">'+st.down+'</b></span>'
-    +(authed?'<span class="sk2-topi">现金 <b class="num">'+fmt(me.cash)+'</b> · 总资产 <b class="num">'+fmt(me.total)+'</b></span>':'<span class="hint">游客只读 · 登录后自动获得 10 万模拟点</span>')
-    +'<span class="sk2-topi text-xs">第 '+st.day+' 交易日 · tick '+st.tick+'/240</span></div>'
-    +'<div class="sk2-annbar hint" style="display:block">'+esc((st.announcements&&st.announcements[0]||{}).text||'暂无公告')+'</div>'
+    +'<span class="sk2-topi">模拟大盘 <b class="num" id="sk2Idx">'+Number(st.index).toFixed(2)+'</b> <span class="num '+sk2ChgCls(st.indexChg)+'" id="sk2IdxChg">'+sk2Pct(st.indexChg)+'</span></span>'
+    +'<span class="sk2-topi">涨跌家数 <span id="sk2Adv"><b class="up">'+st.up+'</b>/<b class="flat">'+st.flat+'</b>/<b class="dn">'+st.down+'</b></span></span>'
+    +(authed?'<span class="sk2-topi">现金 <b class="num" id="sk2Cash">'+fmt(me.cash)+'</b> · 总资产 <b class="num" id="sk2Total">'+fmt(me.total)+'</b></span>':'<span class="hint">游客只读 · 登录后自动获得 10 万模拟点</span>')
+    +'<span class="sk2-topi text-xs" id="sk2Day">第 '+st.day+' 交易日 · 第 '+st.tick+'/240 拍</span></div>'
+    +'<div class="sk2-annbar hint" id="sk2AnnBar" style="display:block">'+esc((st.announcements&&st.announcements[0]||{}).text||'暂无公告')+'</div>'
     /* 三栏主体 */
     +'<div class="sk2-layout">'
     /* 左栏 */
@@ -157,7 +157,7 @@ function sk2RenderTop(){
   var ad=$('sk2Adv'); if(ad) ad.innerHTML='<b class="up">'+st.up+'</b>/<b class="flat">'+st.flat+'</b>/<b class="dn">'+st.down+'</b>';
   var c=$('sk2Cash'); if(c&&me) c.textContent=fmt(me.cash);
   var t=$('sk2Total'); if(t&&me) t.textContent=fmt(me.total);
-  var d=$('sk2Day'); if(d) d.textContent='第 '+st.day+' 交易日 · tick '+st.tick+'/240';
+  var d=$('sk2Day'); if(d) d.textContent='第 '+st.day+' 交易日 · 第 '+st.tick+'/240 拍';
   var ab=$('sk2AnnBar'); if(ab) ab.textContent=(st.announcements&&st.announcements[0]||{}).text||'暂无公告';
 }
 function sk2RenderLeft(){
@@ -239,7 +239,7 @@ function sk2RenderPanels(){
       return '<div class="sk2-row"><span>'+(o.side==='buy'?'<span class="up">买</span>':'<span class="dn">卖</span>')+' '+esc(o.name)+' '+fmt(o.price)+'×'+(o.qty-o.filled)+'/'+o.qty
         +(o.status==='部成'?' <span class="text-xs text-amber-400">部成</span>':'')+'</span>'
         +'<button class="sk2-mini" data-cancel="'+o.oid+'">撤</button></div>'; }).join('')
-      :'<div class="hint">无在途委托</div>';
+      :'<div class="hint">无在途委托 · 选股下单后会显示在这里</div>';
     Array.prototype.forEach.call(el.querySelectorAll('[data-cancel]'),function(b){
       b.onclick=function(){
         apiPost('/api/stocks2/cancel',{pass:S.PASS.id,sig:S.PASS.sig,oid:b.getAttribute('data-cancel')})
@@ -255,7 +255,7 @@ function sk2RenderPanels(){
       return '<div class="sk2-row cursor" data-hold="'+h.sid+'"><span>'+esc(h.name)+' '+h.qty+'股'
         +(h.avail<h.qty?' <span class="text-xs text-amber-400">可卖'+h.avail+'</span>':'')+'</span>'
         +'<span class="num">'+fmt(h.price)+' <span class="text-xs '+sk2ChgCls(h.pl)+'">'+(h.pl>0?'+':'')+fmt(h.pl)+'</span></span></div>'; }).join('')
-      :'<div class="hint">空仓</div>';
+      :'<div class="hint">空仓 · 在左栏选股后点「买入」开仓</div>';
     Array.prototype.forEach.call(hl.querySelectorAll('[data-hold]'),function(e){
       e.onclick=function(){ SK2.sel=e.dataset.hold; sk2RenderAll(); sk2DrawChart(); };
     });
@@ -266,7 +266,7 @@ function sk2RenderPanels(){
     td.innerHTML=ts.length?ts.map(function(t){
       return '<div class="sk2-row"><span>'+(t.side==='buy'?'<span class="up">买</span>':'<span class="dn">卖</span>')+' '+esc(t.name)+'</span>'
         +'<span class="num text-xs">'+fmt(t.price)+'×'+t.qty+' 费'+fmt(t.commission+t.tax)+'</span></div>'; }).join('')
-      :'<div class="hint">今日暂无成交</div>';
+      :'<div class="hint">今日暂无成交 · 有委托撮合后显示</div>';
   }
   var dl=$('sk2Deals');
   if(dl){
@@ -278,7 +278,7 @@ function sk2RenderPanels(){
           +'<td class="num text-right">'+fmt(t.price)+'</td><td class="num text-right">'+t.qty+'</td>'
           +'<td class="num text-right">'+fmt(t.amount)+'</td><td class="num text-right">'+fmt(t.commission)+'</td>'
           +'<td class="num text-right">'+fmt(t.tax)+'</td></tr>'; }).join('')+'</table>'
-      :'<div class="hint">还没有交割记录</div>';
+      :'<div class="hint">还没有交割记录 · 当日买卖收盘后在此结算</div>';
   }
   var pn=$('sk2PnlStat');
   if(pn&&me){
@@ -318,7 +318,7 @@ function sk2Mount(option){
   sk2EnsureEcharts().then(function(ok){
     if(tok!==SK2.mountToken||!$('sk2Chart')) return;
     var box=$('sk2Chart');
-    if(!ok){ box.innerHTML='<div class="hint" style="text-align:center;padding-top:60px">图表库加载失败</div>'; return; }
+    if(!ok){ box.innerHTML='<div class="hint" style="text-align:center;padding-top:60px">图表加载失败 · 切换「分时/日K」或刷新重试</div>'; return; }
     if(SK2.chart){ try{ SK2.chart.dispose(); }catch(e){} SK2.chart=null; }
     SK2.chart=echarts.init(box,null,{renderer:'canvas'});
     SK2.chart.setOption(option);

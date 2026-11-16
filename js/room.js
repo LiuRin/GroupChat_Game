@@ -122,7 +122,7 @@ function roomUrlCode(game){
 }
 /* 牌桌顶栏：st.code 已 esc；data-rcode 与显示同值，复制交给下面的全局 click 委托。 */
 function roomTopHtml(game,st,copyLabel){
-  return '<div class="g-roomline"><span class="tag">ROOM</span><b class="g-code mono">'+esc(st.code)+'</b>'
+  return '<div class="g-roomline"><span class="tag">房间</span><b class="g-code mono">'+esc(st.code)+'</b>'
     +'<button class="btn small ghost" data-rcopy="'+game+'" data-rcode="'+esc(st.code)+'">'+(copyLabel||'复制邀请')+'</button></div>';
 }
 /* src 直接取 S.STK[av].file（/api/stickers 下发的服务端数据，这里不再转义/校验），
@@ -225,7 +225,7 @@ function loadLeaderboard(board,elId,fmt,extra){
   fetch('/api/leaderboard?board='+board+(extra||'')).then(function(r){ return r.json(); }).then(function(d){
     var rows=d.rows||[];
     el.innerHTML=rows.length?rows.map(function(x,i){ return fmt(x,i); }).join(''):'<div class="empty">还没有数据，等着被写上第一批。</div>';
-  }).catch(function(){ el.innerHTML='<div class="hint">榜单加载失败</div>'; });
+  }).catch(function(){ el.innerHTML='<div class="hint">榜单加载失败 · 稍后刷新页面重试，不影响游玩</div>'; });
 }
 
 /* 顶栏积分药丸：全站唯一的写 S.PTS + 刷顶栏入口（原先只在 boot.js 里，

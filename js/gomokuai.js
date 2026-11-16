@@ -203,7 +203,7 @@ function gaiRenderTop() {
     + '<span style="display:inline-block;width:12px;height:12px;border-radius:50%;'
       + 'background:#111826;border:2px solid #DDE6F0;vertical-align:-2px"></span>'
     + '<span>' + (st.color === 'black' ? '你 · 执黑' : 'AI · 执黑') + '</span></span>'
-    + '<span class="g-vs">VS</span>'
+    + '<span class="g-vs">对</span>'
     + '<span class="g-p' + (st.turn === 'white' && !over ? ' act' : '') + '">'
     + '<span style="display:inline-block;width:12px;height:12px;border-radius:50%;'
       + 'background:#E9EFF6;border:2px solid #8FA3BC;vertical-align:-2px"></span>'

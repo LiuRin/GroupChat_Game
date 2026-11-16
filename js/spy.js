@@ -93,7 +93,7 @@ function spyRender(){
       else html+='<div class="g-form-row" style="max-width:430px;margin-bottom:14px"><input id="spyText" maxlength="40" placeholder="一句话描述你的词（40 字内）"><button class="btn primary" data-sact="describe">交</button></div>';
       // deadline 只在 describe 阶段非 0（服务端口径），秒数用 serverNow 差值算，不掺本地时钟。
       var cd=st.deadline?Math.max(0,Math.ceil((st.deadline-st.serverNow)/1000)):0;
-      html+='<div class="hint" style="margin-bottom:10px">交齐 '+descCount(st)+'/全员 后同时亮出。'
+      html+='<div class="hint" style="margin-bottom:10px">交齐 '+descCount(st)+' 人后同时亮出。'
         +(cd?('⏱ <span id="spyCd">'+cd+'s</span> 后没交的标「未提交」并直接开投。'):'')+'</div>';
       if(st.host){
         var idleD=st.players.filter(function(x){ return x.alive&&!x.submitted; });
@@ -109,7 +109,7 @@ function spyRender(){
     }
     if(st.phase==='vote'){
       var voted=st.you&&(st.players.filter(function(x){ return x.mine; })[0]||{}).voted;
-      html+='<div class="hint" style="margin-bottom:8px">投一个你觉得像卧底的；交齐 '+voteCount(st)+'/全员 开票。'+(st.host?' 有人卡住可以跳过。':'')+'</div>';
+      html+='<div class="hint" style="margin-bottom:8px">投一个你觉得像卧底的；交齐 '+voteCount(st)+' 人开票。'+(st.host?' 有人卡住可以跳过。':'')+'</div>';
       if(st.you&&st.you.alive&&!voted){
         html+='<div class="rchips">'+st.players.filter(function(x){ return x.alive&&!x.left&&!x.mine; }).map(function(x){
           return '<button class="rchip" data-svote="'+x.num+'">投 '+esc(x.name)+'</button>';
@@ -138,7 +138,11 @@ setInterval(function(){
   var cd=st.deadline?Math.max(0,Math.ceil((st.deadline-st.serverNow)/1000)):0;
   el.textContent=cd+'s';
 },500);
-function descCount(st){ return st.players.filter(function(x){ return x.alive&&x.submitted; }).length; }
+function descCount(st){
+  var alive=st.players.filter(function(x){ return x.alive; }).length;
+  var done=st.players.filter(function(x){ return x.alive&&x.submitted; }).length;
+  return Math.min(done,alive)+'/'+alive;
+}
 function voteCount(st){
   var alive=st.players.filter(function(x){ return x.alive; }).length;
   var voted=0;

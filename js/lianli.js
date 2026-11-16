@@ -139,7 +139,7 @@ function lianliRender(){
       +(st.you?'':'<div class="hint" style="display:block;margin-top:8px">观战中：满 4 人进来的自动观战，出局等下一局可以坐下。</div>');
   } else if(st.status==='over'){
     var sgs=st.standings||[];
-    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · '+(st.winners&&st.winners.length?('🏆 '+st.winners.map(esc).join('、')+' 胜'):'无人得分')+'</div>'
+    html+='<div class="solo-result" style="text-align:left"><div class="tag">本局结束 · '+(st.winners&&st.winners.length?('🏆 '+st.winners.map(esc).join('、')+' 胜'):'无人得分')+'</div>'
       +sgs.map(function(s){ return '<div class="d-item"><b>'+esc(s.name)+'</b> 第 '+s.rank+' 名 · '+s.score+' 分'+(s.win?' 🏆':'')+'</div>'; }).join('')
       +(st.you&&st.myGain?'<div class="hint" style="display:block;margin-top:6px">站内积分 +'+st.myGain+'</div>':'')
       +((st.host)?'<div class="g-actions" style="margin-top:14px;justify-content:flex-start"><button class="btn primary" data-llact="start">再来一局 →</button></div>'

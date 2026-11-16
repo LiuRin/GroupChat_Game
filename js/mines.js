@@ -306,7 +306,7 @@ function mnBuildStage(){
   MN.tr=mnUseVertical();
   var cellPx=mnCellPx(MN.tr)+'px';
   var dispCols=MN.tr?MN.rows:MN.cols;
-  var clk=MN.t0?((Date.now()-MN.t0)/1000).toFixed(1)+'s':'READY';
+  var clk=MN.t0?((Date.now()-MN.t0)/1000).toFixed(1)+'s':'待开始';
   var g='<div class="mn-top">'
     +'<div class="solo-head"><span class="tag">'+DIFF_CN[MN.diff]+' · 剩 <span id="mnLeft">'+MN.left+'</span> 雷 · <span id="mnClock">'+clk+'</span></span>'
     +'<button class="btn small" id="mnFlag">'+(MN.flag?'插旗中（点击还原）':'插旗模式')+'</button></div>'
@@ -506,7 +506,12 @@ function mnTap(el,flagToggle){
       var s=$('minesStage');
       var box=document.createElement('div');
       box.className='solo-result mn-result';
-      box.innerHTML='<button class="btn primary" id="mnAgain">再来一局</button>';
+      /* 踩雷也给战报（对齐通关卡）：难度、本局用时、辛苦费，不再只剩一个光秃秃按钮 */
+      var used=MN.t0?((Date.now()-MN.t0)/1000).toFixed(1)+'s':'—';
+      box.innerHTML='<div class="tag">'+DIFF_CN[MN.diff]+' 踩雷</div>'
+        +'<div class="mn-best">本局用时 <b>'+used+'</b></div>'
+        +'<div class="hint">踩雷不刷纪录 · 辛苦费 +'+fmt(d.gain||0)+' 分</div>'
+        +'<div style="margin-top:14px"><button class="btn primary" id="mnAgain">再来一局</button></div>';
       s.appendChild(box);
       box.scrollIntoView({behavior:'smooth',block:'nearest'});  /* I-01c：结算别藏在棋盘下面等人滑 */
       $('mnAgain').onclick=function(){ minesNew(MN.diff); };
@@ -530,7 +535,7 @@ function mnTap(el,flagToggle){
       var s2=$('minesStage');
       var box2=document.createElement('div');
       box2.className='solo-result mn-result';
-      box2.innerHTML='<div class="tag">'+DIFF_CN[MN.diff]+' CLEAR</div><div style="margin:10px 0">'+d.secs+'s · '+esc(d.tier||'')+'</div>'
+      box2.innerHTML='<div class="tag">'+DIFF_CN[MN.diff]+' 通关</div><div style="margin:10px 0">'+d.secs+'s · '+esc(d.tier||'')+'</div>'
         +'<div class="mn-best">本次 <b>'+d.secs+'s</b> · 历史最快 '+(d.best==null?'—':d.best+'s')+'</div>'
         +'<div class="hint">+'+fmt(d.gain)+' 分（今天头 150 分全额，往后越玩越少'
         +(d.hardship?'；今日收益已降速':'')+')</div>'

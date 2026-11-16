@@ -200,7 +200,7 @@ function ddzRender(){
   if(st.phase==='over'){
     // standings 由服务端算好：{name, role, score, chg, win}；chg 是站内积分增减（0 = 纯玩或未记分），前端只排版。
     var sgs=st.standings||[];
-    html+='<div class="solo-result" style="text-align:left"><div class="tag">GAME OVER · '+(st.spring?'春天！':'')+st.mult+' 倍'+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
+    html+='<div class="solo-result" style="text-align:left"><div class="tag">本局结束 · '+(st.spring?'春天！':'')+st.mult+' 倍'+(st.bet?(' · 底注 '+st.bet):'')+'</div>'
       +sgs.map(function(s){ var chg=s.chg?(' · <b>'+(s.chg>0?'+':'')+s.chg+' 分</b>'):'';
         return '<div class="d-item"><b>'+esc(s.name)+(s.role==='地主'?' 👑':'')+'</b>'
         +(s.win?'胜':'负')+' · 局内 '+s.score+' 分'+chg+'</div>'; }).join('')
@@ -229,7 +229,7 @@ function ddzRender(){
       var bidBtns='<button class="btn ghost small" data-ddbid="0">不叫</button>'
         +[1,2,3].map(function(n){ return '<button class="btn'+(n===3?' primary':'')+'" data-ddbid="'+n+'"'
           +((best>0&&n<=best)?' disabled':'')+'>'+n+' 分</button>'; }).join('');
-      html+=ddzActBar(bidBtns,secs,'叫分阶段 · 看牌再叫');
+      html+=ddzActBar(bidBtns,secs,best>0?('叫分阶段 · 不能超过已有的 '+best+' 分'):'叫分阶段 · 看牌再叫');
     } else {
       html+=ddzActBar('<span class="hint">等其他人叫分（15 秒不叫自动过）。</span>',secs,'叫分阶段 · 看牌再叫');
     }

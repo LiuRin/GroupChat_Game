@@ -12,7 +12,7 @@
   --line:#25313F; --line2:#35455A;
   --ink:#EAF1F8; --muted:#9CAEC2; --hint:#687D94;
   --amber:#F2B544; --mint:#46D6B0; --violet:#9B8CFA; --rose:#F29AA8;
-  --red:#F0736F; --sky:#5BB0E6;
+  --red:#F0736F; --sky:#5BB0E6; --cyan:#38BDF8;
   --mono:ui-monospace,"SF Mono","JetBrains Mono",Consolas,"Liberation Mono",monospace;
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
 }
@@ -300,10 +300,10 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .gfx-t-r .gfx-name{color:var(--mint)}
 .gfx-t-n .gfx-name{color:#9DB0C4}
 .gfx-none{color:var(--hint);border-left-color:var(--line2);background:rgba(255,255,255,.025);cursor:default}
-.gcard.small .gfx{font-size:10px;line-height:1.4;margin-top:6px;padding:2px 5px;min-height:32px}
+.gcard.small .gfx{font-size:11px;line-height:1.4;margin-top:6px;padding:2px 5px;min-height:32px}
 .gcard.small .glabel{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
 .gcard.small .galias-row{margin:2px 0 4px}
-.gcard.small .galias{font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.gcard.small .galias{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .gcard.small .gseries,.gcard.small .gscene,.gcard.small .mtag{display:none}
 .gcard.small .gmeta{margin-bottom:4px}
 /* UP 池预览条（gten-prev）：小卡自适应加密，PC 大屏不再 5 列 233px 巨卡；十连结果 .gten 不受影响 */
@@ -322,7 +322,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .dex-cell.got:hover{border-color:var(--amber)}
 .dexpic{position:relative;display:block;width:100%;aspect-ratio:1;overflow:hidden;background:var(--surface);flex:0 0 auto}
 .dex-cell img{width:100%;height:100%;object-fit:cover;display:block}
-.dex-no{font-family:var(--mono);font-size:10px;color:var(--hint)}
+.dex-no{font-family:var(--mono);font-size:11px;color:var(--hint)}
 .dex-rar{position:absolute;right:2px;bottom:2px;font-family:var(--mono);font-size:8px;color:var(--amber);
   background:rgba(6,9,15,.78);padding:0 3px;border-radius:2px}
 /* 图鉴格里的效果行：贴边、不带外圆角，跟卡面共同组成一张卡；点击只展开不跳详情。 */
@@ -548,7 +548,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .mychip.worn{color:var(--amber);border-color:rgba(242,181,68,.7)}
 .mychip.badgechip{color:var(--ink);border-color:var(--line2)}
 @media(prefers-reduced-motion:no-preference){
-  .worn-np,.ach-tile.worn,.mychip.npchip.worn{animation:npShine 3.2s ease-in-out infinite}
+  .worn-np,.ach-tile.worn,.mychip.npchip.worn{border-color:rgba(242,181,68,.55)}
   @keyframes npShine{0%,100%{box-shadow:0 0 0 0 rgba(242,181,68,0)}
     50%{box-shadow:0 0 12px 1px rgba(242,181,68,.3)}}
 }
@@ -596,17 +596,16 @@ body.has-ach-ticker #hbAlert{top:102px}   /* 与红包临时提醒错开，别�
   background:linear-gradient(90deg,#3A2A0E,#5A4212 45%,#3A2A0E);
   border-bottom:1px solid rgba(242,181,68,.75);
   box-shadow:0 2px 14px rgba(0,0,0,.35);color:#F6DC9C;font-size:12.5px}
-.ach-ticker-mark{flex:none;color:var(--amber);font-size:15px;
-  animation:achTickerGlow 2.4s ease-in-out infinite}
+.ach-ticker-mark{flex:none;color:var(--amber);font-size:15px}
 .ach-ticker-txt{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;overflow:hidden;white-space:nowrap}
 .ach-ticker-txt>b{flex:none;color:#FFE6A8;font-weight:600}
 .ach-ticker-txt>span{overflow:hidden;text-overflow:ellipsis}
 .ach-ticker-days{flex:none;font-family:var(--mono);font-size:11px;color:#E9C77A;opacity:.85}
 .ach-ticker-go,.ach-ticker-x{flex:none;border:1px solid rgba(242,181,68,.5);
-  background:rgba(0,0,0,.18);color:#FFE6A8;border-radius:6px;height:26px;
-  font-family:inherit;cursor:pointer;font-size:11.5px}
-.ach-ticker-go{padding:0 10px}
-.ach-ticker-x{width:26px;padding:0;line-height:1}
+  background:rgba(0,0,0,.18);color:#FFE6A8;border-radius:6px;min-height:36px;
+  font-family:inherit;cursor:pointer;font-size:12px}
+.ach-ticker-go{padding:0 12px}
+.ach-ticker-x{width:36px;padding:0;line-height:1;font-size:16px}
 .ach-ticker-go:hover,.ach-ticker-x:hover{background:rgba(242,181,68,.2)}
 @keyframes achTickerGlow{0%,100%{opacity:.6;text-shadow:none}
   50%{opacity:1;text-shadow:0 0 10px rgba(242,181,68,.9)}}
@@ -938,8 +937,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 @keyframes hbAlertOut{from{transform:translateX(-50%) scale(1);opacity:1}
                       to{transform:translateX(-50%) scale(.94);opacity:0}}
 .hb-packet{display:block;flex:none;position:relative;width:34px;height:42px;border-radius:7px;
-  background:linear-gradient(160deg,#F0736F,#C4433F);box-shadow:0 0 18px rgba(240,115,111,.45);
-  animation:hbShake 1.15s ease-in-out infinite}
+  background:linear-gradient(160deg,#F0736F,#C4433F);box-shadow:0 0 18px rgba(240,115,111,.45)}
 .hb-packet::before{content:"";position:absolute;top:0;left:0;right:0;height:15px;
   border-radius:7px 7px 50% 50%;background:linear-gradient(160deg,#FFD98A,#E9A93B)}
 .hb-packet::after{content:"";position:absolute;top:10px;left:50%;transform:translateX(-50%);
@@ -950,8 +948,8 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .hb-alert-txt>span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hb-alert-txt span b{color:var(--ink);font-weight:500}
 #hbAlert .btn{flex:none}
-.hb-alert-x{flex:none;width:28px;height:28px;border:0;border-radius:50%;background:transparent;
-  color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
+.hb-alert-x{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:transparent;
+  color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
 .hb-alert-x:hover{color:var(--amber);background:rgba(242,181,68,.12)}
 /* 浮标：出现时炸开 + 外圈光环 + 倒计时角标 */
 @keyframes hbburst{0%{box-shadow:0 0 0 0 rgba(242,181,68,.65);opacity:.35}
@@ -961,14 +959,14 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 #hbFloat.burst{animation:hbburst .6s cubic-bezier(.2,1.5,.4,1)}
 #hbFloat::after{content:"";position:absolute;inset:-8px;border-radius:50%;
   border:1px solid var(--amber);opacity:0;pointer-events:none}
-@media(prefers-reduced-motion:no-preference){#hbFloat:not(.mine)::after{animation:hbHalo 1.6s ease-out infinite}}
+/* 光环无限动画去掉：浮标已有 hbpulse 一个呼吸，不再叠加第二处喊话 */
 #hbFloat .hb-float-sec{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);
   font-family:var(--mono);font-size:10px;background:var(--surface);color:var(--amber);
   border:1px solid var(--amber);border-radius:9px;padding:0 5px;line-height:1.5;white-space:nowrap}
 /* 首页卡片：红包正在开时挂角标 */
 .module.hb-live::after{content:"开抢中";position:absolute;top:8px;right:9px;
-  font-family:var(--mono);font-size:10px;color:#141009;background:var(--amber);
-  border-radius:20px;padding:1px 7px;animation:hbBadge 1.4s ease-in-out infinite}
+  font-family:var(--mono);font-size:11px;color:#141009;background:var(--amber);
+  border-radius:20px;padding:1px 7px}
 @keyframes hbBadge{0%,100%{opacity:1}50%{opacity:.55}}
 .hb-roomrow.roomrow-cold{opacity:.66}
 @media(max-width:520px){
@@ -1500,7 +1498,7 @@ body.hb-quiet #hbAlert{display:none!important}
 /* 4) 抽卡：未收集格从空方框变成「剪影 + 编号」，出货做翻牌与稀有度光效 */
 .dex-cell:not(.got){background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 6px,transparent 6px 12px)}
 .dex-cell:not(.got)::before{content:"?";font-family:var(--mono);font-size:20px;color:var(--line2)}
-.dex-no{position:absolute;left:4px;bottom:2px;font-size:9px;opacity:.75}
+.dex-no{position:absolute;left:4px;bottom:2px;font-size:11px;opacity:.75}
 .dex-cell.got{box-shadow:inset 0 0 0 1px rgba(242,181,68,.12)}
 .gten-prev .gcard{cursor:default}
 #poolPreview{margin-bottom:14px}  /* 预览卡与抽卡按钮原本 0 间距，看着像压在一起 */
@@ -1523,7 +1521,7 @@ body.hb-quiet #hbAlert{display:none!important}
 .draw-result .gten .gcard:nth-child(8){animation-delay:.42s}
 .draw-result .gten .gcard:nth-child(9){animation-delay:.48s}
 .draw-result .gten .gcard:nth-child(10){animation-delay:.54s}
-.draw-result .gcard.rar-SSR{animation:cardFlip .52s cubic-bezier(.2,.8,.3,1) both,ssrGlow 2.6s ease-in-out .55s infinite;
+.draw-result .gcard.rar-SSR{animation:cardFlip .52s cubic-bezier(.2,.8,.3,1) both;
   background:linear-gradient(160deg,rgba(242,181,68,.10),var(--bg2) 60%)}
 .draw-result .gcard.rar-SR{border-color:rgba(155,140,250,.7)}
 
@@ -1535,14 +1533,14 @@ body.hb-quiet #hbAlert{display:none!important}
 .msg-actions .linkbtn{font-size:12.5px}
 .board-section>.section-title{font-size:var(--fs-lead)}
 
-/* 6) 触控目标：窄屏所有按钮 ≥40px（之前最小 23px） */
+/* 6) 触控目标：窄屏所有按钮 ≥44px（DESIGN §9.2；2026-11-16 由 40 提到 44） */
 @media(max-width:760px){
-  .btn{min-height:40px;padding:9px 14px}
-  .btn.small,.btn.ghost{min-height:40px;padding:9px 12px;font-size:12.5px}
-  .back{min-height:40px;display:inline-flex;align-items:center}
-  .pc-tabs a{min-height:40px;display:inline-flex;align-items:center}
-  /* 这两类是无 .btn 的裸按钮：feed / 留言的赞与回复 32px、hero 暂停 24px */
-  .linkbtn,.dawn-toggle{min-height:40px;display:inline-flex;align-items:center;justify-content:center;
+  .btn{min-height:44px;padding:9px 14px}
+  .btn.small,.btn.ghost{min-height:44px;padding:9px 12px;font-size:12px}
+  .back{min-height:44px;display:inline-flex;align-items:center}
+  .pc-tabs a{min-height:44px;display:inline-flex;align-items:center}
+  /* 无 .btn 的裸按钮：feed / 留言的赞与回复、hero 暂停 */
+  .linkbtn,.dawn-toggle{min-height:44px;display:inline-flex;align-items:center;justify-content:center;
     padding:6px 8px}
   .gacha-actions .btn{flex:1 1 auto}
   .cv-cta .btn{min-height:44px}
@@ -1582,7 +1580,7 @@ body.hb-quiet #hbAlert{display:none!important}
 /* 房号行：更大更醒目，带底部描边 */
 .g-roomline{padding:6px 0 10px;border-bottom:1px solid var(--felt-line,var(--line));margin-bottom:12px}
 .g-roomline .tag{background:var(--amber);color:#0B0F17;padding:2px 8px;border-radius:5px;font-size:11px;letter-spacing:.08em}
-.g-roomline .g-code{font-size:26px;font-weight:600;text-shadow:0 0 12px rgba(242,181,68,.3)}
+.g-roomline .g-code{font-size:22px;font-weight:600}
 .g-roomline .btn.ghost{transition:border-color .2s,color .2s}
 .g-roomline .btn.ghost:hover{border-color:var(--amber);color:var(--amber)}
 
@@ -1718,7 +1716,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .liar-cylinder i.spent{border-color:var(--liar-brass);background:var(--liar-brass)}
 .liar-cylinder span{margin-left:5px;font:11px var(--mono);color:var(--muted)}
 .liar-center{display:flex;flex-direction:column;align-items:center;gap:5px;margin:22px 0 16px;padding:16px;border-block:1px solid var(--felt-line)}
-.liar-rank{font-family:Georgia,'Times New Roman',serif;font-size:clamp(62px,9vw,94px);font-weight:400;line-height:1.05;color:var(--liar-brass);text-shadow:0 3px 20px rgba(242,181,68,.15)}
+.liar-rank{font-family:Georgia,'Times New Roman',serif;font-size:clamp(52px,7vw,72px);font-weight:400;line-height:1.05;color:var(--liar-brass)}
 .liar-last{min-height:46px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8;padding:8px}
 .liar-last b{color:var(--ink);font-weight:600}
 .liar-hand,.liar-shown{display:flex;justify-content:center;align-items:flex-end;gap:10px;padding:18px 2px 10px}
@@ -1833,7 +1831,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .sk-chart .sk-candle.dn line{stroke:#3FBF7F}
 .sk-chart .sk-candle.dn rect{fill:#3FBF7F}
 .sk-chart .sk-open{stroke:rgba(255,255,255,.25);stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
-.sk-range{font-size:10px;color:var(--hint);text-align:right;margin-top:2px}
+.sk-range{font-size:11px;color:var(--hint);text-align:right;margin-top:2px}
 .sk-trade{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .sk-trade input{width:90px}
 /* 账户条独立整行；持仓/空单各自整行；排行榜沉底（2026-11-14 用户实测反馈） */
@@ -4102,7 +4100,24 @@ body.ui-lock{overflow:hidden}
 #stocks2Game .sk2-table th{background:rgba(255,255,255,.04);font-weight:600;color:#9fb3d1}
 #stocks2Game .sk2-table th,#stocks2Game .sk2-table td{padding:4px 8px;border-bottom:1px solid rgba(255,255,255,.06)}
 #stocks2Game .sk2-charttabs{display:flex;gap:8px;align-items:center;margin:6px 0}
+/* 分时/日K 切换按钮：JS 按 data-charttab 找并切 on 类，样式原本缺失 */
+#stocks2Game .sk2-tabbtn{min-height:44px;padding:0 16px;border-radius:8px;font-size:13px;
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer}
+#stocks2Game .sk2-tabbtn:hover{border-color:var(--amber);color:var(--ink)}
+#stocks2Game .sk2-tabbtn.on{background:rgba(242,181,68,.14);border-color:rgba(242,181,68,.45);color:var(--amber)}
 #stocks2Game .sk2-chart{height:280px;width:100%}
+/* 五档盘口 JS 里用了几个 Tailwind 风格的工具类，全站无定义 → 盘口两列布局与配色失效。
+   限定在 #stocks2Game 作用域补齐，避免污染其它视图。 */
+#stocks2Game .grid{display:grid}
+#stocks2Game .grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#stocks2Game .gap-4{gap:16px}
+#stocks2Game .flex{display:flex}
+#stocks2Game .justify-between{justify-content:space-between}
+#stocks2Game .text-xs{font-size:12px}
+#stocks2Game .ml-1{margin-left:4px}
+#stocks2Game .text-slate-600{color:#5c6e85}
+#stocks2Game .text-slate-500{color:#7b8ca6}
+#stocks2Game .text-amber-400{color:var(--amber)}
 #stocks2Game .sk2-bottom2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:980px){#stocks2Game .sk2-bottom2{grid-template-columns:1fr}}
 #stocks2Game .sk2-stat{font-size:12px;margin-top:6px}
@@ -4125,6 +4140,16 @@ body.ui-lock{overflow:hidden}
 
 /* ── 弹球消砖块（breakout-dev）────────────────────────────────
    位置：index.html <style> 的最末尾；类名 bk- 前缀，不与既有模块撞名。 */
+/* 借用 sk2-* 类名的控件（榜单 tab / 暂停弃局）——原来样式只在 #stocks2Game 作用域，
+   breakout 引用不到导致按钮裸奔、选中态失效。在这里按本游戏作用域补齐，不改 JS 类名。 */
+#breakoutGame .sk2-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#breakoutGame .sk2-tab{min-height:44px;padding:8px 16px;border-radius:8px;font-size:13px;
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer}
+#breakoutGame .sk2-tab:hover{border-color:var(--cyan);color:var(--ink)}
+#breakoutGame .sk2-tab.sel{background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.5);color:var(--cyan)}
+#breakoutGame .sk2-mini{min-height:44px;padding:0 14px;border-radius:8px;font-size:13px;
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#b9c6d8;cursor:pointer}
+#breakoutGame .sk2-mini:hover{border-color:var(--cyan);color:var(--ink)}
 #breakoutGame .bk-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0}
 #breakoutGame .bk-card{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;
   border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.03);color:var(--ink);cursor:pointer}
@@ -4323,6 +4348,24 @@ body.ui-lock{overflow:hidden}
   .rg2-lb{padding-top:8px}
 }
 
+/* ── 页内导航 subnav（DESIGN §5.3，2026-11-16）────────────────────
+   抽卡 / 反应测试 / 档案：长页面快速分段。native 锚点 + JS 切 .on。 */
+.subnav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;padding-bottom:12px;
+  border-bottom:1px solid var(--line)}
+.subnav a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;
+  font-size:13px;color:var(--muted);border:1px solid var(--line);border-radius:20px;
+  background:rgba(255,255,255,.02);cursor:pointer;text-decoration:none}
+.subnav a:hover{color:var(--ink);border-color:var(--line2)}
+.subnav a.on{color:var(--amber);border-color:rgba(242,181,68,.45);background:rgba(242,181,68,.08)}
+#view-reaction [id^="rx"],#view-gacha [id^="gc"],#profPanel [id^="pf"]{scroll-margin-top:76px}
+@media(max-width:760px){
+  .subnav{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px 14px;padding:0 16px 12px;
+    position:sticky;top:56px;z-index:20;background:var(--bg)}
+  .subnav::-webkit-scrollbar{display:none}
+  .subnav a{flex:none}
+  body.hdr-folded .subnav{top:0}
+}
+
 </style>
 </head>
 <body>
@@ -4489,18 +4532,25 @@ body.ui-lock{overflow:hidden}
 
   <!-- QUIZ -->
   <section id="view-quiz" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">quiz</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">答题</span></div>
     <div class="panel" id="quizMain"></div>
   </section>
 
   <!-- REACTION -->
   <section id="view-reaction" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">reflex</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">反应</span></div>
     <div class="panel">
       <div class="section-title">反应速度</div>
       <p class="section-sub">连测 5 轮取平均值上榜，单次手抖不算数。等面板整个变亮再点，抢跑 5 次以内只重测该轮，超过 5 次本次作废，成绩可以自己命名。</p>
+      <nav class="subnav" aria-label="反应速度页内导航">
+        <a href="#rxPlay" class="on" data-subnav>开始测试</a>
+        <a href="#rxBoards" data-subnav>四种榜单</a>
+      </nav>
+      <div id="rxPlay">
       <div class="rpanel is-idle" id="rPanel"></div>
       <div id="rForm"></div>
+      </div>
+      <div id="rxBoards">
       <div class="lb">
         <div class="lb-head"><b>单次榜</b><span id="lbTotal">0 人上榜 · 随便刷</span></div>
         <div id="lbRows"><div class="empty">还没有人上榜，来当第一个。</div></div>
@@ -4517,15 +4567,21 @@ body.ui-lock{overflow:hidden}
         <div class="lb-head"><b>生涯段位榜</b><span>个人历史最快</span></div>
         <div id="rxCareerRows"><div class="empty">加载中…</div></div>
       </div>
+      </div><!-- /rxBoards -->
     </div>
   </section>
 
   <!-- GACHA -->
   <section id="view-gacha" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">gacha</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">抽卡</span></div>
     <div class="panel">
       <div class="section-title">表情包抽卡</div>
-      <p class="section-sub">群里常用的 48 张。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
+      <p class="section-sub"><span id="gcTotal">表情包</span>。大字是照你们的叫法重译的「什么时候该发」，下面那行小字才是原名。抽到哪张，就说明你此刻该发它。图鉴跟着通行证存在服务器上，下棋赢的分、测反应的分都在这里花。</p>
+      <nav class="subnav" aria-label="抽卡页内导航">
+        <a href="#gcPlay" class="on" data-subnav>抽卡</a>
+        <a href="#gcDex" data-subnav>图鉴与榜单</a>
+      </nav>
+      <div id="gcPlay">
       <div class="gacha-actions" style="margin-bottom:10px" id="poolChips"></div>
       <p class="section-sub" id="poolHint" style="margin-top:0"></p>
       <div id="poolPreview"></div>
@@ -4534,8 +4590,9 @@ body.ui-lock{overflow:hidden}
         <button class="btn big" id="draw10">十连 · 180 分 · 保底 SR</button>
       </div>
       <div class="draw-result" id="drawResult"><div class="empty">点一下开始抽。</div></div>
+      </div><!-- /gcPlay -->
     </div>
-    <div class="panel" style="margin-top:16px">
+    <div class="panel" style="margin-top:16px" id="gcDex">
       <div class="lb-head" style="margin-bottom:14px"><b>图鉴</b><span id="dexCount">0 / 48</span></div>
       <div class="dex" id="dexGrid"></div>
       <div class="lb" style="margin-top:20px">
@@ -4544,19 +4601,19 @@ body.ui-lock{overflow:hidden}
         <div class="lb-head" style="margin-top:14px"><b>非酋榜</b><span>翻开之前先做好心理建设</span></div>
         <div id="luckChouRows"><div class="empty">加载中…</div></div>
       </div>
-      <div class="hint" style="margin-top:14px;display:block">SSR 14 · SR 8 · R 11 · N 15（共 48 张）。出货率（常驻池）5% / 18% / 32% / 45%；十连必出 SR 以上；抽到重复的按稀有度返 2 / 5 / 10 / 20 分。分从五子棋（赢 15 / 平 8 / 输 3，每天前 15 局记分）、反应速度（每天前 30 次）、完成小测（每周有奖，按当日曲线到账）和每日首访（+5）来。其中 8 张「量产型笑」和 4 张「量产型哭」其实是同一套模板换群友 OC，十连连着撞脸会触发量产确认。抽到的卡可以直接在五子棋弹幕里甩出去。</div>
+      <div class="hint" id="gcRules" style="margin-top:14px;display:block">出货率、返分与来分渠道见这里；重复卡按稀有度返分。</div>
     </div>
   </section>
 
   <!-- PROFILE -->
   <section id="view-profile" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">profile</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">档案</span></div>
     <div class="panel" id="profPanel"><div class="empty">加载中…</div></div>
   </section>
 
   <!-- BOARD -->
   <section id="view-board" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">board</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">留言板</span></div>
     <div id="boardComposer"></div>
     <div class="board-head" style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 16px">
       <div><div class="section-title" style="margin-bottom:2px">留言一览</div><div class="hint">按角色认领分组；点类型名看它在说什么</div></div>
@@ -4567,103 +4624,103 @@ body.ui-lock{overflow:hidden}
 
   <!-- GOMOKU -->
   <section id="view-gomoku" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">gomoku</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">五子棋</span></div>
     <div class="panel" id="gPanel"></div>
   </section>
 
   <!-- SPY -->
   <section id="view-spy" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">spy</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">卧底</span></div>
     <div class="panel" id="spyPanel"></div>
   </section>
 
   <!-- DRAW -->
   <section id="view-draw" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">draw</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">画猜</span></div>
     <div class="panel" id="drawPanel"></div>
   </section>
 
   <!-- DUEL -->
   <section id="view-duel" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">duel</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">手速</span></div>
     <div class="panel" id="duelPanel"></div>
   </section>
 
   <!-- CHIMP -->
   <section id="view-chimp" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">chimp</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">打字</span></div>
     <div class="panel" id="chimpPanel"></div>
   </section>
 
   <!-- NUM -->
   <section id="view-num" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">number</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">数字</span></div>
     <div class="panel" id="numPanel"></div>
   </section>
 
   <!-- SEQ -->
   <section id="view-seq" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">sequence</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">顺序</span></div>
     <div class="panel" id="seqPanel"></div>
   </section>
 
   <!-- MINES -->
   <section id="view-mines" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">mines</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">扫雷</span></div>
     <div class="panel" id="minesPanel"></div>
   </section>
 
   <!-- HONGBAO -->
   <section id="view-hb" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">hongbao</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">红包</span></div>
     <div class="panel" id="hbPanel"></div>
   </section>
 
   <!-- DDZ -->
   <section id="view-ddz" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">ddz</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">斗地主</span></div>
     <div class="panel" id="ddzPanel"></div>
   </section>
 
   <!-- MAHJONG -->
   <section id="view-mj" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">mahjong</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">麻将</span></div>
     <div class="panel" id="mjPanel"></div>
   </section>
 
   <!-- LIANLI -->
   <section id="view-lianli" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">lianli</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">连连看</span></div>
     <div class="panel" id="lianliPanel"></div>
   </section>
 
   <!-- LIAR -->
   <section id="view-liar" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">liar</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">骗子酒馆</span></div>
     <div class="panel" id="liarPanel"></div>
   </section>
 
   <!-- STOCKS -->
   <section id="view-stocks" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">stocks</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">璃股</span></div>
     <div class="panel" id="stocksPanel"></div>
   </section>
 
   <!-- ROGUE -->
   <section id="view-rogue" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">rogue</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">肉鸽</span></div>
     <div class="panel" id="roguePanel"></div>
   </section>
 
   <!-- 模拟炒股2（独立完整版：数据根 data['stocks2'] 与游戏股隔离） -->
   <section id="view-stocks2" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">20 / stocks2</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">炒股2 / stocks2</span></div>
     <div class="panel" id="stocks2Panel"></div>
   </section>
 
   <!-- 弹球消砖块（breakout-dev：registry 自注册，POST 零编辑） -->
   <section id="view-breakout" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">21 / breakout</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">消砖块 / breakout</span></div>
     <div class="panel" id="breakoutPanel"></div>
 
   </section>

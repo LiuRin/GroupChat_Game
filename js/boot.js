@@ -880,6 +880,26 @@ function setPool(p){
      视觉 v3 顺手把算出来的 hint 显示在预览条上方，不再白算一遍。 */
   var ph=$('poolHint'); if(ph) ph.textContent=hint;
   $('poolPreview').innerHTML=(hint?'<div class="hint" style="margin:10px 0 2px">'+esc(hint)+'</div>':'')+prev;
+  /* 抽卡页数字同源（DESIGN §11）：总数 / 稀有度分布 / 概率都从当前池配置现算，
+     不再在静态文案硬写「48 张 / SSR14」等（默认池实为全图鉴 104 张，旧文案早已漂移）。 */
+  var tot=$('gcTotal'), rules=$('gcRules');
+  if(tot) tot.textContent='群里常用的 '+S.STICKERS.length+' 张';
+  if(rules){
+    var pool=S.STICKERS;
+    if(cur.cards&&Object.keys(cur.cards).length){
+      var ids=Object.keys(cur.cards);
+      pool=ids.map(function(id){ return S.STK[id]; }).filter(Boolean);
+    }
+    var dist=[]; ['SSR','SR','R','N'].forEach(function(r){
+      var n=pool.filter(function(s){ return s.rarity===r; }).length;
+      if(n) dist.push(r+' '+n);
+    });
+    var rates=cur.rates||{}, rateTxt=['SSR','SR','R','N'].map(function(r){
+      return Math.round((rates[r]||0)*100)+'%'; }).join(' / ');
+    rules.textContent='本池 '+dist.join(' · ')+'（共 '+pool.length+' 张）。'
+      +'出货率 '+rateTxt+'；十连必出 SR 以上；抽到重复的按稀有度返分。'
+      +'分从五子棋、反应速度、完成小测和每日首访来，抽到的卡可以直接在五子棋弹幕里甩出去。';
+  }
 }
 function loadPools(){
   fetch('/api/gacha/pools').then(function(r){ return r.json(); }).then(function(d){
@@ -1062,7 +1082,7 @@ function chimpStart(){
 }
 function chimpMsg(msg,isErr){ roomStatus('chimpStatus',msg,isErr); }
 function chimpBoard(vb){
-  var g='<div class="solo-head"><span class="tag">LEVEL '+CH.level+'</span>'
+  var g='<div class="solo-head"><span class="tag">第 '+CH.level+' 关</span>'
     +'<span class="solo-lives">命 '+livesStr(CH.lives)+'</span></div><div class="mem-grid" id="chimpGrid" style="grid-template-columns:repeat('+vb.cols+',1fr)">';
   for(var i=0;i<vb.cols*vb.rows;i++) g+='<div class="mem-cell" data-i="'+i+'"></div>';
   g+='</div><div class="composer-status" id="chimpStatus"></div>';
@@ -1146,7 +1166,7 @@ function seqStart(){
 function seqMsg(msg,isErr){ roomStatus('seqStatus',msg,isErr); }
 function seqShow(pads){
   seqStop(); SQ.pads=pads; SQ.pos=0; SQ.busy=true;
-  $('seqStage').innerHTML='<div class="solo-head"><span class="tag">LEVEL '+SQ.level+'</span>'
+  $('seqStage').innerHTML='<div class="solo-head"><span class="tag">第 '+SQ.level+' 关</span>'
     +'<span class="solo-lives">命 '+livesStr(SQ.lives)+'</span></div>'
     +'<div class="seq-pads" id="seqPads">'
     +Array.apply(null,Array(9)).map(function(_,i){ return '<button class="seq-pad" data-p="'+i+'"></button>'; }).join('')
@@ -1627,16 +1647,16 @@ function dulRender(){
   if(st.status==='lobby'){
     html+='<div class="hint" style="margin:14px 0">人到齐后，任何人点下面这块板：板子会随机在 1.5~4 秒内变绿，变绿瞬间抢点，服务端按到达顺序排名。前 30 轮/天记积分。</div>'
       +(DUL.token
-        ?'<div class="duel-panel is-idle" id="dulPanel"><div class="r-kicker">ready</div><div class="r-big">—</div><div class="r-tip">点这里开一轮</div></div>'
-        :'<div class="duel-panel is-idle"><div class="r-kicker">ready</div><div class="r-big">观战中</div><div class="r-tip">人满进来的观战位点不了；坐下要等有人退场</div></div>');
+        ?'<div class="duel-panel is-idle" id="dulPanel"><div class="r-kicker">待机</div><div class="r-big">—</div><div class="r-tip">点这里开一轮</div></div>'
+        :'<div class="duel-panel is-idle"><div class="r-kicker">待机</div><div class="r-big">观战中</div><div class="r-tip">人满进来的观战位点不了；坐下要等有人退场</div></div>');
   } else if(st.status==='armed'){
     if(!DUL.token){
-      html+='<div class="duel-panel is-idle"><div class="r-kicker">round '+st.round+'</div><div class="r-big">观战中</div><div class="r-tip">你在观战位，不能抢点；坐下要等有人退场</div></div>';
+      html+='<div class="duel-panel is-idle"><div class="r-kicker">第 '+st.round+' 轮</div><div class="r-big">观战中</div><div class="r-tip">你在观战位，不能抢点；坐下要等有人退场</div></div>';
     } else {
       var cls=DUL.clicked?'is-done':(DUL.green?'is-go':'is-wait');
       var big=DUL.clicked?'已出手':(DUL.green?'抢！':'···');
       var tip=DUL.clicked?'等其他人交卷（3 秒内没动静就自动结算）':(DUL.green?'就是现在':'屏住呼吸，变绿再点');
-      html+='<div class="duel-panel '+cls+'" id="dulPanel"><div class="r-kicker">round '+st.round+'</div><div class="r-big">'+big+'</div><div class="r-tip">'+tip+'</div></div>';
+      html+='<div class="duel-panel '+cls+'" id="dulPanel"><div class="r-kicker">第 '+st.round+' 轮</div><div class="r-big">'+big+'</div><div class="r-tip">'+tip+'</div></div>';
     }
   } else if(st.status==='results'){
     var rows=(st.results||[]).map(function(r){
@@ -1700,6 +1720,18 @@ function dulJoin(){
     if(d.spectator) roomStatus('duelStatus','局已经开了或人满了，你现在是观战位');
   });
 }
+/* 页内导航（reaction / gacha / profile）：native 锚点跳转 + 激活态切换。
+   只管 .on 高亮，滚动交给浏览器锚点 + CSS scroll-margin-top，不改渲染逻辑。 */
+document.addEventListener('click',function(e){
+  if(!e.target||!e.target.closest) return;
+  var nav=e.target.closest('[data-subnav]');
+  if(nav){
+    var sibs=nav.parentNode.querySelectorAll('[data-subnav]');
+    Array.prototype.forEach.call(sibs,function(x){ x.classList.toggle('on',x===nav); });
+    return;
+  }
+});
+
 document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest) return;
   var b=e.target.closest('[data-dact]');
@@ -1863,11 +1895,18 @@ function renderProfile(){
       ?('<div class="worn-row">'+(npW?'<span class="worn-np">铭牌「'+esc(npW.name)+'」</span>':'')
         +(bgW?'<span class="worn-badge">成就「'+esc(bgW.name)+'」</span>':'')+'</div>')
       :'<div class="worn-row hint">成就还没戴上 · 下面已解锁的格子上点「戴上」，铭牌和普通成就各能戴一个</div>';
-    p.innerHTML='<div class="rc-label">个人战绩 / 通行证</div>'
+    p.innerHTML='<div id="pfId">'
+      +'<div class="rc-label">个人战绩 / 通行证</div>'
       +'<div class="tm-title" style="margin:4px 0 2px"><span class="rc-dot"></span>'+hname(d.name,d.honor)+'</div>'
       +'<div class="tm-sub">积分 '+fmt(d.pts)+' · 图鉴 '+d.owned+'/'+d.total+(d.quizCard?' · 称号「'+esc(d.quizCard)+'」':'')+'</div>'
       +'<div class="tm-sub">'+esc(avTxt)+'</div>'
       +wornTxt
+      +'</div>'
+      +'<nav class="subnav" aria-label="档案页内导航">'
+      +'<a href="#pfId" class="on" data-subnav>身份</a>'
+      +'<a href="#pfStats" data-subnav>段位战绩</a>'
+      +'<a href="#pfAch" data-subnav>成就</a></nav>'
+      +'<div id="pfStats">'
       +'<div class="rchips" style="margin:12px 0 16px">'
       +'<span class="rchip">五子棋段位 · '+esc(d.tiers.gomoku)+'</span>'
       +'<span class="rchip">手速段位 · '+esc(d.tiers.duel)+'</span>'
@@ -1885,8 +1924,11 @@ function renderProfile(){
       +'<div class="d-list stats">'
       +statRowsHtml(st)
       +'</div>'
+      +'</div><!-- /pfStats -->'
+      +'<div id="pfAch">'
       +'<div class="rc-label" style="margin:18px 0 10px">成就 / '+unlocked+' / '+d.ach.length+'</div>'
       +achSectionHtml(d.ach,true,cos)
+      +'</div><!-- /pfAch -->'
       +'<div class="hint" style="margin-top:14px;display:block">统计从 2026-11-05 开始攒，之前的战绩不追溯。</div>';
   });
 }
@@ -1902,13 +1944,13 @@ function renderR(){
     var prevTip=(rxPrev&&rxPrev.times&&rxPrev.times.length)?
       ('上回没提交就走了：测了 '+rxPrev.times.length+' 轮、平均 '+Math.round(rxPrev.times.reduce(function(a,b){return a+b;},0)/rxPrev.times.length)+' ms（没算分）。重测一轮新的吧'):
       ('连测 '+R_ROUNDS+' 轮取平均，变亮了再点 · 抢跑 '+R.fouls+' 次内不罚');
-    h='<div class="r-kicker">click to start</div><div class="r-big">'+(R.void?'作废':'—')+'</div><div class="r-tip">'+(R.void?'抢跑超过 5 次，这次成绩作废，点一下从头再来':prevTip)+'</div>';
+    h='<div class="r-kicker">点这里开始</div><div class="r-big">'+(R.void?'作废':'—')+'</div><div class="r-tip">'+(R.void?'抢跑超过 5 次，这次成绩作废，点一下从头再来':prevTip)+'</div>';
   }
-  else if(R.state==='wait') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">···</div><div class="r-tip">等绿灯，别急</div>';
-  else if(R.state==='go') h=prog+'<div class="r-kicker">round '+R.round+'/'+R_ROUNDS+'</div><div class="r-big">点！</div><div class="r-tip">就是现在</div>';
-  else if(R.state==='foul') h=prog+'<div class="r-kicker">foul '+R.fouls+'/5</div><div class="r-big">抢跑</div><div class="r-tip">点一下重测这一轮（累计 5 次后本次作废）</div>';
-  else if(R.state==='round') h=prog+'<div class="r-kicker">round done</div><div class="r-big">'+R.last+'<span class="r-unit">ms</span></div><div class="r-tip">点一下开始第 '+(R.round+1)+' 轮</div>';
-  else h='<div class="r-kicker">your average · '+R_ROUNDS+' rounds</div><div class="r-big">'+R.ms+'<span class="r-unit">ms</span></div><div class="r-tip">'+R.times.join(' · ')+' ms<br>给自己起个名，上榜</div>';
+  else if(R.state==='wait') h=prog+'<div class="r-kicker">第 '+R.round+'/'+R_ROUNDS+' 轮</div><div class="r-big">···</div><div class="r-tip">等绿灯，别急</div>';
+  else if(R.state==='go') h=prog+'<div class="r-kicker">第 '+R.round+'/'+R_ROUNDS+' 轮</div><div class="r-big">点！</div><div class="r-tip">就是现在</div>';
+  else if(R.state==='foul') h=prog+'<div class="r-kicker">抢跑 '+R.fouls+'/5</div><div class="r-big">抢跑</div><div class="r-tip">点一下重测这一轮（累计 5 次后本次作废）</div>';
+  else if(R.state==='round') h=prog+'<div class="r-kicker">本轮完成</div><div class="r-big">'+R.last+'<span class="r-unit">ms</span></div><div class="r-tip">点一下开始第 '+(R.round+1)+' 轮</div>';
+  else h='<div class="r-kicker">'+R_ROUNDS+' 轮平均</div><div class="r-big">'+R.ms+'<span class="r-unit">ms</span></div><div class="r-tip">'+R.times.join(' · ')+' ms<br>给自己起个名，上榜</div>';
   p.innerHTML=h; p.className='rpanel is-'+R.state;
 }
 function rStart(){
