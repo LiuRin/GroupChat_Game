@@ -3948,16 +3948,39 @@ body.ui-lock{overflow:hidden}
 .cv-mini-acts{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}
 .cv-mini-acts .btn{min-height:36px;padding:0 12px;font-size:12px}
 .cv-mini-toggle{border-color:var(--line2);background:rgba(255,255,255,.02)}
-/* 展开态（手机点「玩法说明」）：只补说明与标签/记录，装饰图形与重复的标题/按钮让位，
-   避免同一个游戏名与「看榜单」在紧凑条和展开区各出现一次 */
-.cv.cv-mini.cv-open .cv-full{display:block;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.cv.cv-mini.cv-open .cv-art,
+/* 展开态（点「玩法说明」）：标题仍在紧凑条，重复的 kicker / 大标题 / CTA 不出现
+   （DESIGN §5.2）。2026-11-16 重排：原先 display:block + .cv-art{display:none} 会把
+   196×184 的内联 SVG 图形位置留成一片空白，展开后反而比首次完整封面难看。
+   改成「左文右图」两栏：图回到右栏当视觉锚点，说明与标签在左上，MY RECORD 在左下，
+   高度由内容撑起，不再留空。SVG 一张没删，仍是 js/cover.js 里的内联玩法图形。 */
+.cv.cv-mini.cv-open .cv-full{
+  display:grid;grid-template-columns:minmax(0,1fr) 176px;
+  grid-template-areas:"left art" "right art";
+  column-gap:20px;row-gap:10px;align-items:start;
+  margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.cv.cv-mini.cv-open .cv-left{grid-area:left}
+.cv.cv-mini.cv-open .cv-right{grid-area:right;margin-top:0}
+/* 图回归原版口径：无边框、无底色、无圆角，opacity 贴近 .42 的水印感，
+   浮在 .cv 自己的渐变/径向光晕上；只用 transform 做一点贴边出血，呼应完整封面
+   的 bottom:-14px，不用负 margin 干扰 grid 高度。别再给它造第二层容器。 */
+.cv.cv-mini.cv-open .cv-art{
+  display:block;grid-area:art;position:static;right:auto;bottom:auto;
+  width:100%;min-height:156px;align-self:stretch;opacity:.46;
+  transform:translate(8px,10px)}
 .cv.cv-mini.cv-open .cv-kicker,
 .cv.cv-mini.cv-open .cv-name,
 .cv.cv-mini.cv-open .cv-cta{display:none}
-.cv.cv-mini.cv-open .cv-lede{margin:0 0 10px}
-.cv.cv-mini.cv-open .cv-right{margin-top:10px}
+.cv.cv-mini.cv-open .cv-lede{margin:0 0 10px;max-width:56ch}
+.cv.cv-mini.cv-open .cv-tags{margin-top:0}
 .cv.cv-mini.cv-open .cv-stat{padding:10px 12px}
+/* 展开区有整行空间，个人记录里的长提示不再被 120px 省略号吞掉 */
+.cv.cv-mini.cv-open .cv-stat-row b{max-width:65%;white-space:normal;text-align:right;line-height:1.4}
+@media(max-width:640px){
+  /* 窄屏回到单栏，图放在最后完整展示，不压住说明文字 */
+  .cv.cv-mini.cv-open .cv-full{grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"left" "right" "art";row-gap:10px}
+  .cv.cv-mini.cv-open .cv-art{min-height:0;height:132px;opacity:.46;transform:none}
+}
 @media(max-width:760px){
   .cv-mini-acts .btn{min-height:44px}
   .cv-mini-kicker{display:none}
