@@ -4773,6 +4773,22 @@ def t_boss_decisions():
     msg = raises_ve(RC.reroll_boss, s)
     _r("次数用完再重骰被拒", msg is not None and "只能重骰" in msg, msg)
 
+    # 打完大盲进商店（phase=shop / blindNo=2）：这里就能换 Boss，不必先点进关
+    sp = _to_boss(RC.new_session(888, "t", {}, bcfg=BOS))
+    sp["phase"] = "shop"
+    sp["money"] = 60
+    _r("商店阶段（打完大盲）也能重骰 Boss", RC.can_reroll_boss(sp),
+        {"phase": sp.get("phase"), "blindNo": sp.get("blindNo")})
+    res_sp = RC.reroll_boss(sp)
+    _r("商店里重骰：扣 $15、换词条、余额对得上",
+        res_sp["cost"] == 15 and sp["money"] == 45 and res_sp["to"] != res_sp["from"],
+        {"res": res_sp, "money": sp.get("money")})
+    sp1 = _to_boss(RC.new_session(888, "t", {}, bcfg=BOS))
+    sp1["phase"] = "shop"
+    sp1["blindNo"] = 1
+    _r("打完小盲的商店（下一关是大盲）不能重骰", not RC.can_reroll_boss(sp1),
+        {"blindNo": sp1.get("blindNo")})
+
     s2 = _to_boss(RC.new_session(777, "t", {}, bcfg=BOS))
     s2["money"] = 5
     s2["phase"] = "blind"

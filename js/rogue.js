@@ -1163,6 +1163,21 @@ function rgPaintShop(){
     +'<button type="button" class="btn primary rg2-next" data-rgact="next"'+lock
     +(pending.length?' disabled title="先把补充包选完"':'')
     +'>下一关 →</button></div>'
+    /* 2026-11-16：商店是买对策的地方，Boss 情报和「换个 Boss」就该在这里。
+       打完小盲/大盲进店时 blindNo<2 → bossNext 是预告（只读）；
+       打完大盲进店时 blindNo==2 → 下一关就是 Boss，可花钱换（服务端 can 口径）。 */
+    +(function(){
+      var nb=(st.blindNo===2)?st.boss:st.bossNext;
+      if(!nb) return '';
+      var rr=(st.blindNo===2)?(st.bossReroll||{}):{};
+      return '<div class="rg2-panel rg2-nb"><div class="rg2-kicker">'
+        +(st.blindNo===2?'下一关 · BOSS':'本 ANTE · BOSS 预告')+'</div>'
+        +'<div class="rg2-nbname">'+esc(nb.name)+'</div>'
+        +'<div class="rg2-nbdesc">'+esc(nb.desc||'')+'</div>'
+        +(rr.can?('<button type="button" class="rg2-reroll rg2-rerollboss" data-rgact="reroll_boss"'+lock
+          +'>换个 Boss（$'+rr.cost+' · 剩 '+rr.left+' 次）</button>'):'')
+        +'</div>';
+    })()
     +'<div class="rg2-wallet"><small>可用余额</small><b class="rg-money" id="rgMoney" data-v="'
     +st.money+'">$'+st.money+'</b></div>'
     +rgTagsPanelHtml(st,'暂无标签')
@@ -2564,7 +2579,8 @@ function rgOpenPack(items){
 /* 2026-11-16 决策权批：花钱换一个 Boss 词条（盲掷——换完立刻显示新词条，
    不满意可以再花一次，价格递增）。门禁在服务端，st.bossReroll.can 只是展示口径。 */
 function rgRerollBoss(){
-  if(RG.pending||RG.anim||!RG.st||RG.st.phase!=='blind') return;
+  if(RG.pending||RG.anim||!RG.st) return;
+  if(RG.st.phase!=='blind'&&RG.st.phase!=='shop') return;
   var rr=RG.st.bossReroll||{};
   if(!rr.can){ rgMsg('现在不能重骰：要 Boss 关开局前，且本 Ante 还有次数',true); return; }
   RG.pending=true;
