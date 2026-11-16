@@ -165,6 +165,7 @@
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
 | `docs/GOMOKU-AI.md` | 五子棋 AI 引擎档案：rapfi 文件清单、piskvork 协议坑、退化行为 | 改引擎 / 调协议 / 部署引擎时 |
 | `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**P0–P11 已并入 main（e2813ff）** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
+| `docs/FARM-PLAN.md` | **偷菜农场**（全站第一个异步玩法）设计稿与施工清单：6 块地 / 买 80 收 100 / 24h 惰性结算 / 偷菜护栏、接口契约、`tools/econ_sim.py` 先行纪律。**未开工**（2026-11-15 设计稿，等 ISSUES §四 排期） | 施工/改规格时（先把 ⚖ 项拍完） |
 | [严格审查与优化建议-2026-11-16.md](严格审查与优化建议-2026-11-16.md) | 当前代码审查：21 项原始问题及首批 23 项修复；§2.4 记录复审的旧局迁移、旧委托撤单、终局续座、满员会话 4 项补修及回归证据 | 修复对应问题后更新验证状态 |
 | `docs/archive/` | 已完结的历史文档（UX 审计总表、前端拆分 PLAN 等），只读 | 查历史时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |
