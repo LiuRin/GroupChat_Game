@@ -49,13 +49,11 @@ def test_registration_cancel(browser, sv):
     with session(browser, sv) as (page, base):
         page.goto(base)
         ready(page)
-        # 21 = 日常4 + 单人5(含肉鸽) + 联机8 + 璃股/屁股2 + breakout-dev 的弹球消砖块
-        assert page.locator(".module").count() == 21
-        assert page.locator("#modCount").inner_text() == "21 MODULES"
-        ST.rec("P2 浏览器首页 21 个入口正常加载", True)
-        assert page.locator(".module").count() == 20
-        assert page.locator("#modCount").inner_text() == "20 MODULES"
-        ST.rec("P2 浏览器首页 20 个入口正常加载", True)
+        count = page.locator(".module").count()
+        assert count > 0
+        assert page.locator(".view .view").count() == 0
+        assert page.locator("#modCount").inner_text() == "%d MODULES" % count
+        ST.rec("P2 浏览器首页入口数量与显示一致", True)
         for close in ("escape", "backdrop", "button"):
             page.evaluate("""() => {
                 window.p2Busy=true; window.p2Status=null;
@@ -286,8 +284,141 @@ def test_boot_failure(browser, sv, path, malformed=False):
                + ("（错误结构）" if malformed else ""), True)
 
 
+def test_identity_lifecycle(browser, sv, account):
+    with session(browser, sv, account) as (page, base):
+        page.clock.install()
+        page.route("**/api/pass/boot", lambda route: route.fulfill(
+            status=500, json={"error": "storage temporarily unavailable"}))
+        page.goto(base)
+        ready(page)
+        saved = page.evaluate("JSON.parse(localStorage.getItem('gq-pass'))")
+        assert saved["id"] == account["pass"] and saved["sig"] == account["sig"]
+        assert saved["authed"] is True
+        assert page.locator("#authChip").inner_text() == account["name"]
+        ST.rec("审查修复：boot 500 保留已有身份", True)
+        page.unroute("**/api/pass/boot")
+        with page.expect_response("**/api/pass/boot") as response:
+            page.clock.fast_forward(10000)
+        assert response.value.status == 200
+        page.wait_for_function("import('/js/store.js').then(m => !m.S.bootFailed)")
+        ST.rec("审查修复：boot 失败后心跳重试恢复", True)
+
+    # 只写一次身份，刷新后不靠 add_init_script 再注入，验证真实退出结果
+    with session(browser, sv) as (page, base):
+        page.goto(base)
+        ready(page)
+        page.evaluate("saved => localStorage.setItem('gq-pass', JSON.stringify(saved))", {
+            "id": account["pass"], "sig": account["sig"], "name": account["name"],
+            "uid": account["id"], "authed": True, "reg": True})
+        page.reload()
+        ready(page)
+        page.wait_for_function("name => document.getElementById('authChip').textContent === name",
+                               arg=account["name"])
+        page.evaluate("""() => {
+            localStorage.setItem('gq-ddz', JSON.stringify({room:'audit',token:'private-seat'}));
+            localStorage.setItem('gq-mj-away', JSON.stringify({room:'audit',token:'private-seat'}));
+            localStorage.setItem('gq-rogue-live', JSON.stringify({token:'private-solo'}));
+        }""")
+        page.locator("#authChip").click()
+        page.locator("#pmLogout").click()
+        page.wait_for_function("old => { const p=JSON.parse(localStorage.getItem('gq-pass')||'null');"
+                               "return p && p.id && p.id !== old && !p.reg && !p.authed; }",
+                               arg=account["pass"])
+        for key in ("gq-ddz", "gq-mj-away", "gq-rogue-live"):
+            assert page.evaluate("key => localStorage.getItem(key)", key) is None
+        page.reload()
+        ready(page)
+        saved = page.evaluate("JSON.parse(localStorage.getItem('gq-pass'))")
+        assert saved["id"] != account["pass"] and saved["reg"] is False
+        assert account["pass"] in sv.read_state()["passes"]
+        assert page.locator("#authChip").inner_text() == "游客 · 登录"
+        ST.rec("审查修复：退出清理账号与座位凭证，刷新保持游客，账号数据保留", True)
+
+
+def test_stocks2_favorite(browser, sv, account):
+    with session(browser, sv, account) as (page, base):
+        page.goto(base)
+        ready(page)
+        page.locator('[data-go="stocks2"]:visible').first.click()
+        button = page.locator('[data-sk2act="fav"]')
+        button.wait_for(state="visible")
+        assert page.locator('[data-sk2act="reset"]').count() == 0
+        for label in ("★ 已自选", "★ 加自选"):
+            with page.expect_response("**/api/stocks2/favorite") as response:
+                button.click()
+            assert response.value.status == 200
+            page.wait_for_function("label => document.querySelector('[data-sk2act=\"fav\"]').textContent === label",
+                                   arg=label)
+        ST.rec("审查修复：自选添加/移除与重渲染后绑定正常，空重置入口已移除", True)
+
+
+def test_breakout_relaunch_clock(browser, sv, account):
+    with session(browser, sv, account) as (page, base):
+        page.goto(base)
+        ready(page)
+        page.clock.install()
+        page.locator('[data-go="breakout"]:visible').first.click()
+        page.locator('[data-bkdiff="easy"]').click()
+        page.locator("#bkStageWrap").wait_for(state="visible")
+        page.evaluate("import('/js/breakout.js').then(m => { m.BK.paused=true; })")
+        page.locator("#bkStage").click()
+        first = page.evaluate("import('/js/breakout.js').then(m => m.BK.t0)")
+        page.clock.fast_forward(60000)
+        page.evaluate("import('/js/breakout.js').then(m => { m.BK.ball.stuck=true; m.BK.lives--; })")
+        page.locator("#bkStage").click()
+        assert page.evaluate("import('/js/breakout.js').then(m => m.BK.t0)") == first
+        page.clock.fast_forward(1000)
+        with page.expect_request("**/api/breakout/end") as request:
+            page.locator('[data-bkact="quit"]').click()
+        assert request.value.post_data_json["secs"] >= 61
+        ST.rec("审查修复：丢命再次发球保留整局时钟，结算累计至少 61 秒", True)
+
+
+def test_rogue_reduced_motion(browser, sv, account):
+    for width in (1280, 390):
+        with session(browser, sv, account, {"width": width, "height": 900}) as (page, base):
+            page.goto(base)
+            ready(page)
+            page.locator('[data-go="rogue"]:visible').first.click()
+            with page.expect_response("**/api/rogue/new") as response:
+                page.locator('[data-rgact="new"]:visible').click()
+            assert response.value.status == 200
+            assert all(card.get("cid") for card in response.value.json()["state"]["hand"])
+            for turn in range(4):
+                page.locator('[data-rgact="sort"]:enabled').wait_for(state="visible")
+                page.keyboard.press("1")
+                with page.expect_response("**/api/rogue/play") as response:
+                    page.locator('[data-rgact="play"]').click()
+                assert response.value.status == 200
+                state = response.value.json()["state"]
+                assert state["phase"] == ("over" if turn == 3 else "blind")
+            assert len(state["hand"]) == 7
+            page.get_by_role("button", name="再来一局", exact=True).wait_for(state="visible")
+            assert page.evaluate("localStorage.getItem('gq-rogue-live')") is None
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            ST.rec("审查修复：肉鸽减弱动效连续四手并正常终局 %dpx" % width, True)
+
+            with page.expect_response("**/api/rogue/new") as response:
+                page.get_by_role("button", name="再来一局", exact=True).click()
+            assert response.value.status == 200
+            token = response.value.json()["token"]
+            ST._edit_state(sv, lambda data: data["rogue"]["sessions"][token].update(
+                {"roundScore": 1000000}))
+            page.locator('[data-rgact="sort"]:enabled').wait_for(state="visible")
+            page.keyboard.press("1")
+            with page.expect_response("**/api/rogue/play") as response:
+                page.locator('[data-rgact="play"]').click()
+            assert response.value.json().get("blindCleared") is True
+            page.locator('[data-rgact="next"]:enabled').wait_for(state="visible")
+            with page.expect_response("**/api/rogue/shop") as response:
+                page.locator('[data-rgact="next"]').click()
+            assert response.value.json()["state"]["phase"] == "blind"
+            page.locator('[data-rgact="sort"]:enabled').wait_for(state="visible")
+            ST.rec("审查修复：肉鸽减弱动效通关进商店再进入下一关 %dpx" % width, True)
+
+
 def main():
-    sv = ST.Srv()
+    sv = ST.Srv({"STOCKS_HISTORY_DAYS": "2", "GQ_ROGUE_GATE": "0"})
     try:
         host = ST._acc(sv, "p2_web_host", "WebHost")
         guest = ST._acc(sv, "p2_web_guest", "WebGuest")
@@ -296,6 +427,10 @@ def main():
             browser = playwright.chromium.launch(headless=True, channel=os.environ.get("P2_BROWSER_CHANNEL"))
             try:
                 test_registration_cancel(browser, sv)
+                test_identity_lifecycle(browser, sv, host)
+                test_stocks2_favorite(browser, sv, guest)
+                test_breakout_relaunch_clock(browser, sv, guest)
+                test_rogue_reduced_motion(browser, sv, guest)
                 test_invites(browser, sv, host, guest)
                 test_num_timer(browser, sv)
                 test_multiline(browser, sv, guest)

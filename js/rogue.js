@@ -2151,7 +2151,7 @@ function rgRunPlayFx(d,playedCards){
     rgSave();
   }
   if(rgReduce()){                               /* reduce：数字直跳终值、无位移（含跳过提现屏） */
-    RG.hold=null; RG.playBase=null; RG.refMap=null;
+    RG.hold=null; RG.played=null; RG.anim=false; RG.playBase=null; RG.refMap=null;
     if(d.over){ rgClear(); rgPaint(); }
     else if(d.blindCleared){ rgOpenShop(); if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局'); }
     else { rgPaint(); rgSave(); }

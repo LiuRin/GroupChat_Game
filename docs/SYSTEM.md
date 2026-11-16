@@ -51,6 +51,14 @@ register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True, ma
 - `/api/rooms` 当前实现仍有固定展示名单，新增房间游戏需同步其 `caps` 和遍历名单；本批增加 liar 的大厅登记，游戏路由仍由注册表自动分发。中央 `_join_seats` 同时覆盖 liar 终局空位补座，匿名进入观战位仍放行，占座仍需注册
 - 纯单人游戏（mem/mn/hb 先例）：不用注册表也行，路由仍走 app.py 显式分支——注册表是**多人/新游戏**的接入面
 
+## 账本与续座契约（2026-11-16 修复批）
+
+- `load_state()` 仅在文件不存在时初始化；已有文件读取或解析失败重试后抛 `StateReadError`，不能当空账本继续写。HTTP 边界返回可读失败提示，具体异常只写服务端日志
+- `save_state()` 只走线程独占临时文件 → `os.replace`；写入或替换失败抛 `StateWriteError`，保留原账本，不直写覆盖原文件
+- 服务与运维写命令共用 `acquire_state_lock()` 的 OS 独占锁；服务持有到退出，`ops.py` 在读改写前取得、在 `finally` 调用 `release_state_lock()`。已有写进程时运维拒绝执行，退出码 3；`honor --live` 已停用。`LOCK` 仍负责服务进程内的读改写串行化
+- `shared_room_shell` 的 join 先找原 token，再找验签后相同 pass 的原座，最后才分配新位或观战。斗地主、麻将、骗子酒馆同账号跨设备重进不重复占座，局中保留原手牌与 token，大厅沿用原换 token 与房主规则。终局且原座已离场、宽限已过时，原玩家按补座换发 token，优先占回自己的空位；仅凭旧 token 补座也保留原账号绑定
+- 注册满 50 人时，中央写入门禁通过 `_token_pid` 查服务端持有的身份：共享离场取 body 的 `game`，多人房查座位，记忆三件/扫雷/打砖块查内存局，肉鸽/人机五子棋查持久局。记忆局须匹配游戏名，最终仍检查 pid 已绑定注册账号；未知、已消费和未注册 token 不豁免。单人新开局继续要求签名，不接受旧局 token 代替
+
 ## 铁律（validate.py「架构卫生」强制）
 
 1. `gq/games/*` 只准 import：`gq.{auth,store,points,playlog,rooms,registry}` + `gq.games` 包内 + 标准库 + vendored `mahjong`。**禁止 import app.py**（循环依赖 + 越界）。

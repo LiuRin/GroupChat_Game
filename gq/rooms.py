@@ -427,9 +427,9 @@ def shared_room_shell(game, display, seats, factory, start_fn):
         return
 
     def join(h, payload):
-        """入座。分支有先后：原 token 续座 → 局间补空位 → 观战 → 新座，顺序不能重排。
+        """入座分支有先后：原 token / 同通行证续座 → 局间补空位 → 观战 → 新座，顺序不能重排
 
-        「先认 token 再认空位」保证刷新/断线回来拿到的还是自己那把牌，而不是另开一个座位。
+        先认原座保证刷新、换设备回来拿到的还是自己那把牌，而不是另开一个座位
         """
         name = str(payload.get("name", "")).strip()[:MAX_NAME]
         code = str(payload.get("room", "")).strip()
@@ -443,8 +443,12 @@ def shared_room_shell(game, display, seats, factory, start_fn):
             if room is None:
                 h._json({"error": "房间不存在，或已经过期"}, 404)
                 return
+            pid0 = pass_id(payload)
             me = find_player(room, tok) if tok else None
+            if me is None and pid0:
+                me = next((p for p in room["players"] if p.get("pass") == pid0), None)
             if me:
+                tok = me["token"]
                 now = time.time()
                 # 本壳只服务固定座位牌桌（目前 ddz/mj）：本局手牌跟着座位存在
                 # room["hands"] 里，局中退出若不给重进宽限，人会永久卡成观战位、
@@ -485,13 +489,14 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                     h._json({"room": code, "token": token,
                              "state": GAMES[game]["view"](room, code, token, now, data=data)})
                     return
-                else:
+                elif room.get("phase") != "over":
                     h._json({"spectator": True, "room": code, "state": GAMES[game]["view"](room, code, None, now, data=data)})
                     return
             # 一手打完（phase=over，ddz/mj 约定）：优先把已离场（left 且宽限已过）的
             # 座位让给新人——不然「走一个喊人补」永远补不进，房间卡 2/3 只能等 TTL 重开
             if room["status"] != "lobby" and room.get("phase") == "over":
-                vac = next((p for p in room["players"]
+                # 原玩家重进优先补自己的空位，避免换到别人的座位又留下一行同账号
+                vac = me if me is not None else next((p for p in room["players"]
                             if p.get("left") and is_gone(p)), None)
                 if vac is not None:
                     token = uuid.uuid4().hex
@@ -511,7 +516,7 @@ def shared_room_shell(game, display, seats, factory, start_fn):
                         vac.pop(k, None)
                     vac["token"] = token
                     vac["name"] = name
-                    vac["pass"] = pid0
+                    vac["pass"] = pid0 or (vac.get("pass") if me is not None else None)
                     # G-03：房主补偿统一走 ensure_host（不能只看 old_tok，也不能抓 players[0]）
                     ensure_host(room, code)
                     room["activity"] = time.time()

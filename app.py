@@ -35,6 +35,7 @@ from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SI
                      gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
 from gq.games import memory as mem
 from gq.games import mines as mn
+from gq.games import breakout as bk
 from gq.games import hongbao as hb
 from gq.games import duel as duel_mod
 from gq import gacha, playlog
@@ -60,7 +61,7 @@ from gq.points import (
                      rx_tier, set_appearance, st_inc, st_max, st_min, honor_of)
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
-                      TYPES_DATA, VALID_CARDS, StateWriteError, load_state, load_words, next_id,
+                      TYPES_DATA, VALID_CARDS, StateReadError, StateWriteError, load_state, load_words, next_id,
                       normalize, registered_pass, save_state, today)
 
 # 注册表装配（I-04 批次 A）：扫一遍 gq.games 包，游戏模块 import 即自注册。
@@ -192,14 +193,21 @@ def _needs_registration(path, payload, data):
 
 
 def _token_pid(data, game, payload):
-    """局内动作（start/next/again/rematch…）只带局 token，据此把 pid 找回来验注册。
-
-    这里只借签名/座位已有的身份字段（gomoku 的 seatPass、房间 players[].pid），不再造
-    第二套「谁是谁」的判断。"""
-    code = str(payload.get("room", "")).strip()
+    """从房间座位或单人局 token 取回服务端已绑定的通行证身份"""
     tok = str(payload.get("token", ""))
+    if not tok:
+        return None
+    if game in mem.START:
+        session = mem.SESSIONS.get(tok) or {}
+        return session.get("pid") if session.get("game") == game else None
+    if game in ("mines", "breakout"):
+        sessions = mn.SESSIONS if game == "mines" else bk.SESSIONS
+        return (sessions.get(tok) or {}).get("pid")
+    if game in ("rogue", "gomokuai"):
+        return ((data.get(game) or {}).get("sessions", {}).get(tok) or {}).get("pid")
+    code = str(payload.get("room", "")).strip()
     room = game_rooms(data, game).get(code)
-    if not isinstance(room, dict) or not tok:
+    if not isinstance(room, dict):
         return None
     if game == "gomoku":
         sp = room.get("seatPass") or {}
@@ -223,7 +231,7 @@ def _reg_gate(handler, path, payload):
     pid = pass_id(payload)
     if not pid:
         parts = path[5:].split("/")
-        if len(parts) == 2:
+        if len(parts) == 2 and (parts[0] in ROOM_GAMES or parts[0] == "gomoku"):
             pid = _token_pid(data, parts[0], payload)
     if pid and registered_pass(data, pid):
         return True
@@ -681,11 +689,13 @@ class Handler(BaseHTTPRequestHandler):
             # 一天 40+ 条把 journalctl 洗成一片红，真错误（如 AttributeError）反而
             # 要翻半天。静默丢弃，不写响应也不记日志。
             pass
-        except StateWriteError as e:
+        except (StateReadError, StateWriteError) as e:
             traceback.print_exc()
             try:
-                self._json({"error": "服务器写盘失败，本次操作没有生效（{}）。"
-                                     "请联系站长检查服务器磁盘/权限".format(e)}, 500)
+                message = ("服务器账本暂时无法读取，本次操作没有生效，请联系站长检查"
+                           if isinstance(e, StateReadError) else
+                           "服务器保存失败，本次操作没有生效，请联系站长检查磁盘/权限")
+                self._json({"error": message}, 500)
             except Exception:
                 pass
         except Exception:
@@ -1030,12 +1040,15 @@ class Handler(BaseHTTPRequestHandler):
         if not _reg_gate(self, path, payload):
             return
 
-        # I-11 护栏：注册名额满（50）后，匿名（无有效通行证）不能再玩/加分。
-        # 只在「没带有效 pass 签名」时才查一次 users 数，已登录请求零额外 IO。
-        # 放行清单 = 登录（拿身份）与 boot（会话初始化），其余一律 403。
+        # I-11：局内请求可凭座位或单人局 token 识别注册账号，满员也不影响已注册玩家
         if not pass_id(payload) and path not in ("/api/auth/login", "/api/pass/boot"):
             with LOCK:
-                anon_blocked = len(load_state().get("users", {})) >= REG_CAP
+                data = load_state()
+                parts = path[5:].split("/")
+                game = str(payload.get("game", "")) if path == "/api/room/leave" else parts[0]
+                seat_pid = _token_pid(data, game, payload) if len(parts) == 2 else None
+                anon_blocked = (len(data.get("users", {})) >= REG_CAP
+                                and not registered_pass(data, seat_pid))
             if anon_blocked:
                 self._json({"error": "注册名额已满（50/50），请登录已注册的账号再玩",
                             "full": True}, 403)

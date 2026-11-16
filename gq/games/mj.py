@@ -28,6 +28,7 @@ from gq.points import avatar_of, nameplate_of, honor_of, add_report, check_ach, 
 from gq.store import LOCK, load_state, save_state
 
 from gq.games import mj_ai
+from mahjong.agari import Agari
 from mahjong.hand_calculating.hand import HandCalculator
 from mahjong.hand_calculating.hand_config import HandConfig, OptionalRules
 from mahjong.meld import Meld
@@ -401,11 +402,21 @@ def mj_is_tenpai(room, token):
 def mj_furiten_block(room, token, seat):
     """振听（M-09，只影响荣和，自摸不受限）：
     - 临时振听：本局上一次听牌过的荣和机会点了「过」（furiten[token]=True，打牌时清）；
-    - 永久振听：自家牌河里已有任意一张当前听得起的牌（每局重新计算）。
-    手里不是 13 张（含副露折算）的过渡态一律不判，避免喂库崩溃。"""
+    - 永久振听：自己打过任意当前听牌张，被鸣走也算；听型不依赖有没有役
+    手里不是 13 张（含副露折算）的过渡态一律不判，避免喂库崩溃
+    """
     if (room.get("furiten") or {}).get(token):
         return True
     river = {t34(x["t"]) for x in (room["rivers"].get(token) or [])}
+    for melds in room["melds"].values():
+        for meld in melds:
+            if not meld["opened"] or meld.get("from") != seat:
+                continue
+            if "called" in meld:
+                river.add(t34(meld["called"]))
+            elif meld["type"] in ("pon", "kan", "shouminkan"):
+                # 旧副露未记被鸣牌 ID，同型刻子仍能还原弃牌种类
+                river.add(t34(meld["tiles"][0]))
     if not river:
         return False
     closed = mj_closed_34(room, token)
@@ -414,13 +425,16 @@ def mj_furiten_block(room, token, seat):
     for ty in river:
         if closed[ty] >= 4:
             continue
-        if mj_eval(room, seat, ty * 4, False) is not None:
+        closed[ty] += 1
+        complete = Agari.is_agari(closed)
+        closed[ty] -= 1
+        if complete:
             return True
     return False
 
 
 # ---------- 鸣牌候选（服务端权威，只发"合法的"） ----------
-def mj_claims_for(room, tile, from_seat, now=None):
+def mj_claims_for(room, tile, from_seat, now=None, is_chankan=False):
     """对一张打出的牌，其余三家的合法鸣牌：ron > 杠 > 碰 > 吃（仅下家、门清限）。
     掉线（宽限已过）的座位不参与鸣牌——自动过，不挡窗口。"""
     offers = {}
@@ -434,9 +448,14 @@ def mj_claims_for(room, tile, from_seat, now=None):
         kinds = []
         # 这里只为「给不给荣和按钮」预演一次；真结算在 mj_resolve_rons 里重算。
         # M-09：振听者不给荣和按钮（临时过牌 + 自家河里有听牌张都算）。
-        if (mj_eval(room, i, tile, False, is_houtei=not room["wall"])
+        if (mj_eval(room, i, tile, False, is_chankan=is_chankan,
+                    is_houtei=not is_chankan and not room["wall"])
                 and not mj_furiten_block(room, p["token"], i)):
             kinds.append("ron")
+        if is_chankan:
+            if kinds:
+                offers[i] = kinds
+            continue
         if cnt >= 3 and not room["riichi"].get(p["token"]):
             kinds.append("kan")   # 立直后暗杠以外的杠全禁：明杠破门清 → OPEN_HAND_RIICHI 永远和不了
         if cnt >= 2 and not room["riichi"].get(p["token"]):
@@ -721,6 +740,7 @@ def mj_do_call(room, data, me, kind, tiles, now):
         return "不是能执行的鸣牌"
     for t in taken:
         hand.remove(t)
+    meld["called"] = tile   # 被鸣的弃牌留档，牌河移除后仍参与弃牌者的振听判断
     room["melds"][me["token"]].append(meld)
     # 被鸣的那张从弃牌者河里摘走（2026-11-12 用户反馈：碰/吃/杠后牌河还留着）。
     # 它就是河里最后一张同类——从尾部找，防止误删前面的同种牌；荣和/抢杠不动河。
@@ -776,7 +796,7 @@ def mj_kakan(room, data, me, tile, now):
         return "没碰过这张，加不了杠"
     seat = room["players"].index(me)
     # 抢杠窗口只开荣和：offers 里只留 ron，别给出「抢杠碰」的按钮。
-    offers = {i: ["ron"] for i, kinds in mj_claims_for(room, tile, seat, now).items() if "ron" in kinds}
+    offers = mj_claims_for(room, tile, seat, now, is_chankan=True)
     if offers:
         # 全 AI 能荣的抢杠窗口同样快进（与 _open_call_window 同口径）
         dline = now + (MJ_BOT_CLAIM if all(
@@ -1402,7 +1422,8 @@ def mj_view(r, code, token, now=None, data=None):
             "isDealer": playing and i == r.get("dealer"),
             "riichi": bool(r.get("riichi", {}).get(p["token"])),
             "nHand": len(r.get("hands", {}).get(p["token"]) or []),
-            "melds": r.get("melds", {}).get(p["token"]) or [],
+            "melds": [{k: v for k, v in m.items() if k != "called"}
+                      for m in r.get("melds", {}).get(p["token"]) or []],
             "river": [d["t"] for d in r.get("rivers", {}).get(p["token"]) or []],
             "riverRiichi": [j for j, d in enumerate(r.get("rivers", {}).get(p["token"]) or [])
                             if d["riichi"]],

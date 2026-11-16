@@ -207,6 +207,9 @@ def mk(hand, jokers=(), deck=(), seed=12345, jcfg=CFG, ccfg=None, ecfg=None,
     over.setdefault("blindReq", 10 ** 9)   # C.2 清单：黄金向量默认隔离开关，免得高分手误击破进商店
     for k, v in over.items():
         s[k] = v
+    # 黄金向量只保留受控牌区，完整旧局的迁移另用存档回归覆盖
+    for n, c in enumerate(s.get("extraCards") or [], 1):
+        c["cid"] = "x:%d" % n
     return s
 
 
@@ -2163,8 +2166,9 @@ def t_spectrals():
     s = mk_cons([C(2, 0), C(3, 1), C(4, 2)], ids=["cryptid"])
     r = RC.use_consumable(s, JCFG, 1, [1])
     eq(len(s["hand"]), 5, "spectral/cryptid 手牌 3→5")
-    eq(s["hand"][-2:], [C(3, 1), C(3, 1)], "spectral/cryptid 副本追加到手牌尾")
-    eq(s["extraCards"], [C(3, 1), C(3, 1)], "spectral/cryptid 副本记入 extraCards")
+    eq([(c["r"], c["s"]) for c in s["hand"][-2:]], [(3, 1), (3, 1)],
+       "spectral/cryptid 副本追加到手牌尾")
+    eq(s["extraCards"], s["hand"][-2:], "spectral/cryptid 副本完整牌面记入 extraCards")
     eq(RC.deck_total(s), 54, "spectral/cryptid 牌组 52→54（允许超 52）")
     eq(r["detail"]["copies"], 2, "spectral/cryptid detail.copies=2")
     RC._advance_blind(s, {})
@@ -2250,9 +2254,8 @@ def t_glass_copies():
     s["edefs"] = json.loads(json.dumps(s["edefs"]))
     s["edefs"]["enhancements"]["glass"]["param"]["destroy"] = 1
     RC.play_hand(s, JCFG, [0, 1, 2])
-    m = s["cardMods"].get("14:1") or {}
-    eq((m.get("removed_n"), m.get("removed"), m.get("enh")),
-       (3, None, "glass"), "glass 5 张碎 3 张：剩 2 张仍保留玻璃")
+    eq(sum(bool(m.get("removed")) for m in s["cardMods"].values()), 3,
+       "glass 5 张碎 3 张：只销毁 3 个独立物理身份")
     eq(s["glassBroken"], 3, "glassBroken 只记实际碎的 3 张")
     eq(sum(1 for c in s["hand"] if (c["r"], c["s"]) == (14, 1)), 2,
        "手牌里未打出的 2 张 A♥ 还在")
@@ -4441,6 +4444,250 @@ def t_rogue_achievements():
         "cleared3=%r phase=%r" % (s.get("cleared3"), s.get("phase")))
 
 
+def t_physical_card_persistence():
+    """R13：改牌/强化/销毁跟随物理身份，复制品互不连带"""
+    def fresh(faces):
+        s = RC.new_session(12345, "physical", JCFG, ccfg=CCFG, ecfg=ECFG)
+        all_cards = s["hand"] + s["deck"]
+        s["hand"] = [next(c for c in all_cards if (c["r"], c["s"]) == f)
+                     for f in faces]
+        ids = {c["cid"] for c in s["hand"]}
+        s["deck"] = [c for c in all_cards if c["cid"] not in ids]
+        return s
+
+    def use(s, cid, cards):
+        uid = s["consumableSeq"]
+        s["consumableSeq"] += 1
+        s["consumables"].append({"uid": uid, "id": cid})
+        return RC.use_consumable(s, JCFG, uid, cards)
+
+    def rebuild(s):
+        s = json.loads(json.dumps(s))
+        return {c["cid"]: c for c in RC._new_deck(s, 2)}
+
+    s = fresh([(7, 0), (8, 0)])
+    use(s, "the_devil", [0])
+    use(s, "trance", [0])
+    use(s, "strength", [0])
+    use(s, "the_star", [0])
+    nd = rebuild(s)
+    eq((nd["7:0"]["r"], nd["7:0"]["s"], nd["7:0"]["enh"], nd["7:0"]["seal"]),
+       (8, 3, "gold", "blue"), "R13 改点改色后强化跨关与 JSON 往返持久")
+    eq((nd["8:0"]["r"], nd["8:0"]["s"], nd["8:0"].get("enh")),
+       (8, 0, None), "R13 原生同点牌不受改牌污染")
+    use(s, "the_hanged_man", [0])
+    nd = rebuild(s)
+    rec("R13 销毁改造牌只移除来源身份", "7:0" not in nd and "8:0" in nd)
+    eq((len(nd), RC.deck_total(s), RC.cards_removed(s)), (51, 51, 1),
+       "R13 销毁改造牌的数量准确")
+
+    s = fresh([(7, 0)])
+    use(s, "the_devil", [0])
+    use(s, "trance", [0])
+    s["hand"][0]["ed"] = "poly"
+    RC._set_card_mod(s, s["hand"][0], "ed", "poly")
+    use(s, "cryptid", [0])
+    eq(len({c["cid"] for c in s["hand"]}), 3, "R13 隐生三个同点同花有独立身份")
+    eq([c.get("ed") for c in rebuild(s).values() if c["r"] == 7 and c["s"] == 0],
+       ["poly", "poly", "poly"], "R13 隐生完整复制版本且跨关保留")
+    use(s, "the_empress", [1])
+    use(s, "strength", [1])
+    use(s, "the_hanged_man", [2])
+    nd = rebuild(s)
+    eq((nd["7:0"]["r"], nd["7:0"]["enh"], nd["7:0"]["seal"]),
+       (7, "gold", "blue"), "R13 复制品改造不改变原牌")
+    eq((nd["x:1"]["r"], nd["x:1"]["enh"], nd["x:1"]["seal"]),
+       (8, "mult", "blue"), "R13 单个复制品跨关保持独立牌面")
+    rec("R13 销毁单个复制品不连带", "x:2" not in nd and len(nd) == 53)
+    s["hand"] = []
+    s["deck"] = []
+    s["discardPile"] = [dict(nd["7:0"]), dict(nd["x:1"])]
+    RC._deal(s, JCFG)
+    eq({c["cid"]: (c["r"], c["enh"]) for c in s["hand"]},
+       {"7:0": (7, "gold"), "x:1": (8, "mult")},
+       "R13 抽空洗回保留独立身份、改点与强化")
+
+    for legacy_mod, left, removed in (({"enh": "glass", "removed_n": 2}, 1, 2),
+                                      ({"removed": True}, 0, 3)):
+        old = fresh([(14, 1)])
+        old.pop("cardIds", None)
+        for c in old["hand"] + old["deck"]:
+            c.pop("cid", None)
+        old["extraCards"] = [C(14, 1), C(14, 1)]
+        old["cardMods"] = {"14:1": legacy_mod}
+        old["hand"] = [EC(14, 1, enh="glass") for _ in range(left)]
+        old["deck"] = [c for c in old["deck"] if (c["r"], c["s"]) != (14, 1)]
+        nd = rebuild(old)
+        remain = [c for c in nd.values() if (c["r"], c["s"]) == (14, 1)]
+        eq((len(remain), len(nd), RC.cards_removed(old)), (left, 54 - removed, removed),
+           "R13 旧 removed_n/removed 存档迁移保持销毁数量 %s" % legacy_mod)
+        rec("R13 旧共享强化展开到存活副本", all(c.get("enh") == "glass" for c in remain))
+
+    s = fresh([(7, 1), (8, 2)])
+    use(s, "the_world", [0])
+    eq((rebuild(s)["7:1"]["s"], RC.deck_total(s)), (0, 52),
+       "R13 零号花色同样持久保存")
+    use(s, "sigil", None)
+    nd = rebuild(s)
+    eq([nd[c["cid"]]["s"] for c in s["hand"]], [c["s"] for c in s["hand"]],
+       "R13 印记随机改花色跨关保存")
+
+    old = fresh([(7, 0), (8, 0)])
+    old.pop("cardIds", None)
+    for c in old["hand"] + old["deck"]:
+        c.pop("cid", None)
+    old["hand"][0]["r"] = 8
+    nd = rebuild(old)
+    eq((sum(c["r"] == 8 and c["s"] == 0 for c in nd.values()),
+        sum(c["r"] == 7 and c["s"] == 0 for c in nd.values()), len(nd)),
+       (2, 0, 52), "R13 旧局已改牌缺来源时保留现有牌组多重集")
+
+
+def t_legacy_card_inventory():
+    """旧局按存续牌迁移，改点销毁后新增的同面副本仍有独立身份"""
+    def use(s, cid, cards):
+        uid = s["consumableSeq"]
+        s["consumableSeq"] += 1
+        s["consumables"].append({"uid": uid, "id": cid})
+        return RC.use_consumable(s, JCFG, uid, cards)
+
+    def snapshot(cards):
+        return sorted((c["r"], c["s"], c.get("enh", ""),
+                       c.get("seal", ""), c.get("ed", "")) for c in cards)
+
+    def inventory(s):
+        return [c for k in ("hand", "deck", "discardPile") for c in s[k]]
+
+    def legacy(s, mods):
+        s = json.loads(json.dumps(s))
+        s.pop("cardIds")
+        for c in inventory(s) + s["extraCards"]:
+            c.pop("cid", None)
+        s["cardMods"] = mods
+        return s
+
+    s = RC.new_session(10, "legacy", JCFG, ccfg=CCFG, ecfg=ECFG)
+    idx = next(i for i, c in enumerate(s["hand"]) if (c["r"], c["s"]) == (7, 0))
+    use(s, "strength", [idx])
+    use(s, "the_hanged_man", [idx])
+    idx = next(i for i, c in enumerate(s["hand"]) if (c["r"], c["s"]) == (8, 0))
+    use(s, "cryptid", [idx])
+    # 旧版按销毁时的牌面记整组 removed，之后复制的两张 8 仍在手牌
+    old = legacy(s, {"8:0": {"removed": True, "removed_n": 1}})
+    expected = snapshot([C(r, suit) for suit in range(4) for r in range(2, 15)
+                         if (r, suit) != (7, 0)] + [C(8, 0), C(8, 0)])
+    eq(snapshot(inventory(old)), expected, "旧局 strength→hanged_man→cryptid 保留 53 张")
+    piles = {k: snapshot(old[k]) for k in ("hand", "deck", "discardPile")}
+    RC.ensure_card_ids(old)
+    eq({k: snapshot(old[k]) for k in piles}, piles, "旧局迁移不改变各牌区多重集")
+    eq((len({c["cid"] for c in inventory(old)}), RC.deck_total(old), RC.cards_removed(old)),
+       (53, 53, 1), "旧局同面复制牌独立，销毁仍只计一张")
+    eq(snapshot(RC._new_deck(old, 2)), expected, "旧局跨关重建不复活 7 或丢失 8 副本")
+    saved = json.loads(json.dumps(old))
+    RC.ensure_card_ids(old)
+    eq(old, saved, "旧局身份迁移幂等")
+    for blind in (2, 3):
+        old = json.loads(json.dumps(old))
+        RC._advance_blind(old, JCFG)
+        eq((old["blindIndex"], snapshot(inventory(old))), (blind, expected),
+           "旧局连续推进盲注 %d 保持整副牌" % blind)
+
+    for expired in (False, True):
+        other = RC.new_session(1, "unrelated", JCFG)
+        other["activity"] = RG.time.time()
+        old = legacy(s, {"8:0": {"removed": True, "removed_n": 1}})
+        old["activity"] = other["activity"] - (RG.ROGUE_TTL + 1 if expired else 0)
+        data = {"rogue": {"sessions": {"legacy": old, "unrelated": other}}}
+        sessions = RG._sessions(json.loads(json.dumps(data)))
+        eq(sessions.get("unrelated"), other,
+           "旧局 expired=%s 不阻断 unrelated token 的 _sessions" % expired)
+        RG._sweep(sessions)
+        eq(("legacy" in sessions, "unrelated" in sessions), (not expired, True),
+           "旧局 expired=%s 在迁移后正常清理过期会话" % expired)
+
+    s = RC.new_session(10, "legacy-copies", JCFG, ccfg=CCFG, ecfg=ECFG)
+    rest = [c for c in inventory(s) if (c["r"], c["s"]) != (14, 1)]
+    s["hand"] = [EC(14, 1, enh="glass", seal="blue", ed="poly") for _ in range(2)]
+    s["deck"] = rest
+    s["extraCards"] = [C(14, 1) for _ in range(4)]
+    s = legacy(s, {"14:1": {"enh": "glass", "seal": "blue", "ed": "poly", "removed_n": 3}})
+    expected = snapshot(inventory(s))
+    RC.ensure_card_ids(s)
+    eq((RC.deck_total(s), RC.cards_removed(s), snapshot(RC._new_deck(s, 2))),
+       (53, 3, expected), "旧局 removed_n=3 保留两个强化副本，跨关不复活已销毁副本")
+    keep, destroy = [c["cid"] for c in s["hand"]]
+    use(s, "strength", [0])
+    use(s, "the_empress", [0])
+    use(s, "the_hanged_man", [1])
+    eq((RC.deck_total(s), RC.cards_removed(s)), (52, 4), "旧局迁移后单独销毁副本不连带")
+    for blind in (2, 3):
+        s = json.loads(json.dumps(s))
+        RC._advance_blind(s, JCFG)
+        cards = {c["cid"]: c for c in inventory(s)}
+        eq((len(cards), cards[keep]["r"], cards[keep]["enh"],
+            cards[keep]["seal"], cards[keep]["ed"], destroy in cards),
+           (52, 2, "mult", "blue", "poly", False),
+           "旧局副本改点/强化/销毁在盲注 %d 独立持久" % blind)
+
+
+def t_clear3_reward_actions():
+    """R14：next/cashout 同样记三章奖励，重复离店不重复发"""
+    for action in ("next", "cashout"):
+        s = RC.new_session(12345, action, JCFG)
+        s.update(phase="shop", ante=3, blindNo=2, blindIndex=9, earned=45)
+        RC._open_shop(s, JCFG)
+        save_state({"rogue": {"sessions": {action: s}}})
+        h = _FakeHandler()
+        RG.rogue_shop(h, {"token": action, "action": action})
+        saved = load_state()["rogue"]["sessions"][action]
+        eq((h.code, h.body.get("gain"), saved["earned"], saved["endless"]),
+           (200, 25, 70, True), "R14 %s 进入无尽层补发 25 名义积分" % action)
+        h2 = _FakeHandler()
+        RG.rogue_shop(h2, {"token": action, "action": action})
+        eq((h2.code, load_state()["rogue"]["sessions"][action]["earned"]),
+           (400, 70), "R14 %s 重复离店不会再发奖励" % action)
+        data = load_state()
+        data["rogue"]["sessions"][action]["phase"] = "shop"
+        save_state(data)
+        h3 = _FakeHandler()
+        RG.rogue_shop(h3, {"token": action, "action": action})
+        eq((h3.code, h3.body.get("gain"), load_state()["rogue"]["sessions"][action]["earned"]),
+           (200, None, 70), "R14 %s 后续无尽关不重复发三章奖励" % action)
+
+
+def t_round_end_without_refill():
+    """R15：通关与末手失败不补牌，继续本关才补"""
+    def round_with_top(**top_mod):
+        s = RC.new_session(12345, "round", JCFG, ccfg=CCFG, ecfg=ECFG)
+        all_cards = s["hand"] + s["deck"]
+        faces = [(7, 0), (7, 1), (2, 0), (3, 1), (4, 2), (5, 3), (9, 0), (10, 1)]
+        s["hand"] = [next(c for c in all_cards if (c["r"], c["s"]) == f) for f in faces]
+        ids = {c["cid"] for c in s["hand"]}
+        s["deck"] = [c for c in all_cards if c["cid"] not in ids]
+        s["deck"][0].update(top_mod)
+        s["money"] = 10
+        s["blindReq"] = 1
+        return s
+
+    for top in ({"enh": "gold"}, {"seal": "blue"}):
+        s = round_with_top(**top)
+        before = json.loads(json.dumps(s["deck"]))
+        out = RC.play_hand(s, JCFG, [0, 1])
+        eq((out["blindCleared"], s["money"], s["consumables"], len(s["hand"])),
+           (True, 18, [], 6), "R15 通关不让牌堆顶部 %s 参与关底持有效果" % top)
+        eq(s["deck"], before, "R15 通关后未抽取下一张牌 %s" % top)
+    s = round_with_top(enh="gold")
+    s.update(blindReq=10 ** 9, hands=1)
+    out = RC.play_hand(s, JCFG, [0, 1])
+    eq((out["over"], len(s["hand"]), len(s["deck"]), s["money"]),
+       (True, 6, 44, 10), "R15 末手失败不再补牌")
+    s = round_with_top(enh="gold")
+    s["blindReq"] = 10 ** 9
+    out = RC.play_hand(s, JCFG, [0, 1])
+    eq((out["blindCleared"], out["over"], len(s["hand"]), len(s["deck"])),
+       (False, False, 8, 42), "R15 本关继续时仍正常补满手牌")
+
+
 def t_rogue_gold_nameplate():
     """金铭牌三处清单一致：points NAMEPLATE_IDS / boot.js NP_ACH / achfx.js NP。"""
     from gq.points import NAMEPLATE_IDS
@@ -4516,6 +4763,10 @@ def main():
     t_rogue_concede()
     t_rogue_hand_highlight()
     t_rogue_achievements()
+    t_physical_card_persistence()
+    t_legacy_card_inventory()
+    t_clear3_reward_actions()
+    t_round_end_without_refill()
     t_rogue_gold_nameplate()
     t_rogue_tarot_targets()
     t_owned_filter()
