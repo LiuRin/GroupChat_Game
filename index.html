@@ -13,6 +13,9 @@
   --ink:#EAF1F8; --muted:#9CAEC2; --hint:#687D94;
   --amber:#F2B544; --mint:#46D6B0; --violet:#9B8CFA; --rose:#F29AA8;
   --red:#F0736F; --sky:#5BB0E6; --cyan:#38BDF8;
+  /* 表面高程与材质令牌（2026-11-16 视觉批）：所有卡片像同一块料子裁出来的 */
+  --surface-elev:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
+  --edge-light:inset 0 1px 0 rgba(255,255,255,.055);
   --mono:ui-monospace,"SF Mono","JetBrains Mono",Consolas,"Liberation Mono",monospace;
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
 }
@@ -20,8 +23,11 @@
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.7;-webkit-font-smoothing:antialiased}
 body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
-  background-image:linear-gradient(rgba(156,174,194,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(156,174,194,.028) 1px,transparent 1px);
+  background-image:linear-gradient(rgba(156,174,194,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(156,174,194,.04) 1px,transparent 1px);
   background-size:34px 34px}
+/* 极淡噪点：给纯色平涂一层统一物质感，透明度极低不干扰内容（2026-11-16 视觉批） */
+body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.022'/%3E%3C/svg%3E")}
 [hidden]{display:none!important}
 a{color:var(--muted);text-decoration:none;border-bottom:1px solid var(--line2)}
 a:hover{color:var(--amber);border-color:var(--amber)}
@@ -416,10 +422,11 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .dfeed{max-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px 2px 8px}
 .dfeed .g-bubble.ok{border-color:rgba(70,214,176,.45);background:rgba(70,214,176,.08)}
 /* ddz 斗地主：纯 CSS 扑克牌（零素材） */
+/* 牌面象牙质感（2026-11-16）：与麻将同材质语言；顶高光 + 底部厚边让牌有"厚度"。 */
 .pcard{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;flex:none;
-  width:52px;height:74px;margin:0 3px;background:#FDFDFB;border:1px solid #C9D2DC;border-radius:8px;
+  width:52px;height:74px;margin:0 3px;background:linear-gradient(#FFFFFF,#F4F1E8);border:1px solid #C2B9A4;border-radius:7px;
   color:#1F2933;font-weight:700;line-height:1;cursor:pointer;user-select:none;-webkit-user-select:none;
-  box-shadow:0 1px 2px rgba(31,41,51,.16);transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
+  box-shadow:inset 0 1px 0 #FFFFFF,-1px 2px 4px rgba(31,41,51,.2);transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
 .pcard b{font-size:20px;letter-spacing:-.02em}
 .pcard i{font-style:normal;font-size:13px;margin-top:3px}
 .pcard.red{color:#C0392B}
@@ -432,8 +439,11 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .ddz-seatline{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
 .ddz-hint-inline{font-family:var(--mono);font-size:11px;color:var(--hint)}
 /* mj 璃魂麻将：FluffyStuff CC0 SVG 牌面 */
-.mtile{display:inline-block;vertical-align:bottom;margin:0 2px;background:#FDFDFB;border:1px solid #C9D2DC;
-  border-radius:5px;box-shadow:0 1px 2px rgba(31,41,51,.16);flex:none;
+/* 牌面象牙质感（2026-11-16）：与横屏定稿皮肤同一套材质语言，竖屏不再像白纸片。
+   横屏 `.mj-live #mjGame .mtile`（约 1949 行）specificity 更高，仍用它自己的强立体版，不受这里影响。 */
+.mtile{display:inline-block;vertical-align:bottom;margin:0 2px;
+  background:linear-gradient(180deg,#FDFBF4,#EFE8D6);border:1px solid #C2B9A4;
+  border-radius:3px;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 1px 0 #B3A98F,0 2px 3px rgba(31,41,51,.18);flex:none;
   transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
 .mtile img{display:block;width:100%;height:100%;pointer-events:none}
 .mtile.hand{width:44px;height:60px;cursor:pointer;user-select:none;-webkit-user-select:none}
@@ -617,6 +627,7 @@ body.has-ach-ticker #hbAlert{top:102px}   /* 与红包临时提醒错开，别�
   font-size:10px;letter-spacing:.04em;vertical-align:1px}
 .g-board-wrap{display:flex;justify-content:center;margin:2px 0 14px}
 #gBoard{display:block;border:1px solid var(--line);border-radius:8px;background:var(--bg2);
+  box-shadow:inset 0 2px 10px rgba(0,0,0,.4),0 1px 0 rgba(255,255,255,.04);
   touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
 .g-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 
@@ -767,7 +778,8 @@ body.has-ach-ticker #hbAlert{top:102px}   /* 与红包临时提醒错开，别�
 #minesStage.mn-retro.flag-mode .mn-grid{outline:1px solid #98424b;outline-offset:3px}
 .mn-retro .mn-cell,.mn-retro .mn-cell::before{border-radius:3px}
 .mn-retro .mn-cell::before{box-shadow:inset 1px 1px #fffaf0,inset -1px -1px #bcae97}
-.mn-retro .mn-cell.open{background:#e9e0cf;box-shadow:inset 0 0 0 1px #d8ccb7;font-weight:700}
+/* 翻开格：双向内阴影做"陷下去"的凹感，不再是一块被抹平的平色（2026-11-16 视觉批） */
+.mn-retro .mn-cell.open{background:#e4dac6;box-shadow:inset 1px 1px 2px #b8ab95,inset -1px -1px 1px #f4ede0;font-weight:700}
 .mn-retro .mn-cell.n1{color:#285389}.mn-retro .mn-cell.n2{color:#397044}.mn-retro .mn-cell.n3{color:#a02d3e}
 .mn-retro .mn-cell.n4{color:#61427f}.mn-retro .mn-cell.n5{color:#7e3c27}.mn-retro .mn-cell.n6{color:#24696b}
 .mn-retro .mn-cell.n7{color:#423731}.mn-retro .mn-cell.n8{color:#716450}
@@ -1260,7 +1272,8 @@ body.hb-quiet #hbAlert{display:none!important}
    两端 auto margin：不溢出时平分剩余空间 = 居中；溢出时 auto 归零 = 从左边缘开始。 */
 .mhand>.mtile:first-child{margin-left:auto}
 .mhand>.mtile:last-child{margin-right:auto}
-.mtile.hand{width:44px;height:60px;margin:0 2px;box-shadow:var(--tile-shadow)}
+.mtile.hand{width:44px;height:60px;margin:0 2px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 2px 0 #A99F88,0 3px 7px rgba(0,0,0,.4)}
 .mtile.hand.sel{transform:translateY(-12px);border-color:var(--sky);box-shadow:0 6px 14px rgba(0,0,0,.5)}
 .mtile.river{width:24px;height:33px}
 .tbl-swipe{font-size:12px;color:var(--hint);text-align:center;margin:0 0 4px}
@@ -1270,8 +1283,11 @@ body.hb-quiet #hbAlert{display:none!important}
 .pcards{display:flex;flex-wrap:nowrap;justify-content:flex-start;align-items:flex-end;
   gap:0;min-height:calc(var(--ddzh,74px) + 30px);margin:6px 0 10px;padding:16px 4px 8px;
   overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+/* 牌叠递进阴影：20 张负 margin 叠放时，靠左侧投影读出"一叠牌"的层次而非纸片。 */
 .pcards>.pcard{width:var(--ddzw,52px);height:var(--ddzh,74px);
-  margin-left:var(--ddzstep,-14px);position:relative;box-shadow:var(--tile-shadow);flex:none}
+  margin-left:var(--ddzstep,-14px);position:relative;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),-2px 2px 5px rgba(31,41,51,.28);flex:none}
+.pcards>.pcard:not(:last-child){border-right-color:#AFA68F}
 .pcards>.pcard:first-child{margin-left:auto}
 .pcards>.pcard:last-child{margin-right:auto}
 .pcards>.pcard b{position:absolute;top:var(--ddztop,6px);left:var(--ddzleft,7px);
@@ -1318,6 +1334,9 @@ body.hb-quiet #hbAlert{display:none!important}
 .dash-v{font-size:15px;font-weight:600;color:var(--ink);margin-top:2px;line-height:1.35;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dash-v em{color:var(--amber);font-style:normal}
+/* 倍数是斗地主最该被看见的数字：单独放大加暖光，与「炸弹数」拉开权重。 */
+.dash-v.hot{font-size:19px}
+.dash-v.hot em{color:#FFC95C;text-shadow:0 0 14px rgba(242,181,68,.45)}
 .dash-v .mtile{margin:0 1px;vertical-align:middle}
 .dash-v .pcard.sm{width:22px;height:31px;margin:0 1px;vertical-align:middle}
 .dash-v .pcard.sm b{font-size:10px}
@@ -1695,7 +1714,10 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .hdr-fold{display:flex}
 }
 /* 骗子酒馆：沿用牌桌与扑克样式，黄铜牌号、扣牌与六膛构成桌面 */
-.liar-table{--liar-brass:var(--amber);position:relative}
+/* 酒馆桌面：暖棕暗角衬黄铜牌号，给主题一层"桌面"而不只是一圈边框（2026-11-16 视觉批） */
+.liar-table{--liar-brass:var(--amber);position:relative;
+  background:radial-gradient(ellipse at 50% 30%,rgba(90,66,32,.14),transparent 70%);
+  border-radius:14px;padding:6px 4px}
 .liar-seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .liar-seat{min-width:0;transition:border-color .2s}
 .liar-seat.liar-turn{border-color:var(--liar-brass);box-shadow:inset 3px 0 0 var(--liar-brass)}
@@ -1709,7 +1731,10 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .liar-last{min-height:46px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8;padding:8px}
 .liar-last b{color:var(--ink);font-weight:600}
 .liar-hand,.liar-shown{display:flex;justify-content:center;align-items:flex-end;gap:10px;padding:18px 2px 10px}
-.liar-card.pcard{position:relative;display:block;flex:0 0 auto;width:clamp(44px,10vw,76px);height:clamp(66px,14vw,108px);padding:8px;text-align:left;font-family:var(--mono);box-shadow:var(--tile-shadow);transition:transform .15s,border-color .15s}
+.liar-card.pcard{position:relative;display:block;flex:0 0 auto;width:clamp(44px,10vw,76px);height:clamp(66px,14vw,108px);padding:8px;text-align:left;
+  font-family:Georgia,'Times New Roman',serif;box-shadow:var(--tile-shadow);transition:transform .15s,border-color .15s}
+/* 角标花色：小一号衬线，牌号（b）保持大而醒目，扑克实体感更强 */
+.liar-card.pcard>i{font-size:.72em;opacity:.8;font-style:normal;line-height:1}
 .liar-card.pcard b{font-size:clamp(20px,4.5vw,30px);line-height:1.1}
 .liar-card.pcard i{display:block;font-size:14px;font-style:normal;margin-top:6px}
 .liar-card.pcard.sel{transform:translateY(-12px);border-color:var(--amber);box-shadow:0 0 0 2px var(--amber),var(--tile-shadow)}
@@ -1803,9 +1828,11 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .sk-tab b{font-size:12px;font-weight:600}
 .sk-tab.sel{outline:2px solid var(--amber);outline-offset:-2px}
 .sk-tab .mono{font-size:11px}
-.sk-panel{border:1px solid var(--panel-line,rgba(255,255,255,.08));border-radius:12px;padding:12px;background:rgba(255,255,255,.02)}
+.sk-panel{border:1px solid var(--panel-line,rgba(255,255,255,.08));border-radius:12px;padding:12px;
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .sk-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
-.sk-price{font-size:24px;font-weight:700}
+.sk-price{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
 .up{color:var(--red,#F0736F)}   /* A股习惯：涨红 */
 .dn{color:#3FBF7F}              /* 跌绿 */
 /* ECharts 容器：220px 给 K 线 + 底部缩放滑块留足空间；.sk-candle 规则留给「库加载失败」的静态兜底 */
@@ -1839,7 +1866,9 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .sk-learn{margin:10px 0;border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px}
 .sk-learn summary{cursor:pointer;font-weight:600}
 .sk-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px}
-.sk-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;background:rgba(255,255,255,.02)}
+.sk-card{border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:10px;
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .sk-card b{font-size:13px}
 .sk-card p{margin:6px 0 0;font-size:12.5px;line-height:1.55}
 .sk-card .sk-warn{color:var(--hint)}
@@ -4160,7 +4189,8 @@ body.ui-lock{overflow:hidden}
 #breakoutGame .bk-card-desc{font-size:11.5px;color:#9fb3d1}
 #breakoutGame .bk-card-acc{font-size:11px;color:var(--cyan)}
 #breakoutGame #bkStage{width:100%;max-width:720px;display:block;border:1px solid rgba(255,255,255,.10);
-  border-radius:12px;background:#0B0F17;touch-action:none;cursor:none}
+  border-radius:12px;background:#0B0F17;touch-action:none;cursor:none;
+  box-shadow:inset 0 2px 16px rgba(0,0,0,.55),0 2px 0 rgba(255,255,255,.04)}
 #breakoutGame .bk-hudrow{display:flex;gap:14px;align-items:center;margin-top:6px;font-size:13px}
 #breakoutGame .bk-hudrow .mono{color:#E6ECF5}
 #breakoutGame .bk-cols{display:grid;grid-template-columns:1fr 260px;gap:12px;align-items:start}
@@ -4366,6 +4396,23 @@ body.ui-lock{overflow:hidden}
   .subnav a{flex:none}
   body.hdr-folded .subnav{top:0}
 }
+
+/* ── 全局视觉批（2026-11-16）：统一材质层 + 焦点收敛 ────────────
+   只作用于通用容器与各游戏"面板底"，不碰已定稿的牌面/棋子/复古皮肤。 */
+/* ① 通用卡片统一顶高光 + 材质：所有面板像同一块料子，层级靠这个微光读出来 */
+:is(.panel,.composer,.module,.feed-item,.opt,.result-card,.sk-panel,.sk-card){
+  background-image:var(--surface-elev);box-shadow:var(--edge-light)}
+/* 游戏面板底也跟一层极淡材质（各游戏仍有自己的边框与圆角） */
+:is(.rg2-panel,.dcolor,.ach-tile,.cv-stat){
+  box-shadow:var(--edge-light)}
+/* ② 焦点收敛：琥珀降出场面积，让实心主按钮成为每屏唯一焦点。
+   eyebrow 由实心琥珀字降为柔和暖灰，天数胶囊降饱和，榜首条保留但不抢。 */
+.eyebrow{color:#C9A66A}
+.days{color:#E0BB72;border-color:rgba(242,181,68,.24);background:rgba(242,181,68,.045)}
+/* ③ 中文大标题的负字距归零（中文不像拉丁字母需要收紧，收紧反而挤）；
+   核心数字仍保留紧凑字距 + 等宽数字。 */
+.section-title,.q-text,.rc-name{letter-spacing:0}
+:is(.r-big,.lb-ms,.sk-price,.sk2-price,.rg-score){font-variant-numeric:tabular-nums}
 
 </style>
 </head>
