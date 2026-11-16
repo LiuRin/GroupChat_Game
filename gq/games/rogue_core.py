@@ -983,8 +983,11 @@ def boss_reroll_cost(sess):
 
 
 def can_reroll_boss(sess):
-    """重骰可用性（单一口径，前端只读这个布尔）：Boss 关 + 本关还没出牌 + 次数没用完。"""
-    if sess.get("phase") != "blind":
+    """重骰可用性（单一口径，前端只读这个布尔）：Boss 关 + 本关还没出牌 + 次数没用完。
+
+    2026-11-16 放宽到 shop：打完大盲进商店时 blindNo 已经是 2、Boss 已定，
+    玩家正是在这里看到预告才想换——让人先进 Boss 关才能换，多此一举。"""
+    if sess.get("phase") not in ("blind", "shop"):
         return False
     if int(sess.get("blindNo") or 0) != 2:
         return False
@@ -999,8 +1002,8 @@ def reroll_boss(sess):
     盲掷：换完立刻下发新词条，不满意可以再花一次（价格递增）。新词条不含当前
     那张（池里只剩它时除外），血量按新词条的 hp_mult 重算。
     """
-    if sess.get("phase") != "blind":
-        raise ValueError("只能在盲注阶段重骰 Boss")
+    if sess.get("phase") not in ("blind", "shop"):
+        raise ValueError("只能在对局中重骰 Boss（盲注关或打完大盲的商店）")
     if int(sess.get("blindNo") or 0) != 2:
         raise ValueError("只有 Boss 关可以重骰 Boss")
     if int(sess.get("roundScore") or 0) > 0:
