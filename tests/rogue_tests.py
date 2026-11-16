@@ -130,6 +130,32 @@ def _load_decks():
 FILE_D = _load_decks()
 DCFG = {d["id"]: d for d in FILE_D} if FILE_D else {}
 
+
+def _load_vouchers():
+    p = os.path.join(ROOT, "data", "rogue_vouchers.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["vouchers"] if isinstance(raw, dict) and "vouchers" in raw else raw
+    return [r for r in rows if isinstance(r, dict) and r.get("id")]
+
+
+FILE_V = _load_vouchers()
+VCFG = {v["id"]: v for v in FILE_V} if FILE_V else {}
+
+# Voucher 测试用迷你消耗品池：1 星球 + 2 塔罗（加权黄金向量可控）
+CCFG_MINI = {
+    "planets": [{"id": "m1", "name": "小星球", "kind": "planet",
+                 "effect": "hand_level",
+                 "param": {"handType": "pair", "chips": 10, "mult": 1},
+                 "icon": "✦"}],
+    "tarots": [{"id": "t1", "name": "小塔罗甲", "kind": "tarot",
+                "effect": "money_double", "param": {"cap": 20}, "icon": "✧"},
+               {"id": "t2", "name": "小塔罗乙", "kind": "tarot",
+                "effect": "money_double", "param": {"cap": 20}, "icon": "✧"}],
+}
+
 # 合成小丑（只为本套件的顺序/机制位测试；数值虚构，不进商店池）
 SYN = {
     "joker4": {"trigger": "static", "ops": [["mult", 4]]},
@@ -254,6 +280,31 @@ def _need_tags(tag):
 
 def discard(s, cards, jcfg=CFG):
     return RC.discard_cards(s, jcfg, cards)
+
+
+def mk_v(vouchers=(), hand=None, jokers=(), seed=12345, vcfg=None, **over):
+    """带 Voucher 的受控会话（V1）：vdefs 快照 + 预置已持有列表（买了即生效）。
+    其余参数同 mk()。"""
+    s = mk(hand if hand is not None else [C(7, 0)], jokers=jokers, seed=seed, **over)
+    s["vdefs"] = RC.voucher_defs(vcfg if vcfg is not None else VCFG)
+    s["vouchers"] = list(vouchers)
+    return s
+
+
+def _need_vouchers():
+    if not VCFG:
+        skip("voucher 全组", "data/rogue_vouchers.json 尚未产出")
+        return True
+    return False
+
+
+def _weighted_expect(items, weights, r):
+    """加权挑选的期望值（测试侧按引擎语义重走一遍）：r 已对 total 取模。"""
+    for wid, w in zip(items, weights):
+        if r < w:
+            return wid
+        r -= w
+    return items[-1]
 
 
 def all5():
@@ -4337,6 +4388,460 @@ def t_jokers_file():
         "; ".join(errs[:8]))
 
 
+# ================================================================
+# V1 Voucher 信物（2026-11-16：数据驱动，data/rogue_vouchers.json 32 张）
+# ================================================================
+
+def t_vouchers_file():
+    """Voucher 表：32 张（16 对）、全 $10（Balatro 1.0.0h 口径）、up/req 成对
+    互指、effect 全在引擎词表或已登记休眠表、休眠卡恰为 4 张。"""
+    if not VCFG:
+        rec("vouchers 配置可用", False, "data/rogue_vouchers.json 缺失/损坏")
+        return
+    eq(len(VCFG), 32, "vouchers 32 张（16 对）")
+    bases = [v for v in VCFG.values() if int(v.get("tier") or 1) == 1]
+    ups = [v for v in VCFG.values() if int(v.get("tier") or 1) == 2]
+    eq((len(bases), len(ups)), (16, 16), "vouchers 基础 16 + 升级 16")
+    rec("vouchers 全部 $10", all(v.get("cost") == 10 for v in VCFG.values()),
+        str(sorted({v.get("cost") for v in VCFG.values()})))
+    ok = True
+    for v in VCFG.values():
+        if int(v.get("tier") or 1) == 2:
+            base = VCFG.get(str(v.get("req") or ""))
+            if not base or base.get("up") != v["id"]:
+                ok = False
+        elif v.get("up") and not VCFG.get(v["up"]):
+            ok = False
+    rec("vouchers up/req 成对互指", ok)
+    known = set(RC._VOUCH_EFFECTS) | {"magic_trick", "illusion", "ante_offset"}
+    bad = [vid for vid, v in VCFG.items() if v.get("effect") not in known]
+    rec("vouchers effect 全在词表/休眠表", not bad, repr(bad))
+    dormant = sorted(vid for vid, v in VCFG.items()
+                     if v.get("effect") not in RC._VOUCH_EFFECTS)
+    eq(dormant, ["hieroglyph", "illusion", "magic_trick", "petroglyph"],
+       "vouchers 休眠卡恰 4 张（引擎未实现不上架）")
+    for vid, v in VCFG.items():
+        rec("voucher/%s 有名称/说明" % vid,
+            bool(v.get("name")) and bool(v.get("desc")))
+    # 快照函数：坏行忽略 + 字段归一
+    snap = RC.voucher_defs(VCFG)
+    eq(sorted(snap), sorted(VCFG), "voucher_defs 快照保全体")
+    eq(snap["overstock"]["cost"], 10, "voucher_defs cost 归一")
+    eq(snap["antimatter"]["req"], "blank", "voucher_defs req 透传")
+    eq(RC.voucher_defs({"bad": {"id": "x"}}), {}, "voucher_defs 坏行（无 effect）忽略")
+
+
+def t_voucher_mod():
+    """mod 家族：Grabber/Nacho Tong（手）、Wasteful/Recyclomancy（弃）、
+    Paint Brush/Palette（手牌上限）、Antimatter（小丑槽）、Crystal Ball
+    （消耗品槽）；与牌组修正同源叠加；容量修正走单一口径。"""
+    if _need_vouchers():
+        return
+    s = mk_v(["grabber"])
+    eq(RC.effective_hands(s, CFG), 5, "voucher/grabber 每关 +1 手")
+    RC._advance_blind(s, CFG)
+    eq(s["hands"], 5, "voucher/grabber 下一关仍 +1 手")
+    s = mk_v(["grabber", "nacho_tong"])
+    eq(RC.effective_hands(s, CFG), 6, "voucher/nacho_tong 与基础版加算 = +2 手")
+    s = mk_v(["wasteful", "recyclomancy"])
+    eq(RC.effective_discards(s, CFG), 5, "voucher/wasteful 家族 +2 弃牌")
+    s = mk_v(["paint_brush", "palette"])
+    eq(RC.effective_hand_size(s, CFG), 10, "voucher/paint_brush 家族手牌上限 10")
+    RC._advance_blind(s, CFG)
+    eq(len(s["hand"]), 10, "voucher/paint_brush 实际发 10 张")
+    s = mk_v(["antimatter"])
+    eq(RC.effective_joker_slots(s), 6, "voucher/antimatter 小丑槽 6")
+    s["jokers"] = [{"uid": i + 1, "id": "x", "g": []} for i in range(5)]
+    rec("voucher/antimatter 5 张时还能再收", RC._can_add_joker(s))
+    s["jokers"].append({"uid": 6, "id": "x", "g": []})
+    rec("voucher/antimatter 6 张时槽满", not RC._can_add_joker(s))
+    # 与牌组同源叠加（D1 门票纪律：_can_add_joker 与 effective_joker_slots 同源）
+    s = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="black", vcfg=VCFG)
+    s["vouchers"] = ["grabber"]
+    eq((RC.effective_hands(s, CFG), RC.effective_joker_slots(s)), (4, 6),
+       "voucher/black 牌组与 Voucher 同源叠加（-1+1 手 / +1+1 槽）")
+    s = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="painted", vcfg=VCFG)
+    s["vouchers"] = ["antimatter"]
+    eq(RC.effective_joker_slots(s), 5, "voucher/painted -1 槽 + 反物质 +1 = 5")
+    # 水晶球：消耗品槽 3；容量走 effective_consumable_slots 单一口径
+    s = mk_v(["crystal_ball"], ccfg=CCFG, money=100000)
+    eq(RC.effective_consumable_slots(s), 3, "voucher/crystal_ball 消耗品槽 3")
+    force_shop(s, JCFG)
+    cid = s["shopConsumable"]
+    rec("voucher/crystal_ball 商店有消耗品货架", bool(cid), repr(cid))
+    if cid:
+        RC.shop_action(s, JCFG, "buy", cid)
+    rec("voucher/crystal_ball 第 2 张入槽", RC._give_random_tarot(s))
+    rec("voucher/crystal_ball 第 3 张入槽", RC._give_random_tarot(s))
+    rec("voucher/crystal_ball 第 4 张拒绝", not RC._give_random_tarot(s))
+    s0 = mk([], ccfg=CCFG)
+    rec("voucher/无卡基础槽 2：第 3 张拒绝",
+        RC._give_random_tarot(s0) and RC._give_random_tarot(s0)
+        and not RC._give_random_tarot(s0))
+    # The Water 词条压制仍在（词条 > Voucher 的既有语义不变）
+    s = mk_v(["wasteful"])
+    s["boss"] = "the_water"
+    s["bossDefs"] = {"the_water": {"name": "The Water", "effect": "water",
+                                   "param": {}}}
+    eq(RC.effective_discards(s, CFG), 0, "voucher/The Water 压制仍清零弃牌")
+
+
+def t_voucher_economy():
+    """经济家族：Seed Money/Money Tree 利息上限（取最大）、Reroll Surplus/
+    Glut 重掷起价（加算）+ 每次付费重掷仍 +$1。"""
+    if _need_vouchers():
+        return
+    s = mk_v(["seed_money"], money=100)
+    eq(RC._payout(s)["interest"], 10, "voucher/seed_money 利息上限 $10")
+    s = mk_v(["money_tree"], money=100)
+    eq(RC._payout(s)["interest"], 20, "voucher/money_tree 利息上限 $20")
+    s = mk_v(["seed_money", "money_tree"], money=100)
+    eq(RC.voucher_best(s, "interest_cap", "cap", 0), 20,
+       "voucher/利息上限取最大（升级覆盖基础）")
+    s = mk([], money=100)
+    eq(RC._payout(s)["interest"], 5, "voucher/无卡利息上限仍 $5")
+    s = mk_v(["reroll_surplus"], money=100)
+    force_shop(s, JCFG)
+    eq(s["rerollCost"], 3, "voucher/reroll_surplus 重掷起价 $3")
+    eq(RC.shop_view(s, JCFG)["rerollBase"], 3, "voucher/shop 下发 rerollBase")
+    RC.shop_action(s, JCFG, "reroll")
+    eq(s["rerollCost"], 4, "voucher/reroll_surplus 重掷后仍 +$1")
+    s = mk_v(["reroll_surplus", "reroll_glut"], money=100)
+    force_shop(s, JCFG)
+    eq(s["rerollCost"], 1, "voucher/reroll_glut 与基础版加算起价 $1")
+
+
+def t_voucher_shop():
+    """商店家族：Overstock/Plus 货架扩容；Clearance Sale/Liquidation 全场
+    折扣（小丑/消耗品/补充包/Voucher 自身）+ Liquidation 压低卖价。"""
+    if _need_vouchers():
+        return
+    s = mk_v(["overstock"], money=100000)
+    force_shop(s, JCFG)
+    eq(len(s["shopJokers"]), 3, "voucher/overstock 货架 3 张小丑")
+    s = mk_v(["overstock", "overstock_plus"], money=100000)
+    force_shop(s, JCFG)
+    eq(len(s["shopJokers"]), 4, "voucher/overstock_plus 货架 4 张（加算）")
+    s = mk([], money=100000)
+    force_shop(s, JCFG)
+    eq(len(s["shopJokers"]), 2, "voucher/无卡货架仍 2 张")
+    # 清仓甩卖 75 折
+    s = mk_v(["clearance_sale"], ccfg=CCFG, money=100000)
+    force_shop(s, JCFG)
+    sv = RC.shop_view(s, JCFG)
+    jid = s["shopJokers"][0]
+    eq(sv["jokers"][0]["cost"], max(1, JCFG[jid]["cost"] * 75 // 100),
+       "voucher/clearance_sale 小丑 75 折")
+    rec("voucher/clearance_sale 消耗品 $2",
+        bool(sv["consumables"]) and sv["consumables"][0]["cost"] == 2,
+        repr([c.get("cost") for c in sv["consumables"]]))
+    rec("voucher/clearance_sale 补充包 $3",
+        bool(sv["pack"]) and sv["pack"]["cost"] == 3,
+        repr((sv["pack"] or {}).get("cost")))
+    rec("voucher/clearance_sale Voucher 自身 $7",
+        bool(sv["voucher"]) and sv["voucher"]["cost"] == 7,
+        repr((sv["voucher"] or {}).get("cost")))
+    # 清算 5 折 + 卖价同步减半
+    s = mk_v(["liquidation"], ccfg=CCFG, money=100000)
+    force_shop(s, JCFG)
+    sv = RC.shop_view(s, JCFG)
+    jid = s["shopJokers"][0]
+    eq(sv["jokers"][0]["cost"], max(1, JCFG[jid]["cost"] * 50 // 100),
+       "voucher/liquidation 小丑 5 折")
+    eq(RC.sell_value_for(s, JCFG[jid]),
+       max(1, max(1, JCFG[jid]["cost"] * 50 // 100) // 2),
+       "voucher/liquidation 卖价 = 折后价÷2")
+    cost = sv["jokers"][0]["cost"]
+    money0 = s["money"]
+    RC.shop_action(s, JCFG, "buy", jid)
+    eq(s["money"], money0 - cost, "voucher/liquidation 扣款按折后价")
+    rec("voucher/无折扣卖价与旧口径一致",
+        RC.sell_value_for(mk([]), JCFG[jid]) == RC.sell_value(JCFG[jid]))
+
+
+def t_voucher_hone():
+    """Hone/Glow Up：版本频率 ×2/×4（取最大不叠乘）——确定性黄金向量：
+    找一个基线 roll ∈ [50,100) 的 seed，基线不出、×2 出。"""
+    if _need_vouchers():
+        return
+    sd = _scan_seed(lambda v: 50 <= (RC.rand(v, "shoped", 0, 0) % 1000) < 100)
+    s = mk([C(7, 0)], seed=sd)
+    eq(RC._shop_ed(s, 0), "", "voucher/hone 基线不出版本")
+    s = mk_v(["hone"], seed=sd)
+    rec("voucher/hone ×2 后出版本", RC._shop_ed(s, 0) != "")
+    s = mk_v(["hone", "glow_up"], seed=sd)
+    rec("voucher/glow_up 同 seed 也出版本", RC._shop_ed(s, 0) != "")
+    eq(RC.voucher_best(s, "edition_rate", "mult", 1), 4,
+       "voucher/edition_rate 取最大（×4 覆盖 ×2 而非叠乘）")
+
+
+def t_voucher_merchant():
+    """Merchant/Tycoon：$3 货架与补充包类型的加权（升级版覆盖基础版）。
+    迷你池 [m1, t1, t2]，塔罗 ×2 → 权重 [1,2,2]，黄金向量逐 seed 对拍。"""
+    if _need_vouchers():
+        return
+    s = mk_v(["tarot_merchant", "tarot_tycoon"])
+    eq(RC._kind_weight(s, "tarot"), 4, "voucher/kind_weight 取最大")
+    eq(RC._kind_weight(s, "planet"), 1, "voucher/kind_weight 不串类")
+    eq(RC._kind_weight(mk([]), "tarot"), 1, "voucher/无卡权重 1")
+    bad = []
+    for sd in range(60):
+        # 无卡：均匀三分
+        s0 = mk([C(7, 0)], seed=sd)
+        s0["cdefs"] = RC.consumable_defs(CCFG_MINI)
+        want0 = _weighted_expect(["m1", "t1", "t2"], [1, 1, 1],
+                                 RC.rand(sd, "shopc", 0, 0) % 3)
+        if RC._shop_consumable(s0) != want0:
+            bad.append(("uniform", sd))
+        # 塔罗 ×2：权重 [1,2,2]
+        s1 = mk_v(["tarot_merchant"], seed=sd)
+        s1["cdefs"] = RC.consumable_defs(CCFG_MINI)
+        want1 = _weighted_expect(["m1", "t1", "t2"], [1, 2, 2],
+                                 RC.rand(sd, "shopc", 0, 0) % 5)
+        if RC._shop_consumable(s1) != want1:
+            bad.append(("weighted", sd))
+    rec("voucher/货架加权黄金向量 60 seed 全对", not bad, repr(bad[:4]))
+    # 补充包类型权重：星球商人 → 天界包权重 ×2（choices=[arcane,celestial,spectral]）
+    bad2 = []
+    for sd in range(60):
+        s2 = mk_v(["planet_merchant"], ccfg=CCFG, seed=sd)
+        want = _weighted_expect(["arcane", "celestial", "spectral"], [1, 2, 1],
+                                RC.rand(sd, "packkind", 0, 0) % 4)
+        if RC._shop_pack_kind(s2) != want:
+            bad2.append(sd)
+    rec("voucher/补充包类型加权黄金向量 60 seed 全对", not bad2, repr(bad2[:4]))
+
+
+def t_voucher_pack():
+    """补充包家族：Omen Globe（奥术池并入幻灵）、Telescope（天界包首张钉
+    最常打牌型的星球）、pack_size 引擎位（后续 JSON 只改数据即可用）。"""
+    if _need_vouchers():
+        return
+    s = mk_v(["omen_globe"], ccfg=CCFG)
+    sp = {cid for cid, d in RC._cdefs(s).items() if d.get("kind") == "spectral"}
+    pool = RC._pack_pool(s, "arcane", "tarot")
+    rec("voucher/omen_globe 奥术池并入幻灵", sp <= set(pool),
+        "缺 %r" % sorted(sp - set(pool)))
+    found = []
+    for sd in range(60):
+        s2 = mk_v(["omen_globe"], ccfg=CCFG, seed=sd)
+        s2["shopPackKind"] = "arcane"
+        if any(x in sp for x in RC._shop_pack(s2)):
+            found.append(sd)
+    rec("voucher/omen_globe 奥术包开得出幻灵", bool(found),
+        "60 seed 命中 %d 次" % len(found))
+    # Telescope：天界包第一张 = 本局最常打牌型的星球（mercury = 对子）
+    s = mk_v(["telescope"], ccfg=CCFG)
+    s["handTypeCounts"] = {"pair": 2}
+    s["shopPackKind"] = "celestial"
+    eq(RC._shop_pack(s)[0], "mercury", "voucher/telescope 天界包首张钉星球")
+    eq(len(RC._shop_pack(s)), 3, "voucher/telescope 包仍 3 张")
+    s = mk_v([], ccfg=CCFG)
+    s["handTypeCounts"] = {"pair": 2}
+    s["shopPackKind"] = "celestial"
+    eq(len(RC._shop_pack(s)), 3, "voucher/无望远镜包结构不变（3 张）")
+    # pack_size：合成引擎位（32 张正式表没有，验证「补 JSON 即生效」）
+    SYN_V = {"big_pack": {"id": "big_pack", "name": "大包", "desc": "",
+                          "cost": 10, "effect": "pack_size", "param": {"n": 1},
+                          "tier": 1, "up": "", "req": ""}}
+    s = mk_v(["big_pack"], vcfg=SYN_V, ccfg=CCFG)
+    s["shopPackKind"] = "celestial"
+    eq(len(RC._shop_pack(s)), 4, "voucher/pack_size 引擎位 +1 张")
+    eq(RC.pack_size_of(s), 4, "voucher/pack_size_of")
+    eq(RC.pack_cost_of(mk_v([])), 4, "voucher/无 pack_cost 卡价格仍 $4")
+
+
+def t_voucher_observatory():
+    """Observatory：消耗品槽里的星球卡给对应牌型每手 ×1.5（分数级乘区）；
+    不对应牌型的星球不触发。"""
+    if _need_vouchers():
+        return
+    s = mk_cons(H_PAIR7, ids=("mercury",), jokers=())
+    eq(play(s)["score"], (10 + 7 + 7) * 2, "voucher/obs 基线对子 48 分")
+    s = mk_cons(H_PAIR7, ids=("mercury",), jokers=())
+    s["vdefs"] = RC.voucher_defs(VCFG)
+    s["vouchers"] = ["observatory"]
+    res = play(s)
+    eq(res["score"], (10 + 7 + 7) * 2 * 150 // 100,
+       "voucher/obs 对子+持有对子星球 ×1.5 = 72 分")
+    rec("voucher/obs breakdown 带 voucher 事件",
+        any(e.get("kind") == "voucher" for e in res["breakdown"]),
+        repr(kinds(res["breakdown"])[:6]))
+    # 星球不对应牌型：不触发
+    s = mk_cons(H_PAIR7, ids=("pluto",), jokers=())   # pluto = 高牌
+    s["vdefs"] = RC.voucher_defs(VCFG)
+    s["vouchers"] = ["observatory"]
+    eq(play(s)["score"], (10 + 7 + 7) * 2, "voucher/obs 星球不对应则不触发")
+    # 两张同牌型星球可叠（×1.5×1.5 = ×2.25；分数级乘区逐次累积）
+    s = mk_cons(H_PAIR7, ids=("mercury",), jokers=())
+    s["consumables"].append({"uid": 9, "id": "mercury"})
+    s["vdefs"] = RC.voucher_defs(VCFG)
+    s["vouchers"] = ["observatory"]
+    bp = 10000 * 150 // 100        # _apply_xmult 基点累积：10000 → 15000
+    bp = bp * 150 // 100           # → 22500
+    eq(play(s)["score"], (10 + 7 + 7) * 2 * bp // 10000,
+       "voucher/obs 两张星球叠 ×2.25 = 108 分")
+
+
+def t_voucher_boss():
+    """Director's Cut/Retcon：Boss 重骰价格钉 $10、次数上限 +99（实际无限）。
+    本站自带每 Ante 2 次重骰为基线。"""
+    if _need_vouchers():
+        return
+    s = mk_v(["directors_cut"], money=1000)
+    s["blindNo"] = 2
+    s["boss"] = "the_eye"
+    s["bossDefs"] = {"the_eye": {"name": "The Eye", "effect": "eye", "param": {}}}
+    eq(RC.boss_reroll_cost(s), 10, "voucher/directors_cut 重骰价 $10")
+    rec("voucher/directors_cut 基线可重骰", RC.can_reroll_boss(s))
+    r1 = RC.reroll_boss(s)
+    eq(r1["cost"], 10, "voucher/directors_cut 第一次扣 $10")
+    s["bossRerolls"] = 2
+    rec("voucher/directors_cut 基线上限 2 次后不可", not RC.can_reroll_boss(s))
+    s = mk_v(["retcon"], money=10000)
+    s["blindNo"] = 2
+    s["boss"] = "the_eye"
+    s["bossDefs"] = {"the_eye": {"name": "The Eye", "effect": "eye", "param": {}}}
+    s["bossRerolls"] = 2
+    rec("voucher/retcon 2 次后仍可重骰", RC.can_reroll_boss(s))
+    eq(RC.boss_reroll_cost(s), 10, "voucher/retcon 重骰价 $10")
+    for _ in range(5):
+        RC.reroll_boss(s)
+    rec("voucher/retcon 连骰 5 次不炸", RC.can_reroll_boss(s))
+    # 非关 Boss 关价格不受影响
+    s = mk_v(["directors_cut"], money=1000)
+    s["blindNo"] = 0
+    eq(RC.boss_reroll_cost(s), 10, "voucher/重骰价与小盲/大盲无关（基线就是钉价）")
+
+
+def t_voucher_eligible_buy():
+    """上架规则与购买流：未持有 + 基础版已持有 + effect 在词表；休眠卡不上架；
+    买了即出池、效果立即生效；付费重掷不换 Voucher。"""
+    if _need_vouchers():
+        return
+    s = mk_v([], ccfg=CCFG, money=100000)
+    force_shop(s, JCFG)
+    elig = RC._eligible_vouchers(s)
+    rec("voucher/休眠卡不上架",
+        "magic_trick" not in elig and "hieroglyph" not in elig
+        and "illusion" not in elig and "petroglyph" not in elig, repr(elig[:6]))
+    rec("voucher/升级版未解锁不上架",
+        "antimatter" not in elig and "liquidation" not in elig)
+    rec("voucher/基础版可上架",
+        "blank" in elig and "crystal_ball" in elig and "overstock" in elig)
+    rec("voucher/上架位来自 eligible 池",
+        s["shopVoucher"] in elig, repr(s["shopVoucher"]))
+    # 买下水晶球：出池 + 效果立即生效 + 商店位清空
+    s["shopVoucher"] = "crystal_ball"
+    money0 = s["money"]
+    RC.shop_action(s, JCFG, "buy", "crystal_ball")
+    eq(s["vouchers"], ["crystal_ball"], "voucher/买下进持有列表")
+    eq(s["money"], money0 - 10, "voucher/扣 $10")
+    eq(RC.effective_consumable_slots(s), 3, "voucher/买后效果立即生效")
+    eq(RC.shop_view(s, JCFG)["voucher"], None, "voucher/买后商店位清空")
+    rec("voucher/买过的不再上架", "crystal_ball" not in RC._eligible_vouchers(s))
+    # 付费重掷不换 Voucher
+    s2 = mk_v([], ccfg=CCFG, money=100000)
+    force_shop(s2, JCFG)
+    vid = s2["shopVoucher"]
+    RC.shop_action(s2, JCFG, "reroll")
+    eq(s2["shopVoucher"], vid, "voucher/付费重掷不换 Voucher")
+    # 换店重新派生（vouchNo 只在开店时 +1）
+    RC._open_shop(s2, JCFG)
+    rec("voucher/下一家店重新上架",
+        s2["shopVoucher"] in RC._eligible_vouchers(s2))
+    # 升级版解锁：持有 blank 后 antimatter 进池
+    s3 = mk_v(["blank"], ccfg=CCFG, money=100000)
+    rec("voucher/持有基础版后升级版上架",
+        "antimatter" in RC._eligible_vouchers(s3))
+    # 钱不够拒绝（force_shop 会发过关奖励，扣款前先把钱包清零）
+    s4 = mk_v([], money=0)
+    force_shop(s4, JCFG)
+    s4["money"] = 0
+    s4["shopVoucher"] = "crystal_ball"
+    try:
+        RC.shop_action(s4, JCFG, "buy", "crystal_ball")
+        rec("voucher/钱不够拒绝", False, "没有 raise")
+    except ValueError:
+        rec("voucher/钱不够拒绝", True)
+
+
+def t_voucher_route_state():
+    """服务端编排层：buy 走既有 /api/rogue/shop 路由（无新路由）；
+    public_state 下发 vouchers/consCap；shop 对象带 voucher。"""
+    if _need_vouchers():
+        return
+    s = mk([C(7, 0)], ccfg=CCFG, money=1000)
+    s["vdefs"] = RC.voucher_defs(VCFG)
+    s["vouchers"] = []
+    force_shop(s, JCFG)
+    s["shopVoucher"] = "crystal_ball"
+    save_state({"rogue": {"sessions": {"vtok": s}}})
+    h = _FakeHandler()
+    RG.rogue_shop(h, {"token": "vtok", "action": "buy", "arg": "crystal_ball"})
+    eq(h.code, 200, "voucher 路由 buy 200")
+    st = (h.body or {}).get("state") or {}
+    eq([v.get("id") for v in st.get("vouchers") or []], ["crystal_ball"],
+       "voucher 路由 state.vouchers 下发")
+    eq(st.get("consCap"), 3, "voucher 路由 state.consCap=3")
+    eq((h.body.get("shop") or {}).get("voucher"), None, "voucher 路由买后位清空")
+    rec("voucher 路由展开带机器读集",
+        all(("effect" in v and "param" in v) for v in st.get("vouchers") or []))
+    # 非法 arg：不在售 → 400
+    h = _FakeHandler()
+    RG.rogue_shop(h, {"token": "vtok", "action": "buy", "arg": "crystal_ball"})
+    eq(h.code, 400, "voucher 重复购买拒绝 400")
+
+
+def t_voucher_compat():
+    """旧会话兼容（上线前开的局无 vdefs/vouchers/vouchNo/shopVoucher）：
+    商店无 Voucher 位、有效值不变；载入层补快照后下次开店有位。"""
+    s = RC.new_session(42, "t", JCFG, ccfg=CCFG)
+    for k in ("vdefs", "vouchers", "vouchNo", "shopVoucher"):
+        s.pop(k, None)
+    force_shop(s, JCFG)
+    eq(s["shopVoucher"], "", "compat 旧会话开店无 Voucher 位")
+    eq(RC.shop_view(s, JCFG)["voucher"], None, "compat 旧会话 shop.voucher=None")
+    eq((RC.effective_hands(s, JCFG), RC.effective_discards(s, JCFG),
+        RC.effective_hand_size(s, JCFG), RC.effective_joker_slots(s)),
+       (4, 3, 8, 5), "compat 旧会话有效值全部无漂移")
+    eq(RC.effective_consumable_slots(s), 2, "compat 旧会话消耗品槽仍 2")
+    eq(RC._payout(s)["interest"], min(s["money"] // 5, 5),
+       "compat 旧会话利息口径不变")
+    # 载入层补快照（同 tagDefs 兜底口径）→ 下次开店有 Voucher 位
+    out = RG._sessions({"rogue": {"sessions": {"tok": s}}})["tok"]
+    rec("compat 载入补 vdefs 快照", isinstance(out.get("vdefs"), dict)
+        and len(out["vdefs"]) == len(VCFG))
+    eq(out.get("vouchers"), [], "compat 载入补空持有列表")
+    RC._open_shop(out, JCFG)
+    rec("compat 补快照后开店有 Voucher 位",
+        out["shopVoucher"] in RC._eligible_vouchers(out), repr(out["shopVoucher"]))
+    # new_session 不传 vcfg = 无 Voucher 系统（引擎单测/模拟器零漂移）
+    s2 = RC.new_session(42, "t", JCFG)
+    eq(s2["vdefs"], {}, "compat 无 vcfg = 空池")
+    eq(s2["shopVoucher"] if "shopVoucher" in s2 else "", "", "compat 会话字段齐")
+
+
+def t_voucher_ui():
+    """前端最小入口的静态检查（同 t_shop_chrome 纪律）：货架信物卡 / 持有
+    面板 / 点按气泡 / 消耗品容量与重掷起价读服务端字段。"""
+    if _need_vouchers():
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 商店信物卡读 shop.voucher 并走 buy 动作",
+        "if(sh.voucher)" in src and 'data-rgact="buy" data-rgarg' in src)
+    rec("ui 已持有信物面板（盲注+商店两处）",
+        src.count("rgVouchersPanelHtml(") >= 3)
+    rec("ui 信物徽章悬浮/点按气泡",
+        "data-rgvouch" in src and "rgVoucherTipHtml" in src)
+    rec("ui 消耗品容量读服务端 consCap",
+        "Number(st.consCap)||2" in src and "Number(RG.st.consCap)||2" in src)
+    rec("ui 重掷起价读 shop.rerollBase", "sh.rerollBase" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("css 信物徽章/货架卡样式", ".rg2-vbadge" in html and ".rg2-vouch-shop" in html
+        and ".rg2-vtier" in html)
+
+
 def t_engine_purity():
     src = open(RC.__file__, encoding="utf-8").read()
     imports = [l.strip() for l in src.splitlines()
@@ -4920,6 +5425,19 @@ def main():
     t_p10a_jokers()
     t_p10b_jokers()
     t_jokers_file()
+    t_vouchers_file()
+    t_voucher_mod()
+    t_voucher_economy()
+    t_voucher_shop()
+    t_voucher_hone()
+    t_voucher_merchant()
+    t_voucher_pack()
+    t_voucher_observatory()
+    t_voucher_boss()
+    t_voucher_eligible_buy()
+    t_voucher_route_state()
+    t_voucher_compat()
+    t_voucher_ui()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass

@@ -239,6 +239,27 @@ P10b 扩展（2026-11-15 补卡 8 张，数值仍照 wiki 原表）：
   `mod` 增 `hands`（每关出牌手数，可为负 → Troubadour hands:-1）。
   xgrowth.on 增 `planets_used`（本局用掉的星球张数，+bp 基点 ×n → Constellation）。
 
+Voucher（2026-11-16，数据驱动；定义在 data/rogue_vouchers.json，服务端开局整包
+传入 new_session(vcfg=…)，引擎只认 effect 词表与 param 键——词表全文见
+「Voucher」实现段注释）：
+  vdefs             {id:{name,desc,effect,param,cost,tier,up,req}}  信物池快照
+                    （开局定格；旧存档无此字段 = 无 Voucher 系统，商店位恒空）
+  vouchers          [id...]  已持有（买了就本局永久生效；无槽位、不可卖、
+                    一局至多一张——持有即出池）
+  vouchNo           int   商店实例序号（只在 _open_shop +1；付费重掷不换
+                    Voucher，Balatro 同款）
+  shopVoucher       str   本店在售 Voucher id（"" = 无）
+  购买走 shop_action("buy", arg=vid)；升级版（tier=2）要求基础版（req）已持有；
+  effect 不在引擎词表里的卡不上架（数据先行，补词表即亮）。
+  挂点：effective_hands/hand_size/discards/joker_slots/_can_add_joker（mod）、
+  effective_consumable_slots（mod.consumable_slots，购买/开包/造卡统一走它）、
+  _payout 利息上限（interest_cap）、_open_shop 重掷起价（reroll_base）、
+  _shop_pair 货架位数（shop_slots）、discounted_cost 全场折扣（shop_discount，
+  含小丑/消耗品/补充包/Voucher 自身与卖价）、_shop_ed 版本频率（edition_rate）、
+  _shop_consumable/_shop_pack_kind 频率权重（kind_weight）、_shop_pack 内容池/
+  首张钉牌（pack_mix/pack_planet_first）、boss_reroll_cost/can_reroll_boss
+  （boss_reroll）、score_play 星球持有望倍（planet_held_xmult）。
+
 jokers schema（定稿词表，超纲字段忽略）：
   id/sticker/cost/name/desc/note           元信息（引擎只用 id/cost）
   trigger  static|hand_contains|card_scored|held_card|round_end|scaler
@@ -416,6 +437,277 @@ def deck_info(sess):
     out.update(d)
     out["param"] = dict(d.get("param") or {})
     return out
+
+
+# ---------- Voucher（数据驱动；定义在 data/rogue_vouchers.json，服务端开局
+# 整包传入 new_session(vcfg=…)——引擎对具体 Voucher 名零知识，只认 effect 词表） ----------
+#
+# Voucher = 本局永久信物：买了就一直在（无槽位、不可卖、一局至多一张，买了即
+# 出池）。商店每家店固定 1 个 Voucher 位；vouchNo 只在开店时 +1——付费重掷
+# 不换 Voucher（Balatro 同款）。升级版（tier=2）要求基础版（req）已持有才上架。
+#
+# effect 词表（引擎全部认得的具体语义就这些；数据里出现词表外的 effect 时该卡
+# **不上架**——「数据先行，引擎补词表即亮」，超纲卡不会白买）：
+#   mod                 param={hands?/discards?/hand_size?/joker_slots?/
+#                         consumable_slots?:n}  数值修正（加算，可为负；
+#                         Grabber/Wasteful/Paint Brush/Crystal Ball/Antimatter）
+#   interest_cap        param={cap}   每关利息上限（取持有最大，Seed Money 10/
+#                         Money Tree 20）
+#   reroll_base         param={n}     商店重掷起价 REROLL_BASE+n（加算可负）
+#   shop_slots          param={n}     商店小丑货架位 2+n（加算，Overstock）
+#   shop_discount       param={pct}   全场折扣 pct%（取持有最大；作用于小丑/
+#                         消耗品/补充包/Voucher 自身与卖价，Clearance Sale）
+#   edition_rate        param={mult}  商店小丑版本（箔/全息/多彩/负片）出现
+#                         频率 ×mult（取最大，Hone 2 / Glow Up 4）
+#   kind_weight         param={kind, mult}  某类消耗品（tarot/planet/spectral）
+#                         在 $3 货架与对应补充包类型的出现权重 ×mult（取最大，
+#                         Tarot/Planet Merchant/Tycoon）
+#   pack_mix            param={pack, add}   某类型补充包内容池并入 add 类
+#                         （Omen Globe：奥术包并入幻灵）
+#   pack_planet_first   param={pack}  该类型补充包第一张固定 = 本局最常打
+#                         牌型的星球卡（Telescope）
+#   planet_held_xmult   param={xmult} 消耗品槽里的星球卡给对应牌型每手
+#                         ×xmult（Observatory 1.5；多张可叠，分数级乘区）
+#   boss_reroll         param={cost?, extra?}  Boss 重骰价格钉到 cost（取更低）
+#                         / 本 Ante 重骰次数上限 +extra（Director's Cut/Retcon）
+#   pack_cost / pack_size  param={n}   补充包价格 PACK_COST+n / 内容张数
+#                         PACK_SIZE+n（加算；当前 32 张无此需求，留引擎位）
+#   none                Blank：什么都不做（Balatro 原版玩笑卡）
+# 加算 vs 取最大：mod/reroll_base/shop_slots/pack_cost/pack_size 是**加算**
+# （基础+升级同持逐张累加）；interest_cap/shop_discount/edition_rate/kind_weight
+# 是**取最大**（升级版覆盖基础版，与 Balatro「升级版效果替换」口径一致）。
+
+VOUCHER_BASE_COST = 10       # Balatro 1.0.0h 起：基础与升级 Voucher 都是 $10
+
+_VOUCH_EFFECTS = ("mod", "interest_cap", "reroll_base", "shop_slots",
+                  "shop_discount", "edition_rate", "kind_weight", "pack_mix",
+                  "pack_planet_first", "planet_held_xmult", "boss_reroll",
+                  "pack_cost", "pack_size", "none")
+
+
+def voucher_defs(vcfg):
+    """data/rogue_vouchers.json 的 {id: def} 整包 → 会话快照 {id: def}。
+    坏行忽略（同 tag_defs/consumable_defs 纪律）；池空 = 商店无 Voucher 位、
+    其余玩法不受影响。快照只留引擎/展示所需字段，note 等纯注释不进会话。"""
+    out = {}
+    for d in (vcfg or {}).values():
+        if isinstance(d, dict) and d.get("id") and d.get("effect"):
+            try:
+                cost = max(1, int(d.get("cost") or VOUCHER_BASE_COST))
+            except (TypeError, ValueError):
+                cost = VOUCHER_BASE_COST
+            try:
+                tier = max(1, int(d.get("tier") or 1))
+            except (TypeError, ValueError):
+                tier = 1
+            out[str(d["id"])] = {
+                "id": str(d["id"]),
+                "name": str(d.get("name") or d["id"]),
+                "desc": str(d.get("desc") or ""),
+                "effect": str(d["effect"]),
+                "param": dict(d.get("param") or {}),
+                "cost": cost,
+                "tier": tier,
+                "up": str(d.get("up") or ""),
+                "req": str(d.get("req") or ""),
+            }
+    return out
+
+
+def _vdefs(sess):
+    d = sess.get("vdefs")
+    return d if isinstance(d, dict) else {}
+
+
+def _vouchers(sess):
+    v = sess.get("vouchers")
+    return v if isinstance(v, list) else []
+
+
+def voucher_sum(sess, effect, key):
+    """加算家族：已持有 Voucher 的 param[key] 求和（mod/reroll_base/shop_slots/
+    pack_cost/pack_size/boss_reroll.extra）。旧会话无字段 = 全 0（零漂移）。"""
+    n = 0
+    for vid in _vouchers(sess):
+        d = _vdefs(sess).get(vid) or {}
+        if d.get("effect") != effect:
+            continue
+        try:
+            n += int((d.get("param") or {}).get(key, 0))
+        except (TypeError, ValueError):
+            pass
+    return n
+
+
+def voucher_best(sess, effect, key, default=0):
+    """取最大家族：升级版覆盖基础版的旋钮（interest_cap/shop_discount/
+    edition_rate）。无命中返回 default。"""
+    best = None
+    for vid in _vouchers(sess):
+        d = _vdefs(sess).get(vid) or {}
+        if d.get("effect") != effect:
+            continue
+        try:
+            v = int((d.get("param") or {}).get(key, default))
+        except (TypeError, ValueError):
+            continue
+        if best is None or v > best:
+            best = v
+    return default if best is None else best
+
+
+def voucher_x(sess, effect, key, default):
+    """浮点参数取值（分数倍率 xmult=1.5 这类）：持有该 effect 的卡里取最大；
+    无命中返回 default。与 voucher_best 的区别只是不做 int 归整。"""
+    best = None
+    for vid in _vouchers(sess):
+        d = _vdefs(sess).get(vid) or {}
+        if d.get("effect") != effect:
+            continue
+        try:
+            v = float((d.get("param") or {}).get(key, default))
+        except (TypeError, ValueError):
+            continue
+        if best is None or v > best:
+            best = v
+    return default if best is None else best
+
+
+def _discount_pct(sess):
+    return max(0, voucher_best(sess, "shop_discount", "pct", 0))
+
+
+def discounted_cost(sess, cost):
+    """Clearance Sale / Liquidation：全场（小丑/消耗品/补充包/Voucher 自身）
+    打 (100-pct)% 折，整数向下取整、最低 $1（wiki 口径：折扣「描述没写但同样
+    作用于 Voucher 本身」）。无折扣 = 原价，旧会话零漂移。"""
+    cost = max(0, int(cost or 0))
+    pct = _discount_pct(sess)
+    if pct <= 0 or cost <= 0:
+        return cost
+    return max(1, cost * (100 - pct) // 100)
+
+
+def voucher_cost(sess, vid):
+    """一个 Voucher 的现价（基础价 × 全场折扣）。"""
+    d = _vdefs(sess).get(vid) or {}
+    return discounted_cost(sess, int(d.get("cost") or VOUCHER_BASE_COST))
+
+
+def interest_cap_of(sess):
+    """每关利息上限：Seed Money $10 / Money Tree $20（取持有最大）。"""
+    return max(INTEREST_CAP, voucher_best(sess, "interest_cap", "cap", 0))
+
+
+def reroll_base_cost(sess):
+    """商店重掷起价：Reroll Surplus -$2 / Reroll Glut 再 -$2（加算，夹 ≥0）。"""
+    return max(0, REROLL_BASE + voucher_sum(sess, "reroll_base", "n"))
+
+
+def shop_joker_slots(sess):
+    """商店小丑货架位：基础 2 + Overstock 家族加算。"""
+    return max(1, 2 + voucher_sum(sess, "shop_slots", "n"))
+
+
+def pack_cost_of(sess):
+    """补充包价格：PACK_COST + 加算（当前 32 张无此卡，引擎位留给后续 JSON）。"""
+    return max(1, PACK_COST + voucher_sum(sess, "pack_cost", "n"))
+
+
+def pack_size_of(sess):
+    """补充包内容张数：PACK_SIZE + 加算（同上，引擎位）。"""
+    return max(1, PACK_SIZE + voucher_sum(sess, "pack_size", "n"))
+
+
+def effective_consumable_slots(sess):
+    """消耗品槽：基础 2 + Crystal Ball 加算（容量修正单一口径：购买/开包/
+    造卡全部走这里，前端只读 state.consCap 显示）。"""
+    return max(1, MAX_CONSUMABLES + voucher_sum(sess, "mod", "consumable_slots"))
+
+
+def _kind_weight(sess, kind):
+    """Merchant/Tycoon 家族：某类消耗品的出现权重（$3 货架与对应补充包类型
+    同吃；升级版覆盖基础版 → 取最大）。无卡 = 1。"""
+    w = 1
+    for vid in _vouchers(sess):
+        d = _vdefs(sess).get(vid) or {}
+        if d.get("effect") != "kind_weight":
+            continue
+        if str((d.get("param") or {}).get("kind") or "") != str(kind or ""):
+            continue
+        try:
+            w = max(w, int((d.get("param") or {}).get("mult", 1)))
+        except (TypeError, ValueError):
+            pass
+    return max(1, w)
+
+
+def _most_played_type(sess):
+    """本局已打过次数最多的牌型（平局取 TYPE_KEYS 靠前；一次没打 = 高牌）。
+    Telescope 的「最常打牌型的星球」数据源。"""
+    counts = sess.get("handTypeCounts") or {}
+    best_t, best_n = TYPE_KEYS[0], -1
+    for t in TYPE_KEYS:
+        try:
+            n = int(counts.get(t) or 0)
+        except (TypeError, ValueError):
+            n = 0
+        if n > best_n:
+            best_t, best_n = t, n
+    return best_t
+
+
+def _pack_pool(sess, pkey, kind):
+    """某类型补充包的内容池（pkey = 包 key arcane/celestial/spectral，kind =
+    消耗品 kind）；Omen Globe（pack_mix，param.pack 按包 key 比较）：该包内容
+    池并入 add 类（奥术包并入幻灵）。"""
+    pool = _kind_pool(sess, kind)
+    if not pkey:
+        return pool
+    extra = set()
+    for vid in _vouchers(sess):
+        d = _vdefs(sess).get(vid) or {}
+        if d.get("effect") != "pack_mix":
+            continue
+        p = d.get("param") or {}
+        if str(p.get("pack") or "") == str(pkey):
+            extra |= set(_kind_pool(sess, str(p.get("add") or "")))
+    return sorted(set(pool) | extra) if extra else pool
+
+
+def _eligible_vouchers(sess):
+    """当前可上架的 Voucher：未持有 + 升级版要求基础版已持有 + effect 在引擎
+    词表内（数据先行：引擎没实现的 effect 不上架，后续补词表即亮）。"""
+    vdefs = _vdefs(sess)
+    owned = set(_vouchers(sess))
+    out = []
+    for vid in sorted(vdefs):
+        d = vdefs[vid]
+        if vid in owned or d.get("effect") not in _VOUCH_EFFECTS:
+            continue
+        req = str(d.get("req") or "")
+        if req and req not in owned:
+            continue
+        out.append(vid)
+    return out
+
+
+def _pick_voucher(sess):
+    """seed + vouchNo 派生取 1 个上架 Voucher（等概率；没买过的之后还会再出，
+    Balatro 同款）。池空返回 ""。"""
+    pool = _eligible_vouchers(sess)
+    if not pool:
+        return ""
+    return pool[rand(sess["seed"], "vouch", int(sess.get("vouchNo") or 1), 0)
+                % len(pool)]
+
+
+def sell_value_for(sess, jdef):
+    """小丑卖价（考虑 Liquidation 全场折扣）：折后价 ÷2 向下取整、最低 $1。
+    无折扣时与 sell_value() 逐位一致（旧会话零漂移）。"""
+    cost = discounted_cost(sess, int((jdef or {}).get("cost") or 0))
+    return max(1, cost // SELL_DIV)
+
 # P7-5 补充包三类型（key, 展示名, 消耗品 kind）：seed 派生选类型，内容只从该
 # kind 的池里取；幻灵只从幻灵包出。池不足 PACK_SIZE 的类型不进候选。
 PACK_KINDS = (("arcane", "奥术包", "tarot"),
@@ -978,12 +1270,25 @@ def _pick_boss(sess, exclude="", salt="boss"):
 #   ② 花钱重骰（下面两个函数） ③ 幻灵「静音键」让本关词条失效（use_consumable）
 
 def boss_reroll_cost(sess):
-    """本 Ante 下一次重骰的价格：$15 起，每用一次 +$10。"""
-    return REROLL_BOSS_BASE + REROLL_BOSS_STEP * int(sess.get("bossRerolls") or 0)
+    """本 Ante 下一次重骰的价格：$15 起，每用一次 +$10；持有 Director's Cut/
+    Retcon（boss_reroll param.cost）时取更低者（Balatro：每次 $10 钉死）。"""
+    base = REROLL_BOSS_BASE + REROLL_BOSS_STEP * int(sess.get("bossRerolls") or 0)
+    for vid in _vouchers(sess):
+        d = _vdefs(sess).get(vid) or {}
+        if d.get("effect") != "boss_reroll":
+            continue
+        try:
+            c = int((d.get("param") or {}).get("cost", 0))
+        except (TypeError, ValueError):
+            continue
+        if c > 0:
+            base = min(base, c)
+    return base
 
 
 def can_reroll_boss(sess):
-    """重骰可用性（单一口径，前端只读这个布尔）：Boss 关 + 本关还没出牌 + 次数没用完。
+    """重骰可用性（单一口径，前端只读这个布尔）：Boss 关 + 本关还没出牌 +
+    次数没用完（Retcon 的 boss_reroll param.extra 抬高上限——99 = 实际无限）。
 
     2026-11-16 放宽到 shop：打完大盲进商店时 blindNo 已经是 2、Boss 已定，
     玩家正是在这里看到预告才想换——让人先进 Boss 关才能换，多此一举。"""
@@ -993,7 +1298,8 @@ def can_reroll_boss(sess):
         return False
     if int(sess.get("roundScore") or 0) > 0:
         return False
-    return int(sess.get("bossRerolls") or 0) < REROLL_BOSS_MAX
+    return int(sess.get("bossRerolls") or 0) < (
+        REROLL_BOSS_MAX + voucher_sum(sess, "boss_reroll", "extra"))
 
 
 def reroll_boss(sess):
@@ -1009,8 +1315,9 @@ def reroll_boss(sess):
     if int(sess.get("roundScore") or 0) > 0:
         raise ValueError("本关已经出过牌，不能再重骰 Boss")
     used = int(sess.get("bossRerolls") or 0)
-    if used >= REROLL_BOSS_MAX:
-        raise ValueError("本 Ante 只能重骰 %d 次，已经用完了" % REROLL_BOSS_MAX)
+    limit = REROLL_BOSS_MAX + voucher_sum(sess, "boss_reroll", "extra")
+    if used >= limit:
+        raise ValueError("本 Ante 只能重骰 %d 次，已经用完了" % limit)
     cost = boss_reroll_cost(sess)
     have = int(sess.get("money") or 0)
     if have < cost:
@@ -1193,7 +1500,7 @@ def _give_consumable(sess, cid):
     """往消耗品槽放一张（满槽则丢弃/不生成）。返回是否放入。"""
     if not cid or cid not in _cdefs(sess):
         return False
-    if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+    if len(sess.get("consumables") or []) >= effective_consumable_slots(sess):
         return False
     sess.setdefault("consumables", []).append(
         {"uid": sess.get("consumableSeq", 1), "id": cid})
@@ -1204,7 +1511,7 @@ def _give_consumable(sess, cid):
 def _give_random_tarot(sess):
     """P10a：seed 派生一张随机塔罗进消耗品槽。槽满 / 无塔罗池 → 不生成。
     只有真正生成成功才推进 makeSeq（槽满不消耗随机流，同局面可重放）。"""
-    if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+    if len(sess.get("consumables") or []) >= effective_consumable_slots(sess):
         return False
     pool = _tarot_pool(sess)
     if not pool:
@@ -1493,20 +1800,23 @@ def _hands_mod(sess, jcfg):
 
 
 def effective_hands(sess, jcfg):
-    """本关出牌手数 = 基础 4 + 牌组修正 + mod.hands；The Needle 的 param.hands
-    整体替换基础值后再叠加牌组/小丑修正，夹到 ≥1（0 手无法开局，取保底 1）。"""
+    """本关出牌手数 = 基础 4 + 牌组修正 + mod.hands + Voucher（Grabber 家族）；
+    The Needle 的 param.hands 整体替换基础值后再叠加牌组/小丑/Voucher 修正，
+    夹到 ≥1（0 手无法开局，取保底 1）。"""
     px = _boss_fx(sess).get("param") or {}
     try:
         base = int(px.get("hands") or HANDS_PER_BLIND)
     except (TypeError, ValueError):
         base = HANDS_PER_BLIND
-    return max(1, base + deck_param(sess, "hands") + _hands_mod(sess, jcfg))
+    return max(1, base + deck_param(sess, "hands") + _hands_mod(sess, jcfg)
+               + voucher_sum(sess, "mod", "hands"))
 
 
 def effective_hand_size(sess, jcfg):
     n = (BASE_HAND_SIZE
          + deck_param(sess, "hand_size")
          + int(sess.get("handBonus") or 0)
+         + voucher_sum(sess, "mod", "hand_size")
          + sum(
              (jcfg.get(j["id"], {}).get("mod") or {}).get("hand_size", 0)
              for j in sess["jokers"]))
@@ -1520,15 +1830,17 @@ def effective_discards(sess, jcfg):
         return 0                     # The Water：本关 0 弃牌（mod 加成一并无效）
     return (BASE_DISCARDS
             + deck_param(sess, "discards")
+            + voucher_sum(sess, "mod", "discards")
             + sum(
                 (jcfg.get(j["id"], {}).get("mod") or {}).get("discards", 0)
                 for j in sess["jokers"]))
 
 
 def effective_joker_slots(sess):
-    """P7-4 负片：有效小丑槽 = 5 + 牌组修正 + 负片小丑数量。负片自身不占槽
-    （len 含它、capacity 也 +1，等价于它白占一格容量）。"""
+    """P7-4 负片：有效小丑槽 = 5 + 牌组修正 + Voucher（反物质）+ 负片小丑数量。
+    负片自身不占槽（len 含它、capacity 也 +1，等价于它白占一格容量）。"""
     return (MAX_JOKERS + deck_param(sess, "joker_slots")
+            + voucher_sum(sess, "mod", "joker_slots")
             + sum(1 for j in sess.get("jokers") or []
                   if j.get("ed") == "negative"))
 
@@ -1539,8 +1851,10 @@ def _negative_count(sess):
 
 def _can_add_joker(sess, ed=""):
     """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。
-    牌组可改基础槽数（黑 +1 / 彩绘 -1）。"""
-    base = MAX_JOKERS + deck_param(sess, "joker_slots")
+    牌组可改基础槽数（黑 +1 / 彩绘 -1）；Voucher（反物质）同源叠加——
+    与 effective_joker_slots 共用同一个 base 表达式（D1 门票纪律）。"""
+    base = (MAX_JOKERS + deck_param(sess, "joker_slots")
+            + voucher_sum(sess, "mod", "joker_slots"))
     occupied = len(sess.get("jokers") or []) - _negative_count(sess)
     return occupied <= (base if ed == "negative" else base - 1)
 
@@ -1598,7 +1912,7 @@ def _new_joker(jid, jdef, uid, ed=""):
 
 
 def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
-                ecfg=None, pool=None, dcfg=None, deck=None):
+                ecfg=None, pool=None, dcfg=None, deck=None, vcfg=None):
     """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌（牌组可修正）。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
     {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
@@ -1610,7 +1924,10 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     pool = P7-6 本局小丑池 id 列表（服务端按「拥有贴纸 ∩ 映射表」算好传入）；
     None/缺省 = 不限制（引擎单测/旧会话），空列表 = 池空、商店无小丑。
     dcfg/deck = 牌组选择（2026-11-15）：dcfg={id:def}，deck=选中的 id；
-    缺省/未知 = 普通牌组（旧客户端兼容）。"""
+    缺省/未知 = 普通牌组（旧客户端兼容）。
+    vcfg = data/rogue_vouchers.json 的 {id: def} 整包（Voucher，可选）：定格
+    信物池 {id:{name,desc,effect,param,cost,tier,up,req}}；旧存档无该字段 =
+    商店无 Voucher 位，其余玩法不受影响。"""
     jcfg = jcfg or {}
     deck_id = str(deck or "normal")
     d0 = (dcfg or {}).get(deck_id) if isinstance(dcfg, dict) else None
@@ -1714,6 +2031,11 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "shopConsumable": "",
         "shopPack": [],
         "pendingPack": [],
+        # Voucher（数据驱动；旧存档无 vdefs = 无 Voucher 系统，商店位恒空，兼容）
+        "vdefs": voucher_defs(vcfg),
+        "vouchers": [],
+        "vouchNo": 0,
+        "shopVoucher": "",
         # P7-4 增强/版本/蜡封（开局定格；旧存档无 edefs = 内建兜底）
         "edefs": enhancement_defs(ecfg),
         "cardMods": {},
@@ -2234,6 +2556,18 @@ def score_play(sess, jcfg, played, played_hand_idx):
     _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m, ff, sm, sc,
                 held_cards)
     _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br)
+    # Observatory（Voucher）：消耗品槽里的星球卡给对应牌型每手 ×xmult（逐张
+    # 结算，多张同牌型星球可叠；分数级乘区累积进 score_bp，全整数）。
+    x = voucher_x(sess, "planet_held_xmult", "xmult", 0.0)
+    if x and x != 1.0:
+        for ck in (sess.get("consumables") or []):
+            cd = _cdefs(sess).get(ck.get("id")) or {}
+            if cd.get("effect") != "hand_level":
+                continue
+            if str((cd.get("param") or {}).get("handType") or "") != htype:
+                continue
+            _apply_xmult(st, _xmul_pct(x))
+            _emit(br, st, "voucher", "planet_held_xmult", xmult=x)
     return st["chips"] * st["mult"] * st["score_bp"] // 10000, br, htype, scoring
 
 
@@ -2508,27 +2842,29 @@ def _pack_chance(sess, jcfg):
 
 
 def _shop_pair(sess, jcfg):
-    """seed + shopNo 派生 2 张候选。P7-3：已拥有小丑移出池（Balatro 原版
-    买过即移出商店池）。P7-6：只从会话 jokerPool 取；**本局无放回**——先取
-    池内没见过且未持有的，池耗尽回退到「池内未持有」（允许重复，避免空
-    货架）；上架即记入 jokerSeen（买没买/重掷都算，卖出不回收）。"""
+    """seed + shopNo 派生候选（基础 2 张，Overstock 家族扩容）。P7-3：已拥有
+    小丑移出池（Balatro 原版买过即移出商店池）。P7-6：只从会话 jokerPool 取；
+    **本局无放回**——先取池内没见过且未持有的，池耗尽回退到「池内未持有」
+    （允许重复，避免空货架）；上架即记入 jokerSeen（买没买/重掷都算，卖出不
+    回收）。候选少于货架位时有多少上多少（不硬凑）。"""
     owned = {j["id"] for j in (sess.get("jokers") or [])}
     pool = [x for x in joker_pool_ids(sess, jcfg) if x not in owned]
     if not pool:
         return []
+    target = shop_joker_slots(sess)
     seen = {str(x) for x in (sess.get("jokerSeen") or [])}
     avail = [x for x in pool if x not in seen]
     picks = []
     cand = list(avail)
-    for k in range(min(2, len(cand))):
+    for k in range(min(target, len(cand))):
         i = rand(sess["seed"], "shop", sess["shopNo"], k) % len(cand)
         picks.append(cand.pop(i))
-    # 只有「池真正耗尽（无未见）」才回退重复；若只剩 1 张未见，本店就只上
-    # 这 1 张——保证「同一小丑一局至多出现一次」不在最后一次上架前被打破。
+    # 只有「池真正耗尽（无未见）」才回退重复；若候选不足货架位，本店就只上
+    # 这几张——保证「同一小丑一局至多出现一次」不在最后一次上架前被打破。
     if not picks:
         fb = [x for x in pool if x not in picks]
         k = 0
-        while len(picks) < 2 and fb:
+        while len(picks) < target and fb:
             i = rand(sess["seed"], "shopfb", sess["shopNo"], k) % len(fb)
             picks.append(fb.pop(i))
             k += 1
@@ -2540,37 +2876,69 @@ def _shop_pair(sess, jcfg):
 
 
 def _shop_consumable(sess):
-    """本店货架上的 1 张消耗品（星球/塔罗同池均匀，seed + shopNo 派生；
-    P7-5：幻灵只从幻灵包出，$3 货架不出幻灵）。无池返回 ""。"""
+    """本店货架上的 1 张消耗品（星球/塔罗同池，seed + shopNo 派生；
+    P7-5：幻灵只从幻灵包出，$3 货架不出幻灵。Merchant/Tycoon 家族按
+    _kind_weight 加权——全 1 权重时与旧均匀口径逐位一致）。无池返回 ""。"""
     pool = _shelf_pool(sess)
     if not pool:
         return ""
-    return pool[rand(sess["seed"], "shopc", sess["shopNo"], 0) % len(pool)]
+    weights = [_kind_weight(sess, (_cdefs(sess).get(x) or {}).get("kind") or "")
+               for x in pool]
+    total = sum(weights)
+    r = rand(sess["seed"], "shopc", sess["shopNo"], 0) % total
+    for x, w in zip(pool, weights):
+        if r < w:
+            return x
+        r -= w
+    return pool[-1]
 
 
 def _shop_pack_kind(sess):
-    """本店补充包类型（P7-5）：seed + shopNo 派生的三选一，池不足 PACK_SIZE
-    的类型不进候选（旧会话 / 数据缺段时自然退化成可用类型）。无候选返回 ""。"""
+    """本店补充包类型（P7-5）：seed + shopNo 派生的三选一，池不足
+    pack_size_of 的类型不进候选（旧会话 / 数据缺段时自然退化成可用类型）；
+    Merchant/Tycoon 家族按 _kind_weight 加权（全 1 = 旧均匀口径）。无候选
+    返回 ""。"""
+    size = pack_size_of(sess)
     choices = [meta for key, name, kind in PACK_KINDS
                for meta in [_pack_meta(key)]
-               if len(_kind_pool(sess, kind)) >= PACK_SIZE]
+               if len(_kind_pool(sess, kind)) >= size]
     if not choices:
         return ""
-    return choices[rand(sess["seed"], "packkind", sess["shopNo"], 0)
-                   % len(choices)]["key"]
+    weights = [_kind_weight(sess, m["kind"]) for m in choices]
+    total = sum(weights)
+    r = rand(sess["seed"], "packkind", sess["shopNo"], 0) % total
+    for m, w in zip(choices, weights):
+        if r < w:
+            return m["key"]
+        r -= w
+    return choices[-1]["key"]
 
 
 def _shop_pack(sess):
-    """本店补充包内容（PACK_SIZE 张互不相同的同类型消耗品，seed + shopNo
-    派生）；类型由 shopPackKind 定格（P7-5 奥术/天界/幻灵三选一）。未购前
-    内容不下发（B.1 形状只给价），买后回包/待选态才展开。"""
-    kind = (_pack_meta(sess.get("shopPackKind") or "").get("kind")
-            or _pack_meta(_shop_pack_kind(sess)).get("kind") or "")
-    pool = _kind_pool(sess, kind) if kind else _cpool(sess)
-    if len(pool) < PACK_SIZE:
+    """本店补充包内容（pack_size_of 张互不相同的同类型消耗品，seed + shopNo
+    派生）；类型由 shopPackKind 定格（P7-5 奥术/天界/幻灵三选一）。Voucher
+    增量：Omen Globe 把奥术包内容池并入幻灵（_pack_pool）；Telescope 把天界包
+    第一张固定成本局最常打牌型的星球（param.pack 按包 key 比较）。未购前内容
+    不下发（B.1 形状只给价），买后回包/待选态才展开。"""
+    pkey = sess.get("shopPackKind") or _shop_pack_kind(sess)
+    kind = _pack_meta(pkey).get("kind") or ""
+    pool = _pack_pool(sess, pkey, kind) if pkey else _cpool(sess)
+    size = pack_size_of(sess)
+    if len(pool) < size:
         return []
     picks = []
-    for k in range(PACK_SIZE):
+    if pkey:
+        for vid in _vouchers(sess):
+            d = _vdefs(sess).get(vid) or {}
+            if (d.get("effect") == "pack_planet_first"
+                    and str((d.get("param") or {}).get("pack") or "") == str(pkey)):
+                p = _planet_for(sess, _most_played_type(sess))
+                if p and p in pool:
+                    picks.append(p)
+                break
+    for k in range(size):
+        if len(picks) >= size:
+            break
         cand = [x for x in pool if x not in picks]
         if not cand:
             break
@@ -2581,8 +2949,11 @@ def _shop_pack(sess):
 def _shop_ed(sess, slot, jcfg=None):
     """商店小丑版本掷骰（千分比，data 文件 editions[].rate 可调）：
     失败返回 ""；成功按 foil→holo→poly→negative 累积区间取一个。
-    P10b：Oops! All 6s 下每个版本区间宽度 ×2（概率翻倍，仍按 1000 分母掷）。"""
+    P10b：Oops! All 6s 下每个版本区间宽度 ×2（概率翻倍，仍按 1000 分母掷）。
+    Voucher：Hone/Glow Up（edition_rate param.mult，取最大）把每个版本区间
+    宽度 ×mult——无卡时 ×1 与旧口径逐位一致。"""
     dbl = _double_odds(sess, jcfg or {})
+    ed_mult = max(1, voucher_best(sess, "edition_rate", "mult", 1))
     total = 0
     rates = []
     for eid in _SHOP_ED_ORDER:
@@ -2591,6 +2962,7 @@ def _shop_ed(sess, slot, jcfg=None):
             r = int(r or 0)
         except (TypeError, ValueError):
             r = 0
+        r *= ed_mult
         if dbl:
             r *= 2
         rates.append((eid, r))
@@ -2637,7 +3009,11 @@ def _open_shop(sess, jcfg):
     sess["shopPack"] = _shop_pack(sess)
     sess["pendingPack"] = []             # 上一店没选完的补充包作废（防御；next 已拦）
     sess["pendingPackKind"] = ""
-    sess["rerollCost"] = REROLL_BASE
+    # Voucher 位：vouchNo 只在开店时 +1（付费重掷不换 Voucher，Balatro 同款）。
+    # 旧存档无 vdefs = 池空 = 恒 ""，兼容。
+    sess["vouchNo"] = int(sess.get("vouchNo") or 0) + 1
+    sess["shopVoucher"] = _pick_voucher(sess)
+    sess["rerollCost"] = reroll_base_cost(sess)      # Reroll Surplus/Glut 可降起价
     tid, _ = _consume_tag_effect(sess, "reroll_free")
     if tid:
         sess["rerollCost"] = 0               # D6：首次重掷免费，之后每次 +$1
@@ -2662,7 +3038,10 @@ def shop_view(sess, jcfg):
     cashout（服务端算好一个数）。phase != shop 返回 None。
     P7-1：带 free（优惠券生效，本店小丑全免费，商品 cost 按 0 下发）。
     P7-3：货架加 consumables（1 张 $3 星球/塔罗）与 pack（$4，内容买后展开）；
-    pendingPack = 已买未选的补充包 3 张（断线恢复后前端据此重开 3 选 1）。"""
+    pendingPack = 已买未选的补充包 3 张（断线恢复后前端据此重开 3 选 1）。
+    Voucher：voucher = 本店在售信物（买走置 None；旧存档无 vdefs 恒 None）；
+    全场价格已按 Clearance Sale/Liquidation 折算（服务端算好，前端不复算）；
+    rerollBase = 重掷起价（Reroll 家族降过之后的基础价，展示用）。"""
     if sess["phase"] != "shop":
         return None
     free = bool(sess.get("shopFree"))
@@ -2671,7 +3050,7 @@ def shop_view(sess, jcfg):
         jdef = jcfg.get(jid, {})
         item = {"id": jid, "name": jdef.get("name", jid),
                 "desc": jdef.get("desc", ""),
-                "cost": 0 if free else jdef.get("cost", 0),
+                "cost": 0 if free else discounted_cost(sess, jdef.get("cost", 0)),
                 "sticker": jdef.get("sticker", "")}
         ed = (sess.get("shopEds") or {}).get(jid) or ""
         if ed:
@@ -2681,16 +3060,28 @@ def shop_view(sess, jcfg):
     cid = sess.get("shopConsumable") or ""
     if cid and cid in _cdefs(sess):
         e = _cons_entry(sess, cid)
-        e["cost"] = CONSUMABLE_COST
+        e["cost"] = discounted_cost(sess, CONSUMABLE_COST)
         cons.append(e)
     pack = None
     if sess.get("shopPack"):
         meta = _pack_meta_of(sess)
-        pack = {"cost": PACK_COST, "size": len(sess["shopPack"])}
+        pack = {"cost": discounted_cost(sess, pack_cost_of(sess)),
+                "size": len(sess["shopPack"])}
         if meta:
             pack["kind"] = meta["kind"]
             pack["name"] = meta["name"]
             pack["key"] = meta["key"]
+    vch = None
+    vid = sess.get("shopVoucher") or ""
+    if vid:
+        d = _vdefs(sess).get(vid) or {}
+        if d:
+            vch = {"id": vid, "name": d.get("name") or vid,
+                   "desc": d.get("desc") or "",
+                   "effect": d.get("effect") or "",
+                   "param": dict(d.get("param") or {}),
+                   "cost": voucher_cost(sess, vid),
+                   "tier": int(d.get("tier") or 1)}
     pending = [_cons_entry(sess, x) for x in (sess.get("pendingPack") or [])]
     pmeta = _pack_meta(sess.get("pendingPackKind") or "")
     if not pmeta and pending:
@@ -2701,20 +3092,22 @@ def shop_view(sess, jcfg):
         lvl = int(nums.get(t, 1)) - 1
         upgrade[t] = UPGRADE_BASE + UPGRADE_STEP * lvl
     gain = sess.get("lastGain") or {"base": 0, "hands": 0, "interest": 0, "total": 0}
-    return {"jokers": js, "consumables": cons, "pack": pack,
+    return {"jokers": js, "consumables": cons, "pack": pack, "voucher": vch,
             "pendingPack": pending,
             "pendingPackKind": pmeta.get("key", ""),
             "pendingPackName": pmeta.get("name", ""),
             "rerollCost": sess["rerollCost"],
+            "rerollBase": reroll_base_cost(sess),
             "upgradeCost": upgrade, "gain": dict(gain), "free": free}
 
 
 def _payout(sess):
-    """本关入账明细：过关奖励 + 剩余出牌每手 $1 + 利息（每 $5 得 $1、上限 $5）。
+    """本关入账明细：过关奖励 + 剩余出牌每手 $1 + 利息（每 $5 得 $1、上限
+    $5；Seed Money/Money Tree 抬到 $10/$20）。
     利息按结账当时手上的钱计（含 round_end 小丑刚进的钱，与 Balatro 同序）。"""
     base = BLIND_REWARD[sess["blindNo"]]
     hands_pay = sess["hands"]
-    interest = min(sess["money"] // INTEREST_STEP, INTEREST_CAP)
+    interest = min(sess["money"] // INTEREST_STEP, interest_cap_of(sess))
     return {"base": base, "hands": hands_pay, "interest": interest,
             "total": base + hands_pay + interest}
 
@@ -2792,7 +3185,9 @@ def shop_action(sess, jcfg, action, arg=None):
             ed = (sess.get("shopEds") or {}).get(arg) or ""
             if not _can_add_joker(sess, ed):
                 raise ValueError("小丑槽已满")
-            cost = 0 if sess.get("shopFree") else jdef.get("cost", 0)  # 优惠券：全店免费
+            # 优惠券：全店免费；清仓/清算：全场折扣（服务端算好，前端不复算）
+            cost = 0 if sess.get("shopFree") else discounted_cost(
+                sess, jdef.get("cost", 0))
             if sess["money"] < cost:
                 raise ValueError("钱不够")
             sess["money"] -= cost
@@ -2800,12 +3195,25 @@ def shop_action(sess, jcfg, action, arg=None):
             sess["jokerSeq"] += 1
             sess["shopJokers"].remove(arg)
             (sess.get("shopEds") or {}).pop(arg, None)
-        elif arg and arg == (sess.get("shopConsumable") or ""):
-            if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
-                raise ValueError("消耗品槽已满")
-            if sess["money"] < CONSUMABLE_COST:
+        elif arg and arg == (sess.get("shopVoucher") or ""):
+            # Voucher：买了进本局持有列表（无槽位、不可卖、一局至多一张）；
+            # 效果自下一关/下一店起按各 effect 挂点生效。
+            d = _vdefs(sess).get(arg) or {}
+            if not d:
+                raise ValueError("未知 Voucher")
+            cost = voucher_cost(sess, arg)
+            if sess["money"] < cost:
                 raise ValueError("钱不够")
-            sess["money"] -= CONSUMABLE_COST
+            sess["money"] -= cost
+            sess.setdefault("vouchers", []).append(arg)
+            sess["shopVoucher"] = ""
+        elif arg and arg == (sess.get("shopConsumable") or ""):
+            if len(sess.get("consumables") or []) >= effective_consumable_slots(sess):
+                raise ValueError("消耗品槽已满")
+            cost = discounted_cost(sess, CONSUMABLE_COST)
+            if sess["money"] < cost:
+                raise ValueError("钱不够")
+            sess["money"] -= cost
             sess.setdefault("consumables", []).append(
                 {"uid": sess.get("consumableSeq", 1), "id": arg})
             sess["consumableSeq"] = sess.get("consumableSeq", 1) + 1
@@ -2815,13 +3223,14 @@ def shop_action(sess, jcfg, action, arg=None):
     elif action == "buy_pack":
         if not sess.get("shopPack"):
             raise ValueError("补充包已售出")
-        if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+        if len(sess.get("consumables") or []) >= effective_consumable_slots(sess):
             raise ValueError("消耗品槽已满")
         if sess.get("pendingPack"):
             raise ValueError("先把上一包选完")
-        if sess["money"] < PACK_COST:
+        cost = discounted_cost(sess, pack_cost_of(sess))
+        if sess["money"] < cost:
             raise ValueError("钱不够")
-        sess["money"] -= PACK_COST
+        sess["money"] -= cost
         pack_bought = list(sess["shopPack"])
         sess["pendingPack"] = list(pack_bought)
         sess["pendingPackKind"] = sess.get("shopPackKind") or ""
@@ -2855,7 +3264,8 @@ def shop_action(sess, jcfg, action, arg=None):
         slot = next((j for j in sess["jokers"] if str(j.get("uid")) == str(arg)), None)
         if slot is None:
             raise ValueError("没有这张小丑")
-        sess["money"] += sell_value(jcfg.get(slot["id"], {}))
+        # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）
+        sess["money"] += sell_value_for(sess, jcfg.get(slot["id"], {}))
         sess["jokers"].remove(slot)
         sess["jokersSold"] = int(sess.get("jokersSold") or 0) + 1   # P8 Campfire
     elif action in ("next", "cashout"):
@@ -3097,7 +3507,9 @@ def use_consumable(sess, jcfg, uid, cards=None):
         detail = {"money": sess["money"], "gain": gain, "cap": cap}
     elif eff == "sell_value":
         cap = int(param.get("cap", 50))
-        total = sum(sell_value(jcfg.get(j["id"], {})) for j in sess["jokers"])
+        # Liquidation 全场折扣同步压低卖价（Temperance 口径跟随现行卖价）
+        total = sum(sell_value_for(sess, jcfg.get(j["id"], {}))
+                    for j in sess["jokers"])
         gain = min(total, cap)
         sess["money"] += gain
         detail = {"money": sess["money"], "gain": gain, "cap": cap}
@@ -3142,7 +3554,7 @@ def open_pack(sess, idx=None, jcfg=None):
         return {"id": "", "skipped": True}
     if isinstance(idx, bool) or not isinstance(idx, int) or not (0 <= idx < len(pending)):
         raise ValueError("选择补充包里的哪一张？")
-    if len(sess.get("consumables") or []) >= MAX_CONSUMABLES:
+    if len(sess.get("consumables") or []) >= effective_consumable_slots(sess):
         raise ValueError("消耗品槽已满")
     cid = pending[idx]
     if cid not in _cdefs(sess):
