@@ -2646,6 +2646,24 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-tagcard:nth-child(2){animation-delay:.08s}
 }
 
+/* ── Voucher 信物（数据驱动 data/rogue_vouchers.json；买了本局永久生效）────
+   徽章沿用标签 badge 的几何，色系换紫罗兰（稀有/卡牌装饰语义，DESIGN §2.1），
+   与琥珀色标签徽章区分开；商店货架卡复用 .rg2-shopcard 白卡。 */
+.rg2-vouchpanel{display:flex;flex-direction:column;gap:2px}
+.rg2-vbadge{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:3px 9px 3px 4px;
+  border-radius:999px;border:1px solid rgba(155,140,250,.42);
+  background:linear-gradient(140deg,rgba(155,140,250,.18),rgba(155,140,250,.05));
+  color:var(--rg2-ink);font-size:11.5px;cursor:pointer;transition:.16s ease;touch-action:manipulation}
+.rg2-vbadge:hover{border-color:#9B8CFA;transform:translateY(-1px)}
+.rg2-vbadge b{font-weight:600;white-space:nowrap}
+.rg2-vicon{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:24px;height:24px;border-radius:50%;font-family:var(--mono);font-size:12px;font-weight:700;
+  background:radial-gradient(circle at 35% 30%,#D9D2FF,#6F5FE0);color:#1B1440}
+.rg2-vouch-shop .rg2-cicon.big{font-size:42px;color:#6F5FE0;margin:2px 0 4px}
+.rg2-vtier{position:absolute;top:8px;left:8px;font-family:var(--mono);font-size:10px;
+  padding:1px 7px;border-radius:999px;background:rgba(111,95,224,.16);
+  border:1px solid rgba(111,95,224,.5);color:#5A4CC9;font-weight:700}
+
 /* ── 中央牌桌 ─────────────────────────────────────────────────────── */
 .rg2-main{display:grid;grid-template-rows:auto minmax(90px,1fr) auto auto;
   gap:var(--rg2-gap);min-width:0;min-height:0}

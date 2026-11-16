@@ -736,6 +736,28 @@ function rgTagsPanelHtml(st,emptyHint){
     +rgTagList(st).length+'</div><div class="rg2-tagrow">'+rgTagsHtml(st,emptyHint)+'</div></div>';
 }
 
+/* ---------- Voucher 信物（数据驱动 data/rogue_vouchers.json；买了本局永久生效，
+   无槽位不可卖。徽章 = 名字 + 悬浮/点按效果气泡；商店在售位走 shop.voucher，
+   购买复用 buy 动作，服务端权威价格已含清仓/清算折扣） ---------- */
+var RG_VOUCH_ICON='◈';
+function rgVoucherList(st){ return (st&&st.vouchers)||[]; }
+function rgVoucherAt(i){ return rgVoucherList(RG.st)[i]||null; }
+function rgVoucherTipHtml(v){
+  return '<b>'+esc(v.name)+'</b><span>'+esc(v.desc||'')+'</span>';
+}
+function rgVoucherBadgeHtml(v,i){
+  return '<button type="button" class="rg2-vbadge" data-rgvouch="'+i+'" aria-label="'+esc(v.name)+'">'
+    +'<span class="rg2-vicon" aria-hidden="true">'+RG_VOUCH_ICON+'</span>'
+    +'<b>'+esc(v.name)+'</b></button>';
+}
+function rgVouchersPanelHtml(st,emptyHint){
+  var vs=rgVoucherList(st);
+  var row=vs.length?vs.map(function(v,i){ return rgVoucherBadgeHtml(v,i); }).join('')
+    :(emptyHint?'<span class="rg2-tagempty">'+esc(emptyHint)+'</span>':'');
+  return '<div class="rg2-panel rg2-vouchpanel"><div class="rg2-kicker">VOUCHER · 信物 · '+vs.length
+    +'</div><div class="rg2-tagrow">'+row+'</div></div>';
+}
+
 /* 小丑槽条（blind 与 shop 共用；shop 阶段带卖按钮，悬浮/点击出效果提示 P6.6） */
 function rgJrowHtml(st){
   /* 用户实报修复（P7-3）：击破动画期间 RG.st 已是 phase='shop'、画面却冻结在
@@ -990,6 +1012,7 @@ function rgPaint(){
     +'<div class="rg2-rail-morebody">'
     +rgRulePanelHtml(st)
     +rgTagsPanelHtml(st,'跳过小盲/大盲可以换标签')
+    +rgVouchersPanelHtml(st,'商店里买「信物」，本局永久生效')
     +'<div class="rg2-counters">'
     +'<div class="rg2-counter key'+(st.hands===0?' zero':'')+'"><small>出牌</small><b>'+st.hands+'</b></div>'
     +'<div class="rg2-counter key'+(st.discards===0?' zero':'')+'"><small>弃牌</small><b>'+st.discards+'</b></div>'
@@ -1113,8 +1136,9 @@ function rgPaintShop(){
       +'</div>';
   }).join('');
   /* P7-3 货架：消耗品 1 张（$3，星球/塔罗随机，槽满禁用）+ 补充包 1 个
-     （$4，买后弹 3 选 1；待选时卡片变「继续选包」） */
-  var fullC=(st.consumables||[]).length>=2;
+     （$4，买后弹 3 选 1；待选时卡片变「继续选包」）。
+     Voucher：每家店固定 1 个信物位（服务端派生；买了本局永久生效）。 */
+  var fullC=(st.consumables||[]).length>=(Number(st.consCap)||2);
   var consCard='';
   var c0=(sh.consumables||[])[0];
   if(c0){
@@ -1127,6 +1151,19 @@ function rgPaintShop(){
       +((poorC||fullC||RG.pending)?' disabled':'')+'>'
       +(poorC?('还差 $'+((Number(c0.cost)||0)-st.money)):(fullC?'槽满 · 先用一张':(c0.kind==='planet'?'买入 · 升级牌型':(c0.kind==='spectral'?'买入 · 一张幻灵':'买入 · 一张塔罗'))))+'</button>'
       +'</div>';
+  }
+  var vchCard='';
+  if(sh.voucher){
+    var v=sh.voucher;
+    var poorV=st.money<(Number(v.cost)||0);
+    vchCard='<div class="rg2-shopcard rg2-vouch-shop" data-rgid="voucher:'+esc(v.id)+'" style="--rg2-i:4">'
+      +'<span class="rg2-price">$'+(Number(v.cost)||0)+'</span>'
+      +(Number(v.tier)===2?'<span class="rg2-vtier">升级</span>':'')
+      +'<div class="rg2-cicon big" aria-hidden="true">'+RG_VOUCH_ICON+'</div>'
+      +'<b>'+esc(v.name)+'</b><span class="rg2-shopdesc">'+esc(v.desc||'')+'</span>'
+      +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(v.id)+'"'
+      +((poorV||RG.pending)?' disabled':'')+'>'
+      +(poorV?('还差 $'+((Number(v.cost)||0)-st.money)):'买入 · 本局永久')+'</button></div>';
   }
   var packCard='';
   if(pending.length){
@@ -1181,6 +1218,7 @@ function rgPaintShop(){
     +'<div class="rg2-wallet"><small>可用余额</small><b class="rg-money" id="rgMoney" data-v="'
     +st.money+'">$'+st.money+'</b></div>'
     +rgTagsPanelHtml(st,'暂无标签')
+    +rgVouchersPanelHtml(st,'买下「信物」就是本局永久加成')
     +'<button type="button" class="rg2-link rg2-typelink" data-rgact="types">牌型一览 <span>当前等级 ›</span></button>'
     +'</aside>'
     +'<section class="rg2-shopgoods">'
@@ -1192,11 +1230,12 @@ function rgPaintShop(){
     +'<div class="rg2-shelfhead"><div class="rg2-kicker">货架 · 小丑 / 消耗品 / 补充包</div>'
     +'<button type="button" class="rg2-reroll" data-rgact="reroll"'+lock+'>重掷 $'+sh.rerollCost+'</button></div>'
     +active
-    +'<div class="rg2-shelf">'+(cards+consCard+packCard||'<span class="rg2-shophint">这店的好东西卖完了，重掷或下一关走人</span>')+'</div>'
+    +'<div class="rg2-shelf">'+(cards+consCard+packCard+vchCard||'<span class="rg2-shophint">这店的好东西卖完了，重掷或下一关走人</span>')+'</div>'
     +'</div>'
     +'<p class="rg2-shopfoot">小丑槽 '+st.jokers.length+' / '+(Number(st.jokerCap)||5)
     +' · 消耗品槽 '
-    +(st.consumables||[]).length+' / 2 · 重掷 $5 起每次 +$1'
+    +(st.consumables||[]).length+' / '+(Number(st.consCap)||2)
+    +' · 重掷起价 $'+(Number(sh.rerollBase)||5)+'（每次 +$1）'
     +(st.poolLeft!=null?' · 未出小丑 '+st.poolLeft:'')+'</p>'
     +'</section></div></div>');
 }
@@ -1619,7 +1658,7 @@ function rgPaintPack(){
   var host=$('rgModalHost'); if(!host) return;
   var items=RG.pack||[];
   var pkName=rgPackName(((items[0]||{}).kind)||'');
-  var full=(RG.st&&(RG.st.consumables||[]).length>=2);
+  var full=(RG.st&&(RG.st.consumables||[]).length>=(Number(RG.st.consCap)||2));
   var cards=items.map(function(c,i){
     return '<button type="button" class="rg2-packcard '+rgConsCls(c)
       +'" data-rgpack="'+i+'" aria-label="选择 '+esc(c.name)+'"'
@@ -2822,6 +2861,15 @@ document.addEventListener('mouseover',function(e){
     }
     return;
   }
+  /* Voucher 信物：同款气泡（悬浮即时，点击钉住） */
+  var vbh=e.target.closest('[data-rgvouch]');
+  if(vbh){
+    if(_rgHoverDev&&!RG.bubble){
+      var vi=Number(vbh.getAttribute('data-rgvouch')), vch=rgVoucherAt(vi);
+      if(vch) rgTipShowHtml(rgVoucherTipHtml(vch),vbh);
+    }
+    return;
+  }
   /* 小丑的介绍文字改由纯 CSS 气泡负责（.rg2-jdesc，@media(hover:hover)）——
      不依赖模块级 hover 探测/uid 匹配，PC 悬浮必出；点击/点按仍走下面的
      rgTipToggle 钉住框，手机也能看。两者不再互相抢。 */
@@ -2863,6 +2911,15 @@ document.addEventListener('click',function(e){
     if(ttag){
       if(RG.bubble==='tag:'+ti){ RG.bubble=null; rgTipHide(); }
       else { RG.bubble='tag:'+ti; rgTipShowHtml(rgTagTipHtml(ttag),tb); }
+    }
+    return;
+  }
+  var vb=e.target.closest('[data-rgvouch]');
+  if(vb){                                       /* Voucher 信物：点按钉住效果气泡 */
+    var vi2=Number(vb.getAttribute('data-rgvouch')), vchd=rgVoucherAt(vi2);
+    if(vchd){
+      if(RG.bubble==='vouch:'+vi2){ RG.bubble=null; rgTipHide(); }
+      else { RG.bubble='vouch:'+vi2; rgTipShowHtml(rgVoucherTipHtml(vchd),vb); }
     }
     return;
   }

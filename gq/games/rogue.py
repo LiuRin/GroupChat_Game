@@ -151,6 +151,20 @@ D1 牌组选择（2026-11-15 用户拍板六套）：
   `POST /api/rogue/decks` 回列表给开局页（公开只读）；state 补 deck 对象。
   未知 id 400；缺省/旧会话 = 普通牌组（所有 deck_param=0）。
 
+V1 Voucher 信物（2026-11-16，Balatro 32 张全表数据驱动）：
+  data/rogue_vouchers.json 的 vouchers[]（16 对基础+升级，全 $10——Balatro
+  1.0.0h 口径）。开局 new_session(vcfg=_VCFG) 整包定格进会话 vdefs；商店每家
+  店固定 1 个 Voucher 位（seed+vouchNo 派生，付费重掷不换；升级版要求基础版
+  已持有才上架；引擎词表外的 effect 不上架）。**购买复用 POST /api/rogue/shop
+  {action:"buy", arg:<voucherId>，无新路由**：扣钱（含清仓/清算折扣）进
+  session.vouchers，买了本局永久生效（无槽位、不可卖、持有即出池）。
+  state 增量：vouchers（已持有展开 [{id,name,desc,effect,param,cost,tier]}）+
+  consCap（消耗品槽容量，水晶球扩容后前端显示 N/3）；shop 增量：voucher
+  （在售信物 {id,name,desc,effect,param,cost,tier}）+ rerollBase（重掷起价，
+  Reroll 家族降过之后）+ 全场商品价格已按折扣折算（服务端算好，前端不复算）；
+  jokers 展开的 sellV 同步吃 Liquidation 折扣。旧会话载入时补 vdefs 快照
+  （_sessions），下次进店即有 Voucher 位，已持有为空。
+
 gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
   play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
   shop cashout（ante3 Boss 清 → 进无尽层那一刻）→ gain = 25（通关三章一次性）
@@ -323,6 +337,23 @@ def _load_dcfg():
 _DCFG = _load_dcfg()
 
 
+def _load_vcfg():
+    """读 data/rogue_vouchers.json（Voucher 信物，{meta, vouchers:[...]}）
+    → {id: def}。与 _load_jcfg/_load_tcfg 同纪律：import 期读一次，坏文件回落
+    空表（池空 = 商店无 Voucher 位，其余玩法不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_vouchers.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["vouchers"] if isinstance(raw, dict) and "vouchers" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_VCFG = _load_vcfg()
+
+
 def _seed():
     """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
     牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
@@ -344,6 +375,11 @@ def _sessions(data):
         if isinstance(s, dict):
             rogue_core.ensure_hand_levels(s)
             rogue_core.ensure_card_ids(s)
+            # Voucher 兼容（2026-11-16）：上线前开的旧会话没有 vdefs 快照，
+            # 载入时补一份——下次进店即有 Voucher 位，已持有列表不受影响。
+            if not isinstance(s.get("vdefs"), dict):
+                s["vdefs"] = rogue_core.voucher_defs(_VCFG)
+            s.setdefault("vouchers", [])
     return sessions
 
 
@@ -424,6 +460,20 @@ def _tag_pub(s, tid):
             "icon": jd.get("icon") or ""}
 
 
+def _voucher_pub(s, vid):
+    """一个 Voucher 的下发展开：{id,name,desc,effect,param,cost,tier}。
+    name/desc 优先会话快照（开局定格），effect/param 是机器读集（前端提示与
+    预览用，同 jokers.eff 纪律）；纯展示字段 note 不下发。"""
+    snap = (s.get("vdefs") or {}).get(vid) or {}
+    return {"id": vid,
+            "name": snap.get("name") or vid,
+            "desc": snap.get("desc") or "",
+            "effect": snap.get("effect") or "",
+            "param": dict(snap.get("param") or {}),
+            "cost": int(snap.get("cost") or 10),
+            "tier": int(snap.get("tier") or 1)}
+
+
 def _consumable_pub(s, item):
     """消耗品下发展开（P7-3）：{uid,id,name,desc,kind,icon,effect,param,sellV}。
     uid 只对槽内实例有意义（补充包待选 3 张无 uid）；effect/param 是机器读集
@@ -471,7 +521,8 @@ def public_state(s):
                "desc": jd.get("desc", "")}
         if jd:
             out["eff"] = _eff_of(jd)
-            out["sellV"] = rogue_core.sell_value(jd)
+            # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）
+            out["sellV"] = rogue_core.sell_value_for(s, jd)
         if jk.get("ed"):
             out["ed"] = jk["ed"]              # P7-4 版本（前端描边/标签）
         g = jk.get("g") or []
@@ -539,9 +590,13 @@ def public_state(s):
         "tarotsUsed": int(s.get("tarotsUsed") or 0),
         # P10b 会话累计计数（预览同口径；Constellation 用）
         "planetsUsed": int(s.get("planetsUsed") or 0),
-        # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
-        # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
+        # P7-3 消耗品槽（≤2；Voucher 水晶球可扩）与牌型等级号（星球逐型步长
+        # 不同，等级不能由 chips 反推；handLevelNums 是服务端权威等级，
+        # rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
+        "consCap": rogue_core.effective_consumable_slots(s),
+        # Voucher 信物（已持有，买了本局永久生效；商店在售位走 shop.voucher）
+        "vouchers": [_voucher_pub(s, vid) for vid in (s.get("vouchers") or [])],
         # 上一张可复制的塔罗/星球（愚者 copy_last 用；幻灵不覆盖/不下发）
         "lastConsumable": _last_cons_pub(s),
         "handLevelNums": {t: int(v) for t, v in rogue_core._level_nums(s).items()},
@@ -638,7 +693,7 @@ def rogue_new(h, payload):
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
                                    tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
                                    pool=_joker_pool_for(owned),
-                                   dcfg=_DCFG, deck=deck)
+                                   dcfg=_DCFG, deck=deck, vcfg=_VCFG)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0

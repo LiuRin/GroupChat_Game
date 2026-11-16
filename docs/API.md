@@ -156,6 +156,8 @@
 
 肉鸽 `state.hand[]` 新增稳定的物理牌标识 `cid`，原有 `r/s/enh/seal/ed` 含义不变；`play/discard/use` 仍按当前手牌下标提交，客户端不需要生成或回传 cid。改点、改色、复制与销毁的持久化及旧会话兼容见 `DATA.md`。
 
+肉鸽 Voucher 信物（V1，2026-11-16）：**无新路由**——购买复用 `shop` 的 `buy` 动作（`arg=<voucherId>`，`shop.voucher` 为本店在售位，买了进 `state.vouchers` 本局永久生效、不可卖）；`state` 增量 `vouchers`/`consCap`，`shop` 增量 `voucher`/`rerollBase`，全场商品价格由服务端按清仓/清算折扣折算，前端不复算。effect 词表与休眠卡规则见 `rogue_core.py`「Voucher」段与 `docs/ROGUE-PLAN.md` V1。
+
 ### 行为要点（散在源码里的跨请求契约）
 
 **gomoku**：state 返回 `you` 字段告诉客户端自己是黑是白，颜色以此为准（本地 localStorage 只是缓存）。座位规则：主动退位/离开立即释放；被动离开（关页、断网）保留 60 秒，超时或 60 秒没动静可顶（注册观众 `takeover` 接盘）；被顶者降级为观战名牌，可再接回。房间按 `max(最后动作, 双方座位最后轮询)` 计时，双方都静默 3 小时才回收；上限 24 间。投降（`resign`）只有对手在场才允许。**`seatPass` 经 `specs` 透传，退位接回不断绑定。**

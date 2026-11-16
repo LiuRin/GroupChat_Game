@@ -191,6 +191,18 @@
 - UI：开局页排行榜加「最深抵达 / 最高伤害」双 tab；最高伤害行点开「精彩一手」弹层（手牌、构筑、等级、计分流水）；开局页显示自己的最佳一手；弹层有「复制打法」纯文本。
 - 兼容/安全：快照全由服务端生成，仅公开玩家可见的牌/小丑/牌组；旧数据不补造。存储上限 = 每个玩家一条，不保存所有操作。
 
+### V1 Voucher 信物（2026-11-16 立项施工；§8.1 缺口 #1 落地）
+
+- 目标：Voucher 全框架数据驱动——**后续新增/调整 Voucher 只改 `data/rogue_vouchers.json`，不改引擎/路由/前端逻辑**。
+- 数据：`data/rogue_vouchers.json` 的 `vouchers[]` = Balatro 全 32 张（16 对基础+升级，wiki 2026-11-16 原表：基础与升级都 $10，1.0.0h 口径）。字段 `id/name/desc/cost/effect/param/tier/up/req/note`；tier=2 的 `req` 指向基础版 id（基础版持有后才上架），`up`/`req` 成对互指。
+- effect 词表（引擎 `rogue_core.py`「Voucher」实现段；**词表外 effect 的卡不上架**——数据先行，引擎补词表即亮）：`mod`（hands/discards/hand_size/joker_slots/consumable_slots，加算）｜`interest_cap`（取最大）｜`reroll_base`（加算）｜`shop_slots`（加算）｜`shop_discount`（取最大，全场含 Voucher 自身与卖价）｜`edition_rate`（取最大）｜`kind_weight`（货架+包类型频率，取最大）｜`pack_mix`（奥术池并入幻灵）｜`pack_planet_first`（天界包首张钉最常打牌型星球）｜`planet_held_xmult`（消耗品区星球给对应牌型每手 ×1.5，逐张可叠）｜`boss_reroll`（重骰价格钉 cost / 次数上限 +extra）｜`none`（Blank）；引擎位已留未用：`pack_cost`/`pack_size`。
+- 会话字段：`vdefs`（开局定格快照）/ `vouchers`（已持有，买了永久生效、无槽位不可卖、持有即出池）/ `vouchNo`（只在开店 +1：**付费重掷不换 Voucher**，Balatro 同款）/ `shopVoucher`（本店在售位）。购买复用 `POST /api/rogue/shop {action:"buy", arg:<voucherId>}`，**无新路由**。
+- state 增量：`vouchers`（已持有展开，带机器读集 effect/param）+ `consCap`（消耗品槽容量）；shop 增量：`voucher`（在售信物）+ `rerollBase`（重掷起价）+ 全场商品价格服务端已按折扣折算；jokers 的 `sellV` 同步吃 Liquidation 折扣。
+- UI：商店货架第 4 位「信物卡」（价格+desc+买入按钮）+ 侧栏/盲注仪表「VOUCHER · 信物」面板（紫罗兰徽章，悬浮/点按气泡，同标签手感）；旧会话载入补 `vdefs` 快照（同 tagDefs 兜底），下次进店即有位。
+- 休眠 4 张（数据在案不上架）：Magic Trick/Illusion（依赖商店扑克牌）、Hieroglyph/Petroglyph（-1 Ante 动主局 9 关结构）。
+- 本地化偏离（note 字段同步）：Overstock 只扩小丑货架位；Telescope/Observatory/Omen Globe 按本站补充包/消耗品结构映射；Director's Cut/Retcon 在本站既有 Boss 重骰（每 Ante 2 次 $15 起）上做减价/加次数。
+- 验收：`tests/rogue_tests.py` V1 组 12 个测试函数（数据表 32 张/词表/配对 + mod/经济/商店/磨光/商人/补充包/天文台/Boss 重骰/上架与购买/服务端路由/旧会话兼容/前端静态检查）；四门禁全绿（validate / rogue 1253 / scenario 141 / regress 204 零漂移）。
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。
