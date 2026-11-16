@@ -94,6 +94,20 @@ def t_mines_gen_keeps_first_click_safe():
     assert M._solvable(9, 9, s["mines"], 4, 4)
 
 
+def t_mines_gen_corners_never_mined():
+    """四角永不出雷（2026-11-16 用户要求）：三档 × 多局都不能在角上埋雷。"""
+    random.seed(7)
+    # 高级单局 _gen_mines 约 0.4s（_solvable 全盘试推），局数按下料时间收着给
+    for diff, runs in (("beg", 20), ("inter", 5), ("exp", 2)):
+        cols, rows, n = M.DIFFS[diff]
+        corner = {(0, 0), (cols - 1, 0), (0, rows - 1), (cols - 1, rows - 1)}
+        for _ in range(runs):
+            s = {"cols": cols, "rows": rows, "n": n, "mines": None, "start": None}
+            M._gen_mines(s, cols // 2, rows // 2)
+            assert len(s["mines"]) == n, (diff, len(s["mines"]))
+            assert not (s["mines"] & corner), (diff, sorted(s["mines"] & corner))
+
+
 # ---------- P2-17 画猜首中战报 ----------
 def t_draw_first_hit_report_hides_word():
     data = {"users": {"u1": {"name": "甲", "pass": "p1"},
@@ -212,6 +226,7 @@ TESTS = [
     ("扫雷 合法首击棋盘判可解", t_mines_solvable_legal_first_click),
     ("扫雷 确定推理卡住的盘判不可解", t_mines_guess_board_rejected),
     ("扫雷 布雷保留首击 3×3 安全且可解", t_mines_gen_keeps_first_click_safe),
+    ("扫雷 四角永不出雷", t_mines_gen_corners_never_mined),
     ("画猜 首中战报不含答案且继续本轮", t_draw_first_hit_report_hides_word),
     ("麻将 四家首打风牌触发四风连打", t_mj_four_winds_abort),
     ("麻将 四家首打相同数字牌不触发四风连打", t_mj_same_number_not_four_winds),
