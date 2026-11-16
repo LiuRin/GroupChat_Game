@@ -17,9 +17,11 @@
                                          荣誉表标识（名字颜色/前后缀/称号，后台专属）
   python3 ops.py honor --list            列出所有带荣誉标识的人
 
-铁律：grant/resetpw/recheck/honor/maint 写命令必须先停服，跑完再启动。
+铁律：grant/resetpw/recheck/honor 写命令必须先停服，跑完再启动。
 写命令先取得与服务相同的独占锁，服务仍运行时拒绝，避免整份写盘冲掉其它更新。
 honor --live 已停用；show/top/scan/plays/hands/honor --list/maint list 只读可在线查看。
+**maint 已在线化（2026-11-16）**：读写 data/flags.json，不再写 state、不再停服，
+服务运行中随时可执行，≤1 秒生效（详见 cmd_maint 与 docs/OPS.md 待更新注记）。
 
 设计说明：直接 import app 复用 load_state / save_state / hash_pw，
 哈希方案和数据格式永远跟主程序一致，不会造出第二种格式。
@@ -35,6 +37,7 @@ except Exception:
     pass
 
 import app
+from gq import flags
 from gq.points import HONOR_COLORS, HONOR_SYMBOLS, honor_text, set_honor
 from gq.store import acquire_state_lock, release_state_lock
 
@@ -122,12 +125,20 @@ def cmd_top(data, args):
 
 
 def cmd_maint(data, args):
-    """维护开关：args = [game, action, *reason]。"""
+    """维护开关（2026-11-16 在线化）：读写 data/flags.json，**不再停服、不再抢 state 锁**。
+
+    用法不变：maint <game> on|off [原因] / maint list。白名单从注册表自动派生
+    （GAMES ∪ ROOM_GAMES），新游戏注册即自动可维护，不用再手抄这份清单。
+    写入走 app.write_flags_file（tmp + os.replace 原子替换），服务 ≤1 秒内生效。
+
+    data 参数仅为调度签名统一保留，本命令不再读写账本。
+    """
     game = args[0] if args else ""
     action = args[1] if len(args) > 1 else ""
     reason = " ".join(args[2:]) if len(args) > 2 else ""
+    known = sorted(set(app.GAMES) | set(app.ROOM_GAMES))
     if action == "list" or not game or game == "list":
-        mt = data.get("maintenance", {})
+        mt = flags.load_flags().get("maintenance", {})
         on = [(g, v.get("reason", "")) for g, v in sorted(mt.items()) if v.get("on")]
         if on:
             for g, r in on:
@@ -136,25 +147,35 @@ def cmd_maint(data, args):
             print("  (无维护中的游戏)")
         return 0
     if action not in ("on", "off"):
-        print("用法: python ops.py maint <game> on|off [原因]")
+        print("用法: python ops.py maint <game> on|off [原因]（在线生效，无需停服）")
         return 2
     if action == "on":
-        if game not in ("gomoku", "spy", "draw", "duel", "ddz", "mj"):
-            print("未知游戏: " + game + "（可选: gomoku spy draw duel ddz mj）")
+        if game not in known:
+            print("未知游戏: " + game + "（可选: " + " ".join(known) + "）")
             return 2
-        mt = data.setdefault("maintenance", {})
+        fl = flags.load_flags()
+        mt = dict(fl.get("maintenance") or {})
         mt[game] = {"on": True, "reason": reason or "维护中"}
-        app.save_state(data)
-        print("  {} 维护中: {}".format(game, mt[game]["reason"]))
+        app.write_flags_file(mt, fl.get("features") or {})
+        print("  {} 维护中: {}（在线生效，无需停服）".format(game, mt[game]["reason"]))
         return 0
     if action == "off":
-        mt = data.get("maintenance", {})
-        if game in mt:
-            mt[game]["on"] = False
-            app.save_state(data)
-            print("  {} 维护结束".format(game))
-        else:
+        fl = flags.load_flags()
+        mt = dict(fl.get("maintenance") or {})
+        ent = mt.get(game)
+        if not (ent and ent.get("on")):
             print("  {} 不在维护列表".format(game))
+            return 0
+        ent["on"] = False
+        mt[game] = ent
+        app.write_flags_file(mt, fl.get("features") or {})
+        # 半迁移自愈提示：启动迁移若曾「写 flags 成功、清 state 失败」，state 里的旧
+        # 标记在下次启动重迁移前仍会兜底生效——这里只提醒，不写 state（不许碰锁）。
+        old = (data.get("maintenance") or {}).get(game) if isinstance(data.get("maintenance"), dict) else None
+        if old and old.get("on"):
+            print("  {} 维护结束（注意：state.maintenance 里仍有旧标记，重启服务重迁移前它会继续兜底生效）".format(game))
+        else:
+            print("  {} 维护结束".format(game))
         return 0
 
 
@@ -392,9 +413,9 @@ def main(argv):
         return 2
     cmd = argv[0]
     writes = (cmd in ("grant", "resetpw", "recheck")
-              or (cmd == "honor" and args[0] not in ("--list", "list"))
-              or (cmd == "maint" and args[0] != "list"
-                  and len(args) > 1 and args[1] in ("on", "off")))
+              or (cmd == "honor" and args[0] not in ("--list", "list")))
+    # maint 已在线化（2026-11-16）：读写 data/flags.json，不再写 state、不再抢
+    # 独占锁——服务运行中随时可执行（旧铁律「maint 要停服」作废）。
     if writes and not acquire_state_lock():
         print("账本正在由服务或其它运维命令使用，请先停服，完成修改后再启动")
         return 3
