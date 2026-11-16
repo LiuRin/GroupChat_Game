@@ -175,9 +175,15 @@ def _buy_frozen(o):
 
 
 def _migrate_order_fees(root):
-    """旧在途委托用交割单补累计值；记录已截断的部分委托撤余量，不猜历史费用"""
+    """旧在途委托用交割单补累计值；记录已截断的部分委托撤余量，不猜历史费用。
+    载入兼容契约顺带补齐所有旧委托缺的视图字段（ts/day/name——stocks_view
+    直接下标读，旧委托缺了会 KeyError），只补缺、changed 落盘一次。"""
     changed = False
     for o in root.get('orders', {}).values():
+        for k, v in (('ts', 0), ('day', 0), ('name', '')):
+            if k not in o:
+                o[k] = v
+                changed = True
         if o['status'] not in ('已报', '部成') or 'filled_amount' in o:
             continue
         changed = True
@@ -689,7 +695,18 @@ def root_orders(data):
     return data['stocks2'].setdefault('orders', {})
 
 
+# 旧账户可能缺「后来才加」的字段（自选 favorites / 日榜 day_assets / 佣金累计 fees、
+# 冻结现金 frozen_cash…），撤单/迁移/视图都是直接下标读。值是可变类型时给**工厂**
+# （每次补默认值新建一份，绝不共享同一容器）。
+_PORT_DEFAULTS = (('frozen_cash', 0.0), ('positions', dict), ('realized', 0.0),
+                  ('fees', 0.0), ('trades', list), ('favorites', list),
+                  ('day_assets', list))
+
+
 def _port(root, pid):
+    """取（必要时建）pid 的账户。载入兼容契约：已存在的旧账户缺新字段时按新骨架
+    setdefault 补齐（只补缺、不覆盖），保证 _migrate_order_fees 的 port['trades']、
+    stocks_view 的 port['favorites']/port['day_assets'] 等直接下标不 KeyError。"""
     ports = root.setdefault('ports', {})
     port = ports.get(pid)
     if not port:
@@ -697,6 +714,10 @@ def _port(root, pid):
                 'realized': 0.0, 'fees': 0.0, 'trades': [], 'favorites': [],
                 'day_assets': [], 'created': time.time()}
         ports[pid] = port
+        return port
+    for k, v in _PORT_DEFAULTS:
+        if k not in port:
+            port[k] = v() if callable(v) else v
     return port
 
 
