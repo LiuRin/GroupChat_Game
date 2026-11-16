@@ -12,8 +12,10 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   settled    bool  终局结算已做过（幂等护栏；重启后靠 state.json 里的标记续存）
 
 路由（注册表分发，app.py 仅 REG_ONLY_POSTS 加一行门禁）：
-  POST /api/rogue/new {deck?}     → {token, state}          开新局（deck 缺省 normal）
+  POST /api/rogue/new {deck?,stake?} → {token, state}       开新局（deck 缺省 normal，
+                                                            stake 缺省 white）
   POST /api/rogue/decks           → {decks:[...]}           开局页牌组列表（公开只读）
+  POST /api/rogue/stakes          → {stakes:[...]}          开局页赌注难度列表（公开只读，S1）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
@@ -164,6 +166,19 @@ V1 Voucher 信物（2026-11-16，Balatro 32 张全表数据驱动）：
   Reroll 家族降过之后）+ 全场商品价格已按折扣折算（服务端算好，前端不复算）；
   jokers 展开的 sellV 同步吃 Liquidation 折扣。旧会话载入时补 vdefs 快照
   （_sessions），下次进店即有 Voucher 位，已持有为空。
+
+S1 Stake 赌注难度（2026-11-17，Balatro 8 档全表数据驱动）：
+  data/rogue_stakes.json 的 stakes[]（White/Red/Green/Black/Blue/Purple/Orange/
+  Gold，累积式——选第 N 档 = num≤N 的全部修饰符生效；数值照 balatrowiki.org
+  原表，乘比分数详见数据文件 meta）。开局 POST /api/rogue/new {deck, stake}：
+  stake 未知 id 400、缺省 white；new_session(scfg=_SCFG, stake=…) 定格
+  stakeDefs/stakeId 进会话，本局不可换。POST /api/rogue/stakes（公开只读，
+  同 decks 口径）给开局页八宫格。state 增量：stake（当前档展开
+  {id,num,name,desc,effect,param,color}，旧会话兜底白色）；jokers 展开增量
+  stk（贴纸 eternal/perishable/rental）与 pr（易逝倒计时）。商店增量：货架
+  小丑卡带 stk，租借贴纸买入价钉 $1（服务端算好）；引擎挂点全文见
+  rogue_core「Stake 赌注难度」段。旧会话不补快照——stake_info/阶梯全部
+  兜底白色档，零漂移。
 
 gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
   play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
@@ -354,6 +369,23 @@ def _load_vcfg():
 _VCFG = _load_vcfg()
 
 
+def _load_scfg():
+    """读 data/rogue_stakes.json（S1 赌注难度，{meta, stakes:[...]}）→ {id: def}。
+    与 _load_jcfg/_load_dcfg 同纪律：import 期读一次，坏文件回落空表
+    （空表 = 全部白色档，游戏可玩只是没有难度选项）。"""
+    path = os.path.join(ROOT, "data", "rogue_stakes.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["stakes"] if isinstance(raw, dict) and "stakes" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_SCFG = _load_scfg()
+
+
 def _seed():
     """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
     牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
@@ -525,6 +557,10 @@ def public_state(s):
             out["sellV"] = rogue_core.sell_value_for(s, jd)
         if jk.get("ed"):
             out["ed"] = jk["ed"]              # P7-4 版本（前端描边/标签）
+        if jk.get("stk"):
+            out["stk"] = list(jk["stk"])      # S1 贴纸（前端角标：永恒/易逝/租借）
+            if "perishable" in out["stk"]:
+                out["pr"] = int(jk.get("pr") or 0)   # 易逝倒计时（UI 显示剩余回合）
         g = jk.get("g") or []
         if any(x for x in g):
             out["g"] = [int(x) for x in g]
@@ -533,6 +569,8 @@ def public_state(s):
         "token": s["token"],
         "phase": s["phase"],
         "deck": rogue_core.deck_info(s),
+        # S1 当前赌注（开局选定本局固定；旧会话无 stakeId = 白色档兜底）
+        "stake": rogue_core.stake_info(s),
         "ante": s["ante"],
         "endless": bool(s["endless"]),
         "blindNo": s["blindNo"],
@@ -667,16 +705,37 @@ def rogue_decks(h, payload):
     return
 
 
+def rogue_stakes(h, payload):
+    """开局页赌注难度列表（公开只读，S1）：{stakes:[{id,num,name,desc,
+    effect,param,color}]}，按 num 升序（白色在前）。数据文件缺失时至少回
+    白色赌注，保证开局页永远可选。"""
+    rows = [dict(d) for d in _SCFG.values()]
+    try:
+        rows.sort(key=lambda d: int(d.get("num") or 0))
+    except (TypeError, ValueError):
+        pass
+    if not any(str(d.get("id") or "") == "white" for d in rows):
+        rows.insert(0, dict(rogue_core.DEFAULT_STAKE))
+    h._json({"stakes": rows})
+    return
+
+
 def rogue_new(h, payload):
     """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
     P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
     「拥有贴纸 ∩ joker 映射」定格本局小丑池。GQ_ROGUE_GATE=0 仅测试/开发关门槛
-    （池过滤仍按 owned 生效）。"""
+    （池过滤仍按 owned 生效）。
+    S1：{deck, stake} 开局双选——stake 未知 id 400，缺省 = 白色赌注；选中档
+    定格进会话（stakeDefs/stakeId），本局不可换（Balatro 同款）。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
     deck = str(payload.get("deck") or "normal")
     if deck != "normal" and deck not in _DCFG:
         h._json({"error": "未知牌组"}, 400)
+        return
+    stake = str(payload.get("stake") or "white")
+    if stake != "white" and stake not in _SCFG:
+        h._json({"error": "未知赌注难度"}, 400)
         return
     with LOCK:
         data = load_state()
@@ -693,7 +752,8 @@ def rogue_new(h, payload):
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
                                    tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
                                    pool=_joker_pool_for(owned),
-                                   dcfg=_DCFG, deck=deck, vcfg=_VCFG)
+                                   dcfg=_DCFG, deck=deck, vcfg=_VCFG,
+                                   scfg=_SCFG, stake=stake)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -1117,7 +1177,7 @@ def rogue_dex(h, payload=None):
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
            "reroll_boss": rogue_reroll_boss,
-           "decks": rogue_decks,
+           "decks": rogue_decks, "stakes": rogue_stakes,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)

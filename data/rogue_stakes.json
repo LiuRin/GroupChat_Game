@@ -1,0 +1,107 @@
+{
+  "meta": {
+    "source": "balatrowiki.org Stakes 页（2026-11-17 拉取，8 档 = White/Red/Green/Black/Blue/Purple/Orange/Gold；Stakes/Template:Stake_Table 及各档详情页）",
+    "discipline": "引擎零知识：rogue_core 只认 effect=stake_mods 与 param 词表（见本文件 vocab 与 ROGUE-PLAN.md S1）；id/name/desc/color/num 是展示与排序字段。后续新增/调整 Stake 只改本文件——引擎已实现的 param 键直接生效，新键补引擎词表即亮",
+    "vocab": "已实现：blind_reward（过关奖励绝对覆盖，小盲=small/大盲=big/Boss=boss，阶梯序后者覆盖前者）｜blind_scale（目标分乘比 {ante:[num,den]}，按 Ante 乘算、阶梯累积相乘）｜discards / hands / hand_size / joker_slots / money_start（加算）｜reroll_base（重掷起价加算）｜shop_price_pct（商店购入价加价 %，取最大；先加价后吃 Voucher 折扣，卖价不吃）｜interest_cap（每关利息上限绝对覆盖，与 Voucher 取 min）｜stickers（商店小丑贴纸 {eternal|perishable|rental:{pct,rounds?}}，pct 取最大）；引擎位已留未用：无（首批词表全接上了）",
+    "accumulation": "Balatro 同款累积式：选第 N 档 = num≤N 的全部档位修饰符一起生效。加算键求和、乘算键相乘、覆盖键后者生效、pct 类取最大——每档只写自己的增量，不重复抄前档",
+    "deviations": "① 本站无跨局解锁系统（同 Blank Voucher 口径），八档全部可选；② blind_scale 的乘比分数 = Balatro 需求表逐档相除（Ante2 800→900 = 9/8 … Ante8 50000→100000 = 2/1），Green 与 Purple 累积相乘逐位复现原表（A8 = 2×2 = 4 倍）；Ante>8 沿用 Ante 8 的乘比（本站无尽层同受加压）；③ Orange 的易逝贴纸（perishable，5 回合后失效）管线本批已通（上架/购买/倒计时/效果挡点），数值照 wiki 原表；④ 无 Rental 与 Eternal 互斥限制（wiki：Rental 可与任意叠加）",
+    "version": "S1",
+    "date": "2026-11-17"
+  },
+  "stakes": [
+    {
+      "id": "white",
+      "num": 0,
+      "name": "白色赌注",
+      "desc": "标准难度，没有任何额外限制",
+      "color": "#EDE7D8",
+      "effect": "stake_mods",
+      "param": {},
+      "note": "Baseline；缺省档。旧会话/未选难度都按本档处理"
+    },
+    {
+      "id": "red",
+      "num": 1,
+      "name": "红色赌注",
+      "desc": "小盲注不再发放过关奖励",
+      "color": "#F0736F",
+      "effect": "stake_mods",
+      "param": {
+        "blind_reward": { "small": 0 }
+      },
+      "note": "wiki 原文「Small Blind gives no reward money」；大盲 $4 / Boss $5 不受影响（early 口径是「小盲+大盲都发」，以 Stakes 页逐字为准）"
+    },
+    {
+      "id": "green",
+      "num": 2,
+      "name": "绿色赌注",
+      "desc": "每章的目标分涨得更快（Ante 曲线加压）",
+      "color": "#46D6B0",
+      "effect": "stake_mods",
+      "param": {
+        "blind_scale": { "2": [9, 8], "3": [13, 10], "4": [8, 5], "5": [20, 11], "6": [9, 5], "7": [12, 7], "8": [2, 1] }
+      },
+      "note": "乘比分数 = Balatro 需求表逐档相除：Ante2 800→900 = 9/8、Ante3 2000→2600 = 13/10、Ante4 5000→8000 = 8/5、Ante5 11000→20000 = 20/11、Ante6 20000→36000 = 9/5、Ante7 35000→60000 = 12/7、Ante8 50000→100000 = 2/1；Ante1 不加压"
+    },
+    {
+      "id": "black",
+      "num": 3,
+      "name": "黑色赌注",
+      "desc": "商店小丑 30% 带「永恒」贴纸（不能卖、不能毁）",
+      "color": "#4E5D73",
+      "effect": "stake_mods",
+      "param": {
+        "stickers": { "eternal": { "pct": 30 } }
+      },
+      "note": "wiki：Shop 里的 Joker 有 30% 概率带 Eternal 贴纸——按槽逐张掷骰；永恒 = 不能卖出也不能被销毁（Cavendish 类自毁一并豁免）"
+    },
+    {
+      "id": "blue",
+      "num": 4,
+      "name": "蓝色赌注",
+      "desc": "每关 -1 次弃牌",
+      "color": "#5BB0E6",
+      "effect": "stake_mods",
+      "param": {
+        "discards": -1
+      },
+      "note": "加算家族：与红牌组（+1 弃牌）同源叠加 = 互抵"
+    },
+    {
+      "id": "purple",
+      "num": 5,
+      "name": "紫色赌注",
+      "desc": "每章的目标分再涨得更快（绿色之上继续加压）",
+      "color": "#9B8CFA",
+      "effect": "stake_mods",
+      "param": {
+        "blind_scale": { "2": [10, 9], "3": [16, 13], "4": [9, 8], "5": [5, 4], "6": [5, 3], "7": [11, 6], "8": [2, 1] }
+      },
+      "note": "乘比 = Purple 需求表 ÷ Green 需求表（Purple 是在 Green 之上的增量）：Ante2 900→1000 = 10/9、Ante3 2600→3200 = 16/13、Ante4 8000→9000 = 9/8、Ante5 20000→25000 = 5/4、Ante6 36000→60000 = 5/3、Ante7 60000→110000 = 11/6、Ante8 100000→200000 = 2/1；与 Green 累积相乘 = 原表 Purple+ 列逐位一致"
+    },
+    {
+      "id": "orange",
+      "num": 6,
+      "name": "橙色赌注",
+      "desc": "商店小丑 30% 带「易逝」贴纸（5 回合后永久失效）",
+      "color": "#F2B544",
+      "effect": "stake_mods",
+      "param": {
+        "stickers": { "perishable": { "pct": 30, "rounds": 5 } }
+      },
+      "note": "wiki：Perishable = Debuffed after 5 Rounds——倒计时每关 -1，归零后效果全部失效（仍占槽、仍算持有、可卖可毁；负片扩容例外照旧）；与 Eternal 互斥（Balatro 同款）"
+    },
+    {
+      "id": "gold",
+      "num": 7,
+      "name": "金色赌注",
+      "desc": "商店小丑 30% 带「租借」贴纸（$1 买入，每关结束再付 $3）",
+      "color": "#E9C46A",
+      "effect": "stake_mods",
+      "param": {
+        "stickers": { "rental": { "pct": 30 } }
+      },
+      "note": "wiki：Rental 把买入价钉到 $1、持有期间每关结束 -$3（与本站「关底结账」顺序一致：先扣租费再算利息）；可与永恒/易逝叠加"
+    }
+  ]
+}
