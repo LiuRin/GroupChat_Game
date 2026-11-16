@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """gq.gacha -- 抽卡引擎（I-04 批次 C 自 app.py 收编 + 配置化多池）
 
-概率 / 价格 / 重复返分 / 卡池成员全部出自 data/gacha.json（改配置 → 重启生效，
-与 questions.json 同约定）。引擎只认配置：**加卡池 = 配置里加一节，不动代码**。
+概率 / 价格 / 重复返分 / 卡池成员全部出自 data/gacha.json（进程启动读一次；
+运行中的变更由 refresh() 热刷新，由 gq.store.refresh_master 在请求入口转发）。
+引擎只认配置：**加卡池 = 配置里加一节，不动代码**。
 
   - rates    稀有度→概率（顺序即累加序，最后一段兜底）
   - cost     "1"/"10" 单抽/十连价格
@@ -10,25 +11,79 @@
   - cards    显式卡 id 列表（可选）；缺省 = stickers.json 按稀有度的分组
              （STICKER_POOL，空组回落全图鉴）——「限定池」以后在这里填 id
 
-最容易踩的三点：`data/gacha.json` 只在 import 时读一次（运行中改了不生效）；`rates`
+最容易踩的三点：`data/gacha.json` 运行中改了会经 refresh() 热生效，但**旧池删池/改池名
+没有契约保护**（只有 stickers/questions/personalities 有「旧 id 只增不减」契约），
+大改卡池结构仍建议停服改；`rates`
 的书写顺序就是抽取优先级；`cards` 用 dict 时缺某个稀有度不会被挡，而是回落全图鉴。
 """
 import json
 import os
 import random
 
-from gq.store import ROOT, STICKER_DATA, STICKER_IDS, STICKER_POOL
+from gq import store as _store
+from gq.store import ROOT, STICKER_DATA, STICKER_IDS, STICKER_POOL, _refresh_log
 
 CONF_PATH = os.path.join(ROOT, "data", "gacha.json")
 JOKERS_PATH = os.path.join(ROOT, "data", "rogue_jokers.json")
-# import 期一次性读入（与题库/表情包同约定）：文件缺失直接起不来，运行中改配置无效
+# import 期一次性读入（进程启动的原始加载）；运行中的变更由 refresh() 热刷新
 with open(CONF_PATH, encoding="utf-8") as f:
     CONF = json.load(f)
-# 表情包稀有度表（进程内固定，不会随小丑表增长）：joker_fx 的 tier 从这里派生
+# 表情包稀有度表（joker_fx 的 tier 从这里派生）：随 stickers.json 一起被 refresh() 重算
 _STICKER_RARITY = {}
 for _c in STICKER_DATA:
     if isinstance(_c, dict) and _c.get("id") is not None:
         _STICKER_RARITY[str(_c["id"])] = str(_c.get("rarity") or "")
+
+# refresh() 自己的 mtime 缓存（与 store._master_mtimes 分开：gacha.json 不归 store 管）
+_refresh_mtimes = {}
+
+
+def _refresh_check(path, fn):
+    """mtime 变了才执行 fn；无论成败记下 mtime（同一份坏文件不反复重读刷日志）。"""
+    try:
+        m = os.stat(path).st_mtime_ns
+    except OSError:
+        return
+    if m == _refresh_mtimes.get(path):
+        return
+    _refresh_mtimes[path] = m
+    fn()
+
+
+def refresh():
+    """gacha 配置热刷新（由 gq.store.refresh_master 在请求入口转发，永不抛异常）。
+
+    - gacha.json 变 → CONF **原地更新**（clear()+update()）：app.py 与本模块全是
+      直接引用 CONF / 从 CONF 派生的池条目，换新对象旧引用看不见。
+    - stickers.json 变 → _STICKER_RARITY **原地重算**（贴纸表刚被 store 刷过或被
+      契约拒绝；拒绝时表内容没变，重算是无害 no-op）。
+    读失败 / 结构不对沿用旧配置只打一行日志；请求入口不该被配置文件搞挂。
+    """
+    # 路径经 _store.STICKERS 调用期取：路径常量可能在隔离测试里被指到临时副本，
+    # 这里不能像数据容器那样靠 import 期绑定
+    _refresh_check(_store.STICKERS, _rebuild_rarity)
+    _refresh_check(CONF_PATH, _reload_conf)
+
+
+def _rebuild_rarity():
+    _STICKER_RARITY.clear()
+    for c in STICKER_DATA:
+        if isinstance(c, dict) and c.get("id") is not None:
+            _STICKER_RARITY[str(c["id"])] = str(c.get("rarity") or "")
+
+
+def _reload_conf():
+    try:
+        with open(CONF_PATH, encoding="utf-8") as f:
+            new = json.load(f)
+    except (ValueError, OSError) as e:
+        _refresh_log("gacha.json 读取失败，沿用旧配置：%s" % e)
+        return
+    if not isinstance(new, dict) or not isinstance(new.get("pools"), dict) or not new["pools"]:
+        _refresh_log("gacha.json 结构不对（缺 pools），拒绝刷新（保持旧配置）")
+        return
+    CONF.clear()
+    CONF.update(new)
 
 
 def pool(name=None):

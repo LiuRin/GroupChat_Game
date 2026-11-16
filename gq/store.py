@@ -2,14 +2,17 @@
 """gq.store -- 状态层（P0 重构步骤 1，从 app.py 原样搬出）
 
 含：项目根路径、state.json 读写（带并发重试 + 线程唯一 tmp 名，别改）、
-数据文件缓存（题库/卡片/表情包，只在进程启动时读一次，改 data/*.json 必须重启）。
-本模块不依赖 app.py 的任何东西；上层（app.py / gq.auth / gq.points）从这里 import。
+数据文件缓存（题库/卡片/表情包；进程启动读一次，运行中经 refresh_master() 热刷新，
+见下面的热加载段）。本模块不依赖 app.py 的任何东西；上层（app.py / gq.auth / gq.points）
+从这里 import。
 
 最容易踩的三点：`LOCK` 只管进程内（跨进程看 acquire_state_lock）；写盘是全量覆盖，
-没有增量路径；`data/*.json` 的缓存是 import 期一次性读的，改完配置必须重启进程。
+没有增量路径；`data/*.json` 的缓存是 import 期一次性读的，**但改完配置不再必须重启**——
+请求入口会走 refresh_master() 热刷新（旧 id 缺失这类危险变更会被拒绝，提示重启）。
 """
 import json
 import os
+import sys
 import threading
 import time
 import uuid
@@ -20,6 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 不再需要复制整个项目目录（2026-11-06 并行隔离批）。不设 = 默认项目根 state.json。
 STATE = os.environ.get("GQ_STATE") or os.path.join(ROOT, "state.json")
 PERSONALITIES = os.path.join(ROOT, "data", "personalities.json")
+QUESTIONS = os.path.join(ROOT, "data", "questions.json")
 STICKERS = os.path.join(ROOT, "data", "stickers.json")
 # 进程内可重入锁：load_state → 改 → save_state 整段必须持它。跨进程互斥不归它管
 # （见下面的 acquire_state_lock），所以裸跑两个实例照样会互相覆盖。
@@ -81,7 +85,7 @@ def load_master(path):
 
 VALID_CARDS = load_card_ids()
 TYPES_DATA = load_master(PERSONALITIES)
-QUESTIONS_DATA = load_master(os.path.join(ROOT, "data", "questions.json"))
+QUESTIONS_DATA = load_master(QUESTIONS)
 STICKER_DATA = load_master(STICKERS)
 STICKER_IDS = set()
 STICKER_POOL = {}
@@ -94,6 +98,134 @@ for c in STICKER_DATA:
         STICKER_POOL.setdefault(str(c["rarity"]), []).append(cid)
         # 缺 label 时用 "No.<id>" 兜底，前端原样显示
         STICKER_LABELS[cid] = str(c.get("label") or ("No." + cid))
+
+
+# ---- data/*.json 热加载（2026-11-16） ----
+# 上面的缓存是 import 期一次性读的；玩家在打长局（肉鸽/麻将/斗地主进行中）时
+# 「加内容必须重启」是主要痛点，所以请求入口（gate 之后）会调 refresh_master()
+# 热刷新。两条铁律：
+# 1. **只原地更新，绝不重新赋值**：app.py / gq/*.py 全是 `from gq.store import
+#    TYPES_DATA` 这类绑定，换新对象旧引用看不见，等于没刷。
+#    list 用 `[:] =`，set/dict 用 clear()+update()。
+# 2. **安全契约 = 旧 id 缺失一律拒绝**：小测按 zip(QUESTIONS_DATA, answers) 序号
+#    对答案、留言按 card id 关联角色卡、图鉴/卡池按贴纸 id 记 owned——删改已有 id
+#    会全线错位。所以三类内容源只接受「尾部追加 + 改文案」，否则拒绝本次刷新并
+#    打一行日志（正确行为 = 保持旧数据，提示重启）。
+REFRESH_INTERVAL = 1.0  # 秒：请求入口节流，别每个请求把四个文件各 stat 一遍
+_refresh_last = 0.0     # time.monotonic()：上次真正尝试刷新的时刻
+_master_mtimes = {}     # path -> 上次刷新时看到的 st_mtime_ns（变了才重读文件）
+
+
+def _refresh_log(msg):
+    # 一行到 stderr（journalctl 可查）；flush 保证后台/服务实例也能及时看到
+    print("[hot-reload] " + msg, file=sys.stderr, flush=True)
+
+
+def _refresh_mtime(path):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def _refresh_one(path, apply_fn):
+    """mtime 变了才重读 + 应用；无论成败都记下本次 mtime——同一份坏文件不该
+    在节流窗口每到就反复重读刷日志，文件下次被改动 mtime 自然再变。"""
+    m = _refresh_mtime(path)
+    if m is None or m == _master_mtimes.get(path):
+        return
+    _master_mtimes[path] = m
+    try:
+        with open(path, encoding="utf-8") as f:
+            new = json.load(f)
+    except (ValueError, OSError) as e:
+        # 文件正被编辑器写入 / JSON 坏：保留旧数据，绝不把进程搞挂
+        _refresh_log("%s 读取失败，沿用旧数据：%s" % (os.path.basename(path), e))
+        return
+    try:
+        apply_fn(new)
+    except Exception as e:  # 数据形状出乎意料也不能让请求入口 500
+        _refresh_log("%s 刷新失败（已沿用旧数据）：%r" % (os.path.basename(path), e))
+
+
+def _apply_questions(new):
+    if not isinstance(new, list) or not new or not all(isinstance(q, dict) for q in new):
+        _refresh_log("questions.json 不是非空题目 list，拒绝刷新（保持旧题库）")
+        return
+    missing = {q.get("id") for q in QUESTIONS_DATA} - {q.get("id") for q in new}
+    if missing:
+        _refresh_log("questions.json 缺旧题 %s，拒绝刷新（小测按题号对答案，删改会错位），"
+                     "要删题请重启进程" % sorted(missing))
+        return
+    QUESTIONS_DATA[:] = new
+
+
+def _apply_personalities(new):
+    if not isinstance(new, list) or not new or not all(isinstance(t, dict) for t in new):
+        _refresh_log("personalities.json 不是非空角色卡 list，拒绝刷新（保持旧角色卡）")
+        return
+    new_ids = {str(t["id"]) for t in new}
+    missing = {str(t.get("id")) for t in TYPES_DATA} - new_ids
+    if missing:
+        _refresh_log("personalities.json 缺旧卡 %s，拒绝刷新（历史留言 card 关联会断），"
+                     "要删卡请重启进程" % sorted(missing))
+        return
+    TYPES_DATA[:] = new
+    VALID_CARDS.clear()
+    VALID_CARDS.update(new_ids)
+
+
+def _apply_stickers(new):
+    if not isinstance(new, list) or not new:
+        _refresh_log("stickers.json 不是非空 list，拒绝刷新（保持旧图鉴）")
+        return
+    new_ids, new_pool, new_labels = set(), {}, {}
+    for c in new:
+        # 与 import 期建索引同口径：缺 id/rarity 的脏条目跳过
+        if isinstance(c, dict) and c.get("id") and c.get("rarity"):
+            cid = str(c["id"])
+            new_ids.add(cid)
+            new_pool.setdefault(str(c["rarity"]), []).append(cid)
+            new_labels[cid] = str(c.get("label") or ("No." + cid))
+    if not new_ids:
+        _refresh_log("stickers.json 没有合法条目（缺 id/rarity），拒绝刷新（保持旧图鉴）")
+        return
+    missing = STICKER_IDS - new_ids
+    if missing:
+        _refresh_log("stickers.json 缺旧贴纸 %s，拒绝刷新（owned 图鉴/卡池会错位），"
+                     "要删卡请重启进程" % sorted(missing))
+        return
+    STICKER_DATA[:] = new
+    STICKER_IDS.clear()
+    STICKER_IDS.update(new_ids)
+    STICKER_POOL.clear()
+    STICKER_POOL.update(new_pool)
+    STICKER_LABELS.clear()
+    STICKER_LABELS.update(new_labels)
+
+
+def refresh_master():
+    """数据热刷新入口：请求在 gate 之后各调一次（do_GET / do_POST）。
+
+    1 秒节流（monotonic）+ mtime 缓存：绝大多数请求只多一次时间戳比较就返回。
+    持 LOCK（可重入）：刷新期间与其他业务的 state 读改写串行化，避免玩家请求
+    看到半更新状态。gacha.json 的 CONF 与贴纸稀有度表住在 gq.gacha 名下，
+    由 gacha.refresh() 自查 mtime 并原地更新（这里延迟 import，避免 import 期环）。
+    """
+    global _refresh_last
+    now = time.monotonic()
+    if now - _refresh_last < REFRESH_INTERVAL:
+        return
+    _refresh_last = now
+    with LOCK:
+        _refresh_one(QUESTIONS, _apply_questions)
+        _refresh_one(PERSONALITIES, _apply_personalities)
+        _refresh_one(STICKERS, _apply_stickers)
+        try:
+            from gq import gacha as _gacha_mod
+            _gacha_mod.refresh()
+        except Exception as e:  # 抽卡配置刷不动不该影响本次请求
+            _refresh_log("gacha 配置刷新失败（沿用旧配置）：%r" % e)
 
 
 def next_id(prefix):

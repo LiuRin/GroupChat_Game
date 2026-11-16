@@ -62,7 +62,7 @@ from gq.points import (
 from gq.store import (LOCK, PERSONALITIES, QUESTIONS_DATA, ROOT, STICKER_DATA,
                       STICKER_IDS, STICKER_LABELS, STICKER_POOL, STICKERS, STATE,
                       TYPES_DATA, VALID_CARDS, StateReadError, StateWriteError, load_state, load_words, next_id,
-                      normalize, registered_pass, save_state, today)
+                      normalize, refresh_master, registered_pass, save_state, today)
 
 # 注册表装配（I-04 批次 A）：扫一遍 gq.games 包，游戏模块 import 即自注册。
 # 新游戏 = 在 gq/games/ 落一个 py 文件（模块底部 register()），app.py 零编辑。
@@ -713,6 +713,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if not self._gate():
             return
+        # data/*.json 热加载（2026-11-16）：只对过 gate 的请求刷新（未认证请求
+        # 不许探到「文件刚被改过」这类侧信道）；1 秒节流在 refresh_master 内部
+        refresh_master()
         if path == "/api/gate/code":
             # invite-link self-heal: anyone past the gate is authorized to know
             # the code, so let the frontend refill KINV when localStorage is empty
@@ -1034,6 +1037,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             self._json({"error": "bad request"}, 400)
             return
+        # data/*.json 热加载：与 do_GET 同口径，过 gate 才刷（未认证 POST 已在上面回 401）
+        refresh_master()
         scan_count_ok()
 
         # R1（2026-11-08）：匿名通行证只读——进对局/抽卡/抢红包统一在这里拒（唯一门禁）。
