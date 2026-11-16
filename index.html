@@ -2862,6 +2862,15 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   font-family:var(--mono);font-size:10px;color:var(--rg2-dim)}
 .rg2-deckbadge i{width:7px;height:7px;border-radius:50%;background:var(--dc,#8B998F)}
 @media(max-width:760px){.rg2-deckbadge{margin:-2px 0 5px;font-size:9px}}
+/* 2026-11-17 挑战牌组：入口/弹层/徽章全部复用 deckpick/deckopt/deckbadge 那套，
+   只补三块——挑战图标方块、挑战锁定牌组/难度入口的禁用态、目标达成章 */
+.rg2-chicon{flex:none;width:36px;height:36px;border-radius:9px;display:flex;
+  align-items:center;justify-content:center;font-size:18px;line-height:1;
+  background:var(--dc,#8B998F);color:#10141C}
+.rg2-deckpick:disabled{cursor:default;opacity:.55}
+.rg2-deckpick:disabled em{color:var(--rg2-dim)}
+.rg2-chwon{margin:-2px 0 7px;font-family:var(--mono);font-size:10px;
+  color:var(--mint);letter-spacing:.04em}
 /* 2026-11-15：肉鸽局外排行榜（复用全站 .lb-row；只换 rg2 暗绿底色与分隔线） */
 .rg2-homemeta{max-width:560px;margin:0 auto}
 .rg2-lb{max-width:560px;margin:24px auto 0;padding-top:18px;border-top:1px solid var(--rg2-line)}

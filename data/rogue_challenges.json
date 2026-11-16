@@ -1,0 +1,78 @@
+{
+  "meta": {
+    "source": "balatrowiki.org/w/Challenges（2026-11-17 拉取）：cruelty / five_card_draw / blast_off 照抄 wiki 表可表达的部分；long_night 是本站自创样例（演示 force_boss / no_skip / ban_hand_types / depth 目标）",
+    "discipline": "引擎零知识：rogue_core 只认 rules 词表（见 vocab 与 docs/ROGUE-PLAN.md C1 段）；id/name/desc/icon/color 是给人看的。后续新增/调整挑战只改本文件——引擎已实现的键直接生效，新键补引擎词表即亮。引用的牌组/赌注/小丑/消耗品/Voucher/Boss id 必须在对应 data 文件里存在，坏引用在注入时静默忽略",
+    "vocab": "deck/stake = 开局锁定牌组/赌注 id（缺省 normal/white；指定即覆盖玩家的开局选择）｜start.jokers = 起始小丑 [{id,ed?,stk?,pr?}]（stk 固定生效不走赌注掷骰；槽容量按 _can_add_joker 同一口径校验，放不下忽略）｜start.consumables = 起始消耗品 id 列表（按消耗品槽容量夹紧）｜start.vouchers = 起始 Voucher id 列表（买了即持有语义）｜rules 加算：hands/discards/hand_size/joker_slots/money_start/reroll_base（与牌组/赌注/Voucher 同一条加算链）｜rules.interest_cap = 每关利息上限绝对覆盖（与 Voucher/Stake 取 min）｜rules.blind_reward = {small/big/boss} 过关奖励绝对覆盖（晚于 Stake 阶梯生效：挑战压过赌注）｜rules.ban_hand_types = 禁用牌型（出牌入口拒绝，秘密牌型也可禁）｜rules.ban_jokers = 禁用小丑（商店货架/补充包/造卡全池过滤）｜rules.ban_vouchers = 禁用信物（商店位不上架）｜rules.force_boss = 强制每个 Ante 的 Boss 词条（id 须在 rogue_bosses.json；Boss 重骰随之关闭）｜rules.no_skip/no_sell/no_reroll = 禁跳关 / 禁卖小丑 / 禁重掷｜goal = {type,n}：clear3 打穿三章（缺省语义）｜depth 到达第 n 层｜hand_score 单手 ≥n 分",
+    "deviations": "① 挑战局积分/成就照常（Balatro 原版挑战局不给解锁；本站单人积分不区分模式，先保持一致）；② 原版解锁链（打赢上一个挑战解锁下一个）不做，全部直接可选（同 Stake 八档口径）；③ wiki 表里依赖未实现机制的挑战（Mad World 翻牌面 / Rich get Richer 筹码上限 / The Omelette Egg 卖价系 / Inflation 涨价等）暂不进表，机制落地后只补 JSON；④ 起始金统一用 rules.money_start 加算表达（与牌组/赌注同链），不单设覆盖键；⑤ blast_off 的 Eternal Rocket 与 Burglar 本站未实现，禁令先挂 Burglar（补卡后自动生效），Rocket 缺位记为已知偏离",
+    "version": "C1",
+    "date": "2026-11-17"
+  },
+  "challenges": [
+    {
+      "id": "cruelty",
+      "name": "无情挑战",
+      "desc": "小盲注与大盲注都不发过关奖励，小丑槽只有 3 个——每一分钱都得从 Boss 手里抢",
+      "icon": "⚔",
+      "color": "#F0736F",
+      "rules": {
+        "blind_reward": { "small": 0, "big": 0 },
+        "joker_slots": -2
+      },
+      "goal": { "type": "clear3" },
+      "note": "wiki #19 Cruelty：Small and Big Blinds give no reward money + 3 Joker slots；Boss 奖励 $5 照旧（唯一进钱口）"
+    },
+    {
+      "id": "five_card_draw",
+      "name": "五张抽牌",
+      "desc": "每关 6 次弃牌、手牌上限只有 5 张、小丑槽扩到 7 个；开局带一张「哦璃璃」，闭眼接话与狮头只演一首不许上桌",
+      "icon": "🖐",
+      "color": "#46D6B0",
+      "start": {
+        "jokers": [ { "id": "rg_joker" } ]
+      },
+      "rules": {
+        "discards": 3,
+        "hand_size": -3,
+        "joker_slots": 2,
+        "ban_jokers": ["rg_juggler", "rg_troubadour"]
+      },
+      "goal": { "type": "clear3" },
+      "note": "wiki #17 Five-Card Draw：6 discards / 5 hand size / 7 joker slots；起始 Joker（本站「哦璃璃」）；禁 Juggler/Troubadour/Turtle Bean——Turtle Bean 本站未实现，先挂前两张，补卡后禁令自动生效"
+    },
+    {
+      "id": "blast_off",
+      "name": "冲出大气层",
+      "desc": "每关只有 2 手出牌、2 次弃牌、4 个小丑槽；开局自带永恒「樱花星座」与星球商人/星球大亨，抓手与玉米片夹永久下架",
+      "icon": "🚀",
+      "color": "#9B8CFA",
+      "start": {
+        "jokers": [ { "id": "rg_constellation", "stk": ["eternal"] } ],
+        "vouchers": ["planet_merchant", "planet_tycoon"]
+      },
+      "rules": {
+        "hands": -2,
+        "discards": -1,
+        "joker_slots": -1,
+        "ban_jokers": ["rg_burglar"],
+        "ban_vouchers": ["grabber", "nacho_tong"]
+      },
+      "goal": { "type": "clear3" },
+      "note": "wiki #16 Blast Off：2 hands / 2 discards / 4 joker slots；Eternal Constellation + Planet Merchant/Tycoon；禁 Grabber/Nacho Tong/Burglar——rg_burglar 未实现，禁令先挂账（休眠过滤零影响），补卡即生效"
+    },
+    {
+      "id": "long_night",
+      "name": "长夜漫漫",
+      "desc": "蓝牌组开局，每个 Ante 都撞上 The Wall（4× 血量）；不能跳关，本局禁打同花。撑到第 12 层算赢",
+      "icon": "🌑",
+      "color": "#5BB0E6",
+      "deck": "blue",
+      "rules": {
+        "force_boss": "the_wall",
+        "no_skip": true,
+        "ban_hand_types": ["flush"]
+      },
+      "goal": { "type": "depth", "n": 12 },
+      "note": "本站自创样例（非 wiki 表）：一次演示 force_boss / no_skip / ban_hand_types 三个规则位与 depth 目标——后续新挑战照这个形状只写 JSON"
+    }
+  ]
+}

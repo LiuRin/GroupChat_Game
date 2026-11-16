@@ -225,6 +225,17 @@
 - 本地化偏离（数据文件 meta.deviations 同步）：① 开包只在商店阶段（原版盲注中也可）；② 包内容互不重复（原版可能重复）；③ 包内小丑不做稀有度加权、不带版本/贴纸掷骰；④ Standard 包只出普通牌面（增强/版本/蜡封不在包内掷骰）；⑤ weight ×100 整数化。
 - 验收：`tests/rogue_tests.py` PC 组 11 个测试函数（数据表 wiki 原值/快照/词表 + 多包位/独立买入/重掷不刷新/pack_slots 引擎位 + 选 1 选 2/少拿计跳包/槽位夹紧 + 标准包入牌组/重洗回归 + 小丑包池过滤/槽满拒绝 + first_run 首包规则 + Voucher/赌注挂点 + 旧会话兼容/迁移 + 路由/前端静态检查）；改造既有 t_pack/t_reroll_keeps_pack/t_pack_kinds/t_voucher_pack/t_voucher_merchant 五个测试到新形状（语义保持）。四门禁全绿（validate / rogue 1528 / scenario 141 / regress 204 零漂移）。
 
+### C1 挑战牌组（2026-11-17 立项施工；§8.2 第二梯队「挑战牌组 20 套」框架落地）
+
+- 目标：挑战做成独立可扩展的玩法入口——**后续新增/调整挑战只改 `data/rogue_challenges.json`，不改引擎/路由/前端逻辑**（同 V1/S1/PC 纪律）。没选挑战 = 全部挂点原样 = 零漂移。
+- 数据：`data/rogue_challenges.json` 的 `challenges[]`（本批 4 个样例：cruelty / five_card_draw / blast_off 照 balatrowiki.org/w/Challenges 2026-11-17 原表可表达部分 + long_night 本站自创样例演示 force_boss/no_skip/ban_hand_types/depth 目标）。字段 `id/name/desc/icon/color/deck/stake/start/rules/goal/note`；引用的牌组/赌注/小丑/消耗品/信物/Boss id 必须真实存在，坏引用注入时静默忽略。
+- 词表（引擎 `rogue_core.py`「Challenge 挑战牌组」实现段）：`deck`/`stake` 开局锁定（数据指定即覆盖玩家选择，无效回落 normal/white）｜`start.jokers=[{id,ed?,stk?,pr?}]`（贴纸固定生效不走赌注掷骰；槽容量走 `_can_add_joker` 同一口径夹紧）｜`start.consumables`（按 `effective_consumable_slots` 夹紧）｜`start.vouchers`（买了即持有语义，先于小丑注入）｜rules 加算 `hands/discards/hand_size/joker_slots/money_start/reroll_base`（与牌组/赌注/Voucher 同一条加算链，D1 门票纪律）｜`interest_cap` 绝对覆盖（与 Voucher/Stake 层层取 min）｜`blind_reward={small/big/boss}` 绝对覆盖（晚于 Stake 阶梯生效：挑战压过赌注）｜`ban_hand_types`（出牌入口拒绝 + `no_legal_play` 计入防死局无提示）｜`ban_jokers`（`joker_pool_ids` 单点过滤：商店/补充包/造卡/池剩余全生效）｜`ban_vouchers`（`_eligible_vouchers` 过滤）｜`force_boss`（`_pick_boss` 每个 Ante 固定同词条，Boss 重骰随之关闭）｜`no_skip/no_sell/no_reroll` 三开关｜`goal={type,n}`：clear3 打穿三章（缺省）/ depth 到达第 n 层 / hand_score 单手 ≥n 分——**纯派生**（读 cleared3/depth/maxHand 现值，不写会话字段）。词表外键归一化时丢弃（数据先行，补词表即亮）。
+- 挂点：`new_session(chcfg=…, challenge=…)` 定格 `chDefs/challengeId` 快照 → 起始注入 `_ch_start_inject`（信物→小丑→消耗品，先于首关 effective_*，mod 修正随同一条链生效）→ `effective_hands/hand_size/discards/joker_slots/_can_add_joker/reroll_base_cost/interest_cap_of/_payout`（加算与覆盖）→ `play_hand`（禁牌型拒绝）→ `no_legal_play` → `joker_pool_ids/_eligible_vouchers/_pick_boss/can_reroll_boss/reroll_boss/can_skip/shop_action(sell/reroll)`。
+- 接口：`POST /api/rogue/new {deck?,stake?,challenge?}`（未知挑战 400，缺省普通开局；挑战 deck/stake 覆盖玩家选择）；`POST /api/rogue/challenges`（公开只读，同 decks/stakes/packs 口径，按文件行序）。state 增量：`challenge`（选中挑战快照，无 = None）+ `chWon`（目标达成）。
+- UI：开局页「挑战牌组」入口卡（复用 deckpick/deckopt/deckbadge 全套类名 + `--dc` 挑战色 + 图标方块）→ 弹层「不用挑战 + 挑战卡」（卡面带规则摘要/起始构筑/目标）；挑战自带 deck/stake 时对应入口卡禁用（title 说明「由挑战决定」）；对局侧栏挑战徽章 + 达成章（`rg2-chwon` mint）；终局战报加「挑战」行（达成后缀）。禁用牌型选牌即挡（rg2Blocked 读 state.challenge.rules）。
+- 本地化偏离（数据文件 meta.deviations 同步）：① 挑战局积分/成就照常（原版挑战局不给解锁；本站单人积分不区分模式）；② 解锁链（打赢上一个解锁下一个）不做，全部直接可选（同 Stake 口径）；③ wiki 表里依赖未实现机制的挑战（Mad World 翻牌面 / Rich get Richer 筹码上限 / The Omelette Egg 卖价系 / Inflation 涨价等）暂不进表，机制落地后只补 JSON；④ 起始金统一走 rules.money_start 加算，不设覆盖键；⑤ blast_off 的 Burglar 未实现，禁令先挂账休眠（过滤零影响），补卡即生效。
+- 验收：`tests/rogue_tests.py` C1 组 9 个测试函数（数据表四样例/词表/引用真实性 + 归一化坏行丢弃 + 起始注入/槽位夹紧/坏 id 忽略/起始金同链 + 规则挂点全家桶（禁牌型/死局提示/禁小丑/禁信物/强制 Boss/禁跳卖掷/奖励覆盖/利息 min/重掷加算/mod 同链）+ 与牌组/Voucher/Stake/补充包同源不冲突 + 目标三型纯派生 + 旧会话兼容 + 路由/门槛/覆盖/列表 + 前端静态检查）。四门禁全绿（validate / rogue 1672 / scenario 141 / regress 204 零漂移）。
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。

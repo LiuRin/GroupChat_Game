@@ -633,17 +633,25 @@ def voucher_cost(sess, vid):
 def interest_cap_of(sess):
     """每关利息上限：Seed Money $10 / Money Tree $20（取持有最大）；Stake 的
     interest_cap 是绝对覆盖，与 Voucher 取 min（赌注压过信物，Balatro 同款——
-    高难度下没有「买信物找回利息」的口子）。无赌注 = 旧口径逐位一致。"""
+    高难度下没有「买信物找回利息」的口子）；挑战 rules.interest_cap 同语义再
+    取一次 min（The Omelette 类「无利息」挑战用）。无赌注无挑战 = 旧口径逐位
+    一致。"""
     cap = max(INTEREST_CAP, voucher_best(sess, "interest_cap", "cap", 0))
     s = stake_interest_cap(sess)
-    return min(cap, s) if s is not None else cap
+    if s is not None:
+        cap = min(cap, s)
+    c = challenge_interest_cap(sess)
+    if c is not None:
+        cap = min(cap, c)
+    return cap
 
 
 def reroll_base_cost(sess):
     """商店重掷起价：Reroll Surplus -$2 / Reroll Glut 再 -$2（加算）+ Stake
-    reroll_base 加算，夹 ≥0。"""
+    reroll_base 加算 + 挑战 rules 加算，夹 ≥0。"""
     return max(0, REROLL_BASE + voucher_sum(sess, "reroll_base", "n")
-               + stake_sum(sess, "reroll_base"))
+               + stake_sum(sess, "reroll_base")
+               + challenge_sum(sess, "reroll_base"))
 
 
 def shop_joker_slots(sess):
@@ -719,13 +727,17 @@ def _most_played_type(sess):
 
 def _eligible_vouchers(sess):
     """当前可上架的 Voucher：未持有 + 升级版要求基础版已持有 + effect 在引擎
-    词表内（数据先行：引擎没实现的 effect 不上架，后续补词表即亮）。"""
+    词表内（数据先行：引擎没实现的 effect 不上架，后续补词表即亮）+ C1 挑战
+    ban_vouchers 过滤（Blast Off 类「某信物永久下架」）。"""
     vdefs = _vdefs(sess)
     owned = set(_vouchers(sess))
+    banned = _challenge_banned(sess, "ban_vouchers")
     out = []
     for vid in sorted(vdefs):
         d = vdefs[vid]
         if vid in owned or d.get("effect") not in _VOUCH_EFFECTS:
+            continue
+        if vid in banned:
             continue
         req = str(d.get("req") or "")
         if req and req not in owned:
@@ -1001,6 +1013,275 @@ def _joker_perished(sess, jk):
     if "perishable" not in (jk.get("stk") or []):
         return False
     return int(jk.get("pr") or 0) <= 0
+
+# ---------- Challenge 挑战牌组（C1，2026-11-17，数据驱动；定义在
+# data/rogue_challenges.json，服务端开局整包传入 new_session(chcfg=…,
+# challenge=id)——引擎对具体挑战零知识，只认下面的词表） ----------
+#
+# 挑战 = 一个自带「起始构筑 + 规则修饰 + 目标」的特殊开局入口：后续新增/调整
+# 挑战只改数据文件，不改引擎/路由/前端逻辑（同 V1/S1/PC 纪律）。没选挑战 =
+# 全部挂点原样 = 零漂移（旧会话无 chDefs/challengeId 同口径兜底）。
+#
+# 会话字段：
+#   chDefs        {id: 挑战快照}  开局定格全量快照（供 challenge_info 与列表下发）
+#   challengeId   str             选中的挑战 id（"" = 普通开局）
+#
+# 数据 schema（meta.vocab 全文见数据文件；引擎词表在这里）：
+#   deck / stake    开局锁定牌组/赌注 id（new_session 内覆盖玩家选择；id 无效
+#                   回落 normal/white；空 = 用玩家的选择）
+#   start.jokers    [{id,ed?,stk?,pr?}]  起始小丑（id 须在 jcfg；贴纸固定生效
+#                   不走赌注掷骰；槽容量按 _can_add_joker 同一口径校验）
+#   start.consumables  [cid..]  起始消耗品（按 effective_consumable_slots 夹紧）
+#   start.vouchers  [vid..]  起始信物（买了即持有语义；先于起始小丑注入，
+#                   mod 类修正随首关 effective_* 一起生效）
+#   rules 加算      hands / discards / hand_size / joker_slots / money_start /
+#                   reroll_base（与牌组/赌注/Voucher 同一条加算链，D1 门票纪律）
+#   rules.interest_cap  每关利息上限绝对覆盖（与 Voucher/Stake 取 min）
+#   rules.blind_reward  {small/big/boss} 过关奖励绝对覆盖（晚于 Stake 阶梯生效：
+#                   挑战压过赌注——挑战是整套规则包，不该被难度档稀释）
+#   rules.ban_hand_types  禁用牌型（play_hand 入口拒绝；no_legal_play 一并计入，
+#                   防止「只剩禁用牌型 + 0 弃牌」卡死没有提示）
+#   rules.ban_jokers    禁用小丑（joker_pool_ids 单点过滤：商店货架/补充包/
+#                   Riff-Raff 造卡/池剩余数全部生效）
+#   rules.ban_vouchers  禁用信物（_eligible_vouchers 过滤 = 商店位不上架）
+#   rules.force_boss    强制每个 Ante 的 Boss 词条（须在 bossDefs 池内；重骰关闭）
+#   rules.no_skip / no_sell / no_reroll   禁跳关 / 禁卖小丑 / 禁重掷
+#   goal            {type:"clear3"|"depth"|"hand_score", n?}  目标/胜利条件：
+#                   纯派生（challenge_goal_done 读 cleared3/depth/maxHand 现值，
+#                   不写会话字段），前端读 state.chWon 展示
+# 词表外键在 challenge_defs 归一化时直接丢弃（数据先行：补词表即亮，不会白配）。
+
+_CH_ADDITIVE = ("hands", "discards", "hand_size", "joker_slots",
+                "money_start", "reroll_base")
+_CH_FLAGS = ("no_skip", "no_sell", "no_reroll")
+_CH_BAN_KEYS = ("ban_hand_types", "ban_jokers", "ban_vouchers")
+_CH_GOAL_TYPES = ("clear3", "depth", "hand_score")
+
+
+def challenge_defs(chcfg):
+    """data/rogue_challenges.json 的 {id: def} 整包 → 会话快照 {id: def}。
+    坏行忽略（无 id）；rules/goal/start 只留引擎词表内的键并归一（禁用列表去
+    重保序、加算 int 化、goal 非法即整个丢弃——目标宁缺勿假）。快照带
+    deck/stake/start/rules/goal 全量：局内徽章与开局页列表共用同一条。"""
+    out = {}
+    for d in (chcfg or {}).values():
+        if not (isinstance(d, dict) and d.get("id")):
+            continue
+        cid = str(d["id"])
+        rules = {}
+        r = d.get("rules") if isinstance(d.get("rules"), dict) else {}
+        for k in _CH_ADDITIVE:
+            if k in r:
+                try:
+                    rules[k] = int(r[k])
+                except (TypeError, ValueError):
+                    pass
+        for k in _CH_FLAGS:
+            if r.get(k):
+                rules[k] = True
+        if "interest_cap" in r:
+            try:
+                rules["interest_cap"] = max(0, int(r["interest_cap"]))
+            except (TypeError, ValueError):
+                pass
+        br = r.get("blind_reward")
+        if isinstance(br, dict):
+            bb = {}
+            for k in _STAKE_BLIND_KEYS:
+                if k in br:
+                    try:
+                        bb[k] = int(br[k])
+                    except (TypeError, ValueError):
+                        pass
+            if bb:
+                rules["blind_reward"] = bb
+        for k in _CH_BAN_KEYS:
+            v = r.get(k)
+            if isinstance(v, (list, tuple)):
+                seen = []
+                for x in v:
+                    s = str(x)
+                    if s and s not in seen:
+                        seen.append(s)
+                if seen:
+                    rules[k] = seen
+        fb = str(r.get("force_boss") or "")
+        if fb:
+            rules["force_boss"] = fb
+        goal = {}
+        g = d.get("goal") if isinstance(d.get("goal"), dict) else {}
+        gt = str(g.get("type") or "")
+        if gt in _CH_GOAL_TYPES:
+            goal = {"type": gt}
+            if gt in ("depth", "hand_score"):
+                try:
+                    n = int(g.get("n") or 0)
+                except (TypeError, ValueError):
+                    n = 0
+                if n > 0:
+                    goal["n"] = n
+                else:
+                    goal = {}          # depth/hand_score 缺有效 n = 目标无效
+        start = {}
+        st = d.get("start") if isinstance(d.get("start"), dict) else {}
+        js = []
+        for e in (st.get("jokers") or []):
+            if isinstance(e, dict) and e.get("id"):
+                try:
+                    pr = int(e.get("pr") or 0)
+                except (TypeError, ValueError):
+                    pr = 0
+                js.append({"id": str(e["id"]),
+                           "ed": str(e.get("ed") or ""),
+                           "stk": [str(x) for x in (e.get("stk") or [])],
+                           "pr": pr})
+        if js:
+            start["jokers"] = js
+        cons = [str(x) for x in (st.get("consumables") or []) if str(x)]
+        if cons:
+            start["consumables"] = cons
+        vchs = [str(x) for x in (st.get("vouchers") or []) if str(x)]
+        if vchs:
+            start["vouchers"] = vchs
+        out[cid] = {
+            "id": cid,
+            "name": str(d.get("name") or cid),
+            "desc": str(d.get("desc") or ""),
+            "icon": str(d.get("icon") or "◆"),
+            "color": str(d.get("color") or "#8B998F"),
+            "deck": str(d.get("deck") or ""),
+            "stake": str(d.get("stake") or ""),
+            "start": start,
+            "rules": rules,
+            "goal": goal,
+        }
+    return out
+
+
+def _chdefs(sess):
+    d = sess.get("chDefs")
+    return d if isinstance(d, dict) else {}
+
+
+def challenge_info(sess):
+    """当前挑战的下发/展示快照（chDefs 里选中那条原样）；没选/未知 = None。
+    旧会话无 chDefs/challengeId → None（零漂移兜底，同 deck_info 口径方向）。"""
+    d = _chdefs(sess).get(str(sess.get("challengeId") or ""))
+    return dict(d) if isinstance(d, dict) and d.get("id") else None
+
+
+def challenge_rules(sess):
+    """当前挑战的规则修饰 dict（归一化后）；没选 = {}（全部挂点零漂移）。"""
+    d = challenge_info(sess)
+    return dict(d.get("rules") or {}) if d else {}
+
+
+def challenge_sum(sess, key):
+    """加算家族：rules[key]（hands/discards/hand_size/joker_slots/money_start/
+    reroll_base）。没选挑战 / 键缺失 = 0。"""
+    try:
+        return int(challenge_rules(sess).get(key, 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def challenge_flag(sess, key):
+    """布尔开关（no_skip/no_sell/no_reroll）。"""
+    return bool(challenge_rules(sess).get(key))
+
+
+def challenge_interest_cap(sess):
+    """利息上限绝对覆盖；None = 不干预（Voucher/Stake 口径照旧）。"""
+    v = challenge_rules(sess).get("interest_cap")
+    if v is None:
+        return None
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def challenge_blind_reward(sess, blind_no):
+    """过关奖励覆盖：rules.blind_reward[key]（阶梯序挑战晚于 Stake 生效）。
+    None = 不干预。"""
+    p = challenge_rules(sess).get("blind_reward")
+    if not isinstance(p, dict):
+        return None
+    key = _STAKE_BLIND_KEYS[blind_no] if 0 <= blind_no < len(_STAKE_BLIND_KEYS) else None
+    if key and key in p:
+        try:
+            return int(p[key])
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _challenge_banned(sess, key):
+    """禁用集合（ban_hand_types/ban_jokers/ban_vouchers）；没配 = 空集。"""
+    v = challenge_rules(sess).get(key)
+    return {str(x) for x in v} if isinstance(v, (list, tuple)) else set()
+
+
+def challenge_force_boss(sess):
+    """强制的 Boss 词条 id（"" = 不强制）。"""
+    return str(challenge_rules(sess).get("force_boss") or "")
+
+
+def challenge_goal(sess):
+    """目标定义 {type, n?}；没配 = {}（缺省语义 = 打穿三章，与普通局相同）。"""
+    d = challenge_info(sess)
+    g = dict(d.get("goal") or {}) if d else {}
+    return g if g.get("type") in _CH_GOAL_TYPES else {}
+
+
+def challenge_goal_done(sess):
+    """目标是否达成（纯派生，不写会话）：clear3 读 cleared3 标记 / depth 读
+    depth / hand_score 读 maxHand。没配目标恒 False。"""
+    g = challenge_goal(sess)
+    t = g.get("type")
+    if t == "clear3":
+        return bool(sess.get("cleared3"))
+    if t == "depth":
+        try:
+            n = int(g.get("n") or 0)
+        except (TypeError, ValueError):
+            return False
+        return n > 0 and int(sess.get("depth") or 0) >= n
+    if t == "hand_score":
+        try:
+            n = int(g.get("n") or 0)
+        except (TypeError, ValueError):
+            return False
+        return n > 0 and int(sess.get("maxHand") or 0) >= n
+    return False
+
+
+def _ch_start_inject(sess, jcfg):
+    """挑战起始注入（new_session 首关发牌前调用，顺序固定）：
+    vouchers → jokers → consumables。信物先进（mod 类修正随首关 effective_*
+    一起生效）；小丑按 _can_add_joker 同一口径校验（D1 门票纪律）；消耗品按
+    effective_consumable_slots 夹紧。坏 id / 放不下静默忽略（数据先行不白配）。"""
+    d = challenge_info(sess)
+    if not d:
+        return
+    start = d.get("start") or {}
+    for vid in (start.get("vouchers") or []):
+        if vid in _vdefs(sess) and vid not in _vouchers(sess):
+            sess.setdefault("vouchers", []).append(vid)
+    for ent in (start.get("jokers") or []):
+        jid = str((ent or {}).get("id") or "")
+        jd = (jcfg or {}).get(jid)
+        if not jd or not _can_add_joker(sess, str((ent or {}).get("ed") or "")):
+            continue
+        stk = [str(x) for x in (ent.get("stk") or [])]
+        pr = int(ent.get("pr") or 0)
+        if "perishable" in stk and pr <= 0:
+            pr = _sticker_rounds(sess, "perishable")   # 数据没写 pr = 赌注/缺省倒计时
+        sess["jokers"].append(_new_joker(jid, jd, sess.get("jokerSeq", 1),
+                                         str(ent.get("ed") or ""), stk, pr))
+        sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
+    for cid in (start.get("consumables") or []):
+        _give_consumable(sess, cid)
 
 # PC 补充包完整化（2026-11-17）：包定义数据驱动（data/rogue_packs.json，15 包 =
 # 5 类 × 3 尺寸）。引擎只认字段词表，对具体包名零知识——挂点全文见
@@ -1473,7 +1754,8 @@ def _boss_msg(fx, text):
 
 
 def no_legal_play(sess, jcfg):
-    """当前手牌是否已无任何合法出牌（只算出牌限制：The Eye/Mouth/Psychic）。
+    """当前手牌是否已无任何合法出牌（只算出牌限制：The Eye/Mouth/Psychic，
+    C1 起挑战禁用牌型一并计入——否则「只剩禁用牌型 + 0 弃牌」卡死没提示）。
 
     2026-11-15 用户反馈：The Mouth 锁牌型后，若剩余手牌凑不出该型且弃牌用完，
     服务端会拒绝一切出牌、手数不消耗 → 永久卡死。这里给前端一个「已无合法
@@ -1485,8 +1767,9 @@ def no_legal_play(sess, jcfg):
         return True                       # 手牌被销毁类效果清空（无牌可出）
     if int(sess.get("discards") or 0) > 0:
         return False                      # 还有弃牌可换牌，不算死局
+    banned = _challenge_banned(sess, "ban_hand_types")
     eff = _boss_fx(sess).get("effect")
-    if eff not in ("eye", "mouth", "psychic"):
+    if eff not in ("eye", "mouth", "psychic") and not banned:
         return False
     types = [str(t) for t in (sess.get("blindTypes") or [])]
     if eff == "mouth" and not types:
@@ -1505,6 +1788,8 @@ def no_legal_play(sess, jcfg):
         if eff == "psychic" and len(played) != 5:
             continue
         htype, _ = hand_type(played, ff, sm, sc)
+        if htype in banned:
+            continue                      # C1：禁用牌型不算合法出牌
         if eff == "mouth" and htype != types[0]:
             continue
         if eff == "eye" and htype in types:
@@ -1555,6 +1840,11 @@ def _pick_boss(sess, exclude="", salt="boss"):
             pool.append(bid)
     if not pool:
         return ""
+    # C1 挑战：force_boss 强制每个 Ante 都出同一条词条（id 须在当前池内；
+    # 不进 exhaustion、不消耗随机流——重骰已随之关闭，见 can_reroll_boss）。
+    forced = challenge_force_boss(sess)
+    if forced and forced in pool:
+        return forced
     seen = [b for b in (sess.get("bossSeen") or []) if b in pool]
     avail = [b for b in pool if b not in seen]
     if not avail:
@@ -1596,13 +1886,16 @@ def boss_reroll_cost(sess):
 
 def can_reroll_boss(sess):
     """重骰可用性（单一口径，前端只读这个布尔）：Boss 关 + 本关还没出牌 +
-    次数没用完（Retcon 的 boss_reroll param.extra 抬高上限——99 = 实际无限）。
+    次数没用完（Retcon 的 boss_reroll param.extra 抬高上限——99 = 实际无限）；
+    C1 挑战 force_boss 固定了词条 → 恒 False（换骰无意义）。
 
     2026-11-16 放宽到 shop：打完大盲进商店时 blindNo 已经是 2、Boss 已定，
     玩家正是在这里看到预告才想换——让人先进 Boss 关才能换，多此一举。"""
     if sess.get("phase") not in ("blind", "shop"):
         return False
     if int(sess.get("blindNo") or 0) != 2:
+        return False
+    if challenge_force_boss(sess):
         return False
     if int(sess.get("roundScore") or 0) > 0:
         return False
@@ -1620,6 +1913,8 @@ def reroll_boss(sess):
         raise ValueError("只能在对局中重骰 Boss（盲注关或打完大盲的商店）")
     if int(sess.get("blindNo") or 0) != 2:
         raise ValueError("只有 Boss 关可以重骰 Boss")
+    if challenge_force_boss(sess):
+        raise ValueError("挑战已固定本局 Boss，不能重骰")
     if int(sess.get("roundScore") or 0) > 0:
         raise ValueError("本关已经出过牌，不能再重骰 Boss")
     used = int(sess.get("bossRerolls") or 0)
@@ -2121,11 +2416,13 @@ def _blind_touched(sess):
 
 
 def can_skip(sess):
-    """跳过可用性（P7-1 唯一口径）：盲注阶段、小盲/大盲、本关还没出/弃过牌。
+    """跳过可用性（P7-1 唯一口径）：盲注阶段、小盲/大盲、本关还没出/弃过牌；
+    C1 起挑战 rules.no_skip 一票否决（长夜漫漫类「不许跳关」）。
     Boss 关不可跳（Balatro 原版），已操作也不可跳（盲注开始前才给选择）。"""
     return (sess.get("phase") == "blind"
             and sess.get("blindNo") in (0, 1)
-            and not _blind_touched(sess))
+            and not _blind_touched(sess)
+            and not challenge_flag(sess, "no_skip"))
 
 
 def _tag_param(sess, tid, key, default):
@@ -2376,15 +2673,16 @@ def _hands_mod(sess, jcfg):
 
 def effective_hands(sess, jcfg):
     """本关出牌手数 = 基础 4 + 牌组修正 + mod.hands + Voucher（Grabber 家族）
-    + Stake 加算；The Needle 的 param.hands 整体替换基础值后再叠加牌组/小丑/
-    Voucher/赌注修正，夹到 ≥1（0 手无法开局，取保底 1）。"""
+    + Stake 加算 + 挑战 rules 加算；The Needle 的 param.hands 整体替换基础值后
+    再叠加牌组/小丑/Voucher/赌注/挑战修正，夹到 ≥1（0 手无法开局，取保底 1）。"""
     px = _boss_fx(sess).get("param") or {}
     try:
         base = int(px.get("hands") or HANDS_PER_BLIND)
     except (TypeError, ValueError):
         base = HANDS_PER_BLIND
     return max(1, base + deck_param(sess, "hands") + _hands_mod(sess, jcfg)
-               + voucher_sum(sess, "mod", "hands") + stake_sum(sess, "hands"))
+               + voucher_sum(sess, "mod", "hands") + stake_sum(sess, "hands")
+               + challenge_sum(sess, "hands"))
 
 
 def effective_hand_size(sess, jcfg):
@@ -2393,6 +2691,7 @@ def effective_hand_size(sess, jcfg):
          + int(sess.get("handBonus") or 0)
          + voucher_sum(sess, "mod", "hand_size")
          + stake_sum(sess, "hand_size")
+         + challenge_sum(sess, "hand_size")
          + sum(
              (jcfg.get(j["id"], {}).get("mod") or {}).get("hand_size", 0)
              for j in sess["jokers"] if not _joker_perished(sess, j)))
@@ -2408,6 +2707,7 @@ def effective_discards(sess, jcfg):
             + deck_param(sess, "discards")
             + voucher_sum(sess, "mod", "discards")
             + stake_sum(sess, "discards")
+            + challenge_sum(sess, "discards")
             + sum(
                 (jcfg.get(j["id"], {}).get("mod") or {}).get("discards", 0)
                 for j in sess["jokers"] if not _joker_perished(sess, j)))
@@ -2415,11 +2715,13 @@ def effective_discards(sess, jcfg):
 
 def effective_joker_slots(sess):
     """P7-4 负片：有效小丑槽 = 5 + 牌组修正 + Voucher（反物质）+ Stake 加算
-    + 负片小丑数量。负片自身不占槽（len 含它、capacity 也 +1，等价于它白占
-    一格容量）；易逝失效的负片扩容照旧（wiki：debuff 只关效果，Negative 例外）。"""
+    + 挑战 rules 加算 + 负片小丑数量。负片自身不占槽（len 含它、capacity 也
+    +1，等价于它白占一格容量）；易逝失效的负片扩容照旧（wiki：debuff 只关
+    效果，Negative 例外）。"""
     return (MAX_JOKERS + deck_param(sess, "joker_slots")
             + voucher_sum(sess, "mod", "joker_slots")
             + stake_sum(sess, "joker_slots")
+            + challenge_sum(sess, "joker_slots")
             + sum(1 for j in sess.get("jokers") or []
                   if j.get("ed") == "negative"))
 
@@ -2430,11 +2732,13 @@ def _negative_count(sess):
 
 def _can_add_joker(sess, ed=""):
     """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。
-    牌组可改基础槽数（黑 +1 / 彩绘 -1）；Voucher（反物质）与 Stake 加算同源
-    叠加——与 effective_joker_slots 共用同一个 base 表达式（D1 门票纪律）。"""
+    牌组可改基础槽数（黑 +1 / 彩绘 -1）；Voucher（反物质）、Stake 与挑战
+    rules 加算同源叠加——与 effective_joker_slots 共用同一个 base 表达式
+    （D1 门票纪律；挑战起始注入也走这里校验容量）。"""
     base = (MAX_JOKERS + deck_param(sess, "joker_slots")
             + voucher_sum(sess, "mod", "joker_slots")
-            + stake_sum(sess, "joker_slots"))
+            + stake_sum(sess, "joker_slots")
+            + challenge_sum(sess, "joker_slots"))
     occupied = len(sess.get("jokers") or []) - _negative_count(sess)
     return occupied <= (base if ed == "negative" else base - 1)
 
@@ -2504,7 +2808,7 @@ def _new_joker(jid, jdef, uid, ed="", stk=None, pr=0):
 
 def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
                 ecfg=None, pool=None, dcfg=None, deck=None, vcfg=None,
-                scfg=None, stake=None, pcfg=None):
+                scfg=None, stake=None, pcfg=None, chcfg=None, challenge=None):
     """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌（牌组可修正）。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
     {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
@@ -2525,9 +2829,23 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     开局定格 stakeDefs 快照进会话，选中档不可中途更换（Balatro 同款）。
     pcfg = data/rogue_packs.json 整包（PC 补充包，可选）：定格包池
     {id:{name,desc,cost,size,choose,kind,weight,family,icon}}；None = 引擎内建
-    三包兜底（旧会话/单测零漂移），池坏行忽略、全坏 = 同兜底。"""
+    三包兜底（旧会话/单测零漂移），池坏行忽略、全坏 = 同兜底。
+    chcfg/challenge = 挑战牌组（C1，2026-11-17，可选）：chcfg=data/
+    rogue_challenges.json 的 {id: def} 整包，challenge=选中的挑战 id（缺省/
+    未知 = 普通开局零漂移）。挑战定义里的 deck/stake 直接覆盖玩家的开局选择
+    （数据指定才覆盖，空 = 用玩家的）；起始构筑（小丑/消耗品/信物/起始金）与
+    规则修饰见「Challenge 挑战牌组」段词表。"""
     jcfg = jcfg or {}
+    # C1 挑战：先定格（牌组/赌注可能被挑战数据覆盖；未知 id = 普通开局兜底，
+    # 服务端已做 400 校验，引擎不再报错）
+    chdefs = challenge_defs(chcfg)
+    ch_id = str(challenge or "")
+    if ch_id and ch_id not in chdefs:
+        ch_id = ""
+    chdef = chdefs.get(ch_id)
     deck_id = str(deck or "normal")
+    if chdef and chdef.get("deck"):
+        deck_id = str(chdef["deck"])
     d0 = (dcfg or {}).get(deck_id) if isinstance(dcfg, dict) else None
     if not isinstance(d0, dict):
         d0 = dict(DEFAULT_DECK)
@@ -2550,6 +2868,8 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     # S1 赌注难度：未知/缺省 = 白色档（服务端已做 400 校验，引擎兜底回落）
     sdefs = stake_defs(scfg)
     stake_id = str(stake or "white")
+    if chdef and chdef.get("stake"):
+        stake_id = str(chdef["stake"])
     if stake_id != "white" and not (
             isinstance(sdefs.get(stake_id), dict)
             and sdefs[stake_id].get("effect") == "stake_mods"):
@@ -2563,6 +2883,9 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         # S1 赌注难度（开局定格；旧会话无这两个字段 = 白色档，全部挂点原样）
         "stakeDefs": sdefs,
         "stakeId": stake_id,
+        # C1 挑战牌组（开局定格全量快照 + 选中 id；旧会话无这两个字段 = 普通开局）
+        "chDefs": chdefs,
+        "challengeId": ch_id,
         "phase": "blind",
         "ante": 1,
         "blindNo": 0,
@@ -2655,11 +2978,16 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "consUseNo": 0,
         "shopEds": {},
     }
+    # C1 挑战起始注入（信物/小丑/消耗品）：必须在首关 effective_* 之前——
+    # 信物 mod（抓手类 +1 手）与起始小丑 mod（Juggler 手牌 +1）都吃同一条加算链
+    _ch_start_inject(sess, jcfg)
     # 牌组修正要在首关发牌前生效（红/蓝/黑的手数/弃牌、彩绘的手牌上限）；
-    # S1 赌注修正同批生效（蓝 -1 弃牌 / money_start / 目标分乘比）
+    # S1 赌注修正同批生效（蓝 -1 弃牌 / money_start / 目标分乘比）；
+    # C1 挑战 rules 加算（money_start/hands/...）同一条链
     sess["hands"] = effective_hands(sess, jcfg)
     sess["discards"] = effective_discards(sess, jcfg)
-    sess["money"] += stake_sum(sess, "money_start")
+    sess["money"] += stake_sum(sess, "money_start") \
+        + challenge_sum(sess, "money_start")
     sess["blindReq"] = stake_blind_req(sess, 1, 0)
     sess["deck"] = _new_deck(sess, 1)
     _deal(sess, jcfg)
@@ -3247,6 +3575,12 @@ def play_hand(sess, jcfg, cards):
     if eff == "mouth" and blind_types and htype != blind_types[0]:
         raise ValueError(_boss_msg(fx, "本关只许打一种牌型（已定 %s）"
                                    % _TYPE_CN.get(blind_types[0], blind_types[0])))
+    # C1 挑战：禁用牌型（数据先行——ban_hand_types 在 rules 词表里即生效）
+    banned_types = _challenge_banned(sess, "ban_hand_types")
+    if htype in banned_types:
+        chd = challenge_info(sess) or {}
+        raise ValueError("挑战「%s」禁用%s" % (chd.get("name") or "本局",
+                                              _TYPE_CN.get(htype, htype)))
 
     sess["hands"] -= 1                       # 手数先扣（hands_left scaler 口径）
     sess["playCount"] += 1
@@ -3397,9 +3731,13 @@ def discard_cards(sess, jcfg, cards):
 # ---------- 商店 ----------
 
 def joker_pool_ids(sess, jcfg):
-    """本局小丑池 id（P7-6）：会话 jokerPool 与 jcfg 的交集，排序。
+    """本局小丑池 id（P7-6）：会话 jokerPool 与 jcfg 的交集，排序；C1 起挑战
+    ban_jokers 一并过滤（商店货架/补充包/造卡/池剩余数全部走本函数单点生效）。
     jokerPool 缺省/None = 不限（旧会话与引擎单测）；空列表 = 池空。"""
     ids = sorted(jcfg.keys())
+    banned = _challenge_banned(sess, "ban_jokers")
+    if banned:
+        ids = [x for x in ids if x not in banned]
     pool = sess.get("jokerPool")
     if isinstance(pool, (list, tuple, set)):
         allow = {str(x) for x in pool}
@@ -3747,12 +4085,16 @@ def shop_view(sess, jcfg):
 
 
 def _payout(sess):
-    """本关入账明细：过关奖励（S1：blind_reward 可被赌注覆盖——红档小盲 0）
-    + 剩余出牌每手 $1 + 利息（每 $5 得 $1、上限 $5；Seed Money/Money Tree 抬到
-    $10/$20；Stake interest_cap 绝对覆盖时与之取 min）。
+    """本关入账明细：过关奖励（S1：blind_reward 可被赌注覆盖——红档小盲 0；
+    C1：挑战 blind_reward 晚于赌注生效——挑战压过赌注）+ 剩余出牌每手 $1 +
+    利息（每 $5 得 $1、上限 $5；Seed Money/Money Tree 抬到 $10/$20；Stake 与
+    挑战的 interest_cap 绝对覆盖时逐层取 min）。
     利息按结账当时手上的钱计（含 round_end 小丑刚进的钱与已扣的租借费，
     与 Balatro 同序）。"""
     base = stake_blind_reward(sess, sess["blindNo"])
+    chb = challenge_blind_reward(sess, sess["blindNo"])
+    if chb is not None:
+        base = chb                   # 挑战规则包覆盖赌注档（晚生效者赢）
     hands_pay = sess["hands"]
     interest = min(sess["money"] // INTEREST_STEP, interest_cap_of(sess))
     return {"base": base, "hands": hands_pay, "interest": interest,
@@ -3920,6 +4262,8 @@ def shop_action(sess, jcfg, action, arg=None):
         chips, mult = _planet_step(sess, arg)
         _gain_hand_level(sess, arg, chips, mult, 1)
     elif action == "reroll":
+        if challenge_flag(sess, "no_reroll"):
+            raise ValueError("挑战规则禁止重掷")     # C1：no_reroll
         if sess["freeRerolls"] > 0:
             sess["freeRerolls"] -= 1          # Chaos the Clown：免费，不推高价
         else:
@@ -3939,6 +4283,8 @@ def shop_action(sess, jcfg, action, arg=None):
         slot = next((j for j in sess["jokers"] if str(j.get("uid")) == str(arg)), None)
         if slot is None:
             raise ValueError("没有这张小丑")
+        if challenge_flag(sess, "no_sell"):
+            raise ValueError("挑战规则禁止卖出小丑")     # C1：no_sell
         if "eternal" in (slot.get("stk") or []):
             raise ValueError("永恒贴纸的小丑不能卖出")   # S1 Black 档
         # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）

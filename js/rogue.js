@@ -33,6 +33,10 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
            /* 赌注难度（S1，2026-11-17）：stakes=服务端列表缓存；stakeSel 存本地，
               只在开局时提交，局中不可换（Balatro 同款：累积式，选高档=前档全生效）。 */
            stakes:null, stakesLoading:false, stakeSel:'white',
+           /* 挑战牌组（C1，2026-11-17）：challenges=服务端列表缓存；challengeSel
+              存本地（''=普通开局），只在开局时提交。挑战自带牌组/赌注时开局页
+              锁定对应入口（服务端权威覆盖，前端只提示）。 */
+           challenges:null, challengesLoading:false, challengeSel:'',
            /* 排行榜：depth=最深抵达 / hand=单次最高伤害；缓存两榜避免首屏重拉 */
            lbTab:'depth', lbCache:{depth:null,hand:null}, hlRow:null,
            /* P6-5 dex 首屏：boot 尚未拿到通行证时重试几次，避免个人战绩缺席 */
@@ -42,6 +46,7 @@ var RG_FX = { t:[], gen:0 };
 function rgFxClear(){ RG_FX.t.forEach(clearTimeout); RG_FX.t=[]; RG_FX.gen++; }
 try{ RG.deckSel=localStorage.getItem('gq-rogue-deck')||'normal'; }catch(e){}
 try{ RG.stakeSel=localStorage.getItem('gq-rogue-stake')||'white'; }catch(e){}
+try{ RG.challengeSel=localStorage.getItem('gq-rogue-challenge')||''; }catch(e){}
 function rgFxAt(fn,ms){ RG_FX.t.push(setTimeout(fn,ms)); }
 function rgReduce(){
   return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -585,9 +590,17 @@ function rg2Pv(){
 }
 /* Boss 词条入口拒绝（P7-2）：选中组合被 The Eye/Mouth/Psychic 压制时返回
    文案（带词条名），否则 null。权威判定在服务端，这里只挡误操作+给提示。
-   P7-3：塔罗选牌模式下的选中集不是出牌，不参与词条判定。 */
+   P7-3：塔罗选牌模式下的选中集不是出牌，不参与词条判定。
+   C1：挑战 ban_hand_types 一并挡（牌型来自 rg2Pv 预览，与服务端同一判定语义）。 */
 function rg2Blocked(){
   if(!RG.st||!RG.sel.length||RG.st.phase!=='blind'||RG.useMode) return null;
+  var ch=RG.st.challenge;
+  if(ch&&ch.rules&&ch.rules.ban_hand_types&&ch.rules.ban_hand_types.length){
+    var pv=null;
+    try{ pv=rg2Pv(); }catch(e){}
+    if(pv&&ch.rules.ban_hand_types.indexOf(pv.handType)>=0)
+      return '挑战「'+(ch.name||'本局')+'」禁用'+(TYPE_CN[pv.handType]||pv.handType);
+  }
   try{ return rgBossBlocked(RG.st,rgSelIdxs()); }catch(e){ return null; }
 }
 function rgSticker(j){
@@ -1001,6 +1014,8 @@ function rgPaint(){
     +'<div class="rg2-blind-name">'+(st.endless?'无尽层 · ':'第'+st.ante+'章 · ')+esc(st.blindName)+'</div>'
     +rgDeckBadge(st.deck)
     +rgStakeBadge(st.stake)
+    +rgChallengeBadge(st.challenge)
+    +((st.challenge&&st.chWon)?'<div class="rg2-chwon" role="status">✓ 挑战目标已达成</div>':'')
     +(bfx?(function(){ var bk=rgBossKind(bfx);
       return '<div class="rg2-bossfx'+(st.boss.muted?' muted':'')+'" role="note"><i class="rg2-bosskind" aria-hidden="true">'
         +bk.icon+' '+bk.cn+'</i><span class="rg2-bossname">'+esc(bfx.name)
@@ -1290,6 +1305,9 @@ function rgPaintOver(){
     +'<div class="rg2-report">'
     +'<div><small>牌组</small><b>'+esc(deck.name||'普通牌组')+'</b></div>'
     +'<div><small>赌注难度</small><b>'+esc((st.stake&&st.stake.name)||'白色赌注')+'</b></div>'
+    +(st.challenge&&st.challenge.name
+      ?('<div><small>挑战</small><b>'+esc(st.challenge.name)
+        +(st.chWon?' · 目标达成':'')+'</b></div>'):'')
     +'<div><small>最深抵达</small><b>第 '+(Number(st.depth)||1)+' 层</b></div>'
     +'<div><small>本局累计</small><b>+'+rgBig(st.earned||0)+' 分</b></div>'
     +'<div><small>最高一手</small><b>'+rgBig(st.maxHand||0)+' 分</b></div>'
@@ -1362,15 +1380,16 @@ function rgDeckArt(){
     +'<circle cx="95" cy="80" r="9" fill="currentColor" fill-opacity=".3" stroke="none"/>'
     +'</svg></span>';
 }
-function rgDeckPickHtml(){
+function rgDeckPickHtml(locked){
   var d=rgDeckById(RG.deckSel);
   return '<button type="button" class="rg2-deckpick" data-rgact="deckpick" aria-haspopup="dialog"'
+    +(locked?' disabled title="挑战自带牌组，开局由挑战决定"':'')
     +' style="--dc:'+rgDeckColor(d)+'">'
     +rgDeckArt()
     +'<span class="rg2-deckdot" aria-hidden="true"></span>'
     +'<span class="rg2-deckpicktxt"><small>牌组</small><b>'+esc(d.name)+'</b></span>'
     +'<em title="'+esc(d.desc||'')+'">'+esc(rgDeckStats(d))+'</em>'
-    +'<i aria-hidden="true">更换 ›</i></button>';
+    +(locked?'<i aria-hidden="true">挑战决定</i>':'<i aria-hidden="true">更换 ›</i>')+'</button>';
 }
 function rgDeckBadge(d){
   if(!d||!d.name) return '';
@@ -1427,14 +1446,15 @@ function rgStakeStats(d){
   var n=Number(d&&d.num)||0;
   return '难度 '+(n+1)+' / 8'+(n>0?' · 含前 '+n+' 档全部限制':'');
 }
-function rgStakePickHtml(){
+function rgStakePickHtml(locked){
   var d=rgStakeById(RG.stakeSel);
   return '<button type="button" class="rg2-deckpick" data-rgact="stakepick" aria-haspopup="dialog"'
+    +(locked?' disabled title="挑战自带难度，开局由挑战决定"':'')
     +' style="--dc:'+rgStakeColor(d)+'">'
     +'<span class="rg2-deckdot" aria-hidden="true"></span>'
     +'<span class="rg2-deckpicktxt"><small>赌注难度</small><b>'+esc(d.name)+'</b></span>'
     +'<em title="'+esc(d.desc||'')+'">'+esc(rgStakeStats(d))+'</em>'
-    +'<i aria-hidden="true">更换 ›</i></button>';
+    +(locked?'<i aria-hidden="true">挑战决定</i>':'<i aria-hidden="true">更换 ›</i>')+'</button>';
 }
 function rgStakeBadge(s){
   var d=s||rgDefaultStake();
@@ -1461,6 +1481,107 @@ function rgPaintStakes(){
     +'<div class="rg2-deckgrid">'+(cells||'<p class="hint">难度列表加载中…</p>')+'</div>');
 }
 
+/* ---------- 挑战牌组（C1，2026-11-17）：交互完全复用牌组/赌注选择那套
+   （rg2-deckpick / rg2-deckopt / rg2-deckbadge 同款类名 + --dc 色）。挑战是
+   数据文件驱动的特殊开局：自带牌组/赌注/起始构筑与规则修饰，目标由服务端
+   state.challenge 下发、达成读 state.chWon。空选择 = 普通开局，零影响。 ---------- */
+function rgChColor(d){
+  var c=String((d&&d.color)||'');
+  return /^#[0-9a-fA-F]{6}$/.test(c)?c:'#8B998F';
+}
+function rgChallengeById(id){
+  var arr=RG.challenges||[];
+  for(var i=0;i<arr.length;i++) if(String(arr[i].id)===String(id)) return arr[i];
+  return null;
+}
+function rgLoadChallenges(){
+  if(RG.challenges||RG.challengesLoading) return;
+  RG.challengesLoading=true;
+  rgPost('challenges',{},function(err,d){
+    RG.challengesLoading=false;
+    RG.challenges=(!err&&d&&d.challenges&&d.challenges.length)?d.challenges:[];
+    if(RG.challengeSel&&!rgChallengeById(RG.challengeSel)) RG.challengeSel='';
+    if(RG.st==null&&S.view==='rogue') rgPaintHome();
+  });
+}
+/* 挑战摘要：规则修饰逐条缩写 + 目标（详细写在 desc，弹层里展示全文） */
+function rgChallengeSummary(d){
+  var r=(d&&d.rules)||{}, g=(d&&d.goal)||{}, bits=[];
+  function num(k,base,label){
+    var n=Number(r[k]); if(!isFinite(n)||!n) return;
+    bits.push(label+(n>0?'+':'')+n);
+  }
+  num('hands',0,'手'); num('discards',0,'弃'); num('hand_size',0,'起手');
+  num('joker_slots',0,'槽'); num('money_start',0,'$');
+  var br=r.blind_reward||{};
+  if(br.small===0&&br.big===0) bits.push('小盲大盲无奖励');
+  else if(br.small===0) bits.push('小盲无奖励');
+  else if(br.big===0) bits.push('大盲无奖励');
+  if(r.interest_cap===0) bits.push('无利息');
+  if(r.ban_hand_types&&r.ban_hand_types.length)
+    bits.push('禁 '+r.ban_hand_types.map(function(t){ return TYPE_CN[t]||t; }).join('/'));
+  if(r.ban_jokers&&r.ban_jokers.length) bits.push('禁 '+r.ban_jokers.length+' 张小丑');
+  if(r.ban_vouchers&&r.ban_vouchers.length) bits.push('禁 '+r.ban_vouchers.length+' 张信物');
+  if(r.force_boss) bits.push('Boss 固定');
+  if(r.no_skip) bits.push('禁跳关');
+  if(r.no_sell) bits.push('禁卖');
+  if(r.no_reroll) bits.push('禁重掷');
+  if(g.type==='depth') bits.push('目标第 '+(Number(g.n)||0)+' 层');
+  else if(g.type==='hand_score') bits.push('单手 ≥'+(Number(g.n)||0)+' 分');
+  else bits.push('目标打穿三章');
+  return bits.join(' · ');
+}
+function rgChallengePickHtml(){
+  var d=rgChallengeById(RG.challengeSel);
+  if(!d){
+    return '<button type="button" class="rg2-deckpick" data-rgact="challengepick" aria-haspopup="dialog">'
+      +'<span class="rg2-deckdot" style="--dc:#5BB0E6" aria-hidden="true"></span>'
+      +'<span class="rg2-deckpicktxt"><small>挑战牌组</small><b>不用挑战</b></span>'
+      +'<em>普通开局；挑一个挑战玩特殊规则</em>'
+      +'<i aria-hidden="true">选择 ›</i></button>';
+  }
+  return '<button type="button" class="rg2-deckpick" data-rgact="challengepick" aria-haspopup="dialog"'
+    +' style="--dc:'+rgChColor(d)+'">'
+    +'<span class="rg2-chicon" aria-hidden="true">'+esc(d.icon||'◆')+'</span>'
+    +'<span class="rg2-deckpicktxt"><small>挑战牌组</small><b>'+esc(d.name)+'</b></span>'
+    +'<em title="'+esc(d.desc||'')+'">'+esc(rgChallengeSummary(d))+'</em>'
+    +'<i aria-hidden="true">更换 ›</i></button>';
+}
+/* 局内/终局的挑战徽章（复用 deckbadge 形状，色随挑战 --dc） */
+function rgChallengeBadge(ch){
+  if(!ch||!ch.name) return '';
+  return '<div class="rg2-deckbadge" title="'+esc(ch.desc||'')+'">'
+    +'<i style="--dc:'+rgChColor(ch)+'" aria-hidden="true"></i>'
+    +'<span>'+esc((ch.icon?ch.icon+' ':'')+ch.name)+'</span></div>';
+}
+/* 挑战选择弹层（开局页入口；不做解锁门槛——本站无跨局解锁系统） */
+function rgPaintChallenges(){
+  var host=$('rgModalHost'); if(!host) return;
+  var chs=RG.challenges||[];
+  var noneOn=!RG.challengeSel;
+  var cells='<button type="button" class="rg2-deckopt'+(noneOn?' sel':'')+'"'
+    +' data-rgch="" aria-pressed="'+noneOn+'" style="--dc:#8B998F">'
+    +'<b>不用挑战</b><span>普通开局，不带特殊规则。</span>'
+    +'<em>'+(noneOn?'已选择':'选择')+'</em></button>';
+  cells+=chs.map(function(d){
+    var on=String(d.id)===String(RG.challengeSel);
+    var st=d.start||{}, sv=[];
+    if(st.jokers&&st.jokers.length) sv.push('小丑×'+st.jokers.length);
+    if(st.vouchers&&st.vouchers.length) sv.push('信物×'+st.vouchers.length);
+    if(st.consumables&&st.consumables.length) sv.push('消耗品×'+st.consumables.length);
+    return '<button type="button" class="rg2-deckopt'+(on?' sel':'')+'"'
+      +' data-rgch="'+esc(d.id)+'" aria-pressed="'+on+'"'
+      +' style="--dc:'+rgChColor(d)+'">'
+      +'<b>'+esc((d.icon?d.icon+' ':'')+d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
+      +'<small class="rg2-deckstat">'+esc(rgChallengeSummary(d))
+      +(sv.length?(' · 起始 '+sv.join(' + ')):'')+'</small>'
+      +'<em>'+(on?'已选择':'选择这个挑战')+'</em></button>';
+  }).join('');
+  host.innerHTML=rgModalShell('选择挑战',
+    '<div class="rg2-deckintro">挑战是自带牌组/难度/起始构筑与特殊规则的特殊开局；开局后本局不能更换，目标写在卡上。</div>'
+    +'<div class="rg2-deckgrid">'+cells+'</div>');
+}
+
 /* 开局页（B.3.6）：标题 + 一句话玩法 + 折叠规则 + 开局按钮 */
 /* P7-6 开局页门槛提示：均来自 dex 回包 me（owned/need/gate/poolN），
    不新增接口；不足 40 张时给「去图鉴抽卡」入口（data-go=gacha 全局接管）。 */
@@ -1483,13 +1604,16 @@ function rgGateHtml(me){
   return s+'</em></div>';
 }
 function rgPaintHome(){
+  /* 挑战选中时锁定牌组/难度入口（挑战数据自带才锁；列表未到 = 不锁，加载完重绘） */
+  var chd=rgChallengeById(RG.challengeSel);
   h_set('<div class="tbl rg-tbl rg2-tbl rg-home rg2-home">'
     +'<div class="rg2-homegrid"><div class="rg2-homeleft">'
     +'<div class="rg2-homehead"><div class="rg2-poster">ROGUE RUN</div>'
     +'<h3>肉鸽牌局</h3>'
-    +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；三章打穿进无尽层。牌组与赌注难度可在开局前更换，参数写在入口上。</p></div>'
-    +'<div class="rg2-start">'+rgDeckPickHtml()
-    +rgStakePickHtml()
+    +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；三章打穿进无尽层。牌组、赌注难度与挑战可在开局前更换，参数写在入口上。</p></div>'
+    +'<div class="rg2-start">'+rgChallengePickHtml()
+    +rgDeckPickHtml(!!(chd&&chd.deck))
+    +rgStakePickHtml(!!(chd&&chd.stake))
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div></div>'
     +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
@@ -1542,6 +1666,7 @@ function rgPaintHome(){
   rgLoadLb();
   rgLoadDecks();
   rgLoadStakes();
+  rgLoadChallenges();
 }
 
 /* 肉鸽排行榜：最深抵达 + 单次最高伤害（2026-11-15 用户拍板）。
@@ -1755,6 +1880,7 @@ function rgPaintModal(){
   else if(RG.modal==='dex') rgPaintDex();
   else if(RG.modal==='decks') rgPaintDecks();
   else if(RG.modal==='stakes') rgPaintStakes();
+  else if(RG.modal==='challenges') rgPaintChallenges();
   else if(RG.modal==='cons') rgPaintCons();
   else if(RG.modal==='hl') rgPaintHl();
   /* P6.9：数据回包重绘会保留卡片内部 scrollTop，导致「点开就看不到顶部」。
@@ -2559,7 +2685,8 @@ function rgNew(){
   RG.pending=true; rgFxClear();
   rgMsg('');
   rgPaintHome();
-  rgPost('new',{deck:RG.deckSel||'normal',stake:RG.stakeSel||'white'},function(err,d){
+  rgPost('new',{deck:RG.deckSel||'normal',stake:RG.stakeSel||'white',
+                challenge:RG.challengeSel||''},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
     RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.cashing=false;
@@ -3105,7 +3232,7 @@ document.addEventListener('click',function(e){
     if(e.target.closest('.rg-modal-card')){
       /* 卡内点击：具体控件（关闭/牌型行/使用/补充包）交给下方 handler，
          空白处无操作——否则任何卡内点击都会先命中这里把弹层关掉 */
-      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdeck]')) return;
+      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdeck],[data-rgch]')) return;
     } else {
       if(RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }   /* 关掉也保留待选包 */
       RG.modal=null; rgPaintModal(); return;
@@ -3253,6 +3380,15 @@ document.addEventListener('click',function(e){
     if(RG.st) rgPaint(); else rgPaintHome();
     return;
   }
+  /* 挑战选择弹层：同款点卡即选（C1，data-rgch="" = 不用挑战） */
+  var chx=e.target.closest('[data-rgch]');
+  if(chx&&!RG.pending&&!RG.anim){
+    RG.challengeSel=chx.getAttribute('data-rgch')||'';
+    try{ localStorage.setItem('gq-rogue-challenge',RG.challengeSel); }catch(e2){}
+    RG.modal=null; RG.consUid=null;
+    if(RG.st) rgPaint(); else rgPaintHome();
+    return;
+  }
   var b=e.target.closest('[data-rgact]');
   if(!b||b.disabled||RG.pending||RG.anim) return;
   var act=b.getAttribute('data-rgact');
@@ -3277,6 +3413,7 @@ document.addEventListener('click',function(e){
   }
   if(act==='deckpick'){ RG.modal='decks'; rgLoadDecks(); rgPaintModal(); return; }
   if(act==='stakepick'){ RG.modal='stakes'; rgLoadStakes(); rgPaintModal(); return; }
+  if(act==='challengepick'){ RG.modal='challenges'; rgLoadChallenges(); rgPaintModal(); return; }
   if(act==='copyhl'){ rgCopyHl(); return; }
   if(act!=='skip'&&RG.skipConfirm) rgSkipReset();
   if(act==='skip') rgSkip();
