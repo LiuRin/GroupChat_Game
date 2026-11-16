@@ -205,7 +205,7 @@ function drwRenderShell(){
         +'</div>';
     }
     html+='<div class="dfeed g-chat" id="dFeed"></div>'
-      +(!isPainter&&st.phase==='draw'&&!iDone?'<div class="g-form-row" style="max-width:430px;margin-bottom:12px"><input id="dGuess" maxlength="30" placeholder="猜猜这是什么（30 字内）"><button class="btn primary" data-dract="guess">答</button></div>':'');
+      +(!isPainter&&st.phase==='draw'&&!iDone?'<div class="g-form-row" style="max-width:430px;margin-bottom:12px"><input id="dGuess" maxlength="30" placeholder="猜猜这是什么（30 字内）"><button class="btn primary" data-dract="guess">猜一下</button></div>':'');
   }
   html+='<div class="g-actions" style="justify-content:flex-start"><button class="btn ghost small" data-dract="exit">退出房间</button></div>';
   host.innerHTML=html;

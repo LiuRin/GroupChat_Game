@@ -240,7 +240,8 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .seat-nm.pub{cursor:pointer}  /* 大厅行里 data-pub 只挂名字（整行是进房按钮），手型也得只给名字 */
 @media(max-width:760px){.rchip[data-pub]{padding:9px 12px}}  /* 手机端把可点 chip 抬到 ~40px 命中高 */
 .seat-nm.np{color:var(--amber)}
-.mtag{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:4px;
+.mtag{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11px;padding:4px 9px;border-radius:4px;
+  min-height:28px;box-sizing:border-box;
   color:var(--tag,var(--amber));border:1px solid currentColor;background:transparent;cursor:pointer;opacity:.9}
 .mtag:hover{background:rgba(255,255,255,.07);opacity:1}
 .msg-text{font-size:14px;line-height:1.8;white-space:pre-wrap;word-break:break-word}
@@ -559,7 +560,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .mychip.badgechip{color:var(--ink);border-color:var(--line2)}
 /* 佩戴中的铭牌改成静态描边（2026-11-16）：呼吸光去掉后不再需要 reduced-motion 闸门 */
 .worn-np,.ach-tile.worn,.mychip.npchip.worn{border-color:rgba(242,181,68,.55)}
-@media(max-width:760px){.ach-wear{min-height:40px}}
+@media(max-width:760px){.ach-wear{min-height:44px}.mtag{min-height:36px;padding:6px 11px}}
 /* 成就解锁揭幕（js/achfx.js）：只在新解锁时出现。铭牌级大卡 + 一道扫光，
    普通成就沿用右下角 toast（.achfx-mini）。不设无限动效，避免和铭牌描边抢注意力。 */
 .achfx-mask{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;
@@ -700,7 +701,7 @@ body.has-ach-ticker #hbAlert{top:102px}   /* 与红包临时提醒错开，别�
 .mn-viewbar.on{display:flex}
 .mn-viewhint{font-family:var(--mono);font-size:11.5px;color:var(--hint)}
 .mn-view{display:flex;gap:6px;flex:none}
-.mn-view .btn.small{min-width:58px;min-height:32px;padding:5px 10px;font-size:11.5px}
+.mn-view .btn.small{min-width:64px;min-height:40px;padding:5px 10px;font-size:11.5px}
 .mn-view .btn.on{border-color:var(--mint);color:var(--mint);background:rgba(70,214,176,.1)}
 /* 高级竖排 30 行：滚到棋盘中段也要摸得到切换栏。只粘在 #minesStage 这一段，不压榜单 */
 @media(max-width:760px) and (orientation:portrait){
@@ -837,7 +838,7 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .linkbtn{min-height:32px;display:inline-flex;align-items:center;padding:0 4px}
 .btn.small{min-height:36px}
 .tm-close{width:44px;height:44px;display:flex;align-items:center;justify-content:center;top:0;right:2px}
-.dcolor{width:32px;height:32px}
+.dcolor{width:40px;height:40px}
 .opt{min-height:48px}
 .mn-grid{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 .home-grid,.home-side{display:block}
@@ -1419,7 +1420,7 @@ body.hb-quiet #hbAlert{display:none!important}
    删掉本段即可整组回退到 v2。
    ============================================================ */
 :root{
-  --fs-micro:10.5px; --fs-hint:12px; --fs-body:14px; --fs-lead:15.5px;
+  --fs-micro:11px; --fs-hint:12px; --fs-body:14px; --fs-lead:15px;
   --fs-sub:20px; --fs-display:clamp(28px,3.4vw,42px);
 }
 /* 1) 层级：正文 14 / 小标题 15.5 / 标题 20 / 封面 28~42；
@@ -1838,7 +1839,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 /* ECharts 容器：220px 给 K 线 + 底部缩放滑块留足空间；.sk-candle 规则留给「库加载失败」的静态兜底 */
 .sk-chart{width:100%;height:220px;display:block}
 .sk-chart-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
-.sk-chart-meta .btn{min-height:40px}
+.sk-chart-meta .btn{min-height:44px}
 /* K 线蜡烛：影线用非缩放描边，窄屏横向压缩时线宽不变形 */
 .sk-chart .sk-candle line{stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:.9}
 .sk-chart .sk-candle rect{stroke:none;opacity:.92}

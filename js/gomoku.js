@@ -412,20 +412,34 @@ function gDraw(){
   for(r=0;r<n;r++) for(c=0;c<n;c++){
     var v=st.board[r][c]; if(!v) continue;
     var x=pad+c*cell, y=pad+r*cell, rad=cell*0.44;
-    /* 棋子釉光（2026-11-16 视觉批）：径向渐变做球面体积，高光偏左上，
-       黑子如墨玉、白子如陶瓷；落子投影让棋子"坐在"棋盘上。 */
+    /* 棋子釉光（2026-11-16 视觉批 v3）：渐变必须用**同心圆**（圆心 = 棋子圆心）。
+       坑：若把内圆中心偏到左上做高光，canvas 的双圆插值会让圆心落在 t≈0.45 处，
+       fill 出来接近 #1E2735，与棋盘底 #16202E 几乎同色 —— 只剩白描边，看着像空心环。
+       所以主体用同心渐变保证中心最亮，左上高光另叠一层面片。 */
+    var hiX=x-rad*.32, hiY=y-rad*.36;
+    var g=ctx.createRadialGradient(x,y,0,x,y,rad);
+    if(v===1){
+      g.addColorStop(0,'#4A5A70'); g.addColorStop(.42,'#26303E');
+      g.addColorStop(.78,'#161E29'); g.addColorStop(1,'#0C121A');
+    } else {
+      g.addColorStop(0,'#FFFFFF'); g.addColorStop(.55,'#E9EFF7'); g.addColorStop(1,'#AEBBC9');
+    }
     ctx.beginPath(); ctx.arc(x,y,rad,0,7);   /* 棋子路径必须先建，否则 fill() 填的是上一个残留路径 */
     ctx.save();
-    ctx.shadowColor='rgba(0,0,0,.5)'; ctx.shadowBlur=rad*0.5;
-    ctx.shadowOffsetX=rad*0.12; ctx.shadowOffsetY=rad*0.2;
-    var g=ctx.createRadialGradient(x-rad*.35,y-rad*.4,rad*.1,x,y,rad*1.05);
-    if(v===1){ g.addColorStop(0,'#4A5768'); g.addColorStop(.45,'#1E2735'); g.addColorStop(1,'#0A0F17');
-      ctx.fillStyle=g; ctx.fill();
-      ctx.shadowColor='transparent'; ctx.lineWidth=1; ctx.strokeStyle='rgba(234,241,248,.28)'; ctx.stroke(); }
-    else{ g.addColorStop(0,'#FFFFFF'); g.addColorStop(.55,'#E4EBF3'); g.addColorStop(1,'#AEBBC9');
-      ctx.fillStyle=g; ctx.fill();
-      ctx.shadowColor='transparent'; ctx.lineWidth=1; ctx.strokeStyle='rgba(11,15,23,.22)'; ctx.stroke(); }
+    ctx.shadowColor='rgba(0,0,0,.55)'; ctx.shadowBlur=rad*0.55;
+    ctx.shadowOffsetX=rad*0.1; ctx.shadowOffsetY=rad*0.22;
+    ctx.fillStyle=g; ctx.fill();
     ctx.restore();
+    /* 釉面反射：左上小光斑（同心小圆，中心即光斑中心），让黑子读成漆面石子 */
+    var hg=ctx.createRadialGradient(hiX,hiY,0,hiX,hiY,rad*.5);
+    if(v===1){ hg.addColorStop(0,'rgba(196,214,235,.55)'); hg.addColorStop(.55,'rgba(196,214,235,.14)');
+      hg.addColorStop(1,'rgba(196,214,235,0)'); }
+    else { hg.addColorStop(0,'rgba(255,255,255,.85)'); hg.addColorStop(1,'rgba(255,255,255,0)'); }
+    ctx.beginPath(); ctx.arc(x,y,rad,0,7); ctx.fillStyle=hg; ctx.fill();
+    /* 边缘：黑子用淡白细描边勾出边界，白子用深描边压住 */
+    ctx.beginPath(); ctx.arc(x,y,rad,0,7); ctx.lineWidth=1;
+    ctx.strokeStyle=v===1?'rgba(190,208,228,.22)':'rgba(11,15,23,.30)';
+    ctx.stroke();
   }
   if(st.last&&st.status!=='over'){
     ctx.beginPath();
