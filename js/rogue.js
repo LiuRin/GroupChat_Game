@@ -1144,7 +1144,7 @@ function rgPaintShop(){
     +'<div class="rg2-wallet"><small>可用余额</small><b class="rg-money" id="rgMoney" data-v="'
     +st.money+'">$'+st.money+'</b></div>'
     +rgTagsPanelHtml(st,'暂无标签')
-    +'<button type="button" class="rg2-link rg2-typelink" data-rgact="types">牌型一览 · 当前等级</button>'
+    +'<button type="button" class="rg2-link rg2-typelink" data-rgact="types">牌型一览 <span>当前等级 ›</span></button>'
     +'</aside>'
     +'<section class="rg2-shopgoods">'
     +'<div class="rg2-panel rg2-owned"><div class="rg2-kicker">OWNED · '+st.jokers.length
@@ -1230,10 +1230,25 @@ function rgTypeGridHtml(){
       +'<b>'+v[0]+'<i>×</i>'+v[1]+'</b></div>';
   }).join('')+'</div>';
 }
+/* 牌组展示卡的水印：与封面 ART.cards 同一口径——内联 SVG、currentColor、
+   无框无底、低透明度。色相由卡片的 --dc 给，六套牌组各一色，切换即变。 */
+function rgDeckArt(){
+  return '<span class="rg2-decksvg" aria-hidden="true">'
+    +'<svg viewBox="0 0 200 120" fill="none" stroke="currentColor" stroke-width="2" '
+    +'stroke-linecap="round" stroke-linejoin="round">'
+    +'<rect x="18" y="16" width="66" height="88" rx="7" transform="rotate(-11 51 60)" opacity=".38"/>'
+    +'<rect x="40" y="12" width="66" height="88" rx="7" transform="rotate(7 73 56)" opacity=".62"/>'
+    +'<rect x="62" y="10" width="66" height="88" rx="7" fill="currentColor" fill-opacity=".08"/>'
+    +'<path d="M78 32h34M78 45h24M78 58h30" opacity=".75"/>'
+    +'<circle cx="95" cy="80" r="9" fill="currentColor" fill-opacity=".3" stroke="none"/>'
+    +'</svg></span>';
+}
 function rgDeckPickHtml(){
   var d=rgDeckById(RG.deckSel);
-  return '<button type="button" class="rg2-deckpick" data-rgact="deckpick" aria-haspopup="dialog">'
-    +'<span class="rg2-deckdot" style="--dc:'+rgDeckColor(d)+'" aria-hidden="true"></span>'
+  return '<button type="button" class="rg2-deckpick" data-rgact="deckpick" aria-haspopup="dialog"'
+    +' style="--dc:'+rgDeckColor(d)+'">'
+    +rgDeckArt()
+    +'<span class="rg2-deckdot" aria-hidden="true"></span>'
     +'<span class="rg2-deckpicktxt"><small>牌组</small><b>'+esc(d.name)+'</b></span>'
     +'<em title="'+esc(d.desc||'')+'">'+esc(rgDeckStats(d))+'</em>'
     +'<i aria-hidden="true">更换 ›</i></button>';
@@ -1270,19 +1285,22 @@ function rgGateHtml(me){
   var need=Number(me.need)||0;
   if(!need) return '';
   var gap=Math.max(0,need-me.owned);
-  var s='表情包收藏 <b>'+me.owned+' / '+need+'</b>';
+  /* 达标后不再显示「79 / 40」这种超额分母，直接写实数张数 */
+  var s='<div class="rg2-metric"><small>表情包收藏</small><b>'
+    +me.owned+(gap>0?(' / '+need):' 张')+'</b><em>';
   if(gap>0){
-    s+=' · 还差 '+gap+' 张';
-    if(me.gate) s+=' <button type="button" class="rg2-link" data-go="gacha">去图鉴抽卡</button>';
-    else s+='（测试环境门槛已关）';
+    s+='还差 '+gap+' 张';
+    if(me.gate) s+=' <button type="button" class="rg2-link" data-go="gacha">去抽卡</button>';
+    else s+='（门槛已关）';
   } else {
-    s+=' · 已达标';
+    s+='已达标';
     if(me.poolN!=null) s+=' · 小丑池 '+me.poolN+' 张';
   }
-  return '<p class="rg-meline rg2-meline">'+s+'</p>';
+  return s+'</em></div>';
 }
 function rgPaintHome(){
   h_set('<div class="tbl rg-tbl rg2-tbl rg-home rg2-home">'
+    +'<div class="rg2-homegrid"><div class="rg2-homeleft">'
     +'<div class="rg2-homehead"><div class="rg2-poster">ROGUE RUN</div>'
     +'<h3>肉鸽牌局</h3>'
     +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；三章打穿进无尽层。牌组可在开局前更换，参数写在入口上。</p></div>'
@@ -1290,10 +1308,11 @@ function rgPaintHome(){
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div></div>'
     +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
+    +'</div><div class="rg2-homeright">'
     +'<details class="rg2-types" open><summary>牌型速查 · 筹码 × 倍率</summary>'
     +rgTypeGridHtml()
     +'<p class="rg2-typeformula">伤害 =（牌型筹码 + 牌面筹码）× 倍率；牌面 2–10 取面值，J/Q/K 记 10，A 记 11</p></details>'
-    +'<details class="liar-rules rg-rules"><summary>第一次来？看看规矩</summary><ol>'
+    +'<details class="liar-rules rg-rules"><summary>玩法说明</summary><ol>'
     +'<li>每手出 1～5 张，牌型越大伤害越高（数值见上方速查）</li>'
     +'<li>基础每关 4 手出牌 + 3 次弃牌，牌组会改；弃牌一次扔 1～5 张换新牌</li>'
     +'<li>过关奖励 $3/$4/$5 + 剩手每手 $1，利息每 $5 得 $1（单关上限 $5）；重掷 $5 起每次 +$1</li>'
@@ -1305,7 +1324,7 @@ function rgPaintHome(){
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='depth'?' on':'')+'" data-rglbtab="depth" role="tab" aria-selected="'+(RG.lbTab==='depth')+'">最深抵达</button>'
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='hand'?' on':'')+'" data-rglbtab="hand" role="tab" aria-selected="'+(RG.lbTab==='hand')+'">最高伤害</button></div>'
     +'<div id="rgLbRows"><div class="hint">榜单加载中…</div></div></div>'
-    +'</div>');
+    +'</div></div></div>');
   var ty=document.querySelector('#rgHost .rg2-types');
   if(ty){
     var saved=null;
@@ -1318,27 +1337,21 @@ function rgPaintHome(){
   if(RG.dexData&&RG.dexData.me){
     var host=document.querySelector('#rgHost .rg-home');
     if(host){
-      var po=host.querySelector('.rg2-poster');
-      if(po&&RG.dexData.me.bestDepth) po.textContent='ROGUE RUN · 最深 第 '+RG.dexData.me.bestDepth+' 层';
-      var meta=host.querySelector('#rgHomeMeta')||host;
-      if(RG.dexData.me.bestDepth){
-        var ml=document.createElement('p');
-        ml.className='rg-meline rg2-meline';
-        ml.innerHTML='最深抵达 <b>第 '+RG.dexData.me.bestDepth+' 层</b> · 已收藏 '
-          +(RG.dexData.dex||[]).length+' / '+(RG.dexData.all||[]).length;
-        meta.appendChild(ml);
+      var meta=host.querySelector('#rgHomeMeta')||host, me=RG.dexData.me, cards='';
+      /* poster 只留 ROGUE RUN：层数放下面指标卡，避免同一数字上下出现两次 */
+      if(me.bestDepth){
+        cards+='<div class="rg2-metric"><small>最深抵达</small><b>第 '+me.bestDepth+' 层</b>'
+          +'<em>已收藏 '+(RG.dexData.dex||[]).length+' / '+(RG.dexData.all||[]).length+'</em></div>';
       }
-      if(RG.dexData.me.bestHand){
-        var bh=document.createElement('p');
-        bh.className='rg-meline rg2-meline';
-        var bhl=RG.dexData.me.bestHandHl;
-        bh.innerHTML='最佳一手 <b>'+rgBig(RG.dexData.me.bestHand)+' 分</b>'
-          +(bhl?(' · '+esc(TYPE_CN[bhl.handType]||bhl.handType||'')):'')
-          +(bhl?' <button type="button" class="rg2-link" data-rgmyhl="1">看构筑</button>':'');
-        meta.appendChild(bh);
+      if(me.bestHand){
+        var bhl=me.bestHandHl;
+        cards+='<div class="rg2-metric"><small>最高一手</small><b>'+rgBig(me.bestHand)+' 分</b>'
+          +'<em>'+(bhl?(esc(TYPE_CN[bhl.handType]||bhl.handType||'')
+            +' <button type="button" class="rg2-link" data-rgmyhl="1">看构筑</button>'):'旧记录')+'</em></div>';
       }
-      var gh=rgGateHtml(RG.dexData.me);
-      if(gh) meta.insertAdjacentHTML('beforeend',gh);
+      var gh=rgGateHtml(me);
+      if(gh) cards+=gh;
+      if(cards) meta.innerHTML='<div class="rg2-metrics">'+cards+'</div>';
     }
   }
   rgLoadLb();
@@ -1391,7 +1404,11 @@ function rgLbRender(){
   var el=$('rgLbRows'); if(!el) return;
   var kind=RG.lbTab||'depth';
   if(!RG.lbCache[kind]){ el.innerHTML='<div class="hint">榜单加载中…</div>'; return; }
-  el.innerHTML=rgLbRowsHtml(kind,RG.lbCache[kind]);
+  var rows=RG.lbCache[kind];
+  /* 标题跟真实行数走：只有一条时不再挂「前 8 名」 */
+  var hd=document.querySelector('#rgHost .rg2-lb .lb-head span');
+  if(hd) hd.textContent=rows.length?('前 '+Math.min(8,rows.length)+' 名'):'暂无记录';
+  el.innerHTML=rgLbRowsHtml(kind,rows);
 }
 function rgLoadLb(){
   var kind=RG.lbTab||'depth', el=$('rgLbRows');
