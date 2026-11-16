@@ -200,6 +200,19 @@ PC 补充包完整化（2026-11-17，Balatro 15 包全表数据驱动；ROGUE-PL
   化成条目 dict；引擎读取全部容忍旧形状。shop 对象增量：packs 数组（2 包位）
   + pendingPackChoose；pack 保留为第一个在售包位的旧形状镜像。
 
+C1 挑战牌组（2026-11-17，Balatro 20 挑战框架落地；ROGUE-PLAN §8.2 第二梯队）：
+  data/rogue_challenges.json 的 challenges[]（本批 4 个样例：cruelty /
+  five_card_draw / blast_off 照 wiki 表可表达部分 + long_night 本站样例演示
+  force_boss/no_skip/ban_hand_types/depth 目标）。开局 POST /api/rogue/new
+  {deck, stake, challenge}：challenge 未知 id 400、缺省 = 普通开局；挑战定义里
+  的 deck/stake 覆盖玩家选择（数据指定才覆盖），new_session(chcfg=_CHCFG,
+  challenge=…) 定格 chDefs/challengeId 并注入起始构筑（信物→小丑→消耗品，
+  全部按既有槽容量口径校验）。规则修饰词表与挂点全文见 rogue_core
+  「Challenge 挑战牌组」段；state 增量：challenge（当前挑战快照，无 = None）
+  + chWon（目标达成，纯派生不写会话）。新路由 POST /api/rogue/challenges
+  （公开只读，同 decks/stakes/packs 口径）。旧会话零迁移：无 chDefs/
+  challengeId 字段 = 全部挑战挂点原样、state.challenge = None。
+
 gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
   play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
   shop cashout（ante3 Boss 清 → 进无尽层那一刻）→ gain = 25（通关三章一次性）
@@ -421,6 +434,23 @@ def _load_pcfg():
 
 
 _PCFG = _load_pcfg()
+
+
+def _load_chcfg():
+    """读 data/rogue_challenges.json（C1 挑战牌组，{meta, challenges:[...]}）
+    → {id: def}。与 _load_dcfg/_load_scfg 同纪律：import 期读一次，坏文件回落
+    空表（空表 = 没有挑战入口，普通开局不受影响；引用坏 id 由引擎注入时忽略）。"""
+    path = os.path.join(ROOT, "data", "rogue_challenges.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["challenges"] if isinstance(raw, dict) and "challenges" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_CHCFG = _load_chcfg()
 
 
 def _seed():
@@ -659,6 +689,10 @@ def public_state(s):
         "deck": rogue_core.deck_info(s),
         # S1 当前赌注（开局选定本局固定；旧会话无 stakeId = 白色档兜底）
         "stake": rogue_core.stake_info(s),
+        # C1 当前挑战（没选/旧会话 = None）与目标达成（纯派生：clear3 读
+        # cleared3 / depth 读 depth / hand_score 读 maxHand；前端徽章与终局行用）
+        "challenge": rogue_core.challenge_info(s),
+        "chWon": rogue_core.challenge_goal_done(s),
         "ante": s["ante"],
         "endless": bool(s["endless"]),
         "blindNo": s["blindNo"],
@@ -818,15 +852,31 @@ def rogue_packs(h, payload):
     return
 
 
+def rogue_challenges(h, payload):
+    """挑战牌组列表（公开只读，C1）：{challenges:[{id,name,desc,icon,color,
+    deck,stake,start,rules,goal}]}，按数据文件顺序（dict 保序 = 难度递进由
+    文件行序决定）。数据文件缺失回空列表，开局页显示「暂无挑战」。"""
+    rows = [dict(d) for d in rogue_core.challenge_defs(_CHCFG).values()]
+    h._json({"challenges": rows})
+    return
+
+
 def rogue_new(h, payload):
     """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
     P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
     「拥有贴纸 ∩ joker 映射」定格本局小丑池。GQ_ROGUE_GATE=0 仅测试/开发关门槛
     （池过滤仍按 owned 生效）。
     S1：{deck, stake} 开局双选——stake 未知 id 400，缺省 = 白色赌注；选中档
-    定格进会话（stakeDefs/stakeId），本局不可换（Balatro 同款）。"""
+    定格进会话（stakeDefs/stakeId），本局不可换（Balatro 同款）。
+    C1：{challenge} 选挑战开局——未知 id 400，缺省 = 普通开局；挑战定义里的
+    deck/stake 覆盖玩家的开局选择（数据指定才覆盖），起始构筑与规则修饰由
+    引擎 new_session(chcfg=…, challenge=…) 统一注入。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
+    ch = str(payload.get("challenge") or "")
+    if ch and ch not in _CHCFG:
+        h._json({"error": "未知挑战"}, 400)
+        return
     deck = str(payload.get("deck") or "normal")
     if deck != "normal" and deck not in _DCFG:
         h._json({"error": "未知牌组"}, 400)
@@ -851,7 +901,8 @@ def rogue_new(h, payload):
                                    tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
                                    pool=_joker_pool_for(owned),
                                    dcfg=_DCFG, deck=deck, vcfg=_VCFG,
-                                   scfg=_SCFG, stake=stake, pcfg=_PCFG)
+                                   scfg=_SCFG, stake=stake, pcfg=_PCFG,
+                                   chcfg=_CHCFG, challenge=ch)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -1288,6 +1339,7 @@ _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
            "reroll_boss": rogue_reroll_boss,
            "decks": rogue_decks, "stakes": rogue_stakes, "packs": rogue_packs,
+           "challenges": rogue_challenges,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)

@@ -178,6 +178,35 @@ PACK_IDS = ["arcane", "arcane_jumbo", "arcane_mega",
             "buffoon", "buffoon_jumbo", "buffoon_mega",
             "spectral", "spectral_jumbo", "spectral_mega"]
 
+
+def _load_challenges():
+    p = os.path.join(ROOT, "data", "rogue_challenges.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["challenges"] if isinstance(raw, dict) and "challenges" in raw else raw
+    return [r for r in rows if isinstance(r, dict) and r.get("id")]
+
+
+def _load_bosses():
+    p = os.path.join(ROOT, "data", "rogue_bosses.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        raw = json.load(f)
+    rows = raw["bosses"] if isinstance(raw, dict) and "bosses" in raw else raw
+    return [r for r in rows if isinstance(r, dict) and r.get("id")]
+
+
+FILE_CH = _load_challenges()
+CHCFG = {c["id"]: c for c in FILE_CH} if FILE_CH else {}
+# C1 挑战 id 常量（数据表顺序：前三个 wiki 表 + 一个本站样例）
+CH_IDS = ["cruelty", "five_card_draw", "blast_off", "long_night"]
+FILE_B = _load_bosses()
+BCFG_T = {b["id"]: b for b in FILE_B} if FILE_B else {}
+BOSS_IDS = set(BCFG_T)
+
 # S1 贴纸掷骰种子：扫描 seed 使 _shop_stickers 在 (shopNo=1, 槽0) 命中指定贴纸。
 # 掷骰锚点 = rand(seed,'stk',shopNo,槽位,贴纸序)（STICKER_ORDER：eternal=0 /
 # perishable=1 / rental=2；率 0 的贴纸不消耗锚点，所以各档只掷自己那类）。
@@ -5880,6 +5909,502 @@ def t_packs_ui():
         and ".rg2-pccard" in html and ".rg2-packgrid.wide" in html)
 
 
+# ==================== C1 挑战牌组（2026-11-17） ====================
+
+def mk_ch(chid, hand=None, jokers=(), seed=12345, chcfg=None, jcfg=CFG,
+          ccfg=None, bcfg=None, dcfg=None, vcfg=None, scfg=None, **over):
+    """带挑战的受控会话（C1）：new_session(chcfg=…, challenge=…) 真开局
+    （起始注入/规则管线全生效），再按 mk_st 口径接管手牌/牌堆/槽位做黄金向量。
+    over 默认补 blindReq=10**9 隔离（同 mk 纪律）。"""
+    s = RC.new_session(seed, "t", jcfg, bcfg=bcfg, ccfg=ccfg, dcfg=dcfg,
+                       vcfg=vcfg, scfg=scfg,
+                       chcfg=chcfg if chcfg is not None else CHCFG,
+                       challenge=chid)
+    s["hand"] = [dict(c) for c in (hand if hand is not None else [C(7, 0)])]
+    s["deck"] = []
+    js = []
+    for n, j in enumerate(jokers, 1):
+        if isinstance(j, str):
+            g_n = len((jcfg.get(j) or {}).get("growth") or [])
+            js.append({"uid": n, "id": j, "g": [0] * g_n})
+        else:
+            d = dict(j)
+            d.setdefault("uid", n)
+            js.append(d)
+    s["jokers"] = js
+    s["jokerSeq"] = len(js) + 1
+    over.setdefault("blindReq", 10 ** 9)
+    for k, v in over.items():
+        s[k] = v
+    for n, c in enumerate(s.get("extraCards") or [], 1):
+        c["cid"] = "x:%d" % n
+    return s
+
+
+def mk_syn_challenge(rules, goal=None, start=None, sid="synch"):
+    """合成挑战定义（C1 扩展性/挂点测试用）：走真实数据文件同一条词表。"""
+    d = {"id": sid, "name": "合成挑战", "desc": "测试", "icon": "✦",
+         "color": "#FF00FF", "rules": rules}
+    if goal:
+        d["goal"] = goal
+    if start:
+        d["start"] = start
+    return {sid: d}
+
+
+def _need_challenges():
+    if not CHCFG:
+        skip("challenges 全组", "data/rogue_challenges.json 尚未产出")
+        return True
+    return False
+
+
+_CH_RULE_VOCAB = ({"hands", "discards", "hand_size", "joker_slots",
+                   "money_start", "reroll_base", "interest_cap",
+                   "blind_reward", "ban_hand_types", "ban_jokers",
+                   "ban_vouchers", "force_boss",
+                   "no_skip", "no_sell", "no_reroll"})
+_CH_GOAL_VOCAB = {"clear3", "depth", "hand_score"}
+
+
+def t_challenges_file():
+    """挑战表（data/rogue_challenges.json）：四个样例 id/顺序锁死、展示字段齐、
+    rules/goal 键在词表内、引用的牌组/赌注/小丑/信物/Boss id 都真实存在。"""
+    if not FILE_CH:
+        rec("challenges 文件可读", False, "data/rogue_challenges.json 缺失/损坏")
+        return
+    rec("challenges 文件可读", True)
+    eq([c.get("id") for c in FILE_CH], CH_IDS,
+       "challenges 四样例 ID 与顺序（wiki 三张 + 本站样例）")
+    for c in FILE_CH:
+        cid = c.get("id")
+        rec("challenge/%s 有名称/说明/图标/颜色" % cid,
+            bool(c.get("name")) and bool(c.get("desc"))
+            and bool(c.get("icon")) and str(c.get("color", "")).startswith("#"))
+        rules = c.get("rules") or {}
+        rec("challenge/%s rules 键都在引擎词表内" % cid,
+            set(rules) <= _CH_RULE_VOCAB, repr(sorted(set(rules) - _CH_RULE_VOCAB)))
+        goal = c.get("goal") or {}
+        if goal:
+            rec("challenge/%s goal.type 在词表内" % cid,
+                goal.get("type") in _CH_GOAL_VOCAB, repr(goal))
+            if goal.get("type") in ("depth", "hand_score"):
+                rec("challenge/%s depth/hand_score 目标带 n>0" % cid,
+                    int(goal.get("n") or 0) > 0, repr(goal))
+        deck = str(c.get("deck") or "")
+        stake = str(c.get("stake") or "")
+        rec("challenge/%s 引用的牌组/赌注 id 真实存在" % cid,
+            (not deck or deck in DCFG) and (not stake or stake in SCFG),
+            "deck=%r stake=%r" % (deck, stake))
+        st = c.get("start") or {}
+        rec("challenge/%s 起始小丑/信物/消耗品 id 真实存在" % cid,
+            all(str(j.get("id")) in JCFG for j in (st.get("jokers") or []))
+            and all(v in VCFG for v in (st.get("vouchers") or []))
+            and all(x in CCFG for x in (st.get("consumables") or [])),
+            repr(st))
+        rec("challenge/%s 禁用牌型都在 12 型表内" % cid,
+            all(t in RC.TYPE_KEYS for t in (rules.get("ban_hand_types") or [])),
+            repr(rules.get("ban_hand_types")))
+        rec("challenge/%s 禁用小丑/信物 id 真实存在" % cid,
+            all(j in JCFG or (j in str(c.get("note") or ""))
+                for j in (rules.get("ban_jokers") or []))
+            and all(v in VCFG for v in (rules.get("ban_vouchers") or [])),
+            "jokers=%r vouchers=%r" % (rules.get("ban_jokers"),
+                                       rules.get("ban_vouchers")))
+        rec("challenge/%s force_boss 指向真实词条" % cid,
+            (not rules.get("force_boss")) or rules["force_boss"] in BOSS_IDS,
+            repr(rules.get("force_boss")))
+    # wiki 原值抽查（balatrowiki.org/w/Challenges，2026-11-17）
+    eq(CHCFG["cruelty"]["rules"],
+       {"blind_reward": {"small": 0, "big": 0}, "joker_slots": -2},
+       "challenge/cruelty rules 照 wiki #19（小盲大盲 0 奖励 + 3 槽）")
+    eq(CHCFG["five_card_draw"]["rules"],
+       {"discards": 3, "hand_size": -3, "joker_slots": 2,
+        "ban_jokers": ["rg_juggler", "rg_troubadour"]},
+       "challenge/five_card_draw rules 照 wiki #17（6 弃 5 起手 7 槽 + 禁 Juggler/Troubadour）")
+    eq(CHCFG["blast_off"]["rules"],
+       {"hands": -2, "discards": -1, "joker_slots": -1,
+        "ban_jokers": ["rg_burglar"], "ban_vouchers": ["grabber", "nacho_tong"]},
+       "challenge/blast_off rules 照 wiki #16（2 手 2 弃 4 槽 + 禁 Grabber/Nacho Tong）")
+    eq(CHCFG["blast_off"].get("start", {}).get("vouchers"),
+       ["planet_merchant", "planet_tycoon"],
+       "challenge/blast_off 起始信物 = 星球商人/大亨")
+    eq(CHCFG["long_night"].get("goal"), {"type": "depth", "n": 12},
+       "challenge/long_night 目标 = 第 12 层（本站样例）")
+
+
+def t_challenge_parse():
+    """challenge_defs 归一化：坏行忽略、rules 词表外键丢弃、goal 非法整条丢、
+    禁用列表去重保序；challenge_info/rules 没选挑战 = None/{}。"""
+    cfg = {
+        "ok": {"id": "ok", "name": "好的", "desc": "", "icon": "✦", "color": "#112233",
+               "rules": {"hands": 1, "bogus_key": 9, "ban_jokers": ["a", "a", "b", ""],
+                         "blind_reward": {"small": 0, "bad": "x"},
+                         "interest_cap": -3},
+               "goal": {"type": "depth", "n": 5}, "start": {"jokers": "bad"}},
+        "badgoal": {"id": "badgoal", "goal": {"type": "nope"}, "rules": {}},
+        "nangoal": {"id": "nangoal", "goal": {"type": "depth", "n": 0}},
+        "norow": {"name": "没有 id"},
+        "badjoker": {"id": "badjoker", "start": {"jokers": [{"nope": 1}]}},
+    }
+    snap = RC.challenge_defs(cfg)
+    eq(sorted(snap), ["badgoal", "badjoker", "nangoal", "ok"],
+       "parse/坏行（无 id）忽略，其余保底")
+    r = snap["ok"]["rules"]
+    eq(r.get("hands"), 1, "parse/加算键 int 归一")
+    rec("parse/词表外 rules 键丢弃", "bogus_key" not in r, repr(r))
+    eq(r.get("ban_jokers"), ["a", "b"], "parse/禁用列表去重保序且滤空")
+    eq(r.get("blind_reward"), {"small": 0}, "parse/blind_reward 只留合法键")
+    eq(r.get("interest_cap"), 0, "parse/interest_cap 夹 ≥0")
+    eq(snap["ok"]["goal"], {"type": "depth", "n": 5}, "parse/goal 合法保留")
+    eq(snap["badgoal"]["goal"], {}, "parse/goal 词表外整条丢弃")
+    eq(snap["nangoal"]["goal"], {}, "parse/depth 目标缺 n>0 丢弃（宁缺勿假）")
+    eq(snap["badjoker"]["start"], {}, "parse/坏起始条目忽略（jokers 非列表）")
+    # 会话侧：没选挑战 = info None / rules {}（全部挂点零漂移的根）
+    s = RC.new_session(42, "t", CFG)
+    eq(RC.challenge_info(s), None, "parse/没选挑战 challenge_info=None")
+    eq(RC.challenge_rules(s), {}, "parse/没选挑战 challenge_rules={}")
+    s2 = RC.new_session(42, "t", CFG, chcfg=cfg, challenge="ok")
+    eq(RC.challenge_info(s2)["name"], "好的", "parse/选中挑战下发快照")
+    eq(RC.challenge_sum(s2, "hands"), 1, "parse/challenge_sum 读归一值")
+    eq(RC.challenge_goal(s2), {"type": "depth", "n": 5}, "parse/challenge_goal 透传")
+    s3 = RC.new_session(42, "t", CFG, chcfg=cfg, challenge="幽灵")
+    eq(s3["challengeId"], "", "parse/未知挑战 id 兜底普通开局")
+
+
+def t_challenge_start():
+    """起始注入：信物→小丑→消耗品顺序、贴纸随卡、槽容量按同一口径夹紧、
+    坏 id 静默忽略、起始金走 rules.money_start 同链。"""
+    if _need_challenges():
+        return
+    # blast_off：起始小丑带永恒贴纸 + 起始双信物（kind_weight 取最大 = 4）
+    s = RC.new_session(42, "t", JCFG, bcfg=BCFG_T, dcfg=DCFG, vcfg=VCFG,
+                       chcfg=CHCFG, challenge="blast_off")
+    eq([j["id"] for j in s["jokers"]], ["rg_constellation"],
+       "start/blast_off 起始小丑 = 樱花星座")
+    eq(s["jokers"][0].get("stk"), ["eternal"], "start/起始小丑贴纸随卡（永恒）")
+    eq(s["vouchers"], ["planet_merchant", "planet_tycoon"],
+       "start/blast_off 起始信物已持有")
+    eq(RC._kind_weight(s, "planet"), 4, "start/星球大亨 kind_weight=4（取最大）")
+    eq((RC.effective_hands(s, JCFG), RC.effective_discards(s, JCFG),
+        RC.effective_joker_slots(s)), (2, 2, 4), "start/blast_off 手/弃/槽照 wiki")
+    # five_card_draw：起始哦璃璃 + 加算链（6 弃 / 5 起手 / 7 槽）
+    s2 = RC.new_session(42, "t", JCFG, chcfg=CHCFG, challenge="five_card_draw")
+    eq([j["id"] for j in s2["jokers"]], ["rg_joker"], "start/five_card 起始哦璃璃")
+    eq((RC.effective_discards(s2, JCFG), RC.effective_hand_size(s2, JCFG),
+        RC.effective_joker_slots(s2)), (6, 5, 7), "start/five_card 6 弃 5 起手 7 槽")
+    # 槽容量夹紧：注入超过槽位的起始小丑只放进得下的（_can_add_joker 同一口径）
+    many = mk_syn_challenge({}, start={"jokers": [{"id": "joker4"},
+                                                  {"id": "joker5"},
+                                                  {"id": "mult10"},
+                                                  {"id": "cav"},
+                                                  {"id": "cav2"},
+                                                  {"id": "hl"},
+                                                  {"id": "moneys"}]})
+    s3 = RC.new_session(42, "t", CFG, chcfg=many, challenge="synch")
+    eq(len(s3["jokers"]), 5, "start/起始小丑按槽容量夹紧（5/7）")
+    # 坏 id 静默忽略 + 起始消耗品进槽（按槽容量夹紧）
+    cons = mk_syn_challenge({}, start={"jokers": [{"id": "ghost"}, {"id": "joker4"}],
+                                       "consumables": ["mercury", "mercury", "mercury"]})
+    s4 = RC.new_session(42, "t", CFG, ccfg=CCFG, chcfg=cons, challenge="synch")
+    eq([j["id"] for j in s4["jokers"]], ["joker4"], "start/未知小丑 id 忽略")
+    eq(len(s4["consumables"]), 2, "start/起始消耗品按槽容量夹紧（2 槽）")
+    # 起始金：rules.money_start 与牌组/赌注同一条加算链
+    money = mk_syn_challenge({"money_start": 96})
+    s5 = RC.new_session(42, "t", CFG, chcfg=money, challenge="synch")
+    eq(s5["money"], 100, "start/money_start 加算（$4+$96）")
+    s6 = RC.new_session(42, "t", CFG, dcfg=DCFG, deck="yellow",
+                         chcfg=money, challenge="synch")
+    eq(s6["money"], 110, "start/与黄牌组 +$10 同链叠加（$4+$10+$96）")
+
+
+def t_challenge_rules():
+    """规则修饰挂点逐个锁死：禁牌型（出牌拒绝 + no_legal_play 计入）、禁小丑
+    （商店/造卡全池过滤）、禁信物（不上架）、强制 Boss（重骰关闭）、禁跳/卖/掷、
+    blind_reward 覆盖（挑战压过赌注）、interest_cap 取 min、reroll_base 加算。"""
+    if _need_challenges():
+        return
+    # 禁牌型：long_night 禁同花——打同花拒绝（文案带挑战名），其它牌型照常
+    s = mk_ch("long_night", hand=H_FLUSH, bcfg=BCFG_T, dcfg=DCFG)
+    msg = raises_ve(RC.play_hand, s, JCFG, [0, 1, 2, 3, 4])
+    rec("rules/禁同花出牌被拒（文案带挑战名与牌型）",
+        msg is not None and "长夜漫漫" in msg and "同花" in msg, repr(msg))
+    s2 = mk_ch("long_night", hand=H_PAIR7, bcfg=BCFG_T, dcfg=DCFG)
+    res = RC.play_hand(s2, JCFG, [0, 1])
+    rec("rules/非禁牌型照常出牌", res["handType"] == "pair" and res["score"] > 0)
+    # no_legal_play：高牌+对子都被禁 + 0 弃牌 = 死局提示（配认输入口）
+    allban = mk_syn_challenge(
+        {"ban_hand_types": ["high_card", "pair", "two_pair", "trips",
+                            "straight", "flush", "full_house", "quads",
+                            "straight_flush"]})
+    s3 = mk_ch("synch", hand=H_PAIR7, chcfg=allban, discards=0)
+    eq(RC.no_legal_play(s3, CFG), True, "rules/禁光牌型 = no_legal_play 死局提示")
+    s3b = mk_ch("synch", hand=H_PAIR7, chcfg=allban, discards=1)
+    eq(RC.no_legal_play(s3b, CFG), False, "rules/还有弃牌不算死局")
+    # 禁小丑：单点过滤（商店货架/Riff-Raff/池剩余全走 joker_pool_ids）
+    s4 = mk_ch("five_card_draw")
+    pool = RC.joker_pool_ids(s4, JCFG)
+    rec("rules/禁用小丑出池",
+        "rg_juggler" not in pool and "rg_troubadour" not in pool
+        and "rg_joker" in pool, repr(pool[:6]))
+    s4["shopNo"] = 1
+    s4["shopJokers"] = RC._shop_pair(s4, JCFG)
+    rec("rules/商店货架不出现禁用小丑",
+        "rg_juggler" not in s4["shopJokers"])
+    # 禁信物：grabber/nacho_tong 不上架（blast_off）
+    s5 = mk_ch("blast_off", vcfg=VCFG)
+    elig = RC._eligible_vouchers(s5)
+    rec("rules/禁用信物不上架",
+        "grabber" not in elig and "nacho_tong" not in elig and "crystal_ball" in elig,
+        repr(elig[:6]))
+    # 强制 Boss：每个 Ante 都出 the_wall，重骰关闭
+    s6 = RC.new_session(42, "t", JCFG, bcfg=BCFG_T, dcfg=DCFG,
+                        chcfg=CHCFG, challenge="long_night")
+    eq(s6["bossNext"], "the_wall", "rules/强制 Boss 预告 = The Wall")
+    for _ in range(2):
+        RC._advance_blind(s6, JCFG)
+    eq(s6["boss"], "the_wall", "rules/Boss 关词条 = 强制值")
+    s6["blindNo"] = 2
+    eq(RC.can_reroll_boss(s6), False, "rules/强制 Boss 重骰不可用")
+    msg6 = raises_ve(RC.reroll_boss, s6)
+    rec("rules/强制 Boss 重骰被拒", msg6 is not None and "挑战" in msg6, repr(msg6))
+    # 禁跳关：can_skip 唯一口径
+    s7 = mk_ch("long_night")
+    eq(RC.can_skip(s7), False, "rules/no_skip 跳关不可用")
+    s7b = mk_ch("cruelty")
+    eq(RC.can_skip(s7b), True, "rules/无 no_skip 的挑战照常可跳")
+    # 禁卖 / 禁重掷：shop_action 入口拒绝
+    s8 = mk_ch("synch", chcfg=mk_syn_challenge({"no_sell": True, "no_reroll": True}),
+               jokers=["joker4"])
+    force_shop(s8, CFG)
+    msg8 = raises_ve(RC.shop_action, s8, CFG, "sell", 1)
+    rec("rules/no_sell 卖出被拒", msg8 is not None and "挑战" in msg8, repr(msg8))
+    msg8b = raises_ve(RC.shop_action, s8, CFG, "reroll")
+    rec("rules/no_reroll 重掷被拒", msg8b is not None and "挑战" in msg8b, repr(msg8b))
+    # blind_reward 覆盖：挑战压过赌注（red 小盲 0 → cruelty 大盲也 0；Boss 照旧 $5）
+    s9 = RC.new_session(42, "t", CFG, scfg=SCFG, stake="red",
+                        chcfg=CHCFG, challenge="cruelty")
+    eq(RC._payout(s9)["base"], 0, "rules/挑战×红档 小盲奖励 0")
+    s9b = RC.new_session(42, "t", CFG, scfg=SCFG, stake="red",
+                         chcfg=CHCFG, challenge="cruelty")
+    s9b["blindNo"] = 1
+    eq(RC._payout(s9b)["base"], 0, "rules/挑战×红档 大盲奖励也被挑战清 0")
+    s9c = RC.new_session(42, "t", CFG, scfg=SCFG, stake="red",
+                         chcfg=CHCFG, challenge="cruelty")
+    s9c["blindNo"] = 2
+    eq(RC._payout(s9c)["base"], 5, "rules/Boss 奖励不受影响")
+    # interest_cap：挑战 0 压过 Voucher Seed Money $10（层层取 min）
+    ic = mk_syn_challenge({"interest_cap": 0})
+    s10 = RC.new_session(42, "t", CFG, chcfg=ic, challenge="synch")
+    s10["vdefs"] = RC.voucher_defs(VCFG)
+    s10["vouchers"] = ["seed_money"]
+    s10["money"] = 100
+    eq(RC._payout(s10)["interest"], 0, "rules/interest_cap=0 压过信物（min）")
+    ic2 = mk_syn_challenge({"interest_cap": 9})
+    s10b = RC.new_session(42, "t", CFG, chcfg=ic2, challenge="synch")
+    s10b["vdefs"] = RC.voucher_defs(VCFG)
+    s10b["vouchers"] = ["seed_money"]
+    s10b["money"] = 100
+    eq(RC._payout(s10b)["interest"], 9, "rules/interest_cap=9 与信物 $10 取 min")
+    # reroll_base 加算（与 Voucher/Stake 同链）
+    rb = mk_syn_challenge({"reroll_base": 2})
+    s11 = RC.new_session(42, "t", CFG, chcfg=rb, challenge="synch")
+    s11["money"] = 100
+    force_shop(s11, CFG)
+    eq(s11["rerollCost"], 7, "rules/reroll_base +2（$5→$7）")
+    # 加算 stats（five_card_draw）与 mod 类小丑同链
+    s12 = mk_ch("five_card_draw", jokers=["modj"])
+    eq(RC.effective_discards(s12, CFG), 8,
+       "rules/挑战 +3 弃与 mod 小丑 +2 弃同链（3+3+2）")
+
+
+def t_challenge_no_conflict():
+    """与牌组 / Voucher / Stake / 补充包系统同源叠加不冲突 + 证明「新增只改
+    数据文件」：合成挑战的加算/覆盖/过滤与既有系统同一条链逐位对账。"""
+    if _need_challenges():
+        return
+    syn = mk_syn_challenge({"hands": 1, "discards": 1, "hand_size": -1,
+                            "joker_slots": 1, "money_start": 5})
+    # 牌组（黑 -1 手 / 蓝 -1 弃）× 赌注（蓝 -1 弃）× 挑战（+1 手/+1 弃）
+    s = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="black",
+                       scfg=SCFG, stake="blue",
+                       chcfg=syn, challenge="synch")
+    eq(RC.effective_hands(s, CFG), 4, "conflict/黑牌组 -1 手与挑战 +1 手互抵")
+    eq(RC.effective_discards(s, CFG), 3, "conflict/蓝档 -1 弃与挑战 +1 弃互抵")
+    eq((s["money"], RC.effective_joker_slots(s)), (9, 7),
+       "conflict/起始金 $4+5 与黑牌组+挑战双 +1 槽同链（5+1+1）")
+    # Voucher × 挑战：反物质 +1 槽 / 抓手 +1 手
+    s2 = RC.new_session(12345, "t", CFG, chcfg=syn, challenge="synch", vcfg=VCFG)
+    s2["vouchers"] = ["antimatter", "grabber"]
+    eq((RC.effective_joker_slots(s2), RC.effective_hands(s2, CFG)), (7, 6),
+       "conflict/挑战与 Voucher（反物质/抓手）同链叠加")
+    # 禁小丑不破坏补充包货架生成（小丑包内容同池过滤；包位照常抽签）
+    ban = mk_syn_challenge({"ban_jokers": ["rg_juggler", "rg_troubadour"]})
+    s3 = mk_ch("synch", chcfg=ban, ccfg=CCFG, pcfg=PCFG, money=1000)
+    force_shop(s3, JCFG)
+    slots = s3.get("shopPacks") or []
+    rec("conflict/禁小丑不影响包位生成",
+        isinstance(slots, list) and len(slots) == RC.pack_slots_of(s3),
+        repr([x.get("key") for x in slots]))
+    # 禁用信物不影响其它信物上架与购买（买非禁的照常扣钱）
+    banv = mk_syn_challenge({"ban_vouchers": ["overstock"]})
+    s4 = mk_ch("synch", chcfg=banv, vcfg=VCFG, money=100)
+    s4["vdefs"] = RC.voucher_defs(VCFG)
+    force_shop(s4, CFG)
+    s4["shopVoucher"] = "crystal_ball"
+    res = RC.shop_action(s4, CFG, "buy", "crystal_ball")
+    rec("conflict/禁 A 信物不妨碍买 B 信物",
+        "crystal_ball" in s4["vouchers"] and res.get("shop") is not None)
+
+
+def t_challenge_goal():
+    """目标/胜利条件纯派生：clear3 读 cleared3 / depth 读 depth / hand_score
+    读 maxHand；没配目标恒 False；state.challenge/chWon 下发。"""
+    if _need_challenges():
+        return
+    s = mk_ch("long_night")
+    eq(RC.challenge_goal(s), {"type": "depth", "n": 12}, "goal/长夜漫漫 = 第 12 层")
+    eq(RC.challenge_goal_done(s), False, "goal/depth 1 层未达成")
+    s["depth"] = 12
+    eq(RC.challenge_goal_done(s), True, "goal/depth 12 层达成")
+    s["depth"] = 11
+    eq(RC.challenge_goal_done(s), False, "goal/depth 11 层未达成")
+    # clear3：普通目标挂在 cleared3 标记上（play_hand ante3 Boss 清已有该标记）
+    s2 = mk_ch("cruelty")
+    eq(RC.challenge_goal_done(s2), False, "goal/clear3 未通关 False")
+    s2["cleared3"] = True
+    eq(RC.challenge_goal_done(s2), True, "goal/clear3 打穿三章达成")
+    # hand_score：读本局最高一手
+    hs = mk_syn_challenge({}, goal={"type": "hand_score", "n": 100})
+    s3 = mk_ch("synch", chcfg=hs)
+    s3["maxHand"] = 99
+    eq(RC.challenge_goal_done(s3), False, "goal/hand_score 99 未达")
+    s3["maxHand"] = 150
+    eq(RC.challenge_goal_done(s3), True, "goal/hand_score 150 达成")
+    # 没配目标：恒 False（不误报）
+    ng = mk_syn_challenge({})
+    s4 = mk_ch("synch", chcfg=ng)
+    s4["depth"] = 99
+    eq(RC.challenge_goal(s4), {}, "goal/没配目标 = 空")
+    eq(RC.challenge_goal_done(s4), False, "goal/没配目标恒 False")
+    # public_state 下发（路由层形状）
+    st = RG.public_state(mk_ch("long_night"))
+    eq((st.get("challenge") or {}).get("id"), "long_night",
+       "goal/state.challenge 下发选中挑战")
+    eq(st.get("chWon"), False, "goal/state.chWon 未达成 False")
+    st2 = RG.public_state(RC.new_session(42, "t", CFG))
+    eq(st2.get("challenge"), None, "goal/没选挑战 state.challenge=None")
+    eq(st2.get("chWon"), False, "goal/没选挑战 state.chWon=False")
+
+
+def t_challenge_compat():
+    """旧会话兼容（上线前开的局无 chDefs/challengeId）：全部挂点原样、
+    state.challenge=None、池过滤/出牌/商店全部零漂移。"""
+    s = RC.new_session(42, "t", JCFG, ccfg=CCFG)
+    s.pop("chDefs", None)
+    s.pop("challengeId", None)
+    eq(RC.challenge_info(s), None, "compat/无字段 = 无挑战")
+    eq((RC.effective_hands(s, JCFG), RC.effective_discards(s, JCFG),
+        RC.effective_hand_size(s, JCFG), RC.effective_joker_slots(s)),
+       (4, 3, 8, 5), "compat/有效值全部无漂移")
+    eq(RC._payout(s)["base"], 3, "compat/小盲奖励口径不变")
+    eq(RC._payout(s)["interest"], min(s["money"] // 5, 5),
+       "compat/利息口径不变")
+    eq(RC.can_skip(s), True, "compat/跳关可用性不变")
+    eq(RC.reroll_base_cost(s), 5, "compat/重掷起价不变")
+    rec("compat/小丑池不被禁用过滤（rg_juggler 照常在池）",
+        "rg_juggler" in RC.joker_pool_ids(s, JCFG))
+    eq(RC._eligible_vouchers(s), [], "compat/无 vdefs 快照 = 无信物位（旧口径）")
+    st = RG.public_state(s)
+    eq(st.get("challenge"), None, "compat/state.challenge 兜底 None")
+    eq(st.get("chWon"), False, "compat/state.chWon 兜底 False")
+    # 玩家已持有的挑战局断线恢复：chDefs 快照在会话里，重新载入照常生效
+    s2 = mk_ch("five_card_draw")
+    data = {"rogue": {"sessions": {"ctok": s2}}}
+    save_state(data)
+    from gq.store import load_state as _ls
+    s3 = _ls()["rogue"]["sessions"]["ctok"]
+    eq((s3.get("challengeId"), (s3.get("chDefs") or {}).get("five_card_draw", {}).get("name")),
+       ("five_card_draw", "五张抽牌"), "compat/挑战会话随 state 续存")
+
+
+def t_challenge_route():
+    """服务端编排层：/api/rogue/new 带 challenge（state.challenge/chWon/deck/
+    stake 覆盖）、未知 id 400、/api/rogue/challenges 列表、门槛照旧先挡。"""
+    _write_gate_state("ch1", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "ch1", "sig": sign("ch1"), "challenge": "blast_off"})
+    eq(h.code, 200, "route/挑战开局 200")
+    st = (h.body or {}).get("state") or {}
+    eq((st.get("challenge") or {}).get("id"), "blast_off", "route/state.challenge 下发")
+    eq((st.get("challenge") or {}).get("name"), "冲出大气层", "route/state 下发挑战名")
+    eq(st.get("chWon"), False, "route/state.chWon False")
+    eq([j.get("id") for j in st.get("jokers") or []], ["rg_constellation"],
+       "route/起始小丑随 state 下发")
+    eq([v.get("id") for v in st.get("vouchers") or []],
+       ["planet_merchant", "planet_tycoon"], "route/起始信物随 state 下发")
+    # 挑战数据指定 deck 时覆盖玩家选择（long_night 自带蓝牌组）
+    h2 = _FakeHandler()
+    RG.rogue_new(h2, {"pass": "ch1", "sig": sign("ch1"), "challenge": "long_night",
+                      "deck": "red"})
+    st2 = ((h2.body or {}).get("state") or {})
+    eq((st2.get("deck") or {}).get("id"), "blue", "route/挑战自带牌组覆盖玩家选择")
+    eq((st2.get("bossNext") or {}).get("id"), "the_wall", "route/强制 Boss 随 state 下发")
+    eq(st2.get("canSkip"), False, "route/no_skip 经 canSkip 下发")
+    h3 = _FakeHandler()
+    RG.rogue_new(h3, {"pass": "ch1", "sig": sign("ch1"), "challenge": "bogus"})
+    eq(h3.code, 400, "route/未知挑战 400")
+    rec("route/未知挑战文案", "未知挑战" in str((h3.body or {}).get("error")),
+        repr(h3.body))
+    # 缺省 = 普通开局（challenge 字段缺省零漂移）
+    h4 = _FakeHandler()
+    RG.rogue_new(h4, {"pass": "ch1", "sig": sign("ch1")})
+    eq(((h4.body or {}).get("state") or {}).get("challenge"), None,
+       "route/缺省无挑战")
+    hd = _FakeHandler()
+    RG.rogue_challenges(hd, {})
+    eq(hd.code, 200, "route/挑战列表 200")
+    rows = (hd.body or {}).get("challenges") or []
+    eq([r.get("id") for r in rows], CH_IDS, "route/列表按文件顺序四行")
+    rec("route/列表行带展示与规则字段",
+        all(r.get("name") and r.get("icon") and "rules" in r and "goal" in r
+            and "start" in r for r in rows))
+    # 门槛照旧：不足 40 张先 403（挑战不绕过 P7-6 门槛）
+    _write_gate_state("ch39", _sticker_ids()[:39])
+    h5 = _FakeHandler()
+    RG.rogue_new(h5, {"pass": "ch39", "sig": sign("ch39"), "challenge": "cruelty"})
+    eq(h5.code, 403, "route/挑战不绕过进场门槛")
+
+
+def t_challenge_ui():
+    """前端最小入口的静态检查（同 t_stake_ui/t_packs_ui 纪律）：开局页挑战
+    入口/弹层/局内徽章/终局行/new 提交带 challenge/锁定态/禁牌型预览挡/CSS。"""
+    if _need_challenges():
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 开局页挑战入口（pick + 弹层）",
+        'data-rgact="challengepick"' in src and "data-rgch=" in src
+        and "rgPaintChallenges(" in src)
+    rec("ui 局内挑战徽章 + 达成章 + 终局行",
+        "rgChallengeBadge(" in src and "rg2-chwon" in src
+        and "st.challenge&&st.challenge.name" in src)
+    rec("ui new 提交带 challenge",
+        "challenge:RG.challengeSel||''" in src)
+    rec("ui 挑战列表缓存加载", "rgLoadChallenges(" in src
+        and "gq-rogue-challenge" in src)
+    rec("ui 挑战自带牌组/难度时锁定入口",
+        "rgDeckPickHtml(!!(chd&&chd.deck))" in src
+        and "rgStakePickHtml(!!(chd&&chd.stake))" in src
+        and 'disabled title="挑战自带牌组' in src)
+    rec("ui 禁用牌型选牌即挡（rg2Blocked）",
+        "ban_hand_types" in src and "rgBossBlocked(RG.st,rgSelIdxs())" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("css 挑战图标/达成章/禁用态样式",
+        ".rg2-chicon" in html and ".rg2-chwon" in html
+        and ".rg2-deckpick:disabled" in html)
+
+
+
 def t_engine_purity():
     src = open(RC.__file__, encoding="utf-8").read()
     imports = [l.strip() for l in src.splitlines()
@@ -6499,6 +7024,15 @@ def main():
     t_packs_compat()
     t_packs_route()
     t_packs_ui()
+    t_challenges_file()
+    t_challenge_parse()
+    t_challenge_start()
+    t_challenge_rules()
+    t_challenge_no_conflict()
+    t_challenge_goal()
+    t_challenge_compat()
+    t_challenge_route()
+    t_challenge_ui()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
