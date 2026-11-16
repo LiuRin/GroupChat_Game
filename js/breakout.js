@@ -368,37 +368,58 @@ function bkDraw() {
   var ctx = cv.getContext('2d');
   var W = BK.W, H = BK.H;
   ctx.clearRect(0, 0, W, H);
-  // 背景
-  ctx.fillStyle = '#0B0F17'; ctx.fillRect(0, 0, W, H);
+  // 背景：中心微亮的暗角，给纯黑场地一点纵深（2026-11-16 视觉批）
+  var bgg = ctx.createRadialGradient(W/2, H*0.42, H*0.05, W/2, H*0.5, W*0.72);
+  bgg.addColorStop(0, '#111A27'); bgg.addColorStop(1, '#080C13');
+  ctx.fillStyle = bgg; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = 'rgba(255,255,255,.06)';
   ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-  // 砖
+  // 砖：倒角 + 顶部内高光，从直角色块变成有厚度的块
   for (var i = 0; i < BK.bricks.length; i++) {
     var br = BK.bricks[i];
     if (!br.alive) continue;
-    if (br.hard) {
-      ctx.fillStyle = br.cracked ? 'rgba(240,115,111,.45)' : '#F0736F';
-    } else {
-      // 普通砖按行渐变（青→蓝）
+    var baseCol;
+    if (br.hard) baseCol = br.cracked ? '#8a3f3c' : '#F0736F';
+    else {
       var t = i / BK.bricks.length;
-      ctx.fillStyle = 'hsl(' + Math.round(190 - t * 40) + ',55%,' + (br.cracked ? 30 : 48) + '%)';
+      baseCol = 'hsl(' + Math.round(190 - t * 40) + ',55%,' + (br.cracked ? 30 : 48) + '%)';
     }
-    ctx.fillRect(br.x, br.y, br.w, br.h);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(br.x, br.y, br.w, br.h, 3);
+    else ctx.rect(br.x, br.y, br.w, br.h);
+    ctx.fillStyle = baseCol; ctx.fill();
+    // 顶高光：一条半透明白，让砖有立体边
+    ctx.fillStyle = 'rgba(255,255,255,.16)';
+    ctx.fillRect(br.x + 2, br.y + 1.5, br.w - 4, 1.5);
     if (br.hard) {
-      ctx.strokeStyle = 'rgba(0,0,0,.35)';
-      ctx.strokeRect(br.x + 1.5, br.y + 1.5, br.w - 3, br.h - 3);
+      ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1;
+      ctx.stroke();
     }
   }
-  // 挡板
+  // 挡板：琥珀辉光
   var p = BK.paddle;
+  ctx.save();
+  ctx.shadowColor = 'rgba(242,181,68,.55)'; ctx.shadowBlur = 16;
   ctx.fillStyle = '#F2B544';
-  ctx.fillRect(p.x - p.w / 2, p.y, p.w, p.h);
-  // 球
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(p.x - p.w / 2, p.y, p.w, p.h, 3);
+  else ctx.rect(p.x - p.w / 2, p.y, p.w, p.h);
+  ctx.fill(); ctx.restore();
+  // 球：辉光 + 短拖尾（沿速度反方向），让运动看得见
   var b = BK.ball;
+  if (!b.stuck && (b.vx || b.vy)) {
+    var sp = Math.sqrt(b.vx*b.vx + b.vy*b.vy) || 1;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - b.vx/sp * b.r * 3.2, b.y - b.vy/sp * b.r * 3.2);
+    ctx.strokeStyle = 'rgba(230,236,245,.28)'; ctx.lineWidth = b.r * 1.1;
+    ctx.lineCap = 'round'; ctx.stroke();
+  }
+  ctx.save();
+  ctx.shadowColor = 'rgba(230,236,245,.7)'; ctx.shadowBlur = 14;
   ctx.beginPath();
   ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-  ctx.fillStyle = '#E6ECF5';
-  ctx.fill();
+  ctx.fillStyle = '#F4F8FF'; ctx.fill(); ctx.restore();
   // 贴球提示
   if (b.stuck && !BK.done) {
     ctx.fillStyle = 'rgba(230,236,245,.75)';

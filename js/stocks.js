@@ -124,9 +124,13 @@ function skOption(m,k){
       type:'candlestick',data:k.bars,
       itemStyle:{color:SK_UP,color0:SK_DN,borderColor:SK_UP,borderColor0:SK_DN},
       markLine:{symbol:'none',silent:true,
-        label:{formatter:'今开',color:'#8B9AB0',fontSize:10,position:'end'},
-        lineStyle:{type:'dashed',color:'rgba(255,255,255,.25)',width:1},
-        data:[{yAxis:op}]}
+        /* 两条基准线：今开灰虚线 + 现价琥珀虚线（2026-11-16 视觉批），让涨跌色有焦点叙事 */
+        label:{fontSize:10,position:'end'},
+        lineStyle:{type:'dashed',width:1},
+        data:[
+          {yAxis:op,label:{formatter:'今开',color:'#8B9AB0'},lineStyle:{color:'rgba(255,255,255,.25)'}},
+          {yAxis:m.price,label:{formatter:'现价',color:'#F2B544'},lineStyle:{color:'rgba(242,181,68,.5)'}}
+        ]}
     }]
   };
 }

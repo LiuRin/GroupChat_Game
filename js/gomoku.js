@@ -393,7 +393,10 @@ function gDraw(){
   var ctx=G.ctx, st=G.view; if(!ctx) return;
   var n=GSIZE, s=G.px, pad=s*0.05, cell=(s-2*pad)/(n-1), r, c, i;
   ctx.clearRect(0,0,s,s);
-  ctx.fillStyle='#0F1520'; ctx.fillRect(0,0,s,s);
+  /* 棋盘底：中心极淡聚光，呼应全站毛毡桌的舞台感（2026-11-16 视觉批），不抢棋子焦点。 */
+  var bg=ctx.createRadialGradient(s/2,s/2,s*0.05,s/2,s/2,s*0.72);
+  bg.addColorStop(0,'#16202E'); bg.addColorStop(1,'#0D131D');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,s,s);
   ctx.strokeStyle='rgba(156,174,194,.22)'; ctx.lineWidth=1;
   for(i=0;i<n;i++){
     ctx.beginPath(); ctx.moveTo(pad+i*cell,pad+.5); ctx.lineTo(pad+i*cell,s-pad+.5); ctx.stroke();
@@ -409,9 +412,20 @@ function gDraw(){
   for(r=0;r<n;r++) for(c=0;c<n;c++){
     var v=st.board[r][c]; if(!v) continue;
     var x=pad+c*cell, y=pad+r*cell, rad=cell*0.44;
-    ctx.beginPath(); ctx.arc(x,y,rad,0,7);
-    if(v===1){ ctx.fillStyle='#111826'; ctx.fill(); ctx.lineWidth=1; ctx.strokeStyle='rgba(234,241,248,.45)'; ctx.stroke(); }
-    else{ ctx.fillStyle='#E9EFF6'; ctx.fill(); ctx.lineWidth=1; ctx.strokeStyle='rgba(11,15,23,.3)'; ctx.stroke(); }
+    /* 棋子釉光（2026-11-16 视觉批）：径向渐变做球面体积，高光偏左上，
+       黑子如墨玉、白子如陶瓷；落子投影让棋子"坐在"棋盘上。 */
+    ctx.beginPath(); ctx.arc(x,y,rad,0,7);   /* 棋子路径必须先建，否则 fill() 填的是上一个残留路径 */
+    ctx.save();
+    ctx.shadowColor='rgba(0,0,0,.5)'; ctx.shadowBlur=rad*0.5;
+    ctx.shadowOffsetX=rad*0.12; ctx.shadowOffsetY=rad*0.2;
+    var g=ctx.createRadialGradient(x-rad*.35,y-rad*.4,rad*.1,x,y,rad*1.05);
+    if(v===1){ g.addColorStop(0,'#4A5768'); g.addColorStop(.45,'#1E2735'); g.addColorStop(1,'#0A0F17');
+      ctx.fillStyle=g; ctx.fill();
+      ctx.shadowColor='transparent'; ctx.lineWidth=1; ctx.strokeStyle='rgba(234,241,248,.28)'; ctx.stroke(); }
+    else{ g.addColorStop(0,'#FFFFFF'); g.addColorStop(.55,'#E4EBF3'); g.addColorStop(1,'#AEBBC9');
+      ctx.fillStyle=g; ctx.fill();
+      ctx.shadowColor='transparent'; ctx.lineWidth=1; ctx.strokeStyle='rgba(11,15,23,.22)'; ctx.stroke(); }
+    ctx.restore();
   }
   if(st.last&&st.status!=='over'){
     ctx.beginPath();

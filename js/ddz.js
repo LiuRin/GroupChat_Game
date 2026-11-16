@@ -97,7 +97,7 @@ function ddzHeadHtml(st){
     +'<div class="tbl-dash">'
     +ddzDashCell('地主',st.landlordName?esc(st.landlordName):'<em>叫分中</em>')
     +ddzDashCell('底牌',bottom||'—','tiles')
-    +ddzDashCell('倍数','<em>×'+esc(String(st.mult||1))+'</em>')
+    +ddzDashCell('倍数','<em>×'+esc(String(st.mult||1))+'</em>','hot')
     +ddzDashCell('炸弹','<em>'+esc(String(st.bombCount||0))+'</em> 炸')
     +'</div></div>';
 }
