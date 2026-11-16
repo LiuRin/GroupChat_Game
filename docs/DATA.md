@@ -26,12 +26,26 @@
 | `lianli.rooms` | dict | 连连看房间（同骨架，自带 `gameNo` 轮换字段） | 同上 |
 | `stocks` | dict `market` / `ports` | **游戏股**（2026-11-14 重写）：`market` = `{股id: {price, bucket(小时桶), day, open, hist[240], bema[24]同时段基线, hema长期人气, anchor, act, base}}`；`ports` = `{pass_id: {shares, cost, shorts{n,m,p0}, realized, trades, opened}}`——积分直连无现金字段；池子/引擎参数在 `data/stocks.json` 白名单 | 首次进炒股页初始化；旧模拟盘（带 cash 的端口）首触时清零留档 `_backup/` |
 | `gomokuai.sessions` | dict `会话id -> 会话` | 五子棋人机会话（TTL 3h 对齐 gomoku 房；押注局押金创建时已扣） | new 时建 |
+| `stocks2` | dict `market/ports/orders/dragon_acc` | 第二炒股独立模拟市场与 10 万初始现金；委托累计金额及计佣字段见下 | 首次行情/开户时建 |
 | `hb` | dict `day` / `left` | 当日官方红包池：日期 + 剩余额度（每日按 `POOL_DAILY` 重置） | 启动/换日时建 |
 | `maintenance` | dict `游戏名 -> {on, reason}` | 每游戏维护开关（`ops.py maint <game> on\|off`；on 时该游戏接口返回维护文案） | `ops.py` 设置时建 |
 | `scores_avg` | list | 反应测试平均榜（5 轮取平均，防单轮手气） | 提交平均成绩时建 |
 | `welcomeIP` | dict `IP -> 日期` | 迎新礼包每 IP 每日一次的防刷记账（I-23） | 首次发放迎新时建 |
 | `rogue.sessions` | dict `token -> 会话` | 肉鸽牌局会话（单人；TTL 3h、`MAX_SESSIONS` 淘汰最久；牌堆/等级/小丑/消耗品等紧凑局面，schema 见 `docs/ROGUE-PLAN.md` §5） | 开局时建 |
 | `rogue.dex` | dict `pass_id -> [jokerId]` | 肉鸽收藏图鉴：买过的小丑 id（只增不减，图鉴按它点亮） | 首次买小丑时建 |
+
+### 肉鸽物理牌与旧局迁移（2026-11-16 复审补修）
+
+- `hand/deck/discardPile` 中每张牌带稳定 `cid`；基础牌用初始 `r:s`，复制牌用 `x:N`。`r/s/enh/seal/ed` 是可修改的牌面属性，动作仍按手牌下标提交
+- `extraCards` 保存复制牌及其独立 `cid`；`cardMods[cid]` 保存该张牌的改点、改色、强化与销毁。新局创建即写 `cardIds=True`，每个新制销毁项只标记一个身份（`removed=True, removed_n=1`）
+- 旧局没有 `cardIds`，旧 `cardMods` 按可变牌面共享，不能把 `removed/removed_n` 直接展开成物理销毁。迁移依据完整的 `hand/deck/discardPile` 存续牌分配独立身份，未分配的基础牌或复制牌身份才标记永久销毁，最后写 `cardIds=True`
+- 迁移保留存续牌数量与当前牌面，避免“改点后销毁，再复制同面牌”耗尽身份池；后续 JSON 往返、洗回与跨盲注重建不复活已销毁牌。旧版未记录的改牌原始来源不能精确还原
+
+### 第二炒股委托兼容（2026-11-16）
+
+`stocks2.orders[oid]` 的 `filled_amount` 是累计成交额，`commission_paid` 是本委托已付佣金；分片只扣累计应付佣金与已付额之差，买单 `frozen` 保留未成交本金及剩余佣金。`ports[pid]` 保存可用 `cash`、卖出待日切 `frozen_cash`、持仓、费用与最近交割流水。
+
+旧在途委托缺累计字段时，用保留的交割流水补齐；流水已截断则撤余量、退回 `frozen` 或未成交股数，`note` 写明原因，不猜历史费用或追溯退款。直接撤单触发迁移时也保存该次退款/解冻并返回成功；重复请求不会再次返还。
 
 ### 骗子酒馆 `liar.rooms[code]`（2026-11-12）
 

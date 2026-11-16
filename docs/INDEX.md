@@ -19,7 +19,7 @@
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
 | 设计/修改界面、交互、视觉或文案；新增页面、游戏、功能 | [DESIGN.md](DESIGN.md)（全站 UI / 交互设计指南，**开工前必读**；含新功能设计与验收清单） |
 | 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
-| **某游戏出 bug 临时下线** | `ops.py maint <game> on [原因]`——**不停服**，API 立刻 503，修完 off 恢复；能拦哪些游戏见 [OPS.md](OPS.md) 维护开关节 |
+| **某游戏出 bug 临时下线** | 停服 → `ops.py maint <game> on [原因]` → 起服，该游戏 API 返回 503；恢复同样停服后 off 再起服；能拦哪些游戏见 [OPS.md](OPS.md) 维护开关节 |
 | **月底出一份用户活动统计**（总局数/人均/玩法分布/活跃榜/每日曲线） | `python tools/monthly_report.py --top 30 --csv _backup/report-202612`，口径与坑见 [OPS.md](OPS.md) 第六节 |
 | 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
 | 查某个字段什么含义 | `docs/DATA.md` |
@@ -63,6 +63,7 @@
 | `js/ui.js` | **全站共享反馈层**：Toast（语义类型/同类去重/最多 3 条/`role=status`）、站内确认弹窗（焦点约束、Escape、锁滚、提交中防重复、失败行内错误）、行内错误与按钮 loading 态 | 改 Toast / Dialog / 行内反馈时；游戏专属交互别塞这里（`core.js` 的 toast 家族反向委托本文件，旧调用点零改动） |
 | `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
 | `js/boot.js` | 应用主体：`showView` 路由 + 小测/留言板/图鉴/红包 + 未拆游戏逻辑 | **多 agent 冲突面**——只加 import 行和 showView 分支，别大改 |
+| `js/draw.js` | 画猜：私有会话、画布、选词、串行笔画与轮询；boot 通过 hook 刷新积分 | 修画猜时 |
 | `js/num.js` | 验证码记忆：局次、展示与过场定时器、渲染和交卷 | 修验证码记忆时 |
 | `js/solo.js` | 单人请求、生命显示、榜单和结算展示 | 改单人共用行为时 |
 | `js/room.js` | 共享房壳前端：房间请求/座次条/邀请/暂离回桌/安全轮询（spy/draw/duel/ddz/mj/gomoku 六游戏共用） | 改牌桌共用行为时 |
@@ -78,15 +79,18 @@
 | 文件 | 覆盖范围 |
 | --- | --- |
 | `tests/scenario_tests.py` | 原有场景、逐抽保底、周榜过滤及日志隔离（测试底座：`Srv`/`rec`/`patch` 都在这） |
-| `tests/p2_access_tests.py` | 连连看/手速入座、五子棋接盘注册与维护开关 |
+| `tests/p2_access_tests.py` | 连连看/手速入座、五子棋接盘注册、维护开关、满员后的共享离场及七类单人 token；伪造/跨游戏/已消费/未注册 token 拒绝 |
 | `tests/p2_economy_tests.py` | 连连看跨天和零分结算、炒股初始化与最高资产保存 |
 | `tests/p2_rules_tests.py` | 扫雷免猜、画猜战报、麻将四风连打与立直 |
-| `tests/p2_frontend_tests.py` | 注册取消、邀请、验证码定时器、多行编辑及首页故障重试（测试环境需 Playwright Chromium） |
+| `tests/p2_frontend_tests.py` | 注册取消、邀请、验证码/扫雷、首页重试、boot 500/退出、自选按钮、弹球整局时钟与肉鸽减弱动效出牌/终局/进店（测试环境需 Playwright，已有 Chrome 可设 `P2_BROWSER_CHANNEL=chrome`） |
 | `tests/gomokuai_tests.py` | 五子棋人机：bot 行为、押注流、奖励结算、AI 补踢、rapfi 冒烟 |
 | `gq/games/liar.py` + `js/liar.js` | 骗子酒馆经典扑克牌：服务端规则与私密视图、前端独立牌桌 |
 | `tests/liar_tests.py` | 骗子酒馆规则、2/3/4 人完整模拟、隐私、鉴权与隔离 HTTP 联机 |
 | `tests/liar_frontend_tests.py` | 本机 Chrome 实测邀请、选牌、质疑、暂离续座、窄屏与完整终局，状态和日志使用临时实例 |
 | `tests/honor_tests.py` | 荣誉标识底座：颜色/符号白名单、非法令牌丢弃与拒绝、称号清洗裁剪、部分更新与 `--clear` 语义、`honor_of` 全空返回 None |
+| `tests/review_storage_tests.py` | 账本损坏/权限/写入/替换失败保留数据、HTTP 错误不泄漏、运维独占及回归环境隔离 |
+| `tests/review_multiplayer_tests.py` | 同账号续座、三类牌桌终局优先补回本人空位并保留绑定、画猜离场命中、麻将振听与抢杠唯一役 |
+| `tests/stocks2_tests.py` | 第二炒股落盘、累计佣金/冻结/旧委托迁移、截断历史买卖单直接撤单保存与重复请求、每日龙虎榜 |
 
 ### `validate.py`（题库自检）
 
@@ -161,6 +165,7 @@
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
 | `docs/GOMOKU-AI.md` | 五子棋 AI 引擎档案：rapfi 文件清单、piskvork 协议坑、退化行为 | 改引擎 / 调协议 / 部署引擎时 |
 | `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**P0–P11 已并入 main（e2813ff）** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
+| [严格审查与优化建议-2026-11-16.md](严格审查与优化建议-2026-11-16.md) | 当前代码审查：21 项原始问题及首批 23 项修复；§2.4 记录复审的旧局迁移、旧委托撤单、终局续座、满员会话 4 项补修及回归证据 | 修复对应问题后更新验证状态 |
 | `docs/archive/` | 已完结的历史文档（UX 审计总表、前端拆分 PLAN 等），只读 | 查历史时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |
 | `docs/ISSUES.md` | **唯一权威进度与跟踪文件**（2026-11-06 由 ROADMAP+ISSUES 合并；**2026-11-07 大扫除**：1321→不足 200 行，做完的删正文只留归档索引）九节：一拍板清单 / 二开工中（三路 agent 派单）/ 三等验证 / 四已立项未排期 / 五经济批方向 / 六明确不做 / 七归档索引（编号→文件：行）/ 八可复用的坑 / 九改这里的规矩 | 做完一件事 / 报障 / 提需求 / 改状态时 |

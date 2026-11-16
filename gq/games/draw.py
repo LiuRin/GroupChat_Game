@@ -170,8 +170,9 @@ def draw_on_guess(room, data, me):
     del room["feed"][:-40]
     # 提前收轮口径：还在场、且不是画师的人都猜对了（与 _react_quorum 的「未离开」同口径）
     # 所有还在场的猜的人都猜对了 → 提前收轮
-    active = [p for p in room["players"] if not p.get("left") and p["token"] != painter["token"]]
-    if len(hits) >= len(active):
+    active = {p["token"] for p in room["players"]
+              if not p.get("left") and p["token"] != painter["token"]}
+    if active.issubset({hit["token"] for hit in hits}):
         draw_end_round(room, data)
     return n, iscore
 

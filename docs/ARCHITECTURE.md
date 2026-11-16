@@ -33,6 +33,7 @@
 | `ui.js` | 全站反馈层：Toast / Dialog / 行内错误 / 按钮 loading（DESIGN §6 §7）；`core.js` 的 toast 家族反向委托给它 | 改全站反馈行为时；游戏专属表现不要在这里加 |
 | `http.js` | KINV 口令存取与自愈 / `gjson`（401 自动重进站，**2026-11-05 白屏修复热区，改动需回归删 cookie 场景**）/ `apiPost` | 请求层变化才动 |
 | `boot.js` | `showView` 路由 + 小测/留言板/图鉴/红包/**未拆游戏** | **公共冲突面**——守则见第四节 |
+| `draw.js` | 画猜私有会话、画布与串行笔画队列、轮询、选词和猜词；boot 只保留路由与刷新 hook | 改画猜时 |
 | `num.js` | 验证码记忆的局次、展示与过场定时器、渲染及交卷 | 改验证码记忆时 |
 | `liar.js` | 骗子酒馆私有会话、选牌、轮询、质疑与判罚展示，复用共享房壳前端工具 | 改骗子酒馆时 |
 | `solo.js` | 单人请求凭证注入、生命显示、榜单及结算展示；重开回调由各游戏传入 | 改单人共用行为时 |
@@ -86,7 +87,7 @@
 5. 单独 commit（`refactor: 前端拆步 5——<game> 迁出 boot.js`），可独立回滚
 
 **拆分顺序建议**（由简到繁）：chimp → num → seq → mines → duel → spy → hb → ddz → mj → draw → gomoku。
-**已完成**：步 0–4（白名单 + boot.js 模块化 + core/http/store + 回前台拉取）。进度表见 PLAN 文档。
+**已完成**：步 0–4（白名单 + boot.js 模块化 + core/http/store + 回前台拉取）；画猜于 2026-11-16 迁出为 `js/draw.js`，保留邀请、resize、回前台、离场和积分刷新接线。其余进度见现有 `js/<game>.js` 与 PLAN 文档。
 
 ## 六、部署注意（这批架构改动上线时）
 
@@ -105,6 +106,6 @@
 | 改共享层（app.py/store/core/http/index.html） | ❌ 串行 | 永远串行，改前 `git log -1` 看时间戳 |
 | 并行改文档（BRIEF/ISSUES，原 ROADMAP 已并入） | 🟡 | 只许**追加式**登记；同一时刻只一个会话写 |
 | 重建 regress 基线 | ❌ 串行 | **只有主会话跑 `--save`**；agent 新增接口后报告主会话，由主会话统一重建。基线是跟踪文件，两人同时 --save 必冲突 |
-| 多实例本地调试 | ✅ | `GQ_STATE=<路径>` 换 state 文件（2026-11-06 落地）+ 同 state 启动锁防双写（`gq/store.py` `acquire_state_lock`，进程死锁自动释放）。工具进程（ops/regress/validate）不抢锁 |
+| 多实例本地调试 | ✅ | `GQ_STATE=<路径>` 换 state 文件（2026-11-06 落地）+ 同 state 启动锁防双写（`gq/store.py` `acquire_state_lock`，进程死锁自动释放）。ops 写命令共用独占锁、结束释放；只读命令及 regress/validate 不抢锁 |
 
 **并行提交的物理隔离选项**：多 agent 真要同时开工大任务时，用 `git worktree`（每 agent 一个物理目录 + 独立分支，主会话统一合并）——注意 worktree 必然是**各自独立目录**，同一目录不可能双分支；有具体并行批次时再建，平时不养空分支。

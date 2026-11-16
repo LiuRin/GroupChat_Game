@@ -36,7 +36,7 @@ BASELINE = os.path.join(ROOT, "regress_baseline.json")
 TIMEOUT = 8.0
 
 COPY_FILES = ["app.py", "index.html", "data/rogue_jokers.json"]
-COPY_DIRS = ["data", "stickers", "vendor", "gq", "mahjong"]
+COPY_DIRS = ["data", "stickers", "vendor", "gq", "mahjong", "js"]
 
 # 与代码同步的接口清单（GET/POST 都会对每个路径各打一发，打错方法的落
 # 默认分支也是确定性响应，照样进基线，不影响对比）
@@ -197,9 +197,11 @@ def start_server():
     env = dict(os.environ)
     env["PORT"] = str(PORT)
     env["HOST"] = "127.0.0.1"
-    log = open(os.path.join(TMP, "server.log"), "wb")
-    proc = subprocess.Popen([sys.executable, "app.py"], cwd=TMP, env=env,
-                            stdout=log, stderr=subprocess.STDOUT)
+    env["GQ_STATE"] = os.path.join(TMP, "state.json")
+    env["GQ_PLAYLOG"] = os.path.join(TMP, "plays.db")
+    with open(os.path.join(TMP, "server.log"), "wb") as log:
+        proc = subprocess.Popen([sys.executable, "app.py"], cwd=TMP, env=env,
+                                stdout=log, stderr=subprocess.STDOUT)
     deadline = time.time() + 10
     while time.time() < deadline:
         try:
@@ -210,9 +212,9 @@ def start_server():
                 break
             time.sleep(0.15)
     proc.kill()
-    log.close()
-    raise RuntimeError("隔离实例启动失败，日志：\n" +
-                       open(os.path.join(TMP, "server.log"), encoding="utf-8", errors="replace").read())
+    proc.wait()
+    with open(os.path.join(TMP, "server.log"), encoding="utf-8", errors="replace") as log:
+        raise RuntimeError("隔离实例启动失败，日志：\n" + log.read())
 
 
 def access_code():
@@ -221,7 +223,8 @@ def access_code():
         path = os.path.join(ROOT, rel)
         if not os.path.exists(path):
             continue
-        src = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as source:
+            src = source.read()
         m = re.search(r'ACCESS_CODE\s*=\s*"([^"]+)"', src)
         if m:
             return m.group(1)

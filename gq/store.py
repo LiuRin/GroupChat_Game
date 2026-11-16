@@ -29,8 +29,7 @@ LOCK = threading.RLock()
 # ---- 单写者锁（2026-11-06 并行隔离批） ----
 # LOCK 是进程内锁，跨进程无互斥：同目录两个 app.py 实例会 load→改→save 互相覆盖。
 # 这里用 OS 级文件锁（Windows=msvcrt / POSIX=fcntl）兜底：进程退出或崩溃时内核自动
-# 释放，无 stale 文件清理问题。只在 app.py 的 __main__ 入口调用——ops.py / regress.py
-# / validate.py 等工具进程 import 本模块不抢锁。
+# 释放，无 stale 文件清理问题。app.py 启动和 ops.py 写命令共用；只读工具 import 不抢锁。
 _STATE_LOCK_FD = None
 
 
@@ -53,6 +52,13 @@ def acquire_state_lock():
     os.write(fd, ("pid=%d state=%s\n" % (os.getpid(), STATE)).encode())
     _STATE_LOCK_FD = fd  # 故意不关闭：锁保持到进程退出，由内核释放
     return True
+
+
+def release_state_lock():
+    """运维命令结束后释放独占；服务进程由退出自动释放"""
+    global _STATE_LOCK_FD
+    os.close(_STATE_LOCK_FD)
+    _STATE_LOCK_FD = None
 
 
 def load_card_ids():
@@ -160,78 +166,54 @@ def normalize(data):
     return data
 
 
-def load_state():
-    """读 state：每次都是新解析出来的 dict（改它不会自动落盘）；读不到就返回空骨架，不抛异常。"""
-    # browsers poll this file every second or two; on Windows a read can collide
-    # with os.replace (sharing violation) -- retry briefly instead of "losing" everything
-    last_err = None
-    for attempt in range(3):
-        try:
-            if not os.path.exists(STATE):
-                return normalize({"hidden": [], "messages": [], "scores": []})
-            with open(STATE, encoding="utf-8") as f:
-                return normalize(json.load(f))
-        except (ValueError, OSError) as e:
-            last_err = e
-            time.sleep(0.01 * (attempt + 1))
-    return normalize({"hidden": [], "messages": [], "scores": []})
+class StateReadError(OSError):
+    """已有账本读取失败；禁止将它当作空站继续写入"""
 
 
 class StateWriteError(OSError):
-    """state.json 落盘最终失败（磁盘满 / 只读盘 / 权限），errno 已拼进文案。
+    """账本落盘失败；请求护栏返回可读错误，完整原因仅记服务端日志"""
 
-    app.py 的请求护栏捕它回可读 500；业务层不要裸捕它吞掉——写不进去必须让上层知道。
-    """
+
+def load_state():
+    """每次读取新快照；仅文件不存在时初始化，已有文件读取失败必须中断"""
+    # Windows 读操作可能短暂撞上 replace 的共享冲突，保留三次重试
+    for attempt in range(3):
+        try:
+            with open(STATE, encoding="utf-8") as f:
+                return normalize(json.load(f))
+        except FileNotFoundError:
+            return normalize({"hidden": [], "messages": [], "scores": []})
+        except (ValueError, OSError) as e:
+            if attempt == 2:
+                raise StateReadError("读取账本失败：%s" % e) from e
+            time.sleep(0.01 * (attempt + 1))
 
 
 def save_state(data):
-    """全量覆盖写：先写本线程独占的 tmp，再 os.replace 原子替换。
-
-    三次重试都失败会 raise——宁可让上层报 500，也不静默丢数据。
-    2026-11-08 线上事故加固：磁盘异常时异常冲出 HTTP handler 会把连接直接炸断
-    （前置隧道包成空 502，前端只能显示「连不上了」，真正原因全被吞掉）。现在：
-      ① replace 连败后退化为**直接覆盖写 STATE**（丢原子性保可用性——写不进去比
-         非原子更糟，目标文件本来就是我们的完整快照）；
-      ② 最终失败抛 StateWriteError（带两步的 errno 文案），journalctl 留完整栈。
-    """
-    # per-thread tmp name: two writers must never share one tmp file
+    """先写线程独占临时文件，再原子替换；失败保留原账本并抛 StateWriteError"""
     tmp = "%s.%d.tmp" % (STATE, threading.get_ident())
-    last_err = None
-    for attempt in range(3):
-        try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            last_err = None
-            break
-        except OSError as e:
-            last_err = e
-            time.sleep(0.01 * (attempt + 1))
-    if last_err is not None:
-        # tmp 写不进去（多半是磁盘满 / 只读盘）：直写目标文件再试一次，死马当活马医
-        try:
-            with open(STATE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            return
-        except OSError as e2:
-            raise StateWriteError("写临时文件失败：%s；直写失败：%s" % (last_err, e2))
-    # Windows 上目标文件被瞬时占用（读方正在开 / 杀毒索引）replace 会拒绝：
-    # 短重试三次，和 load_state 的读重试对偶
-    for attempt in range(3):
-        try:
-            os.replace(tmp, STATE)
-            return
-        except PermissionError as e:
-            last_err = e
-            time.sleep(0.01 * (attempt + 1))
     try:
-        # replace 退路：直接覆盖写。原子性换成可用性：调用方的读改写已经持 LOCK，
-        # 交错覆盖的窗口远小于「整站写功能瘫痪」的代价
-        with open(STATE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        for attempt in range(3):
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                break
+            except OSError as e:
+                if attempt == 2:
+                    raise StateWriteError("写临时文件失败：%s" % e) from e
+                time.sleep(0.01 * (attempt + 1))
+        for attempt in range(3):
+            try:
+                os.replace(tmp, STATE)
+                return
+            except PermissionError as e:
+                if attempt == 2:
+                    raise StateWriteError("替换账本失败：%s" % e) from e
+                time.sleep(0.01 * (attempt + 1))
+            except OSError as e:
+                raise StateWriteError("替换账本失败：%s" % e) from e
+    finally:
         try:
             os.remove(tmp)
         except OSError:
-            pass
-        return
-    except OSError as e2:
-        raise StateWriteError("替换失败：%s；直写失败：%s" % (last_err, e2))
+            pass  # 替换成功时临时文件已不存在；清理失败不能掩盖原写盘异常
