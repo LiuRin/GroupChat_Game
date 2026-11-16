@@ -493,6 +493,11 @@ def public_state(s):
         "deckTotal": rogue_core.deck_total(s),   # P7-4 永久移除后牌组总数（≤52）；P7-5 隐生副本可 >52
         "poolLeft": rogue_core.joker_pool_left(s, _JCFG),   # P7-6 池内未见且未持有
         "depth": s["depth"],
+        # 2026-11-16 终局战报：本局累计名义积分与最高一手。原先这两个值只写进
+        # 结算日志和档案记录，前端终局屏拿不到，只能展示积分规则文案；只读下发，
+        # 不参与任何判定（权威仍在服务端 earned/maxHand）。
+        "earned": int(s.get("earned") or 0),
+        "maxHand": int(s.get("maxHand") or 0),
         # P6 三字段（B.1 扩展读集）
         "handTypeCounts": dict(s["handTypeCounts"]),
         "curTarget": _cur_target(s),
