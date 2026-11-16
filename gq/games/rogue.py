@@ -17,6 +17,7 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
+  POST /api/rogue/reroll_boss    → {state, bossReroll}         花钱重骰本关 Boss（2026-11-16）
   POST /api/rogue/shop           → {state, shop?, gain?, pack?}   action: buy|buy_pack|upgrade|reroll|sell|next(cashout=兼容别名)
   POST /api/rogue/use            → {state, shop?, used|sold, detail}  使用/卖出消耗品（P7-3；sell:true 卖出）
   POST /api/rogue/open_pack      → {state, shop?, picked?, skipped?}  补充包 3 选 1 / 跳过（P7-3/P10a）
@@ -389,12 +390,15 @@ def _deck_mx(s):
     return mx
 
 
-def _boss_pub(s):
-    """当前盲注的 Boss 词条下发（P7-2）：{id,name,desc,effect,param}。
+def _boss_pub(s, bid=None):
+    """Boss 词条下发（P7-2）：{id,name,desc,effect,param}。
     name 取会话快照（开局定格），desc/effect/param 取现行 _BCFG（改词条文案
     重启即生效，无需弃局）；非 Boss 关 / 无池 → None。effect+param 是机器读集
-    （前端预览判定用，同 P6 jokers.eff 纪律），name/desc 是给人看的。"""
-    bid = s.get("boss") or ""
+    （前端预览判定用，同 P6 jokers.eff 纪律），name/desc 是给人看的。
+
+    2026-11-16：bid 可显式指定 → 同一个函数也能下发「下一关 Boss 预告」；
+    muted 表示本关已用免疫道具（前端据此显示「词条已失效」）。"""
+    bid = bid if bid is not None else (s.get("boss") or "")
     if not bid:
         return None
     jd = _BCFG.get(bid) or {}
@@ -403,7 +407,8 @@ def _boss_pub(s):
             "name": snap.get("name") or jd.get("name") or bid,
             "desc": jd.get("desc", ""),
             "effect": jd.get("effect") or snap.get("effect") or "",
-            "param": jd.get("param") or snap.get("param") or {}}
+            "param": jd.get("param") or snap.get("param") or {},
+            "muted": bool(s.get("bossMuted")) and bid == (s.get("boss") or "")}
 
 
 def _tag_pub(s, tid):
@@ -507,6 +512,13 @@ def public_state(s):
         # 牌型（The Eye / The Mouth 前端判定用）；canSkip=P7-1 跳过可用性
         # （blind 阶段 + 小盲/大盲 + 本关未出/弃过牌，引擎 can_skip 唯一口径）
         "boss": _boss_pub(s),
+        # 2026-11-16 决策权批：bossNext = 本 Ante 的 Boss 预告（小盲/大盲关有值，
+        # 进 Boss 关即消费成 boss）；bossReroll = 本关重骰的价格/剩余次数/可用性。
+        "bossNext": _boss_pub(s, s.get("bossNext")),
+        "bossReroll": {"cost": rogue_core.boss_reroll_cost(s),
+                       "left": max(0, rogue_core.REROLL_BOSS_MAX
+                                   - int(s.get("bossRerolls") or 0)),
+                       "can": rogue_core.can_reroll_boss(s)},
         "blindTypes": list(s.get("blindTypes") or []),
         "canSkip": rogue_core.can_skip(s),
         # 2026-11-15：出牌限制死局提示（The Eye/Mouth/Psychic 下已无合法出牌；
@@ -830,6 +842,34 @@ def rogue_skip(h, payload):
     return
 
 
+def rogue_reroll_boss(h, payload):
+    """花钱重骰本关 Boss 词条（2026-11-16 决策权批）。
+
+    门禁全在引擎 can_reroll_boss/reroll_boss：非 Boss 关、本关已出牌、次数用完、
+    钱不够一律 ValueError → 400。盲掷：换完立刻回新词条状态，不满意再花一次
+    （价格按本 Ante 已用次数递增）。不动任何计分数值，只重算本关目标分。
+    """
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        s["activity"] = time.time()
+        try:
+            res = rogue_core.reroll_boss(s)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        out = {"state": public_state(s),
+               "bossReroll": {"cost": res["cost"], "from": res["from"],
+                              "to": res["to"], "left": res["left"]}}
+        save_state(data)
+    h._json(out)
+    return
+
+
 def rogue_use(h, payload):
     """使用/卖出消耗品（P7-3）：{token, uid, cards?} 使用；{token, uid, sell:true}
     卖出（Balatro 同款：盲注/商店随时可卖，塔罗/星球 $1、幻灵 $2）。
@@ -1021,6 +1061,7 @@ def rogue_dex(h, payload=None):
 
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
+           "reroll_boss": rogue_reroll_boss,
            "decks": rogue_decks,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 

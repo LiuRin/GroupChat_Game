@@ -393,6 +393,7 @@ function mockShop(action, arg, cb){
     st.blindName=BLIND_CN[st.blindNo];
     st.blindReq=mkBlindReq(st.ante,st.blindNo);
     st.boss=(st.blindNo===2)?mkBoss(st.ante):null;   /* P7-2：词条只挂 Boss 关 */
+  st.bossNext=(st.blindNo!==2)?mkBoss(st.ante):null;   /* 2026-11-16：进 Ante 即预告 */
     st.canSkip=st.blindNo!==2; st.blindTypes=[];
     /* P7-1 杂耍：下一关手牌 +3（整关有效，再下一关清零） */
     st.handBonus=0;
@@ -426,6 +427,7 @@ function mockSkip(cb){
   st.blindName=BLIND_CN[st.blindNo];
   st.blindReq=mkBlindReq(st.ante,st.blindNo);
   st.boss=(st.blindNo===2)?mkBoss(st.ante):null;
+  st.bossNext=(st.blindNo!==2)?mkBoss(st.ante):null;
   st.canSkip=st.blindNo!==2; st.blindTypes=[];
   st.handBonus=0;
   if(mkTagTake(st,'hand_size')) st.handBonus=3;
@@ -465,6 +467,18 @@ function MOCK(path, body, cb){
     mockDiscard(dc,cb); return;
   }
   if(path==='skip'){ mockSkip(cb); return; }
+  if(path==='reroll_boss'){
+    /* 离线预览同口径：$15 起每次 +$10、每 Ante 2 次 */
+    if(MS.st.blindNo!==2){ cb({error:'只有 Boss 关可以重骰 Boss'}); return; }
+    var used0=MS.st.bossRerolls||0;
+    if(used0>=2){ cb({error:'本 Ante 只能重骰 2 次，已经用完了'}); return; }
+    var cost0=15+10*used0;
+    if(MS.st.money<cost0){ cb({error:'钱不够：重骰 Boss 要 $'+cost0}); return; }
+    MS.st.money-=cost0; MS.st.bossRerolls=used0+1;
+    MS.st.boss=mkBoss((MS.st.ante||1)+MS.st.bossRerolls);
+    MS.st.bossReroll={cost:15+10*MS.st.bossRerolls,left:2-MS.st.bossRerolls,can:MS.st.bossRerolls<2};
+    cb(null,{state:MS.st}); return;
+  }
   if(path==='shop'){ mockShop(body.action, body.arg, cb); return; }
   if(path==='state'){
     var d={state:MS.st};
@@ -941,9 +955,17 @@ function rgPaint(){
     +'<div class="rg2-blind-name">'+(st.endless?'无尽层 · ':'第'+st.ante+'章 · ')+esc(st.blindName)+'</div>'
     +rgDeckBadge(st.deck)
     +(bfx?(function(){ var bk=rgBossKind(bfx);
-      return '<div class="rg2-bossfx" role="note"><i class="rg2-bosskind" aria-hidden="true">'
+      return '<div class="rg2-bossfx'+(st.boss.muted?' muted':'')+'" role="note"><i class="rg2-bosskind" aria-hidden="true">'
         +bk.icon+' '+bk.cn+'</i><span class="rg2-bossname">'+esc(bfx.name)
-        +'</span><span class="rg2-bossdesc">'+esc(bfx.desc||'')+'</span></div>'; })():'')
+        +'</span><span class="rg2-bossdesc">'+esc(bfx.desc||'')
+        +(st.boss.muted?'（本关已用静音键失效）':'')+'</span></div>'; })():'')
+    /* 2026-11-16 决策权批：小盲/大盲关就能看到本 Ante 的 Boss（情报），Boss 关可花钱重骰 */
+    +(!boss&&st.bossNext?'<div class="rg2-bossnext" role="note"><i class="rg2-bosskind" aria-hidden="true">预告</i>'
+      +'<span class="rg2-bossname">下一关 Boss · '+esc(st.bossNext.name)+'</span>'
+      +'<span class="rg2-bossdesc">'+esc(st.bossNext.desc||'')+'</span></div>':'')
+    +(!RG.useMode&&st.bossReroll&&st.bossReroll.can?('<div class="rg2-skiprow"><button type="button"'
+      +' class="rg2-skipbtn" data-rgact="reroll_boss"'+lock+'>换个 Boss（$'+st.bossReroll.cost
+      +' · 剩 '+st.bossReroll.left+' 次）</button></div>'):'')
     +'<div class="rg2-req"><small>至少得分'+(gap>0?(' · 还差 '+gap):' · 已达标')+'</small><b>'+st.blindReq+'</b></div>'
     +'<div class="rg2-reward"><span>击败奖励</span><b>'+reward+'</b></div>'
     +'<div class="rg2-progress rg-bar" id="rgBar"><i style="width:'+pct+'%"></i></div>'
@@ -2539,6 +2561,24 @@ function rgOpenPack(items){
   RG.pack=arr.slice();
   rgPaintModal();
 }
+/* 2026-11-16 决策权批：花钱换一个 Boss 词条（盲掷——换完立刻显示新词条，
+   不满意可以再花一次，价格递增）。门禁在服务端，st.bossReroll.can 只是展示口径。 */
+function rgRerollBoss(){
+  if(RG.pending||RG.anim||!RG.st||RG.st.phase!=='blind') return;
+  var rr=RG.st.bossReroll||{};
+  if(!rr.can){ rgMsg('现在不能重骰：要 Boss 关开局前，且本 Ante 还有次数',true); return; }
+  RG.pending=true;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-rgact="reroll_boss"]'),
+    function(b){ b.disabled=true; });
+  rgPost('reroll_boss',{token:RG.token},function(err,d){
+    RG.pending=false;
+    if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
+    RG.st=d.state;
+    var left=((d.state&&d.state.bossReroll)||{}).left||0;
+    rgMsg('换了个 Boss：'+(d.state&&d.state.boss?d.state.boss.name:'')+'（本 Ante 还能换 '+left+' 次）');
+    rgPaint();
+  });
+}
 function rgSkipPack(){
   if(RG.pending||RG.anim||!RG.pack) return;
   RG.pending=true;
@@ -2941,6 +2981,7 @@ document.addEventListener('click',function(e){
   if(act==='copyhl'){ rgCopyHl(); return; }
   if(act!=='skip'&&RG.skipConfirm) rgSkipReset();
   if(act==='skip') rgSkip();
+  else if(act==='reroll_boss') rgRerollBoss();
   else if(act==='play') rgPlay();
   else if(act==='discard') rgDiscard();
   else if(act==='new') rgNew();

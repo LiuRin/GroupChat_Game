@@ -2484,6 +2484,18 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-bossname{font-family:var(--mono);font-size:12.5px;font-weight:700;
   letter-spacing:.06em;color:var(--rg2-red)}
 .rg2-bossdesc{font-size:11px;line-height:1.35;color:#F3D9D7}
+/* 2026-11-16 决策权批：① 小盲/大盲关显示「下一关 Boss」预告（蓝系=情报，不是警告）；
+   ② 用静音键后本关词条失效，红框转灰；③ 重骰按钮复用 .rg2-skipbtn 的尺寸与手感。 */
+.rg2-bossnext{display:flex;flex-direction:column;gap:1px;margin:0 0 8px;padding:7px 9px;
+  border-radius:9px;border:1px dashed rgba(91,176,230,.5);
+  background:linear-gradient(150deg,rgba(91,176,230,.12),rgba(91,176,230,.04))}
+.rg2-bossnext .rg2-bosskind{color:var(--sky);border-color:rgba(91,176,230,.45)}
+.rg2-bossnext .rg2-bossname{color:var(--sky)}
+.rg2-bossnext .rg2-bossdesc{color:#CFE3F3}
+.rg2-bossfx.muted{opacity:.62;border-color:rgba(190,222,205,.28);
+  background:linear-gradient(150deg,rgba(190,222,205,.08),rgba(190,222,205,.02));box-shadow:none}
+.rg2-bossfx.muted .rg2-bossname{color:var(--muted);text-decoration:line-through}
+.rg2-bossfx.muted .rg2-bossdesc{color:var(--muted)}
 .rg2-req{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
   padding:8px 10px;border-radius:9px;background:rgba(0,0,0,.32);border:1px solid var(--rg2-line)}
 .rg2-req small{font-size:11px;color:var(--rg2-dim)}

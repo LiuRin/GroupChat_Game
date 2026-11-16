@@ -334,6 +334,15 @@
       "icon": "❖"
     },
     {
+      "id": "mute",
+      "name": "静音键",
+      "desc": "本关 Boss 词条失效（一次性；Boss 关开局前用）——像在群里静音了那个一直 @ 你的词条",
+      "kind": "spectral",
+      "effect": "boss_null",
+      "param": {},
+      "icon": "⊘"
+    },
+    {
       "id": "black_hole",
       "name": "黑洞",
       "desc": "全部 9 种牌型各升 1 级（按各牌型星球步长）",

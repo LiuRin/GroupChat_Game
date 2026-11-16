@@ -371,6 +371,12 @@ INTEREST_STEP = 5            # 每 $5 得 $1
 INTEREST_CAP = 5             # 单关利息上限 $5
 REROLL_BASE = 5              # 重掷 $5 起
 REROLL_STEP = 1
+# Boss 重骰（2026-11-16 「决策权还给玩家」批）：把「碰到必死词条」从运气问题
+# 变成花钱决策——价格按本 Ante 已用次数递增，每 Ante 限 2 次，重骰是盲掷
+# （掷完立刻显示新词条，不满意可以再花一次）。不动任何计分数值。
+REROLL_BOSS_BASE = 15
+REROLL_BOSS_STEP = 10
+REROLL_BOSS_MAX = 2
 SELL_DIV = 2               # 卖价 = 买入价 ÷ 2（向下取整，最低 $1）              # 每次 +$1
 UPGRADE_BASE = 6             # 升级牌型 $6 起
 UPGRADE_STEP = 2             # 每级 +$2
@@ -851,7 +857,9 @@ _TYPE_CN = {"high_card": "高牌", "pair": "对子", "two_pair": "两对",
 
 
 def _boss_fx(sess):
-    """当前盲注的 Boss 词条定义（非 Boss 关 / 池空 / 旧会话返回 {}）。"""
+    """当前盲注的 Boss 词条定义（非 Boss 关 / 池空 / 旧会话 / 已用免疫道具返回 {}）。"""
+    if sess.get("bossMuted"):
+        return {}
     bid = sess.get("boss") or ""
     if not bid:
         return {}
@@ -926,12 +934,15 @@ def _is_debuffed(sess, c, jcfg=None):
     return False
 
 
-def _pick_boss(sess):
+def _pick_boss(sess, exclude="", salt="boss"):
     """抽本 ante 的 Boss 词条：seed + blindIndex 派生（不读系统随机）；
     同一词条不重复出现直到池内其他词条都出过（exhaustion，bossSeen 记已出
     列表，池轮完清空重抽）。P8：param.min_ante 限制词条最早出现的 Ante
     （The Plant=4；未到 Ante 时该词条不进候选，也不进 exhaustion 计数）。
-    无池（bcfg 未传 / 旧会话）返回 ""。"""
+    无池（bcfg 未传 / 旧会话）返回 ""。
+
+    2026-11-16：exclude = 重骰时排除当前词条（保证换一张，池只剩它时除外）；
+    salt 区分随机流——"bossnext" 是进 Ante 时的预告抽取，"bossrr" 是花钱重骰。"""
     defs = sess.get("bossDefs") or {}
     ante = int(sess.get("ante") or 1)
     pool = []
@@ -949,9 +960,67 @@ def _pick_boss(sess):
     if not avail:
         seen = []
         avail = list(pool)
-    bid = avail[rand(sess["seed"], "boss", sess["blindIndex"], 0) % len(avail)]
-    sess["bossSeen"] = seen + [bid]
+    if exclude:
+        cand = [b for b in avail if b != exclude]
+        if cand:
+            avail = cand
+    bid = avail[rand(sess["seed"], salt, sess["blindIndex"], 0) % len(avail)]
+    if bid not in seen:
+        seen = seen + [bid]
+    sess["bossSeen"] = seen
     return bid
+
+
+# ---------- Boss 重骰 / 免疫（2026-11-16「把决策权还给玩家」批） ----------
+# 背景：玩家反馈「能玩多久取决于多久碰到失效词条」，因为词条既看不到也动不了。
+# 这三件事都不碰计分数值，只把「带什么牌进 Boss、要不要花钱换一张」变成决策：
+#   ① 进 Ante 就预告本 Ante 的 Boss（_advance_blind / new_session 里的 bossNext）
+#   ② 花钱重骰（下面两个函数） ③ 幻灵「静音键」让本关词条失效（use_consumable）
+
+def boss_reroll_cost(sess):
+    """本 Ante 下一次重骰的价格：$15 起，每用一次 +$10。"""
+    return REROLL_BOSS_BASE + REROLL_BOSS_STEP * int(sess.get("bossRerolls") or 0)
+
+
+def can_reroll_boss(sess):
+    """重骰可用性（单一口径，前端只读这个布尔）：Boss 关 + 本关还没出牌 + 次数没用完。"""
+    if sess.get("phase") != "blind":
+        return False
+    if int(sess.get("blindNo") or 0) != 2:
+        return False
+    if int(sess.get("roundScore") or 0) > 0:
+        return False
+    return int(sess.get("bossRerolls") or 0) < REROLL_BOSS_MAX
+
+
+def reroll_boss(sess):
+    """花钱重骰本关 Boss 词条 → {cost,from,to,left}；非法 raise ValueError。
+
+    盲掷：换完立刻下发新词条，不满意可以再花一次（价格递增）。新词条不含当前
+    那张（池里只剩它时除外），血量按新词条的 hp_mult 重算。
+    """
+    if sess.get("phase") != "blind":
+        raise ValueError("只能在盲注阶段重骰 Boss")
+    if int(sess.get("blindNo") or 0) != 2:
+        raise ValueError("只有 Boss 关可以重骰 Boss")
+    if int(sess.get("roundScore") or 0) > 0:
+        raise ValueError("本关已经出过牌，不能再重骰 Boss")
+    used = int(sess.get("bossRerolls") or 0)
+    if used >= REROLL_BOSS_MAX:
+        raise ValueError("本 Ante 只能重骰 %d 次，已经用完了" % REROLL_BOSS_MAX)
+    cost = boss_reroll_cost(sess)
+    have = int(sess.get("money") or 0)
+    if have < cost:
+        raise ValueError("钱不够：重骰 Boss 要 $%d（现有 $%d）" % (cost, have))
+    old = sess.get("boss") or ""
+    sess["money"] = have - cost
+    sess["bossRerolls"] = used + 1
+    sess["boss"] = _pick_boss(sess, exclude=old, salt="bossrr")
+    sess["bossMuted"] = False
+    px = _boss_fx(sess).get("param") or {}
+    sess["blindReq"] = blind_req(sess["ante"], sess["blindNo"], px.get("hp_mult"))
+    return {"cost": cost, "from": old, "to": sess["boss"],
+            "left": REROLL_BOSS_MAX - sess["bossRerolls"]}
 
 
 # ---------- 标签（P7-1：数据驱动，引擎只认 effect 词表与 param 键） ----------
@@ -1618,6 +1687,12 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "bossDefs": bdefs,
         "bossSeen": [],
         "boss": "",
+        # 2026-11-16 决策权批：bossNext = 本 Ante 的 Boss 预告（进 Ante 即定下，
+        # 小盲/大盲关就能看到）；bossMuted = 免疫道具已用（本关词条失效）；
+        # bossRerolls = 本 Ante 已花钱重骰次数（换 Ante 清零）。
+        "bossNext": "",
+        "bossMuted": False,
+        "bossRerolls": 0,
         "blindTypes": [],
         # P7-1 标签（会话快照 + 持有队列；旧存档无 tagDefs = 无标签池）
         "tagDefs": tag_defs(tcfg),
@@ -1650,6 +1725,9 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     sess["deck"] = _new_deck(sess, 1)
     _deal(sess, jcfg)
     _blind_start_make(sess, jcfg)        # P10a：Riff-Raff/Cartomancer 开局造卡
+    # 2026-11-16 决策权批：进 Ante 1 就把本 Ante 的 Boss 定下来（预告口径），
+    # 玩家在小盲/大盲关的商店里就能照着买对策；不在 Boss 关现抽。
+    sess["bossNext"] = _pick_boss(sess, salt="bossnext")
     return sess
 
 
@@ -2865,7 +2943,21 @@ def use_consumable(sess, jcfg, uid, cards=None):
         idxs = _resolve_use_cards(sess, cards, maxn)
     detail = {}
     use_no = int(sess.get("consUseNo") or 0) + 1
-    if eff == "hand_level":
+    if eff == "boss_null":
+        # 幻灵「静音键」：本关 Boss 词条失效（一次性）。必须在 Boss 关开局前用——
+        # 出了牌再免疫就等于「打完才想起来」，那还是运气不是决策。
+        if phase != "blind":
+            raise ValueError("只能在盲注阶段用（Boss 关开局前）")
+        if int(sess.get("blindNo") or 0) != 2:
+            raise ValueError("只有 Boss 关用得上：这关不是 Boss")
+        if sess.get("bossMuted"):
+            raise ValueError("本关的 Boss 词条已经失效了")
+        if int(sess.get("roundScore") or 0) > 0:
+            raise ValueError("本关已经出过牌，免疫要在开局前用")
+        sess["bossMuted"] = True
+        sess["blindReq"] = blind_req(sess["ante"], sess["blindNo"], None)
+        detail = {"muted": True, "boss": sess.get("boss") or ""}
+    elif eff == "hand_level":
         t = str(param.get("handType") or "")
         if t not in HAND_TABLE:
             raise ValueError("未知牌型")
@@ -3150,7 +3242,18 @@ def _advance_blind(sess, jcfg):
     sess["ante"] = (bi - 1) // 3 + 1
     sess["blindNo"] = (bi - 1) % 3
     sess["endless"] = sess["ante"] >= 4
-    sess["boss"] = _pick_boss(sess) if sess["blindNo"] == 2 else ""
+    # 2026-11-16 决策权批：进 Ante（小盲）时抽本 Ante 的 Boss 预告；进 Boss 关时
+    # 消费这条预告（不再现抽），重骰次数按 Ante 清零，免疫标记也按关重置。
+    if sess["blindNo"] == 0:
+        sess["bossNext"] = _pick_boss(sess, salt="bossnext")
+        sess["bossRerolls"] = 0
+    if sess["blindNo"] == 2:
+        sess["boss"] = sess.get("bossNext") or _pick_boss(sess)
+        sess["bossNext"] = ""
+        sess["bossMuted"] = False
+    else:
+        sess["boss"] = ""
+        sess["bossMuted"] = False
     px = _boss_fx(sess).get("param") or {}
     sess["blindReq"] = blind_req(sess["ante"], sess["blindNo"], px.get("hp_mult"))
     sess["roundScore"] = 0

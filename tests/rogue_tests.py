@@ -1011,6 +1011,8 @@ def t_bosses():
     eq(RC._pick_boss(a), RC._pick_boss(b), "boss 抽取确定性（同 seed 同状态同结果）")
     s = RC.new_session(7, "t", {}, bcfg=BOS)
     s["ante"] = 4                    # P8：The Plant 最低 Ante 4，全池在 Ante4 才齐
+    s["bossSeen"] = []               # 2026-11-16：新局开场已预告一次（进了 bossSeen），
+                                     # 这里从空 beginning 测 exhaustion，先清掉
     picks = []
     for k in range(len(pool) + 1):
         s["blindIndex"] = 3 + k
@@ -1033,9 +1035,12 @@ def t_bosses():
 
     # The Wall / The Needle：血量系数经真实推进生效（blindIndex3 首个 Boss 关）
     def _boss_at(sd, bi=3):
+        # 2026-11-16 起 Boss 在「进 Ante」时定下（预告口径），所以这里也走真实推进，
+        # 而不是把 blindIndex 直接掰到 bi 再现抽——否则测的是旧口径。
         z = RC.new_session(sd, "t", {}, bcfg=BOS)
-        z["blindIndex"] = bi
-        return RC._pick_boss(z)
+        while int(z.get("blindIndex") or 0) < bi:
+            RC._advance_blind(z, {})
+        return z.get("boss") or ""
 
     sd_wall = _scan_seed(lambda x: _boss_at(x) == "the_wall", limit=50000)
     s = RC.new_session(sd_wall, "t", {}, bcfg=BOS)
@@ -1677,12 +1682,14 @@ TAROT_SPEC = {
     "trance": ("apply_seal", {"seal": "blue", "max": 1}),
     "medium": ("apply_seal", {"seal": "purple", "max": 1}),
 }
-# P7-5 幻灵 4 张（wiki 原表口径：Immolate 毁 5 +$20 / Sigil 全手同花 /
-# Cryptid 复制 2 份 / Black Hole 全牌型 +1 级）
+# P7-5 幻灵 4 张（wiki 原表）+ 2026-11-16 增「静音键」= 5 张
+# （Immolate 毁 5 +$20 / Sigil 全手同花 /
+# Cryptid 复制 2 份 / Mute 本关 Boss 词条失效 / Black Hole 全牌型 +1 级）
 SPECTRAL_SPEC = {
     "immolate": ("destroy_random", {"count": 5, "money": 20}),
     "sigil": ("suit_random", {}),
     "cryptid": ("copy_card", {"copies": 2, "max": 1}),
+    "mute": ("boss_null", {}),
     "black_hole": ("hand_level_all", {"levels": 1}),
 }
 PACK_KIND_ORDER = ["arcane", "celestial", "spectral"]
@@ -1711,7 +1718,7 @@ def t_consumables_file():
     spectrals = {r.get("id"): r for r in raw.get("spectrals") or []}
     eq(sorted(planets), sorted(PLANET_SPEC), "consumables 星球 9 张 id 全表")
     eq(sorted(tarots), sorted(TAROT_SPEC), "consumables 塔罗 22 张 id 全表")
-    eq(sorted(spectrals), sorted(SPECTRAL_SPEC), "consumables 幻灵 4 张 id 全表")
+    eq(sorted(spectrals), sorted(SPECTRAL_SPEC), "consumables 幻灵 5 张 id 全表")
     allowed = {"id", "name", "desc", "kind", "effect", "param", "icon"}
     bad = []
     for rows, kind, spec in ((planets, "planet", PLANET_SPEC),
@@ -1739,7 +1746,7 @@ def t_consumables_file():
     rec("consumables.json 字段/effect/param 全表合法", not bad, "; ".join(bad[:8]))
     # P7-5：总池 = 星球 9 + 塔罗 22 + 幻灵 4（幻灵只进幻灵包，货架池仍 31）
     pool = RC._cpool(mk([C(7, 0)], ccfg=CCFG))
-    eq(len(pool), 35, "consumables 总池 35 张（9 星球 + 22 塔罗 + 4 幻灵）")
+    eq(len(pool), 36, "consumables 总池 36 张（9 星球 + 22 塔罗 + 5 幻灵）")
     rec("consumables 总池含新塔罗",
         all(x in pool for x in ("wheel_of_fortune", "the_empress", "medium")))
     eq(len(RC._shelf_pool(mk([C(7, 0)], ccfg=CCFG))), 31,
@@ -2309,8 +2316,8 @@ def t_pack_kinds():
     eq({CCFG[x]["kind"] for x in s["shopPack"]}, {"spectral"},
        "pack 幻灵包内容只含幻灵")
     eq(len(set(s["shopPack"])), 3, "pack 幻灵包 3 张不重复")
-    eq(set(s["shopPack"]) <= {"immolate", "sigil", "cryptid", "black_hole"}, True,
-       "pack 幻灵包内容来自 4 张幻灵池")
+    eq(set(s["shopPack"]) <= {"immolate", "sigil", "cryptid", "mute", "black_hole"}, True,
+       "pack 幻灵包内容来自 5 张幻灵池")
     sv = RC.shop_view(s, JCFG)
     eq((sv["pack"]["key"], sv["pack"]["name"], sv["pack"]["kind"]),
        ("spectral", "幻灵包", "spectral"), "pack 幻灵包展示元信息")
@@ -4708,6 +4715,116 @@ def t_rogue_tarot_targets():
         "function rgConsEff" not in src and "lastConsumable" in src)
 
 
+
+# 6.5b Boss 决策权（2026-11-16）：预告 / 花钱重骰 / 免疫幻灵
+MUTE_CCFG = {"mute": {"id": "mute", "name": "静音键", "kind": "spectral",
+                      "effect": "boss_null", "param": {}}}
+
+
+def _to_boss(s, jcfg=None):
+    """把会话推进到 Boss 关（blindNo==2）。"""
+    jcfg = jcfg or {}
+    while int(s.get("blindNo") or 0) != 2:
+        RC._advance_blind(s, jcfg)
+    return s
+
+
+def t_boss_decisions():
+    def _r(name, ok, extra=""):
+        """本批用例常带 dict 明细，统一转字符串（rec 只收字符串）。"""
+        rec(name, ok, "" if extra == "" else str(extra))
+
+    # ① 预告：进 Ante 就定下 Boss，小盲/大盲关一直可读，进 Boss 关直接消费
+    a = RC.new_session(1234, "t", {}, bcfg=BOS)
+    nxt = a.get("bossNext") or ""
+    _r("新局开在 Ante1 小盲就有 Boss 预告", nxt in BOS,
+        {"bossNext": nxt, "boss": a.get("boss")})
+    RC._advance_blind(a, {})                      # 小盲 → 大盲
+    _r("大盲关预告不变、当前无词条",
+        a.get("bossNext") == nxt and not a.get("boss"),
+        {"next": a.get("bossNext"), "boss": a.get("boss")})
+    RC._advance_blind(a, {})                      # 大盲 → Boss
+    _r("进 Boss 关时消费预告（boss == 之前的 bossNext）",
+        a.get("boss") == nxt and not a.get("bossNext"),
+        {"boss": a.get("boss"), "next": a.get("bossNext")})
+    RC._advance_blind(a, {})                      # Boss → 下一 Ante 小盲
+    _r("进下一 Ante 重新抽预告且换了新词条",
+        bool(a.get("bossNext")) and a.get("bossNext") != nxt and a.get("ante") == 2,
+        {"ante": a.get("ante"), "next": a.get("bossNext")})
+    _r("换 Ante 重骰次数清零", int(a.get("bossRerolls") or 0) == 0, a.get("bossRerolls"))
+
+    # ② 重骰：$15 起、每次 +$10、每 Ante 2 次、钱不够 / 已出牌 / 非 Boss 关拒绝
+    s = _to_boss(RC.new_session(777, "t", {}, bcfg=BOS))
+    old = s.get("boss")
+    s["money"] = 100
+    s["phase"] = "blind"
+    _r("Boss 关开局前可以重骰", RC.can_reroll_boss(s), {"blindNo": s.get("blindNo")})
+    _r("首次重骰价格 $15", RC.boss_reroll_cost(s) == 15, RC.boss_reroll_cost(s))
+    res = RC.reroll_boss(s)
+    _r("重骰成功：扣 $15、换了词条、剩 1 次",
+        res["cost"] == 15 and res["from"] == old and res["to"] != old
+        and s["money"] == 85 and res["left"] == 1,
+        {"res": res, "money": s["money"]})
+    _r("重骰后词条进 bossSeen（不会无限刷同一张）",
+        res["to"] in (s.get("bossSeen") or []), s.get("bossSeen"))
+    _r("第二次价格涨到 $25", RC.boss_reroll_cost(s) == 25, RC.boss_reroll_cost(s))
+    RC.reroll_boss(s)
+    _r("第二次重骰后次数用完", not RC.can_reroll_boss(s), s.get("bossRerolls"))
+    msg = raises_ve(RC.reroll_boss, s)
+    _r("次数用完再重骰被拒", msg is not None and "只能重骰" in msg, msg)
+
+    s2 = _to_boss(RC.new_session(777, "t", {}, bcfg=BOS))
+    s2["money"] = 5
+    s2["phase"] = "blind"
+    msg = raises_ve(RC.reroll_boss, s2)
+    _r("钱不够重骰被拒（文案带价格与余额）",
+        msg is not None and "钱不够" in msg and "15" in msg and "5" in msg, msg)
+
+    s3 = _to_boss(RC.new_session(777, "t", {}, bcfg=BOS))
+    s3["money"] = 100
+    s3["phase"] = "blind"
+    s3["roundScore"] = 50
+    msg = raises_ve(RC.reroll_boss, s3)
+    _r("出过牌的 Boss 关不能重骰", msg is not None and "出过牌" in msg, msg)
+
+    s4 = RC.new_session(777, "t", {}, bcfg=BOS)     # 小盲关
+    s4["money"] = 100
+    s4["phase"] = "blind"
+    msg = raises_ve(RC.reroll_boss, s4)
+    _r("非 Boss 关不能重骰", msg is not None and "只有 Boss 关" in msg, msg)
+
+    # ③ 免疫幻灵：Boss 关开局前用，词条失效、目标分回到无词条基准
+    s5 = _to_boss(RC.new_session(2025, "t", {}, bcfg=BOS, ccfg=MUTE_CCFG))
+    s5["boss"] = "the_wall"                        # 固定一个带血量系数的词条
+    s5["blindReq"] = RC.blind_req(s5["ante"], 2, 4)
+    s5["phase"] = "blind"
+    s5["consumables"] = [{"uid": 1, "id": "mute"}]
+    s5["consumableSeq"] = 2
+    base_req = RC.blind_req(s5["ante"], 2, None)
+    RC.use_consumable(s5, {}, 1)
+    _r("静音键用掉后本关词条失效（_boss_fx 为空）", RC._boss_fx(s5) == {}, RC._boss_fx(s5))
+    _r("免疫后目标分回到无词条基准",
+        s5.get("blindReq") == base_req
+        and s5["blindReq"] < RC.blind_req(s5["ante"], 2, 4),
+        {"now": s5.get("blindReq"), "base": base_req})
+    s5["consumables"] = [{"uid": 3, "id": "mute"}]
+    msg = raises_ve(RC.use_consumable, s5, {}, 3)
+    _r("同一关重复免疫被拒", msg is not None and "已经失效" in msg, msg)
+
+    s6 = RC.new_session(2025, "t", {}, bcfg=BOS, ccfg=MUTE_CCFG)   # 小盲关
+    s6["phase"] = "blind"
+    s6["consumables"] = [{"uid": 1, "id": "mute"}]
+    msg = raises_ve(RC.use_consumable, s6, {}, 1)
+    _r("非 Boss 关用静音键被拒", msg is not None and "不是 Boss" in msg, msg)
+
+    s7 = _to_boss(RC.new_session(2025, "t", {}, bcfg=BOS, ccfg=MUTE_CCFG))
+    s7["phase"] = "blind"
+    s7["roundScore"] = 30
+    s7["consumables"] = [{"uid": 1, "id": "mute"}]
+    msg = raises_ve(RC.use_consumable, s7, {}, 1)
+    _r("出过牌再用静音键被拒（免疫要提前）", msg is not None and "开局前" in msg, msg)
+
+
 def main():
     t_hand_types()
     t_order()
@@ -4769,6 +4886,7 @@ def main():
     t_round_end_without_refill()
     t_rogue_gold_nameplate()
     t_rogue_tarot_targets()
+    t_boss_decisions()
     t_owned_filter()
     t_shop_chrome()
     t_hand_levels_compat()
