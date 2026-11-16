@@ -154,6 +154,33 @@ def ddz_room(code, token, name, pid):
             "_gains": {}, "winners": []}
 
 
+# 载入兼容契约：旧房间可能缺「后来才加」的字段。值是可变类型时给**工厂**（每次补
+# 默认值新建一份，绝不共享同一容器）。host 给 None 只会让 host 标志判 False，安全。
+_DDZ_ROOM_DEFAULTS = {
+    "host": None, "status": "lobby", "phase": None,
+    "players": list, "hands": dict, "bottom": list,
+    "dealer": 0, "bids": list, "bidTurn": 0, "bidEndsAt": None,
+    "landlord": None, "turn": 0, "last": None, "lastOwner": None, "passes": 0,
+    "mult": 1, "bombCount": 0, "turnEndsAt": None,
+    "playsCount": dict, "log": list, "standings": list, "spring": False,
+    "_gains": dict, "_hardship": dict, "_bets": dict, "winners": list,
+    "gameNo": 0, "bet": 0,
+}
+
+
+def ddz_ensure_room(room):
+    """旧房间载入兜底：state.json 里的房会跨多次代码更新存活，新代码给房间加字段后，
+    旧房缺键在读侧直接下标处 KeyError/500（实锤路径：牌桌 v2 加的 bombCount——
+    ddz_on_play 里 `room["bombCount"] += 1`、`room["playsCount"][token]`，旧房打出
+    炸弹即 500）。这里按新房间骨架 setdefault 补默认值：只补缺、绝不覆盖已有值，
+    玩法数值与接口形状零变化。载入点 = view（所有回包都渲染）+ on_bid/on_play
+    （改路径第一站，先于一切字段访问）。"""
+    for k, v in _DDZ_ROOM_DEFAULTS.items():
+        if k not in room:
+            room[k] = v() if callable(v) else v
+    return room
+
+
 def ddz_deal(room, rng):
     """洗牌发牌：3 手 17 张 + 3 底牌，手牌按大到小排好。"""
     deck = list(range(54))
@@ -222,6 +249,7 @@ def ddz_advance_bid(room, data, now):
 
 def ddz_on_bid(room, data, me, score, now, auto=False):
     """当前叫分者表态：0=不叫，1/2/3=叫分（后叫须更高）。返回错误文案或 None。"""
+    ddz_ensure_room(room)                    # 载入兼容契约：改路径先补缺再访问字段
     if room["phase"] != "bidding":
         return "现在不叫分"
     if me["token"] != room["players"][room["bidTurn"]]["token"]:
@@ -331,6 +359,7 @@ def ddz_settle(room, data, winner_token, now):
 
 def ddz_on_play(room, data, me, cards, now, auto=False):
     """当前出牌者行动：cards=[] 是过（必须有人出过牌才能过）。返回错误文案或 None。"""
+    ddz_ensure_room(room)                    # 载入兼容契约：旧房的 bombCount/playsCount 在这后面被直接下标
     if room["phase"] != "playing":
         return "对局不在出牌阶段"
     if me["token"] != room["players"][room["turn"]]["token"]:
@@ -433,6 +462,7 @@ def ddz_start(room, now):
 def ddz_view(r, code, token, now=None, data=None):
     """房间视图：只带自己的手牌；底牌/地主在叫分结束才公开；bid 是公开信息。"""
     now = now or time.time()
+    ddz_ensure_room(r)                       # 载入兼容契约：旧房缺新字段先补齐再渲染
     pres = PRESENCE.setdefault(code, {})
     if token:
         beat(pres, code, token)

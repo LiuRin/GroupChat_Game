@@ -47,14 +47,44 @@ _JOB_LOCK = threading.Lock()
 
 
 def _sessions(data):
-    """取（必要时建）data["gomokuai"]["sessions"]，返回活引用。调用方必须持 LOCK。"""
+    """取（必要时建）data["gomokuai"]["sessions"]，返回活引用。调用方必须持 LOCK。
+    载入兼容契约：每次载入给旧会话补缺的机制字段（gka_ensure），对齐 rogue
+    _sessions 里 ensure_hand_levels 的口径。"""
     store = data.setdefault("gomokuai", {})
     if not isinstance(store, dict):
         store = data["gomokuai"] = {}
     sessions = store.setdefault("sessions", {})
     if not isinstance(sessions, dict):
         sessions = store["sessions"] = {}
+    for s in sessions.values():
+        if isinstance(s, dict):
+            gka_ensure(s)
     return sessions
+
+
+# 载入兼容契约：可变默认值给**工厂**（每次补默认值新建一份，绝不共享同一容器）。
+# 只补机制字段；token/pid/name/diff/color 是身份/开局定格字段，没有安全默认值，
+# 缺了就是坏局，不在这里瞎猜。
+_GKA_DEFAULTS = {
+    "board": lambda: [[0] * GOMOKU_N for _ in range(GOMOKU_N)],
+    "turn": "black", "status": "playing",
+    "winner": None, "winline": None, "last": None, "moves": 0,
+    "seq": 0,                     # worker 回来对不上就丢弃：AI 线程直接下标 s["seq"]
+    "aiThinking": False,
+    "result": None,               # 终局结算摘要（前端轮询读）
+    "bet": 0,
+}
+
+
+def gka_ensure(s):
+    """旧会话载入兜底：新代码给会话加字段后，旧局缺键在读侧直接下标处
+    KeyError/500（实锤路径：AI 线程 `_ai_kick` 后 `_ai_worker` 里 s["seq"]、
+    public_session 里 s["board"]/s["last"]——重启前开的旧局一进 AI 补踢就 500）。
+    只补缺、绝不覆盖已有值，玩法数值与接口形状零变化。"""
+    for k, v in _GKA_DEFAULTS.items():
+        if k not in s:
+            s[k] = v() if callable(v) else v
+    return s
 
 
 def _sweep(sessions):
