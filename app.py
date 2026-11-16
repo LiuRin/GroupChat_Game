@@ -38,19 +38,75 @@ from gq.games import mines as mn
 from gq.games import breakout as bk
 from gq.games import hongbao as hb
 from gq.games import duel as duel_mod
-from gq import gacha, playlog
+from gq import gacha, flags, playlog
 from gq.registry import GAMES, ROOM_GAMES
 
 
 def _maint_check(game):
-    """Maintenance gate: returns 503 body dict or None. Toggle via ops.py maint."""
+    """Maintenance gate: returns 503 body dict or None. Toggle via ops.py maint
+    （2026-11-16 在线化：写 data/flags.json，≤1 秒生效，不再停服）。
+
+    flags 优先，state.maintenance 兜底：启动时已把旧 state 里 on 的项迁进 flags
+    并清空 state.maintenance；兜底只防「迁移写 flags 成功、清 state 失败」这类
+    半迁移状态，让旧数据在下次启动重迁移前仍然生效。
+    """
     if game not in GAMES:
         return None
-    data = load_state()
-    mt = data.get("maintenance", {}).get(game)
+    if flags.is_maint(game):
+        return {"error": flags.reason(game), "maintenance": True}
+    mt = load_state().get("maintenance", {}).get(game)
     if mt and mt.get("on"):
         return {"error": mt.get("reason") or "维护中，稍后再来", "maintenance": True}
     return None
+
+
+def write_flags_file(maint, features=None):
+    """原子写 data/flags.json（线程唯一 tmp + os.replace，与 save_state 同手法）。
+
+    调用方只有两处：启动迁移（_migrate_maint_to_flags）与 ops.py maint——都不是
+    请求路径。gq.flags 本体只读，写入口集中在这里，格式永远一致。"""
+    payload = {"maintenance": maint or {}, "features": features or {}}
+    tmp = "%s.%d.tmp" % (flags.FLAGS_PATH, threading.get_ident())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, flags.FLAGS_PATH)
+
+
+def _migrate_maint_to_flags():
+    """启动一次性迁移：state.maintenance 里 on 的项搬进 flags.json，然后清空
+    state.maintenance。调用点 = acquire_state_lock 之后、serve_forever 之前
+    （独占锁在手，无并发风险）。
+
+    两步不是跨文件事务：先写 flags 再清 state。极端情况下清 state 失败（磁盘满等）
+    会留下「两边都 on」——行为一致不变，下次启动重迁移自愈；ops maint off 会在
+    这种状态下打出提示。"""
+    data = load_state()
+    mt = data.get("maintenance") or {}
+    if not isinstance(mt, dict):
+        return
+    fl_raw = {}
+    try:
+        with open(flags.FLAGS_PATH, encoding="utf-8") as f:
+            fl_raw = json.load(f)
+    except (ValueError, OSError):
+        fl_raw = {}
+    if not isinstance(fl_raw, dict):
+        fl_raw = {}
+    maint = fl_raw.get("maintenance") if isinstance(fl_raw.get("maintenance"), dict) else {}
+    features = fl_raw.get("features") if isinstance(fl_raw.get("features"), dict) else {}
+    moved = []
+    for g, v in mt.items():
+        if isinstance(v, dict) and v.get("on"):
+            maint.setdefault(g, {"on": True, "reason": v.get("reason") or "维护中"})
+            moved.append(g)
+    if moved or not os.path.exists(flags.FLAGS_PATH):
+        write_flags_file(maint, features)
+    if mt:
+        data["maintenance"] = {}
+        save_state(data)
+    if moved:
+        print("maintenance 迁移到 %s：%s（state.maintenance 已清空）"
+              % (flags.FLAGS_PATH, ", ".join(moved)))
 from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
                       PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, ensure_host, find_player, game_rooms, is_gone, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
@@ -720,6 +776,11 @@ class Handler(BaseHTTPRequestHandler):
             # invite-link self-heal: anyone past the gate is authorized to know
             # the code, so let the frontend refill KINV when localStorage is empty
             self._json({"code": ACCESS_CODE})
+            return
+        if path == "/api/flags":
+            # 运维开关只读下发（2026-11-16）：维护/特性 flag 本体在 data/flags.json，
+            # ops.py maint 在线改、≤1 秒生效；给前端/监控当唯一事实源用
+            self._json(flags.all_flags())
             return
         if path == "/api/state":
             qs0 = parse_qs(urlparse(self.path).query)
@@ -1920,5 +1981,9 @@ if __name__ == "__main__":
     if not acquire_state_lock():
         sys.exit("state 已被另一实例锁定：%s.lock —— 同目录只能起一个写实例；"
                  "测试实例请用 GQ_STATE=<文件路径> 换一份 state 再起。" % STATE)
+    try:
+        _migrate_maint_to_flags()   # 维护开关在线化：旧 state.maintenance 搬进 flags.json
+    except Exception:
+        traceback.print_exc()       # 迁移失败不挡起服：_maint_check 仍有 state 兜底
     print("group-quiz running at http://%s:%d" % (HOST, PORT))
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
