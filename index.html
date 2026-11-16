@@ -547,14 +547,11 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .worn-badge{color:var(--muted);border:1px solid var(--line2);border-radius:14px;padding:4px 11px;background:var(--bg2)}
 .mychip.worn{color:var(--amber);border-color:rgba(242,181,68,.7)}
 .mychip.badgechip{color:var(--ink);border-color:var(--line2)}
-@media(prefers-reduced-motion:no-preference){
-  .worn-np,.ach-tile.worn,.mychip.npchip.worn{border-color:rgba(242,181,68,.55)}
-  @keyframes npShine{0%,100%{box-shadow:0 0 0 0 rgba(242,181,68,0)}
-    50%{box-shadow:0 0 12px 1px rgba(242,181,68,.3)}}
-}
+/* 佩戴中的铭牌改成静态描边（2026-11-16）：呼吸光去掉后不再需要 reduced-motion 闸门 */
+.worn-np,.ach-tile.worn,.mychip.npchip.worn{border-color:rgba(242,181,68,.55)}
 @media(max-width:760px){.ach-wear{min-height:40px}}
 /* 成就解锁揭幕（js/achfx.js）：只在新解锁时出现。铭牌级大卡 + 一道扫光，
-   普通成就沿用右下角 toast（.achfx-mini）。不设无限动效，避免和 npShine 打架。 */
+   普通成就沿用右下角 toast（.achfx-mini）。不设无限动效，避免和铭牌描边抢注意力。 */
 .achfx-mask{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;
   padding:20px;background:rgba(8,9,12,.82);backdrop-filter:blur(3px);cursor:pointer}
 /* 遮罩不做透明度动画：动画被禁用 / 无头截图 / 首帧未渲染时，浮层也必须完整可见。
@@ -607,9 +604,6 @@ body.has-ach-ticker #hbAlert{top:102px}   /* 与红包临时提醒错开，别�
 .ach-ticker-go{padding:0 12px}
 .ach-ticker-x{width:36px;padding:0;line-height:1;font-size:16px}
 .ach-ticker-go:hover,.ach-ticker-x:hover{background:rgba(242,181,68,.2)}
-@keyframes achTickerGlow{0%,100%{opacity:.6;text-shadow:none}
-  50%{opacity:1;text-shadow:0 0 10px rgba(242,181,68,.9)}}
-@media(prefers-reduced-motion:reduce){.ach-ticker-mark{animation:none}}
 @media(max-width:760px){
   .ach-ticker{gap:6px;padding:0 8px;font-size:11.5px}
   .ach-ticker-days,.ach-ticker-txt>b{display:none}
@@ -942,7 +936,6 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
   border-radius:7px 7px 50% 50%;background:linear-gradient(160deg,#FFD98A,#E9A93B)}
 .hb-packet::after{content:"";position:absolute;top:10px;left:50%;transform:translateX(-50%);
   width:11px;height:11px;border-radius:50%;background:#F7D98B;box-shadow:0 0 0 2px rgba(255,225,160,.4)}
-@keyframes hbShake{0%,70%,100%{transform:rotate(0)}77%{transform:rotate(-9deg)}85%{transform:rotate(9deg)}93%{transform:rotate(-4deg)}}
 .hb-alert-txt{display:flex;flex:1;min-width:0;flex-direction:column;line-height:1.35}
 .hb-alert-txt>b{font-size:14px;color:var(--amber)}
 .hb-alert-txt>span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -955,7 +948,6 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 @keyframes hbburst{0%{box-shadow:0 0 0 0 rgba(242,181,68,.65);opacity:.35}
                   60%{box-shadow:0 0 0 16px rgba(242,181,68,0);opacity:1}
                   100%{box-shadow:0 0 0 0 rgba(242,181,68,0);opacity:1}}
-@keyframes hbHalo{0%{transform:scale(.85);opacity:.75}100%{transform:scale(1.5);opacity:0}}
 #hbFloat.burst{animation:hbburst .6s cubic-bezier(.2,1.5,.4,1)}
 #hbFloat::after{content:"";position:absolute;inset:-8px;border-radius:50%;
   border:1px solid var(--amber);opacity:0;pointer-events:none}
@@ -967,7 +959,6 @@ button:focus-visible,a:focus-visible,.module:focus-visible,.rpanel[role="button"
 .module.hb-live::after{content:"开抢中";position:absolute;top:8px;right:9px;
   font-family:var(--mono);font-size:11px;color:#141009;background:var(--amber);
   border-radius:20px;padding:1px 7px}
-@keyframes hbBadge{0%,100%{opacity:1}50%{opacity:.55}}
 .hb-roomrow.roomrow-cold{opacity:.66}
 @media(max-width:520px){
   #hbAlert{top:60px;gap:9px;padding:9px 10px}
@@ -1509,8 +1500,6 @@ body.hb-quiet #hbAlert{display:none!important}
 [data-pool]:nth-child(4){--poolh:206} [data-pool]:nth-child(5){--poolh:330}
 @keyframes cardFlip{from{opacity:0;transform:perspective(700px) rotateY(84deg) scale(.9)}
   to{opacity:1;transform:perspective(700px) rotateY(0) scale(1)}}
-@keyframes ssrGlow{0%,100%{box-shadow:0 0 0 1px rgba(242,181,68,.4),0 0 22px rgba(242,181,68,.14)}
-  50%{box-shadow:0 0 0 1px rgba(242,181,68,.75),0 0 34px rgba(242,181,68,.34)}}
 .draw-result .gcard{animation:cardFlip .52s cubic-bezier(.2,.8,.3,1) both}
 .draw-result .gten .gcard:nth-child(2){animation-delay:.06s}
 .draw-result .gten .gcard:nth-child(3){animation-delay:.12s}
@@ -1577,7 +1566,7 @@ body.hb-quiet #hbAlert{display:none!important}
 
 /* ===== 牌桌房间区 UI 提升：与 v3 封面同质感（2026-11-07） ===== */
 
-/* 房号行：更大更醒目，带底部描边 */
+/* 房号行：带底部描边；22px 是 390 宽下房号 +「复制邀请」并排不挤的上限 */
 .g-roomline{padding:6px 0 10px;border-bottom:1px solid var(--felt-line,var(--line));margin-bottom:12px}
 .g-roomline .tag{background:var(--amber);color:#0B0F17;padding:2px 8px;border-radius:5px;font-size:11px;letter-spacing:.08em}
 .g-roomline .g-code{font-size:22px;font-weight:600}
@@ -4714,13 +4703,13 @@ body.ui-lock{overflow:hidden}
 
   <!-- 模拟炒股2（独立完整版：数据根 data['stocks2'] 与游戏股隔离） -->
   <section id="view-stocks2" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">炒股2 / stocks2</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">炒股2</span></div>
     <div class="panel" id="stocks2Panel"></div>
   </section>
 
   <!-- 弹球消砖块（breakout-dev：registry 自注册，POST 零编辑） -->
   <section id="view-breakout" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">消砖块 / breakout</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">消砖块</span></div>
     <div class="panel" id="breakoutPanel"></div>
 
   </section>
