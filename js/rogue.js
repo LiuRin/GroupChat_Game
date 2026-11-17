@@ -1543,6 +1543,19 @@ function rgPaintShop(){
     +(st.poolLeft!=null?' · 未出小丑 '+st.poolLeft:'')+'</p>'
     +'</section></div></div>');
 }
+/* RW 难度奖励层（2026-11-18）：首通 key → 展示名（stake:7 → 赌注金、
+   challenge:blast_off → 挑战·冲出大气层、cc:5 → 合约 Lv.5）。挑战名从
+   开局页缓存的 RG.challenges 里查（没缓存就回退 id，不阻塞渲染）。 */
+function rgRewardLabel(key){
+  var m=String(key||'').split(':');
+  if(m[0]==='stake') return '赌注'+({1:'红',2:'绿',3:'黑',4:'蓝',5:'紫',6:'橙',7:'金'}[m[1]]||('#'+m[1]));
+  if(m[0]==='challenge'){
+    var d=rgChallengeById(m[1]);
+    return '挑战·'+((d&&d.name)||m[1]);
+  }
+  if(m[0]==='cc') return '合约 Lv.'+m[1];
+  return String(key||'');
+}
 function rgPaintOver(){
   var st=RG.st||{}, deck=st.deck||{};
   h_set('<div class="tbl rg-tbl rg2-tbl rg-dead" id="rgTable">'
@@ -1564,9 +1577,15 @@ function rgPaintOver(){
     +(st.drop&&st.drop.name
       ?('<div><small>掉落</small><b>'+esc((st.drop.icon?st.drop.icon+' ':'')
         +st.drop.name)+'</b></div>'):'')
+    /* RW：本局达成的首通行（first=false = 重复通关只展示不发） */
+    +((st.rewards||[]).length
+      ?('<div><small>首通奖励</small><b>'+esc((st.rewards||[]).map(function(r){
+          return rgRewardLabel(r.key)+' +'+rgBig(r.pts||0)+(r.first?'':'（已领）');
+        }).join(' / '))+'</b></div>'):'')
     +'<div><small>最深抵达</small><b>第 '+(Number(st.depth)||1)+' 层</b></div>'
     +'<div><small>本局累计</small><b>+'+rgBig(st.earned||0)+' 分</b></div>'
     +'<div><small>最高一手</small><b>'+rgBig(st.maxHand||0)+' 分</b></div>'
+    +(st.pure?'<div><small>本局口径</small><b>纯净局 · 无赌注/挑战/合约/道具</b></div>':'')
     +'</div>'
     +'<p>积分在终局一次性入账；榜单按最深层数与最高伤害计。</p>'
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">再来一局</button>'
@@ -1828,7 +1847,8 @@ function rgChallengePickHtml(){
     +' style="--dc:'+rgChColor(d)+'">'
     +'<span class="rg2-chicon" aria-hidden="true">'+esc(d.icon||'◆')+'</span>'
     +'<span class="rg2-deckpicktxt"><small>挑战牌组</small><b>'+esc(d.name)+'</b></span>'
-    +'<em title="'+esc(d.desc||'')+'">'+esc(rgChallengeSummary(d))+'</em>'
+    +'<em title="'+esc(d.desc||'')+'">'+esc(rgChallengeSummary(d))
+    +(Number(d.reward_pts)>0?(' · 首通 +'+Number(d.reward_pts)+' 分'):'')+'</em>'
     +'<i aria-hidden="true">更换 ›</i></button>';
 }
 /* 局内/终局的挑战徽章（复用 deckbadge 形状，色随挑战 --dc） */
@@ -1858,7 +1878,8 @@ function rgPaintChallenges(){
       +' style="--dc:'+rgChColor(d)+'">'
       +'<b>'+esc((d.icon?d.icon+' ':'')+d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
       +'<small class="rg2-deckstat">'+esc(rgChallengeSummary(d))
-      +(sv.length?(' · 起始 '+sv.join(' + ')):'')+'</small>'
+      +(sv.length?(' · 起始 '+sv.join(' + ')):'')
+      +(Number(d.reward_pts)>0?(' · 首通 +'+Number(d.reward_pts)+' 分'):'')+'</small>'
       +'<em>'+(on?'已选择':'选择这个挑战')+'</em></button>';
   }).join('');
   host.innerHTML=rgModalShell('选择挑战',

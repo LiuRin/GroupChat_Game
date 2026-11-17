@@ -591,7 +591,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 - 限制（建议首版）：一局最多 3 条 debuff、2 条 buff；同 category 最多 1 条；未知 id/超支/同轴非法组合 400；合约局在战报/排行榜标记「合约 Lv.X」；**1e14/1e20/1e24 等纯净成就只认无合约局**。
 - 技术：`new_session(..., cc=...)` 定格 `ccDefs/ccDebuffs/ccBuffs/ccRisk`；新增 `cc_sum(sess,key)` 与牌组/赌注/挑战/Voucher 同一条加算链；`POST /api/rogue/cc` 列表；`POST /api/rogue/new {cc:{debuffs,buffs}}`；前端开局页两列选择 + 点数预算条 + 局内徽章/终局风险行；旧会话无 `cc` = 零漂移。预计 2–3 天。
 
-**配套「难度奖励层」设计（记录，不随 CC 首批实现）**
+**配套「难度奖励层」设计（✅ 已随 RW1 落地，见 §8.2.5；下面留当时设计稿存档）**
 
 - 用户指出：赌注/挑战没有 meta 回报就没有选择动机；奖励不要塞进各系统，加独立一层。
 - 三层：局内奖励（CC 的 buff 本身就是奖励）/ 首通奖励（积分+道具）/ 声望奖励（成就、铭牌、独立榜）。
@@ -643,7 +643,34 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 
 **验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（2944 PASS，ITEM 组 10 测试覆盖数据表合法性/词表/坏行归一/旧会话求值中性/+1 弃牌/+1 手牌与 CC 同链/免费重掷与 CC 独立计数/首卖 +$8 与 jokersSold 清零不重发/随机 Common 注入与槽满池空/路由 400 全家族与库存事务/掉落确定性与掉落池/主局掉率统计/结算落账与战报 log/认输不掉/库存满不掉/幂等/旧会话零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（211 条全对；新增 GET/POST `/api/rogue/items` 与 `/api/rogue/items/buy` 进基线，已 `--save --force` 重存）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。浏览器隔离实例（GQ_STATE/GQ_PLAYLOG 指临时文件）人工过一遍：购买道具 → 携带开局（入口卡更新 + 局内徽章）→ 库存 -1 → 局内效果生效（弃牌 4 / 手牌 9）→ 自然终局结算掉落行与战报 → 挑战选中道具入口锁定。
 
-状态：**IT1 已落地**（2026-11-18）；后续新增/调整道具只改 `data/rogue_items.json`（新 effect 需先补引擎词表）；稀有度权重分层与「指定小丑进局 / reroll 刷新卡包」留后续拍板。
+状态：**IT1 已落地**（2026-11-18）；后续新增/调整道具只改 `data/rogue_items.json`（新 effect 需先补引擎词表）；「指定小丑进局 / reroll 刷新卡包」留后续拍板。
+
+### 8.2.5 难度奖励层落地（RW1，2026-11-18 开工，§8.2.2 配套奖励层全量实现）
+
+> 实现范围 = §8.2.2「配套难度奖励层」三类首通（赌注/挑战/危机合约）+ 成就 8 枚 + 掉落稀有度权重 + 纯净局/高难局标记。改动文件：`data/rogue_challenges.json`（21 行全加 `reward_pts` + meta.reward 分档口径）、`rogue_core.py`（「难度奖励层 RW」段：奖励表/难度折算/掉落权重纯函数 + `challenge_defs` 快照透传 `reward_pts` + `item_drop_pick` 两级抽取）、`rogue.py`（`_settle_over` 首通发放与统计埋点/战报标记/`state.rewards`+`state.pure`、挑战列表行带 reward_pts）、`gq/points.py`（ACH_DEFS + conds 加 8 枚）、`js/rogue.js`（终局首通行/纯净局行/挑战卡「首通 +N」）、`tests/rogue_tests.py`（RW 组 9 个测试）。**无新路由、无新数据文件**。
+
+**首通口径（全在终局结算 `_settle_over`，同一 LOCK+save_state 事务内查 key → 发分 → 记 key）**
+
+- 认输（`conceded=True`）与弃局（TTL 不结算）一律不发、不记 key、不写 RW st 统计——「认输不算打穿/完成」与首通同一口径；自然终局（手牌耗尽 or 打穿主局后继续打到终局）才结算。
+- **赌注**：打穿主局（`cleared3`，Ante 8 Boss 击破后的局）且 stake num ≥ 1 → 红 +20 / 绿 +50 / 黑 +70 / 蓝 +90 / 紫 +120 / 橙 +160 / 金 +220；白色不发也没有 key；key `stake:<num>`。
+- **挑战**：目标达成（`chWon`，clear3/depth/hand_score 目标纯派生）→ 按 `data/rogue_challenges.json` 每行 `reward_pts` 发放；key `challenge:<id>`。分档 60（简单/普通规则：fifteen_minute_city、on_a_knifes_edge、monolith 三条因本站未实现核心机制=准普通局，x_ray_vision、luxury_tax、five_card_draw）/ 100（中等：rich_get_richer、mad_world、non_perishable、medusa、double_or_nothing、inflation、bram_poker、fragile、cruelty）/ 150（高难/特殊开局：the_omelette、typecast、blast_off、golden_needle、jokerless、long_night）——分档理由逐条写进数据文件 `meta.reward`。
+- **危机合约**：`ccRisk ≥ 1` 且 `depth ≥ 4`（撑过 Ante 2 Boss 位）→ Lv1 +20 / Lv2 +40 / Lv3 +80 / Lv4 +120 / **Lv5+ 统一 +200 记 `cc:5`**；key `cc:<risk>`。合约 buff 本身已是局内奖励，不加局内伤害加成。
+- **一次性、不进收益曲线**：同「迎新 +180」一次性口径（曲线是防刷每日重复收入的，首通一人一份总量有界），`rec["pts"] +=` + `economyLedger 'rogue_rewards' Issued` 记账；R1 匿名不发由 `registered_pass` 兜住。**重复通关只给基础 earned 曲线结算，不再发首通**；不发每周/赛季倍率。
+- 账本 `passes[pid]["rogue_rewards"] = {key: 1}`：查 key、发分、记 key 三步同一事务，不存在「分发了 key 没记」或「key 记了分没发」；发放前 key 不存在才发，重复 = 展示不发。
+
+**统计 / 成就支撑（st 键，写入侧认输全挡）**：`rogue_stake_clear`（打穿主局的最高赌注 num，st_max）/ `rogue_challenge_done`（已完成挑战 id 去重并集）+ `rogue_challenge_done_n`（数量）/ `rogue_cc_risk_best`（自然终局最高风险，st_max）/ `rogue_max_hand_pure`（纯净局最高一手——为 1e14/1e20/1e24 三枚铭牌预留的「非纯净局可排除」口径：**当前成就判定暂读 `rogue_max_hand` 不改逻辑**，后续切换只改 points.py 三行）。
+
+**成就 8 枚（只按里程碑给，不每个难度一枚；文案带群味）**：`rg_stake_green` 加档起步（打穿主局赌注 ≥ 绿）/ `rg_stake_purple` 紫到发光（≥ 紫）/ `rg_stake_gold` 金光护体（≥ 金）/ `rg_challenge_5` 挑战常客 / `rg_challenge_10` 挑战专业户 / `rg_challenge_20` 挑战全制霸（累计完成 5/10/20 个不同挑战）/ `rg_cc_risk3` 合约接单 / `rg_cc_risk5` 合约顶配（自然终局风险 ≥3/≥5）。
+
+**掉落稀有度权重**：掉「率」不变（普通打完一局 15% / 打穿主局 35% / 认输不掉），只调「掉哪一档」——`uncommon 占比 = 25% + difficulty × 8%`（封顶 65%）；`difficulty = stake_num + cc_risk`，挑战局按 `reward_pts` 档位折算（60→1 / 100→2 / 150→3）。**难度 0 = 25% 恰好是旧等权池（3 common + 1 uncommon）的 uncommon 份额，旧口径零漂移**；抽取仍全 seed 派生（两级：`itemdrop_rarity` 掷档、`itemdrop_pick` 档内等权），不保证必出稀有。
+
+**纯净局 / 高难局标记**：纯净局 = 白赌注 + 无挑战 + 无合约 + 无道具（`state.pure`）；高难局 = 非纯净。终局战报：高难局带「高难局[赌注金·挑战·冲出大气层·道具]」标记 +「首通+N」（本局有首通入账）或「首通已领」（达成但 key 已领过），纯净局不带任何标记（不标 = 纯净，一眼可分）；`log_play` extra 增 `stake/challenge/pure`。
+
+**state / 前端**：`state.rewards = [{key, pts, first}]`（本局达成的首通行，first=false = 重复通关只展示不发；空 = 没达成）、`state.pure`；挑战列表行与 `state.challenge` 带 `reward_pts`（开局页挑战卡「首通 +N」）；终局屏新增「首通奖励」行（key 转中文：赌注X / 挑战·名 / 合约 Lv.X，已领标注）与「纯净局」行；旧会话无 `rewards` 字段 = 兜空表，旧 chDefs 快照无 `reward_pts` = 兜 0（不发首通分）。
+
+**验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（**3097 PASS**，RW 组 9 测试覆盖数据分档/挑战首通 150+depth 目标/重复不发/未达成不发/认输不发/赌注红绿紫金首通与白色不发/组合局双首通/合约 Lv3·Lv4·Lv5+ 统一 key·depth<4·重复不发/成就 8 枚触发与边界/掉落权重难度 0=旧等权且率不变/旧档零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（211 条全对，**基线无需重存**——rogue 流程全是错误面，state 形状未进基线）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。
+
+状态：**RW1 已落地**（2026-11-18）；后续调奖励数值改 `rogue_core.py` RW 常量段，挑战分档调 `data/rogue_challenges.json` 的 `reward_pts`；「铭牌/独立榜、纯净局排除 1e14 系成就」留后续拍板（埋点已备好）。
 
 ### 8.3 实施顺序建议（若用户拍板做完整版）
 

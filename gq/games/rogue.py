@@ -276,6 +276,28 @@ IT 道具系统（2026-11-18，ROGUE-PLAN §8.2.1 首批 5 条落地）：
   带「掉落：xxx」+ log_play extra 增 item/drop。旧会话零迁移：无 itemId 字段
   = 全部道具挂点原样、state.item/state.drop = None。
 
+RW 难度奖励层（2026-11-18，ROGUE-PLAN §8.2.5）：赌注/挑战/危机合约的首通积分、
+  成就与掉落稀有度权重的统一一层。首通口径（全部只在自然终局即非认输时结算；
+  弃局不结算天然不发）：
+    赌注     打穿主局（cleared3）且 stake num ≥ 1：红 +20 / 绿 +50 / 黑 +70 /
+             蓝 +90 / 紫 +120 / 橙 +160 / 金 +220（白色不发）；key `stake:<num>`
+    挑战     目标达成（chWon）：按 data/rogue_challenges.json 每行 reward_pts
+             发放（60/100/150 三档）；key `challenge:<id>`
+    危机合约 ccRisk ≥ 1 且 depth ≥ 4：Lv1 +20 / Lv2 +40 / Lv3 +80 / Lv4 +120 /
+             Lv5+ 统一 +200 记 `cc:5`；key `cc:<risk>`
+  首通 = 一次性积分，**不进收益曲线**（同「迎新 +180」一次性口径；R1 匿名不发
+  由 registered_pass 兜住）；账本 passes[pid]["rogue_rewards"] = {key:1}，发放与
+  记 key 同一事务；重复通关只展示不发（state.rewards 该行 first=false）。
+  掉落稀有度：掉率不变（15%/35%、认输不掉），uncommon 占比 = 25% + difficulty
+  × 8%（封顶 65%）；difficulty = stake_num + cc_risk（挑战局按 reward_pts 档位
+  60→1/100→2/150→3）。统计/成就 st 键：rogue_stake_clear（打穿主局的最高赌注
+  num）/ rogue_challenge_done(_n)（已完成挑战去重）/ rogue_cc_risk_best（自然
+  终局最高风险）/ rogue_max_hand_pure（纯净局最高一手，为 1e14 系成就预留的
+  「可排除非纯净局」口径——当前成就判定不变）。state 增量：rewards
+  （[{key,pts,first}]，空 = 没达成）、pure（纯净局：白赌注+无挑战+无合约+无
+  道具）。战报：高难局带「高难局[赌注X·挑战·名·道具]」标记 +「首通+N /
+  首通已领」，纯净局不带标记；log_play extra 增 stake/challenge/pure。
+
 B8 Boss / Ante 终局结构（2026-11-17，ROGUE-PLAN §8.1 缺口 #5 落地）：
   data/rogue_bosses.json 扩到 Balatro 全量 28 个（23 普通 + 5 终局 showdown）；
   主局结构改 Balatro 口径——Ante 1~8（每章 3 关），Ante 8 的 Boss 关打终局
@@ -956,6 +978,11 @@ def public_state(s):
         "item": _item_pub(s),
         # ITEM 终局掉落（本局没掉/还没结算 = None）：终局屏「掉落」行读它
         "drop": _item_pub(s, s.get("dropId")) if s.get("dropId") else None,
+        # RW 难度奖励层（2026-11-18）：rewards = 本局达成的首通行
+        # [{key,pts,first}]（first=False = 重复通关只展示不发；没达成/旧会话 =
+        # 空表）；pure = 纯净局标记（白赌注+无挑战+无合约+无道具）
+        "rewards": [dict(x) for x in (s.get("rewards") or [])],
+        "pure": rogue_core.is_pure_run(s),
         "ante": s["ante"],
         "endless": bool(s["endless"]),
         "blindNo": s["blindNo"],
@@ -1072,10 +1099,59 @@ def _settle_over(data, s, conceded=False):
         st_max(rec, "rogue_max_hand", mx_hand)
         if s.get("cleared3"):
             st_max(rec, "rogue_clear3", 1)
+        # RW 难度奖励层（2026-11-18）：首通积分一次性发放——不进收益曲线（同
+        # 「迎新 +180」的一次性口径），发放与记 key 在同一 LOCK+save_state 事务，
+        # 不存在「分发了 key 没记」或「key 记了分没发」。认输不发
+        # （difficulty_reward_keys 认输恒空表）；重复通关只展示（first=False）
+        # 不再发；白色赌注 / 0 分项不进表（没有 stake:0 这种占位 key）。
+        claimed = rec.get("rogue_rewards")
+        if not isinstance(claimed, dict):
+            claimed = {}
+        rw_lines = []
+        rw_total = 0
+        for key, pts in rogue_core.difficulty_reward_keys(s, conceded=conceded):
+            pts = int(pts)
+            if pts <= 0:
+                continue
+            first = not claimed.get(key)
+            rw_lines.append({"key": key, "pts": pts, "first": bool(first)})
+            if first:
+                claimed[key] = 1
+                rw_total += pts
+        if rw_total:
+            rec["rogue_rewards"] = claimed
+            rec["pts"] = int(rec.get("pts") or 0) + rw_total
+            economy_record(data, "rogue_rewards", Issued=rw_total)
+        if rw_lines:
+            s["rewards"] = rw_lines            # 终局屏「首通奖励」行（state.rewards）
+        # RW 统计支撑（成就判定的埋点；认输一律不写——「认输不算打穿/完成」
+        # 与首通同一口径；旧档无这些 st 键 = 0/空表，成就判定稳定兼容）
+        if not conceded:
+            if s.get("cleared3"):
+                st_max(rec, "rogue_stake_clear", rogue_core.stake_num(s))
+            if str(s.get("challengeId") or "") \
+                    and rogue_core.challenge_goal_done(s):
+                st = rec.setdefault("st", {})
+                done = st.setdefault("rogue_challenge_done", [])
+                if not isinstance(done, list):
+                    done = []
+                    st["rogue_challenge_done"] = done
+                cid = str(s.get("challengeId"))
+                if cid not in done:
+                    done.append(cid)
+                st["rogue_challenge_done_n"] = len(done)
+            risk = rogue_core.cc_risk(s)
+            if risk > 0:
+                st_max(rec, "rogue_cc_risk_best", risk)
+        # 纯净局最高一手：为 1e14/1e20/1e24 成就预留的「非纯净局可排除」口径
+        # （当前三枚成就仍读 rogue_max_hand 不改逻辑；切换时只改 points.py 一行）
+        if rogue_core.is_pure_run(s):
+            st_max(rec, "rogue_max_hand_pure", mx_hand)
         # ITEM 掉落（2026-11-18）：打穿主局（cleared3）35% / 普通打完一局 15%，
         # 服务端在本局 seed 上派生判定（确定性，不读系统随机）；掉落写账号库存
         # （passes.pid.rogue_items），与本局结算同一 LOCK+save_state 事务。
         # 库存已满（ITEM_CAP）不掉（防御：道具上限是购买口径，满库少拿一次不补发）。
+        # RW：掉「率」不随难度变，稀有度权重在 item_drop_pick 内按 difficulty 调。
         if not conceded:
             drop_id = rogue_core.item_drop_pick(s, _ICFG or {})
             if drop_id:
@@ -1090,19 +1166,34 @@ def _settle_over(data, s, conceded=False):
                     inv[drop_id] = cur + 1
                     rec["rogue_items"] = inv   # 老记录没有该字段时写回（_item_inventory 可能返回新表）
                     s["dropId"] = drop_id
-        check_ach(data, pid, rec)          # rg_ 三枚：掀桌 / 不下班 / 爆分
+        check_ach(data, pid, rec)          # rg_ 三枚：掀桌 / 不下班 / 爆分 + RW 八枚
         # 战报包 try/except（7aa6585 教训）：播报出错不许连累结算。
         # CC：合约局在战报里标记「合约 Lv.X」（X = 风险等级 = ccRisk）。
+        # RW：高难局（赌注/挑战/道具任一）带「高难局[…]」标记，纯净局不带
+        # 标记（不标 = 纯净，一眼可分）；有首通行时带「首通+N」或「首通已领」。
         # ITEM：掉落局在战报里带「掉落：xxx」。
         try:
             ccsfx = ("（合约 Lv.%d）" % rogue_core.cc_risk(s)
                      if rogue_core.cc_selected(s) else "")
+            bits = []
+            sn = rogue_core.stake_num(s)
+            if sn > 0:
+                bits.append("赌注%s" % rogue_core.stake_short_name(sn))
+            chd = rogue_core.challenge_info(s)
+            if chd:
+                bits.append("挑战·%s" % (chd.get("name") or s.get("challengeId")))
+            if rogue_core.item_selected(s):
+                bits.append("道具")
+            modesfx = ("，高难局[%s]" % "·".join(bits)) if bits else ""
+            rwsfx = ""
+            if rw_lines:
+                rwsfx = ("，首通+%d" % rw_total) if rw_total else "，首通已领"
             dropsfx = ""
             if drop_id:
                 dpub = _item_pub(s, drop_id) or {}
                 dropsfx = "，掉落：{}".format(dpub.get("name") or drop_id)
-            add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层{}{}".format(
-                name, depth, ccsfx, dropsfx), pid)
+            add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层{}{}{}{}".format(
+                name, depth, ccsfx, modesfx, rwsfx, dropsfx), pid)
         except Exception:
             pass
     log_play("rogue", pid, name, "over", depth,
@@ -1110,6 +1201,9 @@ def _settle_over(data, s, conceded=False):
                     "depth": depth, "earned": int(s.get("earned", 0)),
                     "clear3": bool(s.get("cleared3") or s.get("endless")),
                     "max_hand": int(s.get("maxHand") or 0),
+                    "stake": rogue_core.stake_num(s),
+                    "challenge": str(s.get("challengeId") or ""),
+                    "pure": rogue_core.is_pure_run(s),
                     "cc_risk": rogue_core.cc_risk(s) if rogue_core.cc_selected(s) else 0,
                     "cc_specialty": str(s.get("ccSpecialty") or ""),
                     "item": str(s.get("itemId") or ""),
@@ -1155,9 +1249,10 @@ def rogue_packs(h, payload):
 
 
 def rogue_challenges(h, payload):
-    """挑战牌组列表（公开只读，C1）：{challenges:[{id,name,desc,icon,color,
-    deck,stake,start,rules,goal}]}，按数据文件顺序（dict 保序 = 难度递进由
-    文件行序决定）。数据文件缺失回空列表，开局页显示「暂无挑战」。"""
+    """挑战牌组列表（公开只读，C1/RW）：{challenges:[{id,name,desc,icon,color,
+    deck,stake,start,rules,goal,reward_pts}]}，按数据文件顺序（dict 保序 = 难度
+    递进由文件行序决定）。reward_pts = RW 难度奖励层的首通积分（60/100/150
+    三档，开局页展示「首通 +N」）。数据文件缺失回空列表，开局页显示「暂无挑战」。"""
     rows = [dict(d) for d in rogue_core.challenge_defs(_CHCFG).values()]
     h._json({"challenges": rows})
     return
