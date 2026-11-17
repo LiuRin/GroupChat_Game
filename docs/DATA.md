@@ -40,6 +40,7 @@
 - `extraCards` 保存复制牌及其独立 `cid`；`cardMods[cid]` 保存该张牌的改点、改色、强化与销毁。新局创建即写 `cardIds=True`，每个新制销毁项只标记一个身份（`removed=True, removed_n=1`）
 - 旧局没有 `cardIds`，旧 `cardMods` 按可变牌面共享，不能把 `removed/removed_n` 直接展开成物理销毁。迁移依据完整的 `hand/deck/discardPile` 存续牌分配独立身份，未分配的基础牌或复制牌身份才标记永久销毁，最后写 `cardIds=True`
 - 迁移保留存续牌数量与当前牌面，避免“改点后销毁，再复制同面牌”耗尽身份池；后续 JSON 往返、洗回与跨盲注重建不复活已销毁牌。旧版未记录的改牌原始来源不能精确还原
+- D2 牌堆构成改造（2026-11-17）：`base_cards(session)` 是基础牌唯一来源——normal 52 张 r:s；abandoned 40 张（去 J/Q/K）；checkered 52 张（26♠+26♥，同面两副本，cid=`bN`）；erratic 52 张（点数/花色由 `seed` 派生，cid=`bN`）。`deck_total`/`ensure_card_ids`/`_new_deck` 全部走它，销毁按 cid 逐张扣（同面副本不连坐）
 
 ### 第二炒股委托兼容（2026-11-16）
 
@@ -205,7 +206,7 @@
 
 `answer` 是**下标从 0 开始**。前端静态 `fetch` 这个文件并本地判分，所以答案对前端可见 —— 这是彩蛋不是考试，可以接受。
 
-### `stickers.json`（104 张表情包元数据）
+### `stickers.json`（151 张表情包元数据）
 
 ```json
 {"id":"01","file":"stickers/01.webp","src":"说了一堆小璃话.png","label":"发完自己也愣了一下",
@@ -215,13 +216,13 @@
 
 | 字段 | 作用 |
 |---|---|
-| `id` | `"01"`~`"105"`，**图鉴和抽卡的唯一键**，共 104 张（**40 已下架**：2026-11-06 与 47 重复，文件与配置三处同删）。原声组 + 头像组 `type=muse`：39-49（第一弹）、50-76（第二弹）、77-105（卡池3，2026-11-14） |
+| `id` | `"01"`~`"152"`，**图鉴和抽卡的唯一键**，共 151 张（**40 已下架**：2026-11-06 与 47 重复，文件与配置三处同删）。原声组 + 头像组 `type=muse`：39-49（第一弹）、50-76（第二弹）、77-105（卡池3，2026-11-14）、**106-152（卡池4 / `gacha.json` 的 `up4`，2026-11-17）** |
 | `file` | 网页实际加载的 webp 路径 |
 | `src` | **原始表情包文件名（人肉手写的私货）** —— 服务端 `/api/stickers` 下发前剥除，静态直读也已封死。加新卡时可以继续填 |
 | `rarity` | `N` / `R` / `SR` / `SSR`；抽卡概率不在本文件，在 `data/gacha.json` 各池 `rates`（import 期读一次，改配置要重启） |
 | `label` `alias` `scene` | 图鉴里展示的文案 |
 
-> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"105"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
+> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"152"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
 
 ### `gacha.json`（抽卡配置，2026-11-06 起配置驱动）
 
@@ -236,13 +237,13 @@
 |---|---|
 | `default_pool` | 默认池名（`"base"`） |
 | `pools.<名>.label` | 池显示名；抽卡页池按钮与预览条按 `pools` 顺序配置驱动，加池前端零改动 |
-| `rates` | 各稀有度概率（base：SSR 5%/SR 18%/R 32%/N 45%；up1/up2：SSR 10%）；**顺序即累加序，最后一段兜底**，原样下发前端不做归一化 |
-| `cost` | 单抽/十连价（`{"1":20,"10":180}`，三池一致） |
+| `rates` | 各稀有度概率（base：SSR 5%/SR 18%/R 32%/N 45%；up1–up4：SSR 10%/SR 20%/R 32%/N 38%）；**顺序即累加序，最后一段兜底**，原样下发前端不做归一化 |
+| `cost` | 单抽/十连价（`{"1":20,"10":180}`，各池一致） |
 | `dupe_refund` | 重复卡返分（N 2 / R 5 / SR 10 / SSR 20） |
 | `source` | 可选卡源标记（base = `stickers` 全图鉴按稀有度抽） |
-| `cards` | 按稀有度**显式锁卡**：base SSR 锁 4 张老 SSR（拍板口 12，UP 头像组不回流常驻）、up1 锁 39/41-49、up2 锁 50-76；缺省回落全图鉴 |
+| `cards` | 按稀有度**显式锁卡**：base SSR 锁 4 张老 SSR（拍板口 12，UP 头像组不回流常驻）、up1 锁 39/41-49、up2 锁 50-76、up3 锁 77-105 的 19 张（SSR 11 + SR 8）、up4 锁卡池4 的 106-152 全部 47 张（N/SR/R/SSR 分档）；缺省回落全图鉴 |
 
-现 3 池：`base`（群友原声）/ `up1`（头像第一弹）/ `up2`（头像第二弹）。SSR 200 抽天井跨池共享（`st.gacha_pity`，`app.py::GACHA_SSR_CEILING`）。**加池 = 配置加一节，代码零改动；本文件 import 期读一次，改完必须重启**（注意本文件是 CRLF 行尾，`stickers.json` 是 LF，写回按各自行尾否则整文件假 diff）。
+现 5 池：`base`（群友原声）/ `up1`（头像第一弹）/ `up2`（头像第二弹）/ `up3`（头像第三弹）/ `up4`（头像第四弹，2026-11-17）。SSR 200 抽天井跨池共享（`st.gacha_pity`，`app.py::GACHA_SSR_CEILING`）。**加池 = 配置加一节，代码零改动；本文件 import 期读一次，改完必须重启**（注意本文件是 CRLF 行尾，`stickers.json` 是 LF，写回按各自行尾否则整文件假 diff）。
 
 ### `spy_words.json` / `draw_words.json`
 
@@ -264,12 +265,16 @@
 
 | 文件 | 内容 |
 |---|---|
-| `rogue_jokers.json` | 84 张小丑（id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…） |
-| `rogue_bosses.json` | 13 个 Boss 词条 |
-| `rogue_tags.json` | 8 种跳关标签 |
+| `rogue_jokers.json` | **150 张小丑**（Common 61 / Uncommon 64 / Rare 20 / Legendary 5；id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…）。**J1（2026-11-17）**：`meta.rarityWeights` 抽取权重（默认 `{common:70,uncommon:25,rare:5,legendary:0}`；0=不可随机出，传奇只从 The Soul 指定生成），每张可选 `weight`（卡级权重，缺省 1）。**J2 落地（2026-11-17）**：追加 66 行（3/42/16/5），数值逐字照 balatrowiki（145 张普通/罕见/稀有 + 5 张传奇），贴纸用旧闲置 20 + 卡池4 46 张（留 `01`）；可选字段 `xmult/xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult/strip_enh/convert_played/card_growth/play_once/retrigger.expire_hands/discard_hook/blind_start/death_save/allow_dupes/free_planets/debt_limit/boss_mute/copy/shop_exit_negative/on_sell/round_end_make/round_end_money/boss_kill_money/jokers_sell_value/mod_decay/extra_interest/obelisk`；词表与 66 卡映射见 `docs/ROGUE-PLAN.md` J1/J2，旧数据缺字段零影响 |
+| `rogue_bosses.json` | 28 个 Boss 词条 = 23 普通 + 5 终局（B8，Balatro 全量；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
+| `rogue_tags.json` | 24 个标签（T2：Balatro 全量；effect 词表 + `min_ante`/`weight` 抽取字段，见 `rogue_core.py`「标签」段） |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
-| `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 4 |
-| `rogue_decks.json` | 开局牌组 6 套（普通/红/黄/蓝/黑/彩绘；effect=deck_stats） |
+| `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 19（Balatro 18 + 本站静音键；S2 起幻灵行可带 `weight`（Spectral 包内容权重）与 `requires`（池依赖，The Soul 依赖传奇小丑）） |
+| `rogue_decks.json` | 开局牌组 16 行 = normal + Balatro 15 套（D2；`param` 数值键 + `start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_*_money/plasma/shop_spectral/blind_scale` 可选字段，见 `docs/ROGUE-PLAN.md` D2b） |
+| `rogue_vouchers.json` | Voucher 信物 32 张（16 对基础+升级；effect 词表见 `rogue_core.py`「Voucher」段，休眠卡不上架） |
+| `rogue_stakes.json` | 赌注难度 8 档（White..Gold 累积式：选第 N 档 = num≤N 全部修饰符生效；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段；会话增量 `stakeDefs/stakeId/shopStickers`，slot 增量 `stk/pr`） |
+| `rogue_packs.json` | 补充包 15 包 = 5 类 × 3 尺寸（cost/size/choose/kind/weight/family/icon/first_run；字段词表见 `rogue_core.py`「Pack 补充包」段；会话增量 `pdefs/shopPacks`，shop 增量 `packs/pendingPackChoose`） |
+| `rogue_challenges.json` | 挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2：deck/stake/start/rules/goal 字段词表见 `rogue_core.py`「Challenge 挑战牌组」段；C2 新规则键 `no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_*/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`；会话增量 `chDefs/challengeId`，state 增量 `challenge/chWon`） |
 
 - 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 与数值出处见 `docs/ROGUE-PLAN.md` §5 / 附录 A。
 - 都是 **import 期读一次**，改完必须重启；改数值前先跑 `tools/deck_sim.py` / `tools/rogue_math.py` 复验。

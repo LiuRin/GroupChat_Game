@@ -12,8 +12,11 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   settled    bool  终局结算已做过（幂等护栏；重启后靠 state.json 里的标记续存）
 
 路由（注册表分发，app.py 仅 REG_ONLY_POSTS 加一行门禁）：
-  POST /api/rogue/new {deck?}     → {token, state}          开新局（deck 缺省 normal）
+  POST /api/rogue/new {deck?,stake?} → {token, state}       开新局（deck 缺省 normal，
+                                                            stake 缺省 white）
   POST /api/rogue/decks           → {decks:[...]}           开局页牌组列表（公开只读）
+  POST /api/rogue/stakes          → {stakes:[...]}          开局页赌注难度列表（公开只读，S1）
+  POST /api/rogue/packs           → {packs:[...]}           补充包一览（公开只读，PC）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
@@ -151,6 +154,104 @@ D1 牌组选择（2026-11-15 用户拍板六套）：
   `POST /api/rogue/decks` 回列表给开局页（公开只读）；state 补 deck 对象。
   未知 id 400；缺省/旧会话 = 普通牌组（所有 deck_param=0）。
 
+V1 Voucher 信物（2026-11-16，Balatro 32 张全表数据驱动）：
+  data/rogue_vouchers.json 的 vouchers[]（16 对基础+升级，全 $10——Balatro
+  1.0.0h 口径）。开局 new_session(vcfg=_VCFG) 整包定格进会话 vdefs；商店每家
+  店固定 1 个 Voucher 位（seed+vouchNo 派生，付费重掷不换；升级版要求基础版
+  已持有才上架；引擎词表外的 effect 不上架）。**购买复用 POST /api/rogue/shop
+  {action:"buy", arg:<voucherId>，无新路由**：扣钱（含清仓/清算折扣）进
+  session.vouchers，买了本局永久生效（无槽位、不可卖、持有即出池）。
+  state 增量：vouchers（已持有展开 [{id,name,desc,effect,param,cost,tier]}）+
+  consCap（消耗品槽容量，水晶球扩容后前端显示 N/3）；shop 增量：voucher
+  （在售信物 {id,name,desc,effect,param,cost,tier}）+ rerollBase（重掷起价，
+  Reroll 家族降过之后）+ 全场商品价格已按折扣折算（服务端算好，前端不复算）；
+  jokers 展开的 sellV 同步吃 Liquidation 折扣。旧会话载入时补 vdefs 快照
+  （_sessions），下次进店即有 Voucher 位，已持有为空。
+
+S1 Stake 赌注难度（2026-11-17，Balatro 8 档全表数据驱动）：
+  data/rogue_stakes.json 的 stakes[]（White/Red/Green/Black/Blue/Purple/Orange/
+  Gold，累积式——选第 N 档 = num≤N 的全部修饰符生效；数值照 balatrowiki.org
+  原表，乘比分数详见数据文件 meta）。开局 POST /api/rogue/new {deck, stake}：
+  stake 未知 id 400、缺省 white；new_session(scfg=_SCFG, stake=…) 定格
+  stakeDefs/stakeId 进会话，本局不可换。POST /api/rogue/stakes（公开只读，
+  同 decks 口径）给开局页八宫格。state 增量：stake（当前档展开
+  {id,num,name,desc,effect,param,color}，旧会话兜底白色）；jokers 展开增量
+  stk（贴纸 eternal/perishable/rental）与 pr（易逝倒计时）。商店增量：货架
+  小丑卡带 stk，租借贴纸买入价钉 $1（服务端算好）；引擎挂点全文见
+  rogue_core「Stake 赌注难度」段。旧会话不补快照——stake_info/阶梯全部
+  兜底白色档，零漂移。
+
+PC 补充包完整化（2026-11-17，Balatro 15 包全表数据驱动；ROGUE-PLAN §8.1 缺口 #4）：
+  data/rogue_packs.json 的 packs[]（Arcana/Celestial/Standard/Buffoon/Spectral ×
+  Normal/Jumbo/Mega，cost $4/$6/$8、内容张数与货架权重照 balatrowiki.org 原表
+  ×100 整数化；Mega 选 2）。开局 new_session(pcfg=_PCFG) 整包定格进会话 pdefs。
+  商店货架 2 个补充包位（引擎 pack_slots_of = 2 + Voucher pack_slots 引擎位），
+  各位独立抽包（weight × kind_weight 加权；每局第一家商店包位 0 必出小丑包，
+  wiki first-pack 规则）；**重掷不刷新补充包**（Balatro 同款，既有口径不变）。
+  购买复用 POST /api/rogue/shop {action:"buy_pack", arg:<包位下标>}，回包 pack =
+  内容条目展开列表 + packChoose；开包 POST /api/rogue/open_pack {token, arg}，
+  arg = 单下标（选 1，旧口径）或下标数组（Mega 选 2，去重 ≤choose）或 skip:true。
+  内容落位按 kind：塔罗/星球/幻灵进消耗品槽、小丑直接进小丑槽（走本局池、排除
+  已持有）、扑克牌经 extraCards 加入本局牌组（下一关洗入，与隐生副本同一管线）。
+  拿的张数 < choose 也计一次 packsSkipped（wiki Red Card 口径）。
+  新路由 POST /api/rogue/packs（公开只读，同 decks/stakes 口径）。
+  兼容：旧会话载入时 _migrate_packs 补 pdefs 快照并把 shopPackKind/shopPack
+  迁移成 shopPacks 单包位（正在逛的店不重生成）；pendingPack 纯 cid 列表规范
+  化成条目 dict；引擎读取全部容忍旧形状。shop 对象增量：packs 数组（2 包位）
+  + pendingPackChoose；pack 保留为第一个在售包位的旧形状镜像。
+
+C1 挑战牌组（2026-11-17，Balatro 20 挑战框架落地；ROGUE-PLAN §8.2 第二梯队）：
+  data/rogue_challenges.json 的 challenges[]（本批 4 个样例：cruelty /
+  five_card_draw / blast_off 照 wiki 表可表达部分 + long_night 本站样例演示
+  force_boss/no_skip/ban_hand_types/depth 目标）。开局 POST /api/rogue/new
+  {deck, stake, challenge}：challenge 未知 id 400、缺省 = 普通开局；挑战定义里
+  的 deck/stake 覆盖玩家选择（数据指定才覆盖），new_session(chcfg=_CHCFG,
+  challenge=…) 定格 chDefs/challengeId 并注入起始构筑（信物→小丑→消耗品，
+  全部按既有槽容量口径校验）。规则修饰词表与挂点全文见 rogue_core
+  「Challenge 挑战牌组」段；state 增量：challenge（当前挑战快照，无 = None）
+  + chWon（目标达成，纯派生不写会话）。新路由 POST /api/rogue/challenges
+  （公开只读，同 decks/stakes/packs 口径）。旧会话零迁移：无 chDefs/
+  challengeId 字段 = 全部挑战挂点原样、state.challenge = None。
+
+S2 幻灵全量（2026-11-17；Balatro 18 张 + 本站静音键 = 19 行）：
+  data/rogue_consumables.json 的 spectrals[] 补齐 Familiar / Grim / Incantation /
+  Talisman / Aura / Wraith / Ouija / Ectoplasm / Ankh / Deja Vu / Hex / Trance /
+  Medium / The Soul（Talisman/Deja Vu/Trance/Medium 因塔罗表已有同名本地卡，
+  幻灵版用 sp_ 前缀 id）。新 effect 词表（全部服务端权威，见 rogue_core
+  「消耗品」段）：random_enhanced / apply_edition / rank_random / joker_negative /
+  copy_joker_wipe / joker_edition_wipe / create_joker。Spectral 包内容按
+  weight 加权（The Soul / Black Hole 0.3%，其余等权）；The Soul 以
+  requires.joker_rarity=legendary 休眠（当前无传奇小丑池，补卡自动点亮）。
+  state 无需新增字段（手牌上限修正走引擎 effective_hand_size，卖价走卖价公式）。
+
+C2 挑战 20 全量（2026-11-17；wiki 20 + 本站 long_night = 21 行）：
+  data/rogue_challenges.json 补齐 Balatro 全 20 个挑战；C2 新增数据驱动规则键
+  （no_hand_money / no_shop_jokers / all_jokers_eternal / debuff_played /
+  chips_cap_money / card_enh / card_seal / card_enh_face / hand_size_base /
+  hand_size_money_* / discard_cost / price_step / face_down_chance /
+  joker_lock_ante / ban_bosses / ban_tags / ban_packs / ban_consumables）全部在
+  rogue_core 「Challenge 挑战牌组」段归一化并有挂点。依赖未实现小丑/机制的
+  挑战保留在表内，缺项写 note（不写坏引用）；补卡后只改 JSON。
+
+B8 Boss / Ante 终局结构（2026-11-17，ROGUE-PLAN §8.1 缺口 #5 落地）：
+  data/rogue_bosses.json 扩到 Balatro 全量 28 个（23 普通 + 5 终局 showdown）；
+  主局结构改 Balatro 口径——Ante 1~8（每章 3 关），Ante 8 的 Boss 关打终局
+  Boss，无尽层 Ante 9 起、之后每 8 个 Ante（16/24/32…）再出终局 Boss；普通与
+  终局词条分池抽取（引擎 _pick_boss 按当前 Ante 的池位过滤 + exhaustion 独立）。
+  新增机制位（全部数据驱动，effect 词表见 rogue_core「Boss 词条」段）：
+  hook（每手随机弃 2）/ ox（最常打牌型清钱包）/ facedown 家族（House/Wheel/
+  Fish/Mark，面朝下只藏牌面照样能出）/ pillar（本 Ante 打过的牌全削）/
+  serpent（出牌/弃牌后恒抽 3）/ acorn（小丑翻面洗牌）/ leaf（全牌削弱直到
+  卖 1 张小丑）/ crimson（每手禁用 1 个随机小丑）/ bell（强制选中 1 张手牌）。
+  终局奖励 $8 走数据 param.reward（blind_reward_of，Stake/挑战覆盖在其后）。
+  state 增量：boss/bossNext 的 showdown 标记（终局徽章）；hand 的 fd 卡只发
+  {fd:true}（隐藏牌面）、jokers 的 fd 槽只发 {uid,fd}（卖/移动按 uid，效果
+  照常在服务端触发）；bell 标记随手牌原样下发（前端锁定选中）。
+  兼容：旧会话载入时 migrate_boss_ante —— bossDefs 快照缺终局标记 → 用现行
+  文件重定格（同 vdefs 兜底口径）；bossNext 撞上新终局位 → 清空重抽；ante/
+  blindIndex/盲注公式自洽（(bi-1)//3+1 不变），无字段迁移；旧会话 cleared3
+  与三章通关奖励的历史入账保持不变，新局在 Ante 8 Boss 击破时记主局通关。
+
 gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
   play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
   shop cashout（ante3 Boss 清 → 进无尽层那一刻）→ gain = 25（通关三章一次性）
@@ -183,8 +284,11 @@ MAX_SESSIONS = 64        # 单人局没有房号竞争，纯防内存堆积（go
 
 BLIND_NAMES = ("小盲注", "大盲注", "Boss 盲注")
 # 积分口径（ROGUE-PLAN §0 冻结，2026-11-13 用户选默认档；数值是拍板常量）
+# B8： PTS_CLEAR_CH3 的语义从「通关三章」变为「打穿主局（Ante 8 Boss）」——
+# 触发点由 endless 标志的翻转自然迁移（Ante 8 → 9 进店那次 cashout），常量名
+# 与旧会话历史入账保持不变。
 PTS_PER_BLIND = 5        # 每过一关
-PTS_CLEAR_CH3 = 25       # 通关三章一次性
+PTS_CLEAR_CH3 = 25       # 打穿主局一次性（B8：原「通关三章」口径顺延）
 PTS_ENDLESS_BLIND = 10   # 无尽层每层
 # P7-6 进场门槛（用户拍板 X=40，可调）：拥有表情包 <40 不开局。
 ROGUE_MIN_OWNED = 40
@@ -231,6 +335,21 @@ def _load_jcfg():
 
 
 _JCFG = _load_jcfg()
+
+
+def _load_jmeta():
+    """读 data/rogue_jokers.json 的 meta（J1 稀有度权重等）；坏文件回落 {}。"""
+    path = os.path.join(ROOT, "data", "rogue_jokers.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        meta = raw.get("meta") if isinstance(raw, dict) else None
+        return meta if isinstance(meta, dict) else {}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_JCFG_META = _load_jmeta()
 
 
 def _load_bcfg():
@@ -323,6 +442,74 @@ def _load_dcfg():
 _DCFG = _load_dcfg()
 
 
+def _load_vcfg():
+    """读 data/rogue_vouchers.json（Voucher 信物，{meta, vouchers:[...]}）
+    → {id: def}。与 _load_jcfg/_load_tcfg 同纪律：import 期读一次，坏文件回落
+    空表（池空 = 商店无 Voucher 位，其余玩法不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_vouchers.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["vouchers"] if isinstance(raw, dict) and "vouchers" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_VCFG = _load_vcfg()
+
+
+def _load_scfg():
+    """读 data/rogue_stakes.json（S1 赌注难度，{meta, stakes:[...]}）→ {id: def}。
+    与 _load_jcfg/_load_dcfg 同纪律：import 期读一次，坏文件回落空表
+    （空表 = 全部白色档，游戏可玩只是没有难度选项）。"""
+    path = os.path.join(ROOT, "data", "rogue_stakes.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["stakes"] if isinstance(raw, dict) and "stakes" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_SCFG = _load_scfg()
+
+
+def _load_pcfg():
+    """读 data/rogue_packs.json（PC 补充包，{meta, packs:[...]}）→ {id: def}。
+    与 _load_jcfg/_load_vcfg 同纪律：import 期读一次，坏文件回落空表
+    （空表 = 引擎内建三包兜底，均匀三选一零漂移）。"""
+    path = os.path.join(ROOT, "data", "rogue_packs.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["packs"] if isinstance(raw, dict) and "packs" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_PCFG = _load_pcfg()
+
+
+def _load_chcfg():
+    """读 data/rogue_challenges.json（C1 挑战牌组，{meta, challenges:[...]}）
+    → {id: def}。与 _load_dcfg/_load_scfg 同纪律：import 期读一次，坏文件回落
+    空表（空表 = 没有挑战入口，普通开局不受影响；引用坏 id 由引擎注入时忽略）。"""
+    path = os.path.join(ROOT, "data", "rogue_challenges.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        rows = raw["challenges"] if isinstance(raw, dict) and "challenges" in raw else raw
+        return {r["id"]: r for r in rows if isinstance(r, dict) and r.get("id")}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_CHCFG = _load_chcfg()
+
+
 def _seed():
     """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
     牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
@@ -344,7 +531,41 @@ def _sessions(data):
         if isinstance(s, dict):
             rogue_core.ensure_hand_levels(s)
             rogue_core.ensure_card_ids(s)
+            # Voucher 兼容（2026-11-16）：上线前开的旧会话没有 vdefs 快照，
+            # 载入时补一份——下次进店即有 Voucher 位，已持有列表不受影响。
+            if not isinstance(s.get("vdefs"), dict):
+                s["vdefs"] = rogue_core.voucher_defs(_VCFG)
+            s.setdefault("vouchers", [])
+            _migrate_packs(s)
+            # B8 兼容（2026-11-17）：旧会话 bossDefs 快照没有终局标记 → 用现行
+            # 数据文件重定格；bossNext 撞上新终局位 → 清空（推进时按现行分池
+            # 重抽）。已在打的 Boss 关不动。
+            rogue_core.migrate_boss_ante(s, _BCFG)
     return sessions
+
+
+def _migrate_packs(s):
+    """补充包兼容（PC 2026-11-17）：上线前开的旧会话没有 pdefs/shopPacks——
+    ① 补包池快照（下次进店即用 15 包表，同 vdefs 兜底口径）；
+    ② 旧双字段 shopPackKind/shopPack（str + [cid…]）迁移成 shopPacks 单包位
+    （正在逛的店不重生成，保持玩家所见不变），并按包位数补齐空位；
+    ③ 旧 pendingPack 纯 cid 字符串列表规范化成 item dict。"""
+    if not isinstance(s.get("pdefs"), dict) or not s.get("pdefs"):
+        s["pdefs"] = rogue_core.pack_defs(_PCFG)
+    if not isinstance(s.get("shopPacks"), list) or not s.get("shopPacks"):
+        kind = str(s.get("shopPackKind") or "")
+        items = s.get("shopPack") or []
+        if kind or items:
+            slots = [{"key": kind,
+                      "items": rogue_core._norm_pack_items(items)}]
+        else:
+            slots = []
+        if slots:
+            s["shopPacks"] = slots + [{"key": "", "items": []}] * max(
+                0, rogue_core.pack_slots_of(s) - len(slots))
+    if s.get("pendingPack") and any(not isinstance(x, dict)
+                                    for x in (s.get("pendingPack") or [])):
+        s["pendingPack"] = rogue_core._norm_pack_items(s.get("pendingPack"))
 
 
 def _sweep(sessions):
@@ -390,11 +611,25 @@ def _deck_mx(s):
     return mx
 
 
+def _hand_pub(s):
+    """手牌下发（B8）：面朝下的牌只发 {fd:true}——隐藏点数/花色/增强/版本/
+    蜡封与 cid，防止从角标或身份倒推；Cerulean Bell 的 bell 标记原样带
+    （前端锁定选中）。其余牌原样。"""
+    out = []
+    for c in (s.get("hand") or []):
+        if isinstance(c, dict) and c.get("fd"):
+            out.append({"fd": True})
+        else:
+            out.append(dict(c))
+    return out
+
+
 def _boss_pub(s, bid=None):
-    """Boss 词条下发（P7-2）：{id,name,desc,effect,param}。
+    """Boss 词条下发（P7-2）：{id,name,desc,effect,param,showdown}。
     name 取会话快照（开局定格），desc/effect/param 取现行 _BCFG（改词条文案
     重启即生效，无需弃局）；非 Boss 关 / 无池 → None。effect+param 是机器读集
     （前端预览判定用，同 P6 jokers.eff 纪律），name/desc 是给人看的。
+    B8：showdown = 终局 Boss 标记（前端终局徽章/预告提示用）。
 
     2026-11-16：bid 可显式指定 → 同一个函数也能下发「下一关 Boss 预告」；
     muted 表示本关已用免疫道具（前端据此显示「词条已失效」）。"""
@@ -408,6 +643,7 @@ def _boss_pub(s, bid=None):
             "desc": jd.get("desc", ""),
             "effect": jd.get("effect") or snap.get("effect") or "",
             "param": jd.get("param") or snap.get("param") or {},
+            "showdown": bool(jd.get("showdown") or snap.get("showdown")),
             "muted": bool(s.get("bossMuted")) and bid == (s.get("boss") or "")}
 
 
@@ -422,6 +658,20 @@ def _tag_pub(s, tid):
             "desc": snap.get("desc") or jd.get("desc") or "",
             "effect": snap.get("effect") or jd.get("effect") or "",
             "icon": jd.get("icon") or ""}
+
+
+def _voucher_pub(s, vid):
+    """一个 Voucher 的下发展开：{id,name,desc,effect,param,cost,tier}。
+    name/desc 优先会话快照（开局定格），effect/param 是机器读集（前端提示与
+    预览用，同 jokers.eff 纪律）；纯展示字段 note 不下发。"""
+    snap = (s.get("vdefs") or {}).get(vid) or {}
+    return {"id": vid,
+            "name": snap.get("name") or vid,
+            "desc": snap.get("desc") or "",
+            "effect": snap.get("effect") or "",
+            "param": dict(snap.get("param") or {}),
+            "cost": int(snap.get("cost") or 10),
+            "tier": int(snap.get("tier") or 1)}
 
 
 def _consumable_pub(s, item):
@@ -456,6 +706,32 @@ def _last_cons_pub(s):
     return _consumable_pub(s, {"id": cid})
 
 
+def _pack_item_pub(s, item):
+    """补充包内容条目下发展开（PC）：{cid} → 消耗品条目（_consumable_pub 形状）
+    或小丑条目（含 sticker，前端画牌面）；{card} → 扑克牌条目（kind=card，
+    card={r,s} 供前端复用手牌渲染）。坏条目返回 None（路由层过滤）。"""
+    item = rogue_core._norm_pack_item(item)
+    if not item:
+        return None
+    if "card" in item:
+        c = item["card"]
+        sym = rogue_core._PACK_SUIT_CHARS[c["s"]] \
+            if 0 <= c["s"] < len(rogue_core._PACK_SUIT_CHARS) else "?"
+        lab = {11: "J", 12: "Q", 13: "K", 14: "A"}.get(c["r"], str(c["r"]))
+        return {"card": dict(c), "kind": "card", "icon": sym,
+                "name": "%s%s" % (sym, lab),
+                "desc": "加入本局牌组（下一关洗入）"}
+    cid = str(item["cid"])
+    if cid in (s.get("cdefs") or {}) or cid in _CCFG:
+        return _consumable_pub(s, {"id": cid})
+    jd = _JCFG.get(cid) or {}
+    if jd:
+        return {"id": cid, "kind": "joker", "icon": "🃏",
+                "name": jd.get("name", cid), "desc": jd.get("desc", ""),
+                "sticker": jd.get("sticker", ""), "cost": jd.get("cost", 0)}
+    return None
+
+
 def public_state(s):
     """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
     + P7-2 三字段（boss/blindTypes/canSkip）。
@@ -464,6 +740,11 @@ def public_state(s):
     P8：补 rerolls/glassBroken/jokersSold（会话累计，预览数值同口径）。"""
     js = []
     for jk in s["jokers"]:
+        # B8 Amber Acorn：面朝下的小丑只发 {uid, fd}——名字/贴图/效果/卖价全部
+        # 隐藏（防从任何字段倒推身份），效果照常在服务端触发；卖/移动按 uid。
+        if jk.get("fd"):
+            js.append({"uid": jk["uid"], "fd": True})
+            continue
         jd = _JCFG.get(jk["id"], {})
         out = {"uid": jk["uid"], "id": jk["id"],
                "sticker": jd.get("sticker", ""),
@@ -471,9 +752,14 @@ def public_state(s):
                "desc": jd.get("desc", "")}
         if jd:
             out["eff"] = _eff_of(jd)
-            out["sellV"] = rogue_core.sell_value(jd)
+            # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）
+            out["sellV"] = rogue_core.sell_value_for(s, jd, jk)
         if jk.get("ed"):
             out["ed"] = jk["ed"]              # P7-4 版本（前端描边/标签）
+        if jk.get("stk"):
+            out["stk"] = list(jk["stk"])      # S1 贴纸（前端角标：永恒/易逝/租借）
+            if "perishable" in out["stk"]:
+                out["pr"] = int(jk.get("pr") or 0)   # 易逝倒计时（UI 显示剩余回合）
         g = jk.get("g") or []
         if any(x for x in g):
             out["g"] = [int(x) for x in g]
@@ -482,6 +768,12 @@ def public_state(s):
         "token": s["token"],
         "phase": s["phase"],
         "deck": rogue_core.deck_info(s),
+        # S1 当前赌注（开局选定本局固定；旧会话无 stakeId = 白色档兜底）
+        "stake": rogue_core.stake_info(s),
+        # C1 当前挑战（没选/旧会话 = None）与目标达成（纯派生：clear3 读
+        # cleared3 / depth 读 depth / hand_score 读 maxHand；前端徽章与终局行用）
+        "challenge": rogue_core.challenge_info(s),
+        "chWon": rogue_core.challenge_goal_done(s),
         "ante": s["ante"],
         "endless": bool(s["endless"]),
         "blindNo": s["blindNo"],
@@ -489,9 +781,11 @@ def public_state(s):
         "blindReq": s["blindReq"],
         "roundScore": s["roundScore"],
         "money": s["money"],
+        # J2 Credit Card：允许买到 -n（0 = 不许负债；前端据此不禁用买入）
+        "debtFloor": rogue_core._debt_floor(s, _JCFG),
         "hands": s["hands"],
         "discards": s["discards"],
-        "hand": [dict(c) for c in s["hand"]],
+        "hand": _hand_pub(s),
         "jokers": js,
         "jokerCap": rogue_core.effective_joker_slots(s),   # P7-4 负片槽位
         "handLevels": {t: dict(lv) for t, lv in s["handLevels"].items()},
@@ -539,9 +833,13 @@ def public_state(s):
         "tarotsUsed": int(s.get("tarotsUsed") or 0),
         # P10b 会话累计计数（预览同口径；Constellation 用）
         "planetsUsed": int(s.get("planetsUsed") or 0),
-        # P7-3 消耗品槽（≤2）与牌型等级号（星球逐型步长不同，等级不能由 chips
-        # 反推；handLevelNums 是服务端权威等级，rgLevelNum 只做旧数据兜底）
+        # P7-3 消耗品槽（≤2；Voucher 水晶球可扩）与牌型等级号（星球逐型步长
+        # 不同，等级不能由 chips 反推；handLevelNums 是服务端权威等级，
+        # rgLevelNum 只做旧数据兜底）
         "consumables": [_consumable_pub(s, x) for x in (s.get("consumables") or [])],
+        "consCap": rogue_core.effective_consumable_slots(s),
+        # Voucher 信物（已持有，买了本局永久生效；商店在售位走 shop.voucher）
+        "vouchers": [_voucher_pub(s, vid) for vid in (s.get("vouchers") or [])],
         # 上一张可复制的塔罗/星球（愚者 copy_last 用；幻灵不覆盖/不下发）
         "lastConsumable": _last_cons_pub(s),
         "handLevelNums": {t: int(v) for t, v in rogue_core._level_nums(s).items()},
@@ -612,16 +910,63 @@ def rogue_decks(h, payload):
     return
 
 
+def rogue_stakes(h, payload):
+    """开局页赌注难度列表（公开只读，S1）：{stakes:[{id,num,name,desc,
+    effect,param,color}]}，按 num 升序（白色在前）。数据文件缺失时至少回
+    白色赌注，保证开局页永远可选。"""
+    rows = [dict(d) for d in _SCFG.values()]
+    try:
+        rows.sort(key=lambda d: int(d.get("num") or 0))
+    except (TypeError, ValueError):
+        pass
+    if not any(str(d.get("id") or "") == "white" for d in rows):
+        rows.insert(0, dict(rogue_core.DEFAULT_STAKE))
+    h._json({"stakes": rows})
+    return
+
+
+def rogue_packs(h, payload):
+    """补充包一览（公开只读，PC）：{packs:[{id,name,desc,cost,size,choose,kind,
+    weight,family,icon}]}，按 id 排序（与引擎快照同序）。数据文件缺失时回引擎
+    内建三包兜底，保证展示面永远可用。纯展示（商店在售位随 shop 对象下发）。"""
+    snap = rogue_core.pack_defs(_PCFG)
+    rows = [dict(d) for _, d in sorted(snap.items())]
+    h._json({"packs": rows})
+    return
+
+
+def rogue_challenges(h, payload):
+    """挑战牌组列表（公开只读，C1）：{challenges:[{id,name,desc,icon,color,
+    deck,stake,start,rules,goal}]}，按数据文件顺序（dict 保序 = 难度递进由
+    文件行序决定）。数据文件缺失回空列表，开局页显示「暂无挑战」。"""
+    rows = [dict(d) for d in rogue_core.challenge_defs(_CHCFG).values()]
+    h._json({"challenges": rows})
+    return
+
+
 def rogue_new(h, payload):
     """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
     P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
     「拥有贴纸 ∩ joker 映射」定格本局小丑池。GQ_ROGUE_GATE=0 仅测试/开发关门槛
-    （池过滤仍按 owned 生效）。"""
+    （池过滤仍按 owned 生效）。
+    S1：{deck, stake} 开局双选——stake 未知 id 400，缺省 = 白色赌注；选中档
+    定格进会话（stakeDefs/stakeId），本局不可换（Balatro 同款）。
+    C1：{challenge} 选挑战开局——未知 id 400，缺省 = 普通开局；挑战定义里的
+    deck/stake 覆盖玩家的开局选择（数据指定才覆盖），起始构筑与规则修饰由
+    引擎 new_session(chcfg=…, challenge=…) 统一注入。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
+    ch = str(payload.get("challenge") or "")
+    if ch and ch not in _CHCFG:
+        h._json({"error": "未知挑战"}, 400)
+        return
     deck = str(payload.get("deck") or "normal")
     if deck != "normal" and deck not in _DCFG:
         h._json({"error": "未知牌组"}, 400)
+        return
+    stake = str(payload.get("stake") or "white")
+    if stake != "white" and stake not in _SCFG:
+        h._json({"error": "未知赌注难度"}, 400)
         return
     with LOCK:
         data = load_state()
@@ -638,7 +983,10 @@ def rogue_new(h, payload):
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
                                    tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
                                    pool=_joker_pool_for(owned),
-                                   dcfg=_DCFG, deck=deck)
+                                   dcfg=_DCFG, deck=deck, vcfg=_VCFG,
+                                   scfg=_SCFG, stake=stake, pcfg=_PCFG,
+                                   chcfg=_CHCFG, challenge=ch,
+                                   rcfg=_JCFG_META.get("rarityWeights"))
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -911,10 +1259,13 @@ def rogue_use(h, payload):
 
 
 def rogue_open_pack(h, payload):
-    """补充包 3 选 1（P7-3）：{token, arg}（arg = 0..2）→ {state, shop?, picked}。
-    选中的进消耗品槽，其余弃掉；槽满/待选包不存在/下标非法 → 400。
-    P10a：{token, skip:true}（或 arg="skip"/null）= 跳过这包（Red Card 计数），
-    回包带 skipped:true、不带 picked；槽满也能跳。"""
+    """补充包开包（P7-3 起，PC 扩展）：{token, arg} → {state, shop?, picked?}。
+    arg = 单个下标（0..len-1，选 1 张，旧口径）或下标数组（Mega 选 2：
+    去重、张数 ≤ 包 choose）；{token, skip:true}（或 arg="skip"/null）= 跳过
+    这包（Red Card 计数，槽满也能跳）。拿的张数 < choose 也计一次跳包
+    （wiki Red Card 口径）。选中的内容按 kind 落位：消耗品进槽、小丑进小丑
+    槽、扑克牌加入本局牌组。回包 picked = 选中条目展开列表（旧口径单条）。
+    待选包不存在/下标非法/槽满 → 400。"""
     token = str(payload.get("token", ""))
     idx = payload.get("arg", payload.get("idx"))
     if payload.get("skip") or idx in (None, "skip", "skip_pack"):
@@ -932,10 +1283,14 @@ def rogue_open_pack(h, payload):
             h._json({"error": str(e)}, 400)
             return
         out = {"state": public_state(s)}
+        picked = [_pack_item_pub(s, it) for it in (res.get("picked") or [])]
+        picked = [p for p in picked if p]
         if res.get("skipped"):
             out["skipped"] = True
         else:
-            out["picked"] = _consumable_pub(s, {"id": res["id"]})
+            out["picked"] = picked
+            if picked:
+                out["pickedId"] = str(picked[0].get("id") or "")
         if s["phase"] == "shop":
             out["shop"] = _shop_obj(s)
         save_state(data)
@@ -984,8 +1339,13 @@ def rogue_shop(h, payload):
         out = {"state": public_state(s)}
         if gain:
             out["gain"] = gain
-        if res.get("pack") is not None:            # buy_pack：展开 3 选 1 内容
-            out["pack"] = [_consumable_pub(s, {"id": cid}) for cid in res["pack"]]
+        if res.get("pack") is not None:
+            # buy_pack：包内容展开下发（PC：条目 = {cid}/{card}，选 1~2 张走
+            # open_pack；旧口径单条消耗品展开已由 picked 列表承接）
+            out["pack"] = [p for p in (_pack_item_pub(s, it)
+                                       for it in res["pack"]) if p]
+            out["packChoose"] = max(1, int((rogue_core._pack_def_of(
+                s, str(s.get("pendingPackKind") or "")).get("choose")) or 1))
         if s["phase"] == "shop":                  # 离店动作后 phase=blind，不带 shop
             out["shop"] = _shop_obj(s)
         save_state(data)
@@ -1062,7 +1422,8 @@ def rogue_dex(h, payload=None):
 _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
            "reroll_boss": rogue_reroll_boss,
-           "decks": rogue_decks,
+           "decks": rogue_decks, "stakes": rogue_stakes, "packs": rogue_packs,
+           "challenges": rogue_challenges,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)
