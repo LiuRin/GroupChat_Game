@@ -2698,8 +2698,15 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border:1px solid rgba(111,95,224,.5);color:#5A4CC9;font-weight:700}
 
 /* ── 中央牌桌 ─────────────────────────────────────────────────────── */
-.rg2-main{display:grid;grid-template-rows:auto minmax(90px,1fr) auto auto;
+.rg2-main{display:grid;grid-template-rows:auto auto minmax(90px,1fr) auto auto;
   gap:var(--rg2-gap);min-width:0;min-height:0}
+/* PC：RULE/TAG/VOUCHER 从左侧仪表区移到出牌区顶部（2026-11-17 用户要求）。
+   手机竖屏 / 手机横屏的 media 覆盖会把 topinfo 隐藏、rail-info 放回左轨，
+   两套 DOM 同时存在但只显示一套；面板无 id、按钮靠 data 索引委托，重复安全。 */
+.rg2-topinfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+  gap:var(--rg2-gap);min-width:0}
+.rg2-topinfo>.rg2-panel{min-width:0}
+.rg2-rail-info{display:none}
 .rg2-jrow{display:flex;gap:10px;align-items:flex-start;justify-content:center;min-height:var(--rg2-jh)}
 .rg2-jslot{position:relative;flex:0 0 auto;width:var(--rg2-jw)}
 .rg2-jph{display:block;width:var(--rg2-jw);height:var(--rg2-jh);border:1px dashed var(--rg2-line);
@@ -3197,6 +3204,9 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-tbl{--rg2-cardw:44px;--rg2-cardh:62px;--rg2-jw:52px;--rg2-jh:74px;
     --rg2-gap:8px;--rg2-fs:12px;padding:9px}
   .rg2-wrap{grid-template-columns:1fr;min-height:0}
+  .rg2-topinfo{display:none}
+  .rg2-rail-info{display:flex;flex-direction:column;gap:7px}
+  .rg2-rail-info .rg2-tags{padding:7px 9px}
   .rg2-rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .rg2-rail>.rg2-blind,.rg2-rail>.rg2-counters,.rg2-rail>.rg2-wallet,
   .rg2-rail>.rg2-tags,.rg2-rail>.rg2-railtools{grid-column:1 / -1}
@@ -3265,6 +3275,8 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
     --rg2-jw:clamp(44px,6.6vh,56px);--rg2-jh:clamp(62px,9vh,78px);
     --rg2-rail:clamp(164px,22vw,210px);--rg2-gap:6px;--rg2-fs:11px;padding:6px;border-radius:10px}
   .rg2-wrap{min-height:calc(100dvh - 12px);gap:6px}
+  .rg2-topinfo{display:none}
+  .rg2-rail-info{display:flex;flex-direction:column;gap:4px}
   .rg2-rail{gap:4px}
   .rg2-panel{padding:5px 8px;border-radius:9px}
   .rg2-kicker{font-size:8.5px}
