@@ -536,7 +536,7 @@
     "106": {
      "desc": "long",
      "name": "持证上岗",
-     "tier": "N"
+     "tier": "SSR"
     },
     "107": {
      "desc": "long",
@@ -546,7 +546,7 @@
     "108": {
      "desc": "long",
      "name": "石头也是资历",
-     "tier": "N"
+     "tier": "SSR"
     },
     "109": {
      "desc": "long",
@@ -561,7 +561,7 @@
     "110": {
      "desc": "long",
      "name": "守花色城堡",
-     "tier": "N"
+     "tier": "SSR"
     },
     "111": {
      "desc": "long",
@@ -581,7 +581,7 @@
     "114": {
      "desc": "long",
      "name": "钢铁直镜",
-     "tier": "SR"
+     "tier": "SSR"
     },
     "115": {
      "desc": "long",
@@ -616,7 +616,7 @@
     "120": {
      "desc": "long",
      "name": "又是这套",
-     "tier": "SR"
+     "tier": "SSR"
     },
     "121": {
      "desc": "long",
@@ -646,7 +646,7 @@
     "126": {
      "desc": "long",
      "name": "通灵抱猫",
-     "tier": "SR"
+     "tier": "SSR"
     },
     "127": {
      "desc": "long",
@@ -731,7 +731,7 @@
     "141": {
      "desc": "long",
      "name": "送礼加价",
-     "tier": "SR"
+     "tier": "SSR"
     },
     "142": {
      "desc": "long",
@@ -751,7 +751,7 @@
     "145": {
      "desc": "long",
      "name": "对的人只有一个",
-     "tier": "N"
+     "tier": "SSR"
     },
     "146": {
      "desc": "long",
@@ -761,7 +761,7 @@
     "147": {
      "desc": "long",
      "name": "骨头保命",
-     "tier": "N"
+     "tier": "SSR"
     },
     "148": {
      "desc": "long",
@@ -771,7 +771,7 @@
     "149": {
      "desc": "long",
      "name": "发射红包",
-     "tier": "SR"
+     "tier": "SSR"
     },
     "15": {
      "desc": "long",
