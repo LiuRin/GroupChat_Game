@@ -160,9 +160,12 @@ function unveil(a, done){
  * - 弱网/隐私模式读不到 localStorage：宁可不弹，也不每次刷新都弹
  */
 var HKEY = 'gq-honor-seen-v1';
-var HCOLOR = { amber: '琥珀金', violet: '紫罗兰', mint: '薄荷绿', sky: '天空蓝', rose: '玫红' };
+var HCOLOR = { amber: '琥珀金', violet: '紫罗兰', mint: '薄荷绿', sky: '天空蓝', rose: '玫红',
+               bronze: '铜', silver: '银', gold: '金', rainbow: '彩虹' };
 
 export function syncHonor(pass, honor){
+  /* 铭牌派生的名字装饰（src=nameplate）不是「站主授予」，不弹荣誉揭幕。 */
+  if (honor && honor.src === 'nameplate') return;
   var pid = (pass && pass.id) || '';
   var key = HKEY + (pid ? ':' + pid : '');
   var c = (honor && honor.c) || '', pre = (honor && honor.pre) || '';

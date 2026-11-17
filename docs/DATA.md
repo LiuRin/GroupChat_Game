@@ -97,7 +97,7 @@
 `honor`（荣誉标识）细节，2026-11-15：
 
 - 四个键：`c` 颜色令牌、`pre` 前缀符号令牌、`post` 后缀符号令牌、`t` 称号文本（最多 8 字）。
-- 颜色白名单 `HONOR_COLORS` = `amber` / `violet` / `mint` / `sky` / `rose` + 铭牌档位色 `bronze` / `silver` / `gold` / `rainbow`（对应前端 `.nmc-<token>` 类）。后四色也可由「佩戴铭牌」自动派生：`honor_of` 读 `cosmetics.nameplate` → `ACH_TIERS` 档位，缺省颜色 = 档位、缺省前缀 = `✨`；后台 honor 显式给的 `c` / `pre` 覆盖铭牌默认值。
+- 颜色白名单 `HONOR_COLORS` = `amber` / `violet` / `mint` / `sky` / `rose` + 铭牌档位色 `bronze` / `silver` / `gold` / `rainbow`（对应前端 `.nmc-<token>` 类）。后四色也可由「佩戴铭牌」自动派生：`honor_of` 读 `cosmetics.nameplate` → `ACH_TIERS` 档位，缺省颜色 = 档位、缺省前缀 = `✨`；后台 honor 显式给的 `c` / `pre` 覆盖铭牌默认值。**纯铭牌派生带 `"src":"nameplate"`**，前端 `syncHonor` 跳过揭幕（仅后台 honor 才弹「站主授予」）。
 - 符号白名单 `HONOR_SYMBOLS` = `star ✦` / `spark ✧` / `glow ✨` / `crown ♛` / `fire ⚡` / `flask ⚗` / `heart ♥` / `leaf ❀` / `note ♪` / `gear ⚙` / `flag ⚑`。**存的是令牌**（`"pre":"star"`），下发给前端时才是字符（`"pre":"✦"`）；多数用单字符 glyph，`glow ✨` 是铭牌默认前缀（用户 2026-11-17 指定），宽度略宽但只出现在名字前。
 - 称号清洗：只留可打印字符、去掉 `<` `>`、裁到 8 字，防注入 + 防撑破座位名。
 - **写入口只有一个**：`ops.py honor <key> --color/--pre/--post/--title/--clear`，加 `--live` 可**不停服热改**（服务每请求重读 state，写后读回确认 + 自动重试）。`set_honor` 对非法颜色/符号**直接拒绝**（不静默降级），后台打错命令要能看出来。

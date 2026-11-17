@@ -145,7 +145,8 @@ def test_nameplate_tier_style():
     r["cosmetics"] = {"nameplate": "rg_hand1e24"}
     h = honor_of(data, pid)
     rec("佩戴彩虹铭牌 → 名字 rainbow + ✨ 前缀",
-        h == {"c": "rainbow", "pre": HONOR_SYMBOLS["glow"], "post": "", "t": ""}, h)
+        h == {"c": "rainbow", "pre": HONOR_SYMBOLS["glow"], "post": "", "t": "",
+              "src": "nameplate"}, h)
     r["honor"] = {"c": "violet", "pre": "star"}
     h = honor_of(data, pid)
     rec("后台 honor 显式颜色/前缀覆盖铭牌默认值",
@@ -154,7 +155,7 @@ def test_nameplate_tier_style():
     r["honor"] = {}
     h = honor_of(data, pid)
     rec("麻将金铭牌 → 金色 + ✨", h == {"c": "gold", "pre": HONOR_SYMBOLS["glow"],
-                                      "post": "", "t": ""}, h)
+                                      "post": "", "t": "", "src": "nameplate"}, h)
     r["cosmetics"] = {"nameplate": "not_a_nameplate"}
     rec("非铭牌 id 不产生名字装饰", honor_of(data, pid) is None)
 
