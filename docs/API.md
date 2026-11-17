@@ -147,8 +147,11 @@
 | gomokuai | `gq/games/gomokuai.py` | new move resign | 单人 vs AI（引擎封装 `gq/games/gomoku_ai.py` = rapfi）；room_game=False 不占房号；押注局仅 D3-5（D4 ×5 / D5 ×25，押金托管） |
 | rogue | `gq/games/rogue.py` | new state play discard skip shop use open_pack reorder dex concede decks | 商店 `next` 与兼容别名 `cashout` 进入无尽层时一次性记三章 +25 名义积分；终局统一按收益曲线实际发放 |
 | stocks2 | `gq/games/stocks2.py` | order cancel favorite | 独立 10 万模拟现金与 T+1；每笔委托按累计成交额计佣，分片只收差额；首次行情/开户落盘 |
+| farm | `gq/games/farm.py` | plant harvest steal redeem | 异步农场；GET state 提供地块、邻居、记录、榜单与签名请求令牌，写操作带令牌及地块版本；本金和实际收益分开结算 |
 | breakout | `gq/games/breakout.py` | new end | 计数和分数服务端重算；前端 `secs` 为整局用时，掉命再次发球不重置 |
 | stocks | `gq/games/stocks.py` | trade | **游戏股**：股价=游玩热度驱动（每小时收盘、信号=去重真实玩家数）；`side = buy/sell/short/cover` 积分直连、盈利过全站收益曲线、做空全额保证金涨破 2×p0 惰性爆仓；池子白名单 `data/stocks.json`，GET state 匿名可看盘，轮询即推进 |
+
+农场 `GET /api/farm/state` 可匿名查看公开规则，注册账号带 `pass/sig` 可获取本人地块与 `RequestId`；四个写接口必须携带该令牌及目标地块版本，重复相同请求返回原结果。`GET /api/leaderboard?board=farm` 返回 `Rows` 与认证用户的 `MyRank`。详情、排干和配置故障行为见 [FARM-PLAN.md](FARM-PLAN.md) 第 5 节。
 
 共享牌桌 `ddz/mj/liar` 的 join：原 token 或验签后的相同 pass 均续原座，局中沿用手牌，大厅继续按既有换 token/房主规则处理。终局 `phase=over` 且原座已离场、宽限已过时，优先补回自己的空位并换发 token，不降为观战或占用另一空位；仅凭原 token 重进也保留该座位的账号绑定。
 

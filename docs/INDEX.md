@@ -47,6 +47,7 @@
 | 段位 | `_game_tier` `tiers_view` | 各游戏段位统一出口（阈值本体在 `gq/points.py`） |
 | 状态读写 | **`gq/store.py`**：`normalize` `load_state` `save_state` 等 | 并发重试 + 线程唯一 tmp 名，别改 |
 | 积分 / 生涯 / 成就 | **`gq/points.py`**：`grant_repeat` `grant_daily` `grant_solo` `soft_amount` `curve_award` `st_inc` `pass_display` `check_ach` `add_report` + 五套 `*_tier` | 阈值 + 0.3 软衰减（R2）、终身统计、成就、段位阈值 |
+| 全站经济账目 | **`gq/economy.py`**：`record` | 积分流量按日和来源聚合，与业务余额同次保存 |
 | 多游戏共享房间 | **`gq/rooms.py`**（I-04 批次 A 上移）：`game_rooms` `all_taken_codes` `alloc_code` `clean_game_rooms` `find_player` `beat` `prune_members` `resume_player` `settle_shared_room` + 牌桌路由壳 `shared_room_shell` | 跨游戏房号去重、过期清理、心跳、断线宽限；`app.py` 只 import 使用 |
 | 游戏模块 | `gq/games/*.py` | 一个游戏一个文件，模块底部 `register()` 自注册（`gq/registry.py`）；`app.py` 只剩系统路由。辨析：`gomoku_ai.py`=rapfi 引擎子进程封装，`gomokuai.py`=五子棋人机会话模块，只差一个下划线 |
 | HTTP 层 | `class Handler` | `do_GET` / `do_POST` 的 if 链：系统端点显式分支 + 注册表分发兜底 |
@@ -64,6 +65,7 @@
 | `js/http.js` | KINV 存取自愈 / `gjson`（gate-aware）/ `apiPost` | 改请求层时 |
 | `js/boot.js` | 应用主体：`showView` 路由 + 小测/留言板/图鉴/红包 + 未拆游戏逻辑 | **多 agent 冲突面**——只加 import 行和 showView 分支，别大改 |
 | `js/draw.js` | 画猜：私有会话、画布、选词、串行笔画与轮询；boot 通过 hook 刷新积分 | 修画猜时 |
+| `js/farm.js` | 异步农场：地块、邻居、个人记录、榜单及请求结果对账 | 修改农场页面与交互时 |
 | `js/num.js` | 验证码记忆：局次、展示与过场定时器、渲染和交卷 | 修验证码记忆时 |
 | `js/solo.js` | 单人请求、生命显示、榜单和结算展示 | 改单人共用行为时 |
 | `js/room.js` | 共享房壳前端：房间请求/座次条/邀请/暂离回桌/安全轮询（spy/draw/duel/ddz/mj/gomoku 六游戏共用） | 改牌桌共用行为时 |
@@ -81,6 +83,8 @@
 | `tests/scenario_tests.py` | 原有场景、逐抽保底、周榜过滤及日志隔离（测试底座：`Srv`/`rec`/`patch` 都在这） |
 | `tests/p2_access_tests.py` | 连连看/手速入座、五子棋接盘注册、维护开关、满员后的共享离场及七类单人 token；伪造/跨游戏/已消费/未注册 token 拒绝 |
 | `tests/p2_economy_tests.py` | 连连看跨天和零分结算、炒股初始化与最高资产保存 |
+| `tests/farm_core_tests.py` / `tests/farm_http_tests.py` / `tests/farm_frontend_tests.py` / `tests/econ_sim_tests.py` | 农场规则、隔离 HTTP 与维护退款、浏览器交互、经济模拟口径 |
+| `tests/economy_ledger_tests.py` / `tests/econ_report_tests.py` | 全站积分账目与经济报告口径、缺失数据处理 |
 | `tests/p2_rules_tests.py` | 扫雷免猜、画猜战报、麻将四风连打与立直 |
 | `tests/p2_frontend_tests.py` | 注册取消、邀请、验证码/扫雷、首页重试、boot 500/退出、自选按钮、弹球整局时钟与肉鸽减弱动效出牌/终局/进店（测试环境需 Playwright，已有 Chrome 可设 `P2_BROWSER_CHANNEL=chrome`） |
 | `tests/gomokuai_tests.py` | 五子棋人机：bot 行为、押注流、奖励结算、AI 补踢、rapfi 冒烟 |
@@ -104,6 +108,8 @@
 | `tools/build_rapfi_compat.sh` | 在 Linux 上重建 `vendor/rapfi/compat/`（jammy 的 glibc 2.35 + libstdc++ 12 + libgcc_s 12 + ld-linux）与 `run-rapfi.sh` 包装脚本，自动自检能否 `START 15`；产物**不入 git**（`.gitignore` 已挡），换机靠脚本还原 | 服务器重建 / 换机 / 部署侧 compat 丢了（丢了 AI 静默退化成随机落子，详见 DEPLOY「五·补」）；服务器升级到 glibc≥2.34 后则应删掉这层 |
 | `tools/monthly_report.py` | **月度活动报表**（只读 `plays.db` + `state.json`）：总览/按游戏/玩家榜/每日活跃/积分榜，`--csv` 导出 utf-8-sig 表格；`--exclude-bots` 剔 AI 代打与无 pid 记录 | 月底下架前做用户活动统计（OPS 第六节） |
 | `tools/rapfi_ab.py` | **Rapfi 三配置循环赛标定**（引擎对引擎）：D3/D4/D5 三个时限档两两互打、先后手轮换，积分表+每手均时+结论，直接测"这台服务器上哪档配置最强"（2026-11-13 难度梯度倒挂的实锤工具）；`--per-pair/--ms3/--ms4/--ms5/--bin` 可调 | 服务器/本地标定 AI 档位强度、调时限前后对照 |
+| `tools/econ_sim.py` | 农场经济模拟器：复用规则核心，比较有无农场的合成情景，可调整活跃率、外部收入和消费；结果仅在所用假设下适用 | 部署前评估与调整参数 |
+| `tools/econ_report.py` | 只读汇总指定日期的全站经济账目和农场发分占比；覆盖未核实或缺少对照时不判通过 | `python tools/econ_report.py --start 2026-01-01 --end 2026-01-28` |
 | `tools/stock_sim.py` | **游戏股价格算式模拟器**（2026-11-14 游戏股批前置，设计验证用非生产代码）：真实 `plays.db` 回放 + 合成战场，复现红队攻击组合（尖峰散场做空/地板狙击/七股刷手/组织者溢价）算日均超额收益；`--sweep` 参数网格找 PASS 区。结论：默认参数（λ0.02/α0.02/β0.03/v0 0.02/κ2）全网格 PASS | 改 `gq/games/stocks.py` 价格引擎或信号口径前 / 改参数后复验；正式数值仍由经济批 `econ_sim.py` 拍板 |
 | `tools/stock_demo.py` | **游戏股演示数据注入**（本地看效果用，正式盘别跑）：造 72h 假游玩日志（傍晚峰+异动场次）+ 回拨行情桶，下次轮询一次性重放出 K 线/异动/浮盈亏；pid 带 `demo-` 前缀且 score=NULL 不进榜单；`--apply` 跑前自动备份 `_backup/`，`--clean` 清演示记录 | 市场刚开张全是面值 10.00 时看效果；停服务后跑 |
 | `tools/pack.sh` | **本机打包**（Git Bash）：按 DEPLOY 第二节清单生成最小运行包，自动排除 docs/线上数据/日志/缓存/compat；包内清单自检（含违禁项即失败）；产物 + `.md5` 落 `_backup/deploy/`，`--encrypt` 可选 openssl 加密（临时口令只打印一次） | 每次部署前在本机跑，产出交给中转上传 |
@@ -133,6 +139,7 @@
 | `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
 | `stickers/*.webp` | 网页用的 104 张图 | ✅ | 重启（大小写敏感，路径写死） |
 | `data/gacha.json` | 卡池/概率/价格/重复返分（引擎 `gq/gacha.py`） | ✅ | 重启 |
+| `data/economy.json` | 农场配置，启动时加载 | ✅ | 修改后重启，调整数值前复跑模拟与校验 |
 | `data/stocks.json` | 游戏股池子白名单 + 引擎参数（λ/α/β/κ/面值/佣金；引擎 `gq/games/stocks.py`） | ✅ | 重启；改数值前先跑 `tools/stock_sim.py` 复验 |
 | `data/rogue_jokers.json` | 肉鸽牌局小丑表（84 张；schema 见 `docs/ROGUE-PLAN.md` §5；已并入 main） | ✅ | 重启 |
 | `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表十三词条（P7-2 十 + P8 反制三，effect 词表见 `rogue_core.py` 头注；已并入 main） | ✅ | 重启 |
@@ -167,7 +174,7 @@
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份/**维护开关与排干式发布**） | 管理流程变化时 |
 | `docs/GOMOKU-AI.md` | 五子棋 AI 引擎档案：rapfi 文件清单、piskvork 协议坑、退化行为 | 改引擎 / 调协议 / 部署引擎时 |
 | `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**P0–P11 已并入 main（e2813ff）** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
-| `docs/FARM-PLAN.md` | **偷菜农场**（全站第一个异步玩法）设计稿与施工清单：6 块地 / 买 80 收 100 / 24h 惰性结算 / 偷菜护栏、接口契约、`tools/econ_sim.py` 先行纪律。**未开工**（2026-11-15 设计稿，等 ISSUES §四 排期） | 施工/改规格时（先把 ⚖ 项拍完） |
+| `docs/FARM-PLAN.md` | **偷菜农场**设计与施工清单：6 块地、成本 80 / 名义售价 100，实际利润过收益曲线；包含接口、保护本金和模拟结果。代码已接入，尚未部署；模拟未通过推荐经济门槛 | 施工/改规格与部署评估时 |
 | [严格审查与优化建议-2026-11-16.md](严格审查与优化建议-2026-11-16.md) | 当前代码审查：21 项原始问题及首批 23 项修复；§2.4 记录复审的旧局迁移、旧委托撤单、终局续座、满员会话 4 项补修及回归证据 | 修复对应问题后更新验证状态 |
 | `docs/archive/` | 已完结的历史文档（UX 审计总表、前端拆分 PLAN 等），只读 | 查历史时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |

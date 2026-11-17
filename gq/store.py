@@ -284,6 +284,7 @@ def normalize(data):
     data.setdefault("gomoku", {"rooms": {}})
     data.setdefault("passes", {})
     data.setdefault("users", {})
+    data.setdefault("farm", {})
     for i, m in enumerate(data["messages"]):
         if not isinstance(m, dict):
             continue

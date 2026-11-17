@@ -33,6 +33,8 @@
 | `welcomeIP` | dict `IP -> 日期` | 迎新礼包每 IP 每日一次的防刷记账（I-23） | 首次发放迎新时建 |
 | `rogue.sessions` | dict `token -> 会话` | 肉鸽牌局会话（单人；TTL 3h、`MAX_SESSIONS` 淘汰最久；牌堆/等级/小丑/消耗品等紧凑局面，schema 见 `docs/ROGUE-PLAN.md` §5） | 开局时建 |
 | `rogue.dex` | dict `pass_id -> [jokerId]` | 肉鸽收藏图鉴：买过的小丑 id（只增不减，图鉴按它点亮） | 首次买小丑时建 |
+| `farm` | dict | 异步农场的地块、每日偷取额度、个人记录、请求幂等记录、战报限流及按日经济汇总；本金冻结在地块中 | 旧账本兼容，使用时填充 |
+| `economyLedger` | dict | 全站积分按日和来源聚合：`Version`、`StartedAt`、`Coverage`、`Days`；各来源记录实际发分 `Issued`、回收 `Recovered`、退款 `Refunded` 和本金冻结/释放 `Frozen` / `Released` | 第一次有积分变动时创建，历史不回填，覆盖默认未核实 |
 
 ### 肉鸽物理牌与旧局迁移（2026-11-16 复审补修）
 
@@ -172,6 +174,10 @@
 ---
 
 ## 二、`data/*.json`
+
+### `economy.json`（农场配置）
+
+`farm` 块包含 `Mode`、`Plots`、`Crops`、`Steal` 和 `LogMax`；作物包含名称、图标、成本、售价、生长秒数和独占秒数；偷菜配置包含比例、每日次数和名义积分上限。服务启动时读取；配置不可用时农场写入关闭，注册玩家仍可只读查看冻结本金。配置由 `validate.py` 检查，具体字段及约束见 `docs/FARM-PLAN.md` 第 4 节。
 
 ### `questions.json`（18 题）
 
