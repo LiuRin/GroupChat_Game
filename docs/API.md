@@ -163,6 +163,10 @@
 
 肉鸽牌组全量 / 标签全量（D2/T2，2026-11-17）：**无新路由**。`POST /api/rogue/decks` 仍回 16 行（normal + Balatro 15 套），`state.deck` 除原 `{id,name,desc,effect,param,color}` 外按需带 `start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_hand_money/round_end_discard_money/plasma/shop_spectral/blind_scale`（前端只用 `param`/展示字段与 desc）。标签仍走 `POST /api/rogue/skip` 返回 `{tags:[...]}`，`state.tags` 形状不变（id/name/desc/effect/icon）；`shop` 增量 `voucher2`（信物标签的第二张在售 Voucher，购买同复用 `buy`）与免费包位 `packs[].free:true`、免费小丑 `jokers[].cost=0`（按 `shopFreeIds`）。数据/词表/偏离见 `docs/ROGUE-PLAN.md` D2b/T2。
 
+肉鸽幻灵全量（S2，2026-11-17）：**无新路由**。`data/rogue_consumables.json` 的幻灵扩到 19 行（Balatro 18 + 本站静音键），`POST /api/rogue/use` 继续用同一 `{token,uid,cards?}` 入口，新增 effect（`random_enhanced/apply_edition/rank_random/joker_negative/copy_joker_wipe/joker_edition_wipe/create_joker`）全部服务端权威；`state.consumables[]` 形状不变（仍带 `effect/param` 机器读集与 `sellV`，幻灵卖价 $2），`lastConsumable` 仍只记塔罗/星球。Spectral 包内容按 `weight` 加权（The Soul/Black Hole 0.3%）；The Soul 在无传奇小丑池时休眠（`requires.joker_rarity=legendary`，不进商店/包/起始注入）。数据/词表/偏离见 `docs/ROGUE-PLAN.md` S2。
+
+肉鸽挑战全量（C1/C2，2026-11-17）：`POST /api/rogue/challenges`（公开只读）回 **21 行**，行序 = `data/rogue_challenges.json` 文件行序（wiki 20 个 + 本站 long_night）；每行 `{id,name,desc,icon,color,deck,stake,start,rules,goal}`。`POST /api/rogue/new {deck?,stake?,challenge?}` 不变（未知挑战 400）。`state.challenge` 为选中挑战快照，`rules` 可含 C2 新键（`no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_div/hand_size_money_step/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`）；`state.chWon` 仍为纯派生目标达成。数据/词表/偏离见 `docs/ROGUE-PLAN.md` C1/C2。
+
 ### 行为要点（散在源码里的跨请求契约）
 
 **gomoku**：state 返回 `you` 字段告诉客户端自己是黑是白，颜色以此为准（本地 localStorage 只是缓存）。座位规则：主动退位/离开立即释放；被动离开（关页、断网）保留 60 秒，超时或 60 秒没动静可顶（注册观众 `takeover` 接盘）；被顶者降级为观战名牌，可再接回。房间按 `max(最后动作, 双方座位最后轮询)` 计时，双方都静默 3 小时才回收；上限 24 间。投降（`resign`）只有对手在场才允许。**`seatPass` 经 `specs` 透传，退位接回不断绑定。**

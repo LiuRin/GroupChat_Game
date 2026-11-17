@@ -213,6 +213,26 @@ C1 挑战牌组（2026-11-17，Balatro 20 挑战框架落地；ROGUE-PLAN §8.2 
   （公开只读，同 decks/stakes/packs 口径）。旧会话零迁移：无 chDefs/
   challengeId 字段 = 全部挑战挂点原样、state.challenge = None。
 
+S2 幻灵全量（2026-11-17；Balatro 18 张 + 本站静音键 = 19 行）：
+  data/rogue_consumables.json 的 spectrals[] 补齐 Familiar / Grim / Incantation /
+  Talisman / Aura / Wraith / Ouija / Ectoplasm / Ankh / Deja Vu / Hex / Trance /
+  Medium / The Soul（Talisman/Deja Vu/Trance/Medium 因塔罗表已有同名本地卡，
+  幻灵版用 sp_ 前缀 id）。新 effect 词表（全部服务端权威，见 rogue_core
+  「消耗品」段）：random_enhanced / apply_edition / rank_random / joker_negative /
+  copy_joker_wipe / joker_edition_wipe / create_joker。Spectral 包内容按
+  weight 加权（The Soul / Black Hole 0.3%，其余等权）；The Soul 以
+  requires.joker_rarity=legendary 休眠（当前无传奇小丑池，补卡自动点亮）。
+  state 无需新增字段（手牌上限修正走引擎 effective_hand_size，卖价走卖价公式）。
+
+C2 挑战 20 全量（2026-11-17；wiki 20 + 本站 long_night = 21 行）：
+  data/rogue_challenges.json 补齐 Balatro 全 20 个挑战；C2 新增数据驱动规则键
+  （no_hand_money / no_shop_jokers / all_jokers_eternal / debuff_played /
+  chips_cap_money / card_enh / card_seal / card_enh_face / hand_size_base /
+  hand_size_money_* / discard_cost / price_step / face_down_chance /
+  joker_lock_ante / ban_bosses / ban_tags / ban_packs / ban_consumables）全部在
+  rogue_core 「Challenge 挑战牌组」段归一化并有挂点。依赖未实现小丑/机制的
+  挑战保留在表内，缺项写 note（不写坏引用）；补卡后只改 JSON。
+
 B8 Boss / Ante 终局结构（2026-11-17，ROGUE-PLAN §8.1 缺口 #5 落地）：
   data/rogue_bosses.json 扩到 Balatro 全量 28 个（23 普通 + 5 终局 showdown）；
   主局结构改 Balatro 口径——Ante 1~8（每章 3 关），Ante 8 的 Boss 关打终局

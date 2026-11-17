@@ -254,8 +254,29 @@
 - 数据：`normal`（本站默认/旧会话兜底，Balatro 无此牌组）+ Balatro 1.0 全 15 套（红/蓝/黄/绿/黑/魔术/星云/幽灵/废弃/棋盘/黄道/彩绘/立体/等离子/混沌），共 16 行。数值照 balatrowiki.org Decks 页 2026-11-17 复核：绿=无利息、剩手 $2、剩弃牌 $1；魔术=水晶球 + 2 愚者；星云=望远镜、消耗品槽 -1；幽灵=幻灵进商店 + 起始幻灵；废弃=无人头牌（40 张）；棋盘=26♠+26♥；黄道=塔罗商人/星球商人/超额存货；立体=击败 Boss 得双倍标签；等离子=筹码倍率取平均 + 基础盲注目标 ×2；混沌=点数花色 seed 派生随机。
 - 字段词表（引擎 `rogue_core.py`「牌组」段）：`param` 数值键 `hands/discards/hand_size/joker_slots/money_start/consumable_slots`；可选字段 `start_vouchers[id...]`（买了即持有语义）｜`start_consumables[id...]`（按消耗品槽夹紧）｜`start_tags[id...]`｜`boss_tag`（Boss 击破后获得标签）｜`build: abandoned|checkered|erratic`｜`no_interest` + `round_end_hand_money/round_end_discard_money`｜`plasma`｜`shop_spectral`｜`blind_scale`。坏引用静默忽略。
 - 引擎挂点：`base_cards(sess)` 统一生成物理牌（普通/废弃沿用 r:s cid，棋盘/混沌用 bN cid 允许同面多张；混沌锚点 `rand(seed,'erratic',i,0|1)`，跨关稳定）→ `_new_deck`/`deck_total`/`ensure_card_ids` 全走它；起始物 `_deck_start_inject`（先于挑战注入，槽位同源夹紧）；`effective_consumable_slots` 加牌组修正；`stake_blind_req` 末尾乘 `blind_scale`；`_payout` 绿牌组分支；`score_play` 末尾等离子平均段（`kind:"deck", ref:"plasma"` 事件，先平均再乘 score_bp）；`_settle_blind` 的 `boss_tag`。
-- 本地化偏离（数据文件 `meta.deviations` 同步）：① 幽灵起始幻灵 Hex 未实现，暂以印记（sigil）代替（Hex 落地后改 deck JSON 一行）；② 无跨局解锁，全部直接可选（同 Stake）；③ normal 为本站兜底；④ Plasma 的 X2 基础目标照 wiki，但无尽层仍用 ×2.5/章。
+- 本地化偏离（数据文件 `meta.deviations` 同步）：① 幽灵起始幻灵已在 S2 切回 Hex（咒术），不再是印记；② 无跨局解锁，全部直接可选（同 Stake）；③ normal 为本站兜底；④ Plasma 的 X2 基础目标照 wiki，但无尽层仍用 ×2.5/章。
 - 验收：`tests/rogue_tests.py` D2 组 6 个测试函数（数据表 16 行/字段引用 + 起始物四套/坏引用/无配置兼容 + 废弃 40 张/棋盘 26+26 与副本销毁/混沌 seed 稳定 + 绿牌组结账黄金值/普通零漂移 + 等离子 48→169 与目标 240→480 + 旧会话/未知 id/挑战覆盖/public_state/旧六套零漂移）。
+
+### S2 幻灵 4→18（Balatro 全量，2026-11-17）
+
+- 目标：幻灵全数据驱动——**后续新增/调整幻灵只改 `data/rogue_consumables.json`，不改引擎/路由/前端逻辑**（同 V1/S1/PC/C1/B8/D2/T2 纪律）。原 5 行（Immolate / Sigil / Cryptid / Black Hole + 本站静音键）语义零漂移。
+- 数据：`spectrals[]` 扩到 **19 行** = Balatro 18 + mute。新增 Familiar / Grim / Incantation / Talisman / Aura / Wraith / Ouija / Ectoplasm / Ankh / Deja Vu / Hex / Trance / Medium / The Soul。Talisman / Deja Vu / Trance / Medium 在 Balatro 原版是幻灵，本站 22 张塔罗表早先已用四张同名本地卡（既有偏离）；为保塔罗零漂移，幻灵版 id 用 `sp_` 前缀（`sp_talisman/sp_deja_vu/sp_trance/sp_medium`），效果相同。
+- 新 effect 词表（引擎 `rogue_core.py`「消耗品」段，全部服务端权威）：`random_enhanced`（销毁随机 N + 造随机增强牌，ranks=face/ace/numbered）｜`apply_edition`（选中牌随机版本 foil/holo/poly）｜`rank_random`（全手同点）｜`joker_negative`（随机小丑负片）｜`copy_joker_wipe`（Ankh：复制随机小丑去负片 + 销毁其余）｜`joker_edition_wipe`（Hex：随机小丑多彩 + 销毁其余）｜`create_joker`（Wraith 稀有 + 清零 / The Soul 传奇 + 必须空槽）。已有的 `apply_seal` 直接承载四张蜡封幻灵。
+- 新字段：`weight`（Spectral 包内容池权重；The Soul/Black Hole 3 = 0.3%，其余幻灵 62，塔罗/星球缺省 1 与旧均匀抽取逐位一致）｜`requires.joker_rarity`（池依赖：当前无 `rarity=legendary` 小丑 → The Soul 休眠，不进商店/包/起始注入；补卡后自动点亮，引擎零改动）。`param.hand_size` 为通用永久手牌上限修正（Ouija/Ectoplasm -1，走 `handSizeMod` 与 `effective_hand_size` 同一条链）。
+- 兼容：槽位夹紧/卖价公式（幻灵 $2）/`lastConsumable` 不记录幻灵/`tarotsUsed/planetsUsed` 不计数/补充包与商店权重/`pack_mix`/`ethereal` 标签全部沿用；旧会话缺 `handSizeMod`/`jokerRarities` = 0/空池，Ouija 仍可 -1、Soul 保持休眠。
+- 本地化偏离（数据文件 `meta.deviations` 同步）：① 四张蜡封幻灵 `sp_` 前缀；② The Soul 休眠到补传奇小丑；③ 单张 $3 货架仍对幻灵等权（wiki 只给包内 0.3%）；④ 随机增强在 8 种增强里等概率；⑤ Ankh 保留版本/贴纸/growth 现值、只去负片；⑥ Aura 不加 Negative；⑦ Ankh/Hex 销毁小丑不给卖价，且 Eternal 小丑不被销毁（与 S1 贴纸语义一致）。
+- 验收：`tests/rogue_tests.py` S2 组 8 个测试函数（全表/权重/requires + 三张增强造牌 + 四蜡封/Aura + Ouija/Ectoplasm 手牌上限 + Ankh/Hex 复制销毁 + Wraith/Soul 休眠与合成传奇点亮 + 池/卖价/lastConsumable/旧会话 + weight0 不进包）；四门禁与 G7 见批次末。
+
+### C2 挑战 4→20（Balatro 全量，2026-11-17）
+
+- 目标：挑战全数据驱动——**后续新增/调整挑战只改 `data/rogue_challenges.json`，不改引擎/路由/前端**（同 C1 纪律）。没选挑战 = 全部挂点原样 = 零漂移。
+- 数据：`challenges[]` 扩到 **21 行** = wiki 20 个（The Omelette / 15 Minute City / Rich get Richer / On a Knife's Edge / X-ray Vision / Mad World / Luxury Tax / Non-Perishable / Medusa / Double or Nothing / Typecast / Inflation / Bram Poker / Fragile / Monolith / Blast Off / Five-Card Draw / Golden Needle / Cruelty / Jokerless）+ 本站 long_night，行序 = 文件行序 = 列表接口顺序。
+- C2 新规则键（归一化 + 挂点全文见 `rogue_core.py`「Challenge 挑战牌组」段）：`no_hand_money`（剩手不出钱）｜`no_shop_jokers`（商店不卖小丑）｜`all_jokers_eternal`（新进槽小丑补永恒）｜`debuff_played`（打过的牌本手后永久削弱，cid 粒度跨关）｜`chips_cap_money`（乘倍率前筹码 ≤ 现金）｜`card_enh/card_seal/card_enh_face`（整副牌增强/蜡封/人头增强，`base_cards` 每次重建重贴）｜`hand_size_base/hand_size_money_div/hand_size_money_step`（Luxury Tax）｜`discard_cost`（Golden Needle 每次弃牌付费）｜`price_step`（Inflation 每次购买永久涨价，重掷不涨）｜`face_down_chance`（X-ray 1/4 抽牌面朝下）｜`joker_lock_ante`（Typecast 击败指定 Ante Boss 后锁 0 槽并补永恒）｜`ban_bosses/ban_tags/ban_packs/ban_consumables`（Boss 抽取/标签抽取/包上架/消耗品池单点过滤）。
+- 数据映射（wiki 原表可表达部分全部落地，缺项写 note 不写坏引用）：Omelette 三无 + 禁 Seed Money/Money Tree/Golden Joker（5 Egg 未实现）；Rich $100 + 种子基金/摇钱树 + 筹码上限；X-ray 1/4 面朝下；Mad World 双起始小丑 + 无剩手钱/利息 + 禁 The Plant（32 张牌堆未实现）；Luxury 10 起手每 $5 -1；Non-Perishable 全永恒 + 禁自毁四张 + 禁 Verdant Leaf；Medusa 人头石头（大理石小丑未实现）；Double or Nothing 全红封 + 打过削弱；Typecast Ante4 锁槽 + 禁 Verdant Leaf；Inflation 涨价 + 禁清仓/清算（Credit Card 未实现）；Bram 商店无小丑 + 女皇塔罗 + 魔术戏法/幻觉（Vampire/Emperor 未实现）；Fragile 全玻璃 + 双 Oops + 禁 Standard 包/标签与改牌途径；Blast Off/Five-Card Draw/Golden Needle/Cruelty 照 wiki；Jokerless 0 槽 + 禁 Buffoon 包/造卡标签/相关 Boss/信物/幻灵；15 Minute City 双永恒起始（牌堆构成未实现）；On a Knife's Edge/Monolith 缺卡写 note。
+- UI：开局页挑战弹层复用 `.rg2-deckgrid` + `.rg-modal-card` 内部滚动（`max-height:calc(100dvh-32px)`，21 行手机单列/桌面双列不横向溢出）；挑战摘要补 C2 新键（剩手无钱/商店无小丑/全永恒/打过削弱/筹码≤现金/起手 N/1/N 面朝下/弃牌 $N/每次购买 +$N/Ante N 后锁槽/全牌玻璃/红封/人头石头/各类 ban 计数）。
+- 本地化偏离（数据文件 `meta.deviations` 同步）：① 挑战局积分/成就照常；② 无解锁链，全部直接可选；③ 起始金走 `money_start` 加算；④ 未实现卡/机制（Egg、Credit Card、Ceremonial Dagger/Pinned、Rocket、Burglar、Card Sharp、Turtle Bean、Marble Joker、Obelisk、Vampire、The Emperor、Judgement 等）写 note，补卡后只改 JSON；⑤ 15 Minute City/Mad World 牌堆构成未实现；⑥ Fragile 双 Oops 不叠乘概率（1/2 而非必碎）、Inflation 的「升级牌型」价不涨、Typecast 锁在结算时生效、Jokerless 0 槽同时挡负片；⑦ Rich 筹码上限在算分最后一步执行。
+- 验收：`tests/rogue_tests.py` C2 组 7 个测试函数（21 行/引用真实性/词表覆盖 + 经济/手牌类 + 牌面类 + 小丑类 + 无规则降级 + 坏引用容错 + 前端静态检查）；四门禁全绿（validate / rogue 2389 / scenario 141 / regress 204 零漂移）+ G7 194/194。
+
 
 ### T2 标签 8→24（Balatro 全量，2026-11-17）
 
@@ -376,6 +397,8 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 ## 8. 完整版差距盘点（2026-11-15 用户要求记录；**未立项、未排期，不是施工承诺**）
 
 > 口径：下面“当前”是本仓库 2026-11-15 的实际数据快照（`data/rogue_*.json` + 引擎能力），“原版完整”是 Balatro 1.0 正式版。**记录不等于拍板**；真要开工，先按 §0 重新冻结范围，再按 §2 质量门施工。
+>
+> **2026-11-17 更新**：幻灵已补齐 Balatro 18/18（+本站静音键，S2）、挑战已补齐 20/20（+本站 long_night = 21 行，C2）、牌组 15/15（D2）、标签 24/24（T2）、Boss 28/28（B8）；下表其余“当前”列是 11-15 历史快照，未逐格回填。
 
 | 模块 | 当前 | 原版完整 | 差距 / 备注 |
 |---|---|---|---|

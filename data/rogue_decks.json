@@ -3,7 +3,7 @@
     "source": "balatrowiki.org Decks 页（2026-11-17 复核；D2 全量施工依据 docs/ROGUE-PLAN.md）",
     "discipline": "引擎零知识：rogue_core 只认 effect=deck_stats、param 数值键（hands/discards/hand_size/joker_slots/money_start/consumable_slots）与可选字段词表 start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_hand_money/round_end_discard_money/plasma/shop_spectral/blind_scale；id/name/desc/color 是给人看的；数值照抄 Balatro 原版，禁自创",
     "scope": "normal（本站默认/旧会话兜底，Balatro 无此牌组）+ Balatro 1.0 全 15 套：红/蓝/黄/绿/黑/魔术/星云/幽灵/废弃/棋盘/黄道/彩绘/立体/等离子/混沌",
-    "deviations": "① Ghost 起始幻灵 Hex 尚未实现，暂以已实现的印记（sigil）代替（数据一行可切回）；② 本站无跨局解锁，全部牌组直接可选（同 Stake 口径）；③ 普通牌组为本站兜底，Balatro 原版没有该牌组；④ Plasma 的 X2 基础盲注目标照 wiki 落地，但本站无尽层继续沿用 ×2.5/章（B8 既有偏离）",
+    "deviations": "① Ghost 起始幻灵已在 S2 切回 Hex（咒术：随机小丑多彩+销毁其余）；② 本站无跨局解锁，全部牌组直接可选（同 Stake 口径）；③ 普通牌组为本站兜底，Balatro 原版没有该牌组；④ Plasma 的 X2 基础盲注目标照 wiki 落地，但本站无尽层继续沿用 ×2.5/章（B8 既有偏离）",
     "version": "D2",
     "date": "2026-11-17"
   },
@@ -89,11 +89,11 @@
     {
       "id": "ghost",
       "name": "幽灵牌组",
-      "desc": "幻灵卡会出现在商店；开局持有 1 张幻灵（印记）",
+      "desc": "幻灵卡会出现在商店；开局持有 1 张幻灵（咒术）",
       "effect": "deck_stats",
       "param": {},
       "shop_spectral": true,
-      "start_consumables": ["sigil"],
+      "start_consumables": ["hex"],
       "color": "#9FB8C8"
     },
     {

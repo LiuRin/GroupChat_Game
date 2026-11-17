@@ -13,6 +13,7 @@
   P10b 8 张）
   词表合法性校验 + 附录 A 数值抽查（28 张，给定手牌 + 该小丑 → 精确分）+ 逐张触发冒烟；
   洗牌确定性 / 商店确定性 / 利息上限 / 无尽层曲线 / 经济流。
+  S2 幻灵全量（19 行）+ C2 挑战全量（21 行）的黄金值/引用真实性/坏引用容错。
 
 用法：python tests/rogue_tests.py   全绿退出码 0。
 进程环境先设 GQ_PLAYLOG / GQ_STATE 指向临时文件，避免污染生产 plays.db 与 state.json
@@ -213,8 +214,7 @@ def _load_bosses():
 
 FILE_CH = _load_challenges()
 CHCFG = {c["id"]: c for c in FILE_CH} if FILE_CH else {}
-# C1 挑战 id 常量（数据表顺序：前三个 wiki 表 + 一个本站样例）
-CH_IDS = ["cruelty", "five_card_draw", "blast_off", "long_night"]
+# C1/C2 挑战 id 常量在 t_challenges_file 前定义（全 20 wiki + 本站 long_night）
 FILE_B = _load_bosses()
 BCFG_T = {b["id"]: b for b in FILE_B} if FILE_B else {}
 BOSS_IDS = set(BCFG_T)
@@ -1820,12 +1820,13 @@ def t_deck_d2_start():
     eq(RC.effective_consumable_slots(s), 1, "D2/nebula 消耗品槽 2→1")
 
     s = _nd("ghost")
-    eq([c["id"] for c in s["consumables"]], ["sigil"],
-       "D2/ghost 起始 1 张幻灵（印记，Hex 休眠）")
+    eq([c["id"] for c in s["consumables"]], ["hex"],
+       "D2/ghost 起始 1 张幻灵（咒术）")
     pool = RC._shelf_pool(s)
     rec("D2/ghost 幻灵进入 $3 货架池",
         all(x in pool for x in ("immolate", "sigil", "cryptid", "mute",
-                                "black_hole")), "n=%d" % len(pool))
+                                "black_hole", "hex", "familiar")),
+        "n=%d" % len(pool))
     plain = _nd("normal")
     eq(len(RC._shelf_pool(plain)), 31, "D2/normal 货架池仍 31（无幻灵）")
 
@@ -2289,7 +2290,7 @@ def t_decks_file():
         "magic": {"start_vouchers": ["crystal_ball"],
                   "start_consumables": ["the_fool", "the_fool"]},
         "nebula": {"start_vouchers": ["telescope"]},
-        "ghost": {"shop_spectral": True, "start_consumables": ["sigil"]},
+        "ghost": {"shop_spectral": True, "start_consumables": ["hex"]},
         "abandoned": {"build": "abandoned"},
         "checkered": {"build": "checkered"},
         "zodiac": {"start_vouchers": ["tarot_merchant", "planet_merchant",
@@ -2486,15 +2487,32 @@ TAROT_SPEC = {
     "trance": ("apply_seal", {"seal": "blue", "max": 1}),
     "medium": ("apply_seal", {"seal": "purple", "max": 1}),
 }
-# P7-5 幻灵 4 张（wiki 原表）+ 2026-11-16 增「静音键」= 5 张
-# （Immolate 毁 5 +$20 / Sigil 全手同花 /
-# Cryptid 复制 2 份 / Mute 本关 Boss 词条失效 / Black Hole 全牌型 +1 级）
+# S2 幻灵全表（Balatro 18 + 本站静音键 = 19 行；wiki 2026-11-17 复核）
+# Talisman/Deja Vu/Trance/Medium 因塔罗表已有同名本地卡，幻灵版用 sp_ 前缀 id。
 SPECTRAL_SPEC = {
     "immolate": ("destroy_random", {"count": 5, "money": 20}),
     "sigil": ("suit_random", {}),
     "cryptid": ("copy_card", {"copies": 2, "max": 1}),
     "mute": ("boss_null", {}),
     "black_hole": ("hand_level_all", {"levels": 1}),
+    "familiar": ("random_enhanced",
+                  {"destroy": 1, "add": 3, "ranks": "face"}),
+    "grim": ("random_enhanced", {"destroy": 1, "add": 2, "ranks": "ace"}),
+    "incantation": ("random_enhanced",
+                     {"destroy": 1, "add": 4, "ranks": "numbered"}),
+    "sp_talisman": ("apply_seal", {"seal": "gold", "max": 1}),
+    "aura": ("apply_edition", {"editions": ["foil", "holo", "poly"], "max": 1}),
+    "wraith": ("create_joker", {"rarity": "rare", "money_set": 0}),
+    "ouija": ("rank_random", {"hand_size": -1}),
+    "ectoplasm": ("joker_negative", {"hand_size": -1}),
+    "ankh": ("copy_joker_wipe", {}),
+    "sp_deja_vu": ("apply_seal", {"seal": "red", "max": 1}),
+    "hex": ("joker_edition_wipe", {"ed": "poly"}),
+    "sp_trance": ("apply_seal", {"seal": "blue", "max": 1}),
+    "sp_medium": ("apply_seal", {"seal": "purple", "max": 1}),
+    "the_soul": ("create_joker",
+                  {"rarity": "legendary", "must_have_room": True,
+                   "ignore_pool": True}),
 }
 # PC：包 id/kind 映射收进 PACK_IDS（文件顶部）与 data/rogue_packs.json 权威，
 # 旧 PACK_KIND_ORDER/PACK_KIND_KIND 常量随之退役。
@@ -2522,8 +2540,9 @@ def t_consumables_file():
     spectrals = {r.get("id"): r for r in raw.get("spectrals") or []}
     eq(sorted(planets), sorted(PLANET_SPEC), "consumables 星球 9 张 id 全表")
     eq(sorted(tarots), sorted(TAROT_SPEC), "consumables 塔罗 22 张 id 全表")
-    eq(sorted(spectrals), sorted(SPECTRAL_SPEC), "consumables 幻灵 5 张 id 全表")
-    allowed = {"id", "name", "desc", "kind", "effect", "param", "icon"}
+    eq(sorted(spectrals), sorted(SPECTRAL_SPEC), "consumables 幻灵 19 行 id 全表（Balatro 18 + mute）")
+    allowed = {"id", "name", "desc", "kind", "effect", "param", "icon",
+               "weight", "requires"}
     bad = []
     for rows, kind, spec in ((planets, "planet", PLANET_SPEC),
                              (tarots, "tarot", TAROT_SPEC),
@@ -2548,9 +2567,9 @@ def t_consumables_file():
             if not isinstance(r.get("icon"), str) or not r["icon"]:
                 bad.append("%s icon 空" % cid)
     rec("consumables.json 字段/effect/param 全表合法", not bad, "; ".join(bad[:8]))
-    # P7-5：总池 = 星球 9 + 塔罗 22 + 幻灵 4（幻灵只进幻灵包，货架池仍 31）
+    # S2：总池 = 星球 9 + 塔罗 22 + 幻灵 19（幻灵只进幻灵包，货架池仍 31）
     pool = RC._cpool(mk([C(7, 0)], ccfg=CCFG))
-    eq(len(pool), 36, "consumables 总池 36 张（9 星球 + 22 塔罗 + 5 幻灵）")
+    eq(len(pool), 50, "consumables 总池 50 张（9 星球 + 22 塔罗 + 19 幻灵）")
     rec("consumables 总池含新塔罗",
         all(x in pool for x in ("wheel_of_fortune", "the_empress", "medium")))
     eq(len(RC._shelf_pool(mk([C(7, 0)], ccfg=CCFG))), 31,
@@ -3134,15 +3153,18 @@ def t_pack_kinds():
                     bad_pack.append((seed, ps["key"], it))
     rec("pack 内容与类型一致（60 seed 全部包位）", not bad_pack, repr(bad_pack[:3]))
     rec("pack 幻灵不进 $3 单张货架（60 seed）", not bad_shelf, repr(bad_shelf[:3]))
-    # 幻灵包内容只含幻灵（5 张池；加大/超级包 4 张互不相同）
+    # 幻灵包内容只含幻灵（S2：18 张可用池，The Soul 因无传奇小丑休眠；加大包 4 张互不相同）
     seed = _pack_seed_for("spectral_jumbo")
     s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=seed)
     items = RC._pack_items(s, "spectral_jumbo", 1, JCFG)
     eq({CCFG[x["cid"]]["kind"] for x in items}, {"spectral"},
        "pack 幻灵包内容只含幻灵")
     eq(len({x["cid"] for x in items}), 4, "pack 幻灵加大包 4 张不重复")
-    eq({x["cid"] for x in items} <= {"immolate", "sigil", "cryptid", "mute", "black_hole"},
-       True, "pack 幻灵包内容来自 5 张幻灵池")
+    avail = set(RC._kind_pool(s, "spectral"))
+    eq({x["cid"] for x in items} <= avail, True,
+       "pack 幻灵包内容来自可用幻灵池（S2 18 张，The Soul 休眠）")
+    rec("pack The Soul 休眠不进幻灵包", "the_soul" not in avail
+        and "the_soul" not in {x["cid"] for x in items}, repr(sorted(avail)[:3]))
     # 天界/奥术（含加大/超级）不含幻灵、幻灵包不含塔罗
     for pid, kind in (("arcane_jumbo", "tarot"), ("celestial_jumbo", "planet")):
         seed = _pack_seed_for(pid)
@@ -5408,7 +5430,8 @@ def t_voucher_pack():
     if _need_vouchers():
         return
     s = mk_v(["omen_globe"], ccfg=CCFG, pcfg=PCFG)
-    sp = {cid for cid, d in RC._cdefs(s).items() if d.get("kind") == "spectral"}
+    sp = {cid for cid, d in RC._cdefs(s).items()
+          if d.get("kind") == "spectral" and RC._cons_available(s, cid)}
     for pid in ("arcane", "arcane_jumbo", "arcane_mega"):
         pool = {x["cid"] for x in RC._pack_pool_for(s, pid, JCFG)}
         rec("voucher/omen_globe %s 池并入幻灵" % pid, sp <= pool,
@@ -6532,12 +6555,14 @@ def t_packs_ui():
 # ==================== C1 挑战牌组（2026-11-17） ====================
 
 def mk_ch(chid, hand=None, jokers=(), seed=12345, chcfg=None, jcfg=CFG,
-          ccfg=None, bcfg=None, dcfg=None, vcfg=None, scfg=None, **over):
+          ccfg=None, bcfg=None, dcfg=None, vcfg=None, scfg=None,
+          pcfg=None, tcfg=None, ecfg=None, **over):
     """带挑战的受控会话（C1）：new_session(chcfg=…, challenge=…) 真开局
     （起始注入/规则管线全生效），再按 mk_st 口径接管手牌/牌堆/槽位做黄金向量。
-    over 默认补 blindReq=10**9 隔离（同 mk 纪律）。"""
+    over 默认补 blindReq=10**9 隔离（同 mk 纪律）。C2 起透传 pcfg/tcfg/ecfg。"""
     s = RC.new_session(seed, "t", jcfg, bcfg=bcfg, ccfg=ccfg, dcfg=dcfg,
-                       vcfg=vcfg, scfg=scfg,
+                       vcfg=vcfg, scfg=scfg, pcfg=pcfg, tcfg=tcfg,
+                       ecfg=ecfg,
                        chcfg=chcfg if chcfg is not None else CHCFG,
                        challenge=chid)
     s["hand"] = [dict(c) for c in (hand if hand is not None else [C(7, 0)])]
@@ -6583,19 +6608,35 @@ _CH_RULE_VOCAB = ({"hands", "discards", "hand_size", "joker_slots",
                    "money_start", "reroll_base", "interest_cap",
                    "blind_reward", "ban_hand_types", "ban_jokers",
                    "ban_vouchers", "force_boss",
-                   "no_skip", "no_sell", "no_reroll"})
+                   "no_skip", "no_sell", "no_reroll",
+                   # C2 全 20 挑战新增（全部数据驱动，见 rogue_core C1/C2 段）
+                   "hand_size_base", "hand_size_money_div",
+                   "hand_size_money_step", "discard_cost", "price_step",
+                   "face_down_chance", "joker_lock_ante",
+                   "no_hand_money", "no_shop_jokers", "all_jokers_eternal",
+                   "debuff_played", "chips_cap_money",
+                   "ban_bosses", "ban_tags", "ban_packs", "ban_consumables",
+                   "card_enh", "card_seal", "card_enh_face"})
 _CH_GOAL_VOCAB = {"clear3", "depth", "hand_score"}
+# 全 20 个 wiki 挑战 + 本站样例 long_night（列表行序 = 文件行序）
+CH_IDS = ["the_omelette", "fifteen_minute_city", "rich_get_richer",
+          "on_a_knifes_edge", "x_ray_vision", "mad_world", "luxury_tax",
+          "non_perishable", "medusa", "double_or_nothing", "typecast",
+          "inflation", "bram_poker", "fragile", "monolith", "blast_off",
+          "five_card_draw", "golden_needle", "cruelty", "jokerless",
+          "long_night"]
 
 
 def t_challenges_file():
-    """挑战表（data/rogue_challenges.json）：四个样例 id/顺序锁死、展示字段齐、
-    rules/goal 键在词表内、引用的牌组/赌注/小丑/信物/Boss id 都真实存在。"""
+    """挑战表（data/rogue_challenges.json）：21 行（wiki 20 + 本站样例）id/顺序
+    锁死、展示字段齐、rules/goal 键在词表内、全部引用 id 真实存在（C2 收紧：
+    未实现机制写 note，不写坏引用）。"""
     if not FILE_CH:
         rec("challenges 文件可读", False, "data/rogue_challenges.json 缺失/损坏")
         return
     rec("challenges 文件可读", True)
     eq([c.get("id") for c in FILE_CH], CH_IDS,
-       "challenges 四样例 ID 与顺序（wiki 三张 + 本站样例）")
+       "challenges 21 行 ID 与顺序（wiki 20 + 本站 long_night）")
     for c in FILE_CH:
         cid = c.get("id")
         rec("challenge/%s 有名称/说明/图标/颜色" % cid,
@@ -6626,11 +6667,27 @@ def t_challenges_file():
             all(t in RC.TYPE_KEYS for t in (rules.get("ban_hand_types") or [])),
             repr(rules.get("ban_hand_types")))
         rec("challenge/%s 禁用小丑/信物 id 真实存在" % cid,
-            all(j in JCFG or (j in str(c.get("note") or ""))
-                for j in (rules.get("ban_jokers") or []))
+            all(j in JCFG for j in (rules.get("ban_jokers") or []))
             and all(v in VCFG for v in (rules.get("ban_vouchers") or [])),
             "jokers=%r vouchers=%r" % (rules.get("ban_jokers"),
                                        rules.get("ban_vouchers")))
+        rec("challenge/%s 禁用 Boss/标签/包/消耗品 id 真实存在" % cid,
+            all(b in BOSS_IDS for b in (rules.get("ban_bosses") or []))
+            and all(t in TCFG for t in (rules.get("ban_tags") or []))
+            and all(p in PCFG for p in (rules.get("ban_packs") or []))
+            and all(x in CCFG for x in (rules.get("ban_consumables") or [])),
+            "bosses=%r tags=%r packs=%r cons=%r"
+            % (rules.get("ban_bosses"), rules.get("ban_tags"),
+               rules.get("ban_packs"), rules.get("ban_consumables")))
+        rec("challenge/%s card_enh/card_seal 引用真实定义" % cid,
+            (not rules.get("card_enh")
+             or (rules["card_enh"] in (EDEF.get("enhancements") or {})))
+            and (not rules.get("card_seal")
+                 or (rules["card_seal"] in (EDEF.get("seals") or {})))
+            and (not rules.get("card_enh_face")
+                 or (rules["card_enh_face"] in (EDEF.get("enhancements") or {}))),
+            repr((rules.get("card_enh"), rules.get("card_seal"),
+                  rules.get("card_enh_face"))))
         rec("challenge/%s force_boss 指向真实词条" % cid,
             (not rules.get("force_boss")) or rules["force_boss"] in BOSS_IDS,
             repr(rules.get("force_boss")))
@@ -6644,7 +6701,7 @@ def t_challenges_file():
        "challenge/five_card_draw rules 照 wiki #17（6 弃 5 起手 7 槽 + 禁 Juggler/Troubadour）")
     eq(CHCFG["blast_off"]["rules"],
        {"hands": -2, "discards": -1, "joker_slots": -1,
-        "ban_jokers": ["rg_burglar"], "ban_vouchers": ["grabber", "nacho_tong"]},
+        "ban_vouchers": ["grabber", "nacho_tong"]},
        "challenge/blast_off rules 照 wiki #16（2 手 2 弃 4 槽 + 禁 Grabber/Nacho Tong）")
     eq(CHCFG["blast_off"].get("start", {}).get("vouchers"),
        ["planet_merchant", "planet_tycoon"],
@@ -7023,6 +7080,650 @@ def t_challenge_ui():
         ".rg2-chicon" in html and ".rg2-chwon" in html
         and ".rg2-deckpick:disabled" in html)
 
+
+
+# ==================== S2 幻灵全量（2026-11-17） ====================
+
+def mk_s2(hand, ids=("familiar",), jokers=(), seed=12345, jcfg=None,
+          ccfg=None, ecfg=None, **over):
+    """S2 受控会话：默认带全量消耗品/增强池，槽里放指定幻灵（uid 1 起）。"""
+    s = mk(hand, jokers=jokers, seed=seed,
+           jcfg=jcfg if jcfg is not None else CFG,
+           ccfg=ccfg if ccfg is not None else CCFG,
+           ecfg=ecfg if ecfg is not None else ECFG, **over)
+    s["consumables"] = [{"uid": i + 1, "id": x} for i, x in enumerate(ids)]
+    s["consumableSeq"] = len(ids) + 1
+    return s
+
+
+def t_s2_file():
+    """S2 数据表：19 行幻灵（Balatro 18 + mute）、weight/requires 字段、
+    The Soul 休眠条件、Black Hole/ Soul 0.3% 权重。"""
+    if _need_cons("S2 幻灵全表"):
+        return
+    raw = json.load(open(os.path.join(ROOT, "data", "rogue_consumables.json"),
+                         encoding="utf-8"))
+    rows = {r.get("id"): r for r in raw.get("spectrals") or []}
+    eq(len(rows), 19, "S2/幻灵表 19 行（Balatro 18 + mute）")
+    eq(sorted(rows), sorted(SPECTRAL_SPEC), "S2/幻灵 id 全表")
+    rec("S2/每张幻灵 kind=spectral 且有 weight",
+        all(r.get("kind") == "spectral"
+            and isinstance(r.get("weight"), int) for r in rows.values()))
+    eq(rows["the_soul"].get("requires"), {"joker_rarity": "legendary"},
+       "S2/The Soul requires.legendary")
+    eq((rows["black_hole"].get("weight"), rows["the_soul"].get("weight"),
+        rows["familiar"].get("weight")), (3, 3, 62),
+       "S2/Spectral 包权重照 wiki（Soul/Black Hole 0.3%，其余等权）")
+    snap = RC.consumable_defs(raw)
+    eq(snap["the_soul"].get("requires"), {"joker_rarity": "legendary"},
+       "S2/快照保留 requires")
+    eq(snap["black_hole"].get("weight"), 3, "S2/快照保留 weight")
+
+
+def t_s2_random_enhanced():
+    """Familiar/Grim/Incantation：销毁 1 张 + 随机增强牌（人头/A/数字），
+    造牌进手牌与 extraCards，同 seed 确定性，商店阶段拒绝。"""
+    if _need_cons("S2 增强造牌"):
+        return
+    hand = [C(2, 0), C(5, 1), C(9, 2), C(11, 3), C(14, 0)]
+    s = mk_s2(hand, ids=("familiar",))
+    total0 = RC.deck_total(s)
+    r = RC.use_consumable(s, JCFG, 1)
+    eq(r["detail"]["destroyed"], [2], "S2/familiar 销毁随机下标 2")
+    eq(r["detail"]["destroyN"], 1, "S2/familiar 销毁 1 张")
+    eq(len(s["hand"]), 7, "S2/familiar 5→4→7")
+    eq(len(r["detail"]["added"]), 3, "S2/familiar 加入 3 张")
+    eq([a["r"] for a in r["detail"]["added"]], [12, 13, 13],
+       "S2/familiar 三张人头牌点数")
+    eq(all(a["enh"] in (EDEF["enhancements"] or {}) for a in r["detail"]["added"]),
+       True, "S2/familiar 增强 id 全合法")
+    eq(RC.deck_total(s), total0 + 2, "S2/familiar 销毁 1 + 造 3 = 牌组净 +2")
+    eq(len(s["extraCards"]), 3, "S2/familiar 造牌记入 extraCards")
+
+    s2 = mk_s2(hand, ids=("familiar",))
+    r2 = RC.use_consumable(s2, JCFG, 1)
+    eq(r2["detail"]["added"], r["detail"]["added"], "S2/familiar 同 seed 确定性")
+
+    s3 = mk_s2([C(2, 0), C(5, 1)], ids=("grim",))
+    r3 = RC.use_consumable(s3, JCFG, 1)
+    eq([a["r"] for a in r3["detail"]["added"]], [14, 14],
+       "S2/grim 两张 A")
+    eq(len(s3["hand"]), 3, "S2/grim 2→1→3")
+
+    s4 = mk_s2([C(2, 0), C(5, 1)], ids=("incantation",))
+    r4 = RC.use_consumable(s4, JCFG, 1)
+    eq(len(r4["detail"]["added"]), 4, "S2/incantation 加入 4 张")
+    rec("S2/incantation 全是数字牌 2–10",
+        all(2 <= a["r"] <= 10 for a in r4["detail"]["added"]),
+        repr([a["r"] for a in r4["detail"]["added"]]))
+    eq(len(s4["hand"]), 5, "S2/incantation 2→1→5")
+
+    s5 = mk_s2(hand, ids=("familiar",), phase="shop")
+    try:
+        RC.use_consumable(s5, JCFG, 1)
+        rec("S2/familiar 商店阶段拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/familiar 商店阶段拒绝", "盲注" in str(e), str(e))
+
+
+def t_s2_seals_aura():
+    """Talisman/Deja Vu/Trance/Medium 幻灵版四种蜡封 + Aura 版本卡。"""
+    if _need_cons("S2 蜡封/版本"):
+        return
+    for cid, seal in (("sp_talisman", "gold"), ("sp_deja_vu", "red"),
+                      ("sp_trance", "blue"), ("sp_medium", "purple")):
+        s = mk_s2([C(7, 0), C(8, 1)], ids=(cid,))
+        r = RC.use_consumable(s, JCFG, 1, [1])
+        eq(s["hand"][1].get("seal"), seal, "S2/%s 加 %s 封" % (cid, seal))
+        eq(r["detail"]["cards"], [1], "S2/%s 只作用选中牌" % cid)
+        rec("S2/%s 蜡封持久化" % cid,
+            RC._set_card_mod is not None
+            and (s.get("cardMods") or {}).get(s["hand"][1]["cid"], {}).get("seal") == seal)
+
+    s = mk_s2([C(7, 0), C(8, 1)], ids=("aura",))
+    r = RC.use_consumable(s, JCFG, 1, [0])
+    eq(r["detail"]["ed"], "holo", "S2/aura seed 12345 = 全息")
+    eq(s["hand"][0].get("ed"), "holo", "S2/aura 写入手牌版本")
+    eq((s.get("cardMods") or {}).get(s["hand"][0]["cid"], {}).get("ed"), "holo",
+       "S2/aura 版本持久化")
+
+    s2 = mk_s2([C(7, 0)], ids=("aura",), phase="shop")
+    try:
+        RC.use_consumable(s2, JCFG, 1, [0])
+        rec("S2/aura 商店阶段拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/aura 商店阶段拒绝", "盲注" in str(e), str(e))
+    s3 = mk_s2([C(7, 0)], ids=("aura",))
+    try:
+        RC.use_consumable(s3, JCFG, 1, [9])
+        rec("S2/aura 非法下标拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/aura 非法下标拒绝", "下标" in str(e), str(e))
+
+
+def t_s2_ouija_ectoplasm():
+    """Ouija 全手同点 + 永久 -1 手牌；Ectoplasm 随机小丑负片 + 永久 -1。"""
+    if _need_cons("S2 点数/负片"):
+        return
+    stone = {"r": 2, "s": 0, "enh": "stone"}
+    s = mk_s2([C(2, 0), C(5, 1), stone], ids=("ouija",))
+    r = RC.use_consumable(s, JCFG, 1)
+    eq(r["detail"]["rank"], 3, "S2/ouija seed 12345 转 3")
+    eq([c["r"] for c in s["hand"]], [3, 3, 2], "S2/ouija 石头牌点数不变")
+    eq(r["detail"]["cards"], [0, 1], "S2/ouija 只列非石头牌")
+    eq(s["handSizeMod"], -1, "S2/ouija handSizeMod -1")
+    eq(RC.effective_hand_size(s, JCFG), 7, "S2/ouija 手牌上限 8→7")
+
+    s2 = mk_s2([C(2, 0)], ids=("ouija",), phase="shop")
+    try:
+        RC.use_consumable(s2, JCFG, 1)
+        rec("S2/ouija 商店阶段拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/ouija 商店阶段拒绝", "盲注" in str(e), str(e))
+
+    s3 = mk_s2([C(2, 0)], ids=("ectoplasm",),
+               jokers=("rg_joker", "rg_cavendish"))
+    r3 = RC.use_consumable(s3, JCFG, 1)
+    eq(r3["detail"]["slot"], 1, "S2/ectoplasm seed 12345 选槽 1")
+    eq(s3["jokers"][1].get("ed"), "negative", "S2/ectoplasm 槽 1 变负片")
+    eq(RC.effective_joker_slots(s3), 6, "S2/ectoplasm 负片 +1 槽")
+    eq(RC.effective_hand_size(s3, JCFG), 7, "S2/ectoplasm 手牌上限 8→7")
+
+    s4 = mk_s2([C(2, 0)], ids=("ectoplasm",))
+    try:
+        RC.use_consumable(s4, JCFG, 1)
+        rec("S2/ectoplasm 无小丑拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/ectoplasm 无小丑拒绝", "小丑" in str(e), str(e))
+
+
+def t_s2_ankh_hex():
+    """Ankh 复制随机小丑并销毁其余（副本去负片）；Hex 随机小丑多彩并销毁其余。"""
+    if _need_cons("S2 复制/多彩"):
+        return
+    s = mk_s2([C(2, 0)], ids=("ankh",),
+              jokers=("rg_joker", "rg_cavendish", "rg_baron"))
+    r = RC.use_consumable(s, JCFG, 1)
+    eq(r["detail"]["copied"], "rg_cavendish", "S2/ankh seed 12345 复制 cavendish")
+    eq(r["detail"]["destroyed"], 2, "S2/ankh 销毁其余 2 张")
+    eq([j["id"] for j in s["jokers"]], ["rg_cavendish"],
+       "S2/ankh 只剩副本")
+    eq(s["jokers"][0]["uid"], 4, "S2/ankh 新 uid 续接")
+
+    s2 = mk_s2([C(2, 0)], ids=("ankh",),
+               jokers=(dict({"id": "rg_joker"}, uid=1),
+                       dict({"id": "rg_cavendish", "ed": "negative"}, uid=2)))
+    RC.use_consumable(s2, JCFG, 1)
+    eq([j["id"] for j in s2["jokers"]], ["rg_cavendish"],
+       "S2/ankh 负片源复制后仍是同一张")
+    eq(s2["jokers"][0].get("ed"), None, "S2/ankh 副本去除负片")
+
+    s3 = mk_s2([C(2, 0)], ids=("ankh",))
+    try:
+        RC.use_consumable(s3, JCFG, 1)
+        rec("S2/ankh 无小丑拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/ankh 无小丑拒绝", "小丑" in str(e), str(e))
+
+    s4 = mk_s2([C(2, 0)], ids=("hex",),
+               jokers=("rg_joker", "rg_cavendish"))
+    r4 = RC.use_consumable(s4, JCFG, 1)
+    eq(r4["detail"]["joker"], "rg_cavendish", "S2/hex seed 12345 选 cavendish")
+    eq(r4["detail"]["ed"], "poly", "S2/hex 多彩")
+    eq(len(s4["jokers"]), 1, "S2/hex 只留 1 张")
+    eq(s4["jokers"][0].get("ed"), "poly", "S2/hex 存活小丑多彩")
+
+    s5 = mk_s2([C(2, 0)], ids=("hex",))
+    try:
+        RC.use_consumable(s5, JCFG, 1)
+        rec("S2/hex 无小丑拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/hex 无小丑拒绝", "小丑" in str(e), str(e))
+
+    # Eternal 贴纸保护（S1）：Ankh/Hex 不销毁永恒小丑（Non-Perishable 同款）
+    s6 = mk_s2([C(2, 0)], ids=("ankh",), jokers=(
+        dict({"id": "rg_joker", "stk": ["eternal"]}, uid=1),
+        dict({"id": "rg_cavendish", "stk": ["eternal"]}, uid=2),
+        dict({"id": "rg_baron"}, uid=3)))
+    r6 = RC.use_consumable(s6, JCFG, 1)
+    eq(r6["detail"]["destroyed"], 1, "S2/ankh 只销毁非永恒 1 张")
+    eq(sorted(j["id"] for j in s6["jokers"]),
+       ["rg_cavendish", "rg_joker"], "S2/ankh 永恒小丑保留")
+
+    s7 = mk_s2([C(2, 0)], ids=("hex",), jokers=(
+        dict({"id": "rg_joker", "stk": ["eternal"]}, uid=1),
+        dict({"id": "rg_cavendish"}, uid=2)))
+    r7 = RC.use_consumable(s7, JCFG, 1)
+    eq(r7["detail"]["destroyed"], 0, "S2/hex 非被选中的永恒小丑保留")
+    eq(len(s7["jokers"]), 2, "S2/hex 永恒保护后仍 2 张")
+
+
+def t_s2_wraith_soul():
+    """Wraith 稀有 + 清零；The Soul 无传奇池休眠、合成传奇池点亮、
+    must_have_room 无空槽拒绝。"""
+    if _need_cons("S2 稀有/传奇"):
+        return
+    s = mk_s2([C(2, 0)], ids=("wraith",), money=30)
+    r = RC.use_consumable(s, JCFG, 1)
+    eq(r["detail"]["created"], True, "S2/wraith 造出稀有")
+    eq(RC._rarity_of(JCFG[s["jokers"][-1]["id"]]), "rare",
+       "S2/wraith 造的是 Rare")
+    eq(s["money"], 0, "S2/wraith 金钱清零")
+
+    s2 = mk_s2([C(2, 0)], ids=("wraith",), money=30,
+               jokers=("rg_joker", "rg_cavendish", "rg_baron",
+                       "rg_the_tribe", "rg_campfire"))
+    r2 = RC.use_consumable(s2, JCFG, 1)
+    eq(r2["detail"]["created"], False, "S2/wraith 槽满不造卡")
+    eq(s2["money"], 0, "S2/wraith 槽满仍清零")
+
+    base = mk_s2([C(2, 0)], ids=("the_soul",))
+    eq(RC._cons_available(base, "the_soul"), False,
+       "S2/the_soul 无传奇池休眠")
+    eq(len(RC._kind_pool(base, "spectral")), 18,
+       "S2/休眠时幻灵池 18（不含 the_soul）")
+
+    J2 = dict(JCFG)
+    J2["rg_test_legend"] = {"id": "rg_test_legend", "name": "合成传奇",
+                            "desc": "", "rarity": "legendary", "cost": 20}
+    lit = mk_s2([C(2, 0)], ids=("the_soul",), jcfg=J2, money=10)
+    eq(RC._cons_available(lit, "the_soul"), True,
+       "S2/补传奇卡后 the_soul 点亮")
+    eq(len(RC._kind_pool(lit, "spectral")), 19,
+       "S2/点亮后幻灵池 19")
+    r3 = RC.use_consumable(lit, J2, 1)
+    eq(r3["detail"]["joker"], "rg_test_legend", "S2/the_soul 造出传奇")
+    eq(lit["money"], 10, "S2/the_soul 不动现金")
+
+    full = mk_s2([C(2, 0)], ids=("the_soul",), jcfg=J2,
+                 jokers=("rg_joker", "rg_cavendish", "rg_baron",
+                         "rg_the_tribe", "rg_campfire"))
+    try:
+        RC.use_consumable(full, J2, 1)
+        rec("S2/the_soul 无空槽拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/the_soul 无空槽拒绝", "槽" in str(e), str(e))
+
+
+def t_s2_pool_weight_sell():
+    """幻灵池不进 $3 货架、权重字段、卖价 $2、lastConsumable 不记录幻灵、
+    旧会话缺新字段兼容。"""
+    if _need_cons("S2 池/卖价"):
+        return
+    s = mk_s2([C(2, 0)])
+    eq(len(RC._shelf_pool(s)), 31, "S2/$3 货架池仍 31（幻灵不进单张货架）")
+    eq(len(RC._kind_pool(s, "spectral")), 18, "S2/幻灵可用池 18（Soul 休眠）")
+    eq(RC._cpool(s), sorted(RC._cdefs(s)), "S2/存在性池含休眠卡")
+    eq(RC._pack_item_weight(s, {"cid": "black_hole"}), 3,
+       "S2/Black Hole 包权重 3")
+    eq(RC._pack_item_weight(s, {"cid": "familiar"}), 62, "S2/普通幻灵权重 62")
+    eq(RC._pack_item_weight(s, {"cid": "mercury"}), 1, "S2/星球权重缺省 1")
+    eq(RC.consumable_sell_value(CCFG["immolate"]), 2, "S2/幻灵卖价 $2")
+    eq(RC.consumable_sell_value(CCFG["mercury"]), 1, "S2/星球卖价 $1")
+
+    s2 = mk_s2([C(2, 0), C(5, 1)], ids=("familiar", "mercury"))
+    RC.use_consumable(s2, JCFG, 1)
+    eq(s2.get("lastConsumable") or "", "", "S2/幻灵不覆盖 lastConsumable")
+    RC.use_consumable(s2, JCFG, 2)
+    eq(s2.get("lastConsumable"), "mercury", "S2/塔罗仍记录 lastConsumable")
+
+    old = mk_s2([C(2, 0)], ids=("ouija",))
+    for k in ("handSizeMod", "priceStep", "jokerLocked", "jokerRarities"):
+        old.pop(k, None)
+    RC.use_consumable(old, JCFG, 1)
+    eq(old.get("handSizeMod"), -1, "S2/旧会话缺字段仍可 -1 手牌")
+    eq(RC._cons_available(old, "the_soul"), False,
+       "S2/旧会话无 jokerRarities = Soul 休眠")
+
+
+def t_s2_pack_weight_zero():
+    """权重 0 的消耗品永不进包（数据驱动加权）；全 1 时与旧均匀抽取一致。"""
+    ccfg = {"spectrals": [
+        {"id": "sa", "name": "A", "kind": "spectral",
+         "effect": "suit_random", "param": {}, "weight": 0},
+        {"id": "sb", "name": "B", "kind": "spectral",
+         "effect": "suit_random", "param": {}, "weight": 1},
+    ]}
+    for sd in range(20):
+        s = mk([C(2, 0)], ccfg=ccfg, seed=sd)
+        items = RC._pack_items(s, "spectral", 0, JCFG)
+        rec("S2/weight0 seed%d 不进包" % sd,
+            all(x.get("cid") != "sa" for x in items), repr(items))
+
+
+# ==================== C2 挑战 20 全量（2026-11-17） ====================
+
+def raw_ch(chid, seed=12345, jcfg=None, **kw):
+    """真开局（不接管手牌/小丑）：检查起始注入、牌堆构成与首关发牌。
+    mk_ch 会覆盖 hand/deck/jokers，只适合做黄金向量；需要看真实开局用本函数。"""
+    return RC.new_session(seed, "t", jcfg if jcfg is not None else CFG,
+                          chcfg=CHCFG, challenge=chid, **kw)
+
+
+def t_c2_file():
+    """C2 数据表：21 行、20 wiki id 齐、全部规则键至少有一条挑战使用、
+    note 全非空、目标只有 long_night 是 depth。"""
+    if not FILE_CH:
+        return
+    eq(len(FILE_CH), 21, "C2/挑战表 21 行（wiki 20 + long_night）")
+    wiki = [x for x in CH_IDS if x != "long_night"]
+    eq(len(wiki), 20, "C2/wiki 20 个挑战 id 齐")
+    used = set()
+    for c in FILE_CH:
+        used |= set((c.get("rules") or {}).keys())
+        rec("C2/challenge/%s note 非空" % c.get("id"),
+            bool(str(c.get("note") or "").strip()))
+    rec("C2/数据里的 rules 键都在引擎词表内",
+        used <= _CH_RULE_VOCAB, repr(sorted(used - _CH_RULE_VOCAB)))
+    c2_keys = {"hand_size_base", "hand_size_money_div", "hand_size_money_step",
+               "discard_cost", "price_step", "face_down_chance",
+               "joker_lock_ante", "no_hand_money", "no_shop_jokers",
+               "all_jokers_eternal", "debuff_played", "chips_cap_money",
+               "ban_bosses", "ban_tags", "ban_packs", "ban_consumables",
+               "card_enh", "card_seal", "card_enh_face"}
+    rec("C2/19 个新规则键每条都至少一条挑战使用",
+        c2_keys <= used, repr(sorted(c2_keys - used)))
+    eq([c["id"] for c in FILE_CH if (c.get("goal") or {}).get("type") == "depth"],
+       ["long_night"], "C2/只有 long_night 用 depth 目标")
+    rec("C2/其余挑战 goal=clear3",
+        all((c.get("goal") or {}).get("type") == "clear3"
+            for c in FILE_CH if c["id"] != "long_night"))
+
+
+def t_c2_economy():
+    """经济/手牌类挑战：Omelette 无钱、Cruelty Boss 仍给钱、Rich 筹码≤现金、
+    Luxury 手牌随钱缩、Inflation 逐次涨价、Golden Needle 弃牌付费。"""
+    mk = mk_ch
+    s = mk("the_omelette")
+    s["blindNo"], s["hands"], s["money"] = 0, 2, 20
+    eq(RC._payout(s)["total"], 0, "C2/omelette 小盲无奖励无剩手钱无利息")
+
+    s = mk("cruelty")
+    s["blindNo"], s["hands"], s["money"] = 0, 2, 4
+    p = RC._payout(s)
+    eq((p["base"], p["total"]), (0, 2),
+       "C2/cruelty 小盲 0 奖励但剩手仍每手 $1")
+    s["blindNo"], s["hands"], s["money"] = 2, 0, 4
+    eq(RC._payout(s)["base"], 5, "C2/cruelty Boss 奖励照旧 $5")
+
+    s = mk("rich_get_richer", hand=[C(14, 0)], money=5)
+    res = RC.play_hand(s, JCFG, [0])
+    eq(res["score"], 5, "C2/rich 筹码被现金 5 夹住")
+    eq([e["ref"] for e in res["breakdown"] if e.get("kind") == "challenge"],
+       ["chips_cap_money"], "C2/rich 夹筹码事件")
+
+    s = mk("luxury_tax")
+    eq(RC.effective_hand_size(s, JCFG), 10, "C2/luxury $4 起手 10")
+    s["money"] = 5
+    eq(RC.effective_hand_size(s, JCFG), 9, "C2/luxury $5 起手 9")
+    s["money"] = 25
+    eq(RC.effective_hand_size(s, JCFG), 5, "C2/luxury $25 起手 5")
+    s["money"] = 10 ** 6
+    eq(RC.effective_hand_size(s, JCFG), 1, "C2/luxury 手牌下限 1")
+
+    s = mk("inflation", ccfg=CCFG, vcfg=VCFG, pcfg=PCFG, money=100)
+    s["phase"] = "shop"
+    RC._open_shop(s, JCFG)
+    eq(s.get("priceStep"), 0, "C2/inflation 开局未涨价")
+    eq(RC.discounted_cost(s, 4), 4, "C2/inflation 初始价不变")
+    if s.get("shopJokers"):
+        RC.shop_action(s, JCFG, "buy", s["shopJokers"][0])
+        eq(s.get("priceStep"), 1, "C2/inflation 买一件后 +1")
+        eq(RC.discounted_cost(s, 4), 5, "C2/inflation 下一件 +$1")
+        eq(RC.sell_value_for(s, {"cost": 6}), 3, "C2/inflation 卖价吃涨价")
+    else:
+        rec("C2/inflation 商店有小丑", False, "shopJokers 空")
+
+    s = mk("golden_needle", ccfg=CCFG)
+    eq((s["hands"], s["discards"], s["money"]), (1, 6, 10),
+       "C2/golden_needle 1 手 6 弃 $10")
+    s["hand"] = [C(2, 0), C(3, 0), C(4, 0)]
+    s["deck"] = [C(9, 1)]
+    RC.discard_cards(s, JCFG, [0])
+    eq(s["money"], 9, "C2/golden_needle 弃一次 -$1")
+    s["money"] = 0
+    try:
+        RC.discard_cards(s, JCFG, [0])
+        rec("C2/golden_needle 没钱拒绝弃牌", False, "未抛错")
+    except ValueError as e:
+        rec("C2/golden_needle 没钱拒绝弃牌", "$" in str(e), str(e))
+
+
+def t_c2_cards():
+    """牌面类挑战：Medusa 人头石头、Double or Nothing 红封+打过削弱、
+    X-ray 抽牌面朝下、Fragile 全玻璃 + 禁用池。"""
+    s = raw_ch("medusa")
+    allc = list(s["hand"]) + list(s["deck"])
+    faces = [c for c in allc if 11 <= c["r"] <= 13]
+    others = [c for c in allc if not (11 <= c["r"] <= 13)]
+    eq(len(faces), 12, "C2/medusa 12 张人头")
+    rec("C2/medusa 人头全石头", all(c.get("enh") == "stone" for c in faces))
+    rec("C2/medusa 非人头不是石头",
+        all(c.get("enh") != "stone" for c in others))
+
+    s = raw_ch("double_or_nothing")
+    allc = list(s["hand"]) + list(s["deck"])
+    eq(sum(1 for c in allc if c.get("seal") == "red"), 52,
+       "C2/double 52 张全红封")
+    s["hand"] = [C(2, 0), C(3, 0), C(4, 0), C(5, 0), C(6, 0)]
+    s["deck"] = [C(9, 1), C(10, 1)]
+    RC.ensure_card_ids(s)
+    played_cids = [c["cid"] for c in s["hand"][:5]]
+    RC.play_hand(s, JCFG, [0, 1, 2, 3, 4])
+    mods = s.get("cardMods") or {}
+    eq(sum(1 for m in mods.values() if m.get("debuff")), 5,
+       "C2/double 打过的 5 张写 debuff")
+    rec("C2/double 削弱跨重洗保留",
+        all((mods.get(c) or {}).get("debuff") for c in played_cids))
+
+    s = raw_ch("x_ray_vision", seed=0)
+    eq(s.get("fdSeq"), 8, "C2/xray 首关 8 次抽牌各掷一次")
+    eq(sum(1 for c in s["hand"] if c.get("fd")), 3,
+       "C2/xray seed0 首关 3 张面朝下")
+    hits = 0
+    for sd in range(20):
+        sx = raw_ch("x_ray_vision", seed=sd)
+        hits += sum(1 for c in sx["hand"] if c.get("fd"))
+    rec("C2/xray 20 seed 至少翻出 1 张", hits > 0, "hits=%d" % hits)
+
+    s = raw_ch("fragile", ccfg=CCFG, vcfg=VCFG, pcfg=PCFG)
+    allc = list(s["hand"]) + list(s["deck"])
+    eq(sum(1 for c in allc if c.get("enh") == "glass"), 52,
+       "C2/fragile 52 张全玻璃")
+    eq([j["id"] for j in s["jokers"]], ["rg_oops_all_6s", "rg_oops_all_6s"],
+       "C2/fragile 两张 Oops")
+    rec("C2/fragile 两张 Oops 都永恒负片",
+        all(j.get("ed") == "negative" and "eternal" in (j.get("stk") or [])
+            for j in s["jokers"]))
+    s["phase"], s["money"] = "shop", 100
+    RC._open_shop(s, JCFG)
+    packs = [p for p, _ in RC._eligible_packs(s, JCFG)]
+    rec("C2/fragile Standard 包全下架",
+        not any(p.startswith("standard") for p in packs), repr(packs))
+    rec("C2/fragile Buffoon 包仍在", "buffoon" in packs, repr(packs))
+    banned = set(CHCFG["fragile"]["rules"]["ban_consumables"])
+    present = set(RC._kind_pool(s, "tarot")) | set(RC._kind_pool(s, "spectral"))
+    eq(sorted(banned & present), [], "C2/fragile 禁用的塔罗/幻灵全下架")
+    eq("standard" in [t for t, _ in RC.tag_pool(s)], False,
+       "C2/fragile Standard 标签下架")
+
+
+def t_c2_jokers():
+    """小丑类挑战：Non-Perishable 全永恒、Typecast Ante4 锁槽、Jokerless 0 槽、
+    Bram 商店无小丑、Five-Card Draw 参数、Blast Off / Mad World / 15 Minute 起始。"""
+    s = raw_ch("non_perishable", ccfg=CCFG, vcfg=VCFG, pcfg=PCFG)
+    s["money"], s["phase"] = 100, "shop"
+    RC._open_shop(s, JCFG)
+    if s.get("shopJokers"):
+        jid = s["shopJokers"][0]
+        RC.shop_action(s, JCFG, "buy", jid)
+        rec("C2/non_perishable 买入即永恒",
+            "eternal" in (s["jokers"][-1].get("stk") or []))
+        try:
+            RC.shop_action(s, JCFG, "sell", s["jokers"][-1]["uid"])
+            rec("C2/non_perishable 永恒不可卖", False, "未抛错")
+        except ValueError as e:
+            rec("C2/non_perishable 永恒不可卖", "永恒" in str(e), str(e))
+    banned = ("rg_gros_michel", "rg_cavendish", "rg_ice_cream", "rg_popcorn")
+    eq([x for x in banned if x in RC.joker_pool_ids(s, JCFG)], [],
+       "C2/non_perishable 自毁系全下架")
+    leaf = []
+    for a in range(1, 9):
+        for sd in range(20):
+            p = dict(s)
+            p["seed"], p["ante"], p["blindIndex"] = sd, a, (a - 1) * 3 + 1
+            leaf.append(RC._pick_boss(p))
+    eq("verdant_leaf" in leaf, False, "C2/non_perishable Verdant Leaf 永不出现")
+
+    s = mk_ch("typecast", bcfg=BCFG_T, jokers=("rg_joker", "rg_cavendish"))
+    s["ante"], s["blindNo"], s["blindIndex"] = 4, 2, 12
+    RC._settle_blind(s, JCFG)
+    eq(s.get("jokerLocked"), True, "C2/typecast Ante4 Boss 后锁槽")
+    eq(RC.effective_joker_slots(s), 0, "C2/typecast 槽位 0")
+    rec("C2/typecast 现有小丑全永恒",
+        all("eternal" in (j.get("stk") or []) for j in s["jokers"]))
+    eq(RC._can_add_joker(s), False, "C2/typecast 不能再收小丑")
+
+    s = raw_ch("jokerless", ccfg=CCFG, tcfg=TCFG, pcfg=PCFG, vcfg=VCFG)
+    eq(RC.effective_joker_slots(s), 0, "C2/jokerless 0 槽")
+    eq(RC._can_add_joker(s), False, "C2/jokerless 负片也收不进")
+    eq(RC._shop_pair(s, JCFG), [], "C2/jokerless 商店无小丑")
+    packs = [p for p, _ in RC._eligible_packs(s, JCFG)]
+    rec("C2/jokerless Buffoon 包全下架",
+        not any(p.startswith("buffoon") for p in packs), repr(packs))
+    tags = [t for t, _ in RC.tag_pool(s)]
+    rec("C2/jokerless 造小丑标签全下架",
+        not any(t in tags for t in ("uncommon", "rare", "negative", "foil",
+                                    "holo", "poly", "buffoon", "topup")),
+        repr(tags))
+    sp = set(RC._kind_pool(s, "spectral"))
+    eq(sorted({"wraith", "the_soul"} & sp), [],
+       "C2/jokerless Wraith/Soul 下架")
+
+    s = raw_ch("bram_poker", ccfg=CCFG, vcfg=VCFG, pcfg=PCFG)
+    s["phase"], s["money"] = "shop", 100
+    RC._open_shop(s, JCFG)
+    eq(s.get("shopJokers"), [], "C2/bram 商店无小丑")
+    eq([c["id"] for c in s["consumables"]], ["the_empress"],
+       "C2/bram 起始女皇塔罗")
+    eq(sorted(s.get("vouchers") or []), ["illusion", "magic_trick"],
+       "C2/bram 起始两张信物")
+
+    s = raw_ch("five_card_draw", ccfg=CCFG)
+    eq((s["hands"], s["discards"], RC.effective_hand_size(s, JCFG),
+        RC.effective_joker_slots(s)), (4, 6, 5, 7),
+       "C2/five_card_draw 4 手 6 弃 5 起手 7 槽")
+    eq([j["id"] for j in s["jokers"]], ["rg_joker"], "C2/five_card_draw 起始 Joker")
+    eq([x for x in ("rg_juggler", "rg_troubadour")
+        if x in RC.joker_pool_ids(s, JCFG)], [],
+       "C2/five_card_draw 禁 Juggler/Troubadour")
+
+    s = raw_ch("blast_off", ccfg=CCFG, vcfg=VCFG)
+    eq((s["hands"], s["discards"], RC.effective_joker_slots(s)), (2, 2, 4),
+       "C2/blast_off 2 手 2 弃 4 槽")
+    rec("C2/blast_off 永恒星座",
+        s["jokers"][0]["id"] == "rg_constellation"
+        and "eternal" in (s["jokers"][0].get("stk") or []))
+    eq(sorted(s.get("vouchers") or []), ["planet_merchant", "planet_tycoon"],
+       "C2/blast_off 起始星球信物")
+
+    s = raw_ch("mad_world", ccfg=CCFG)
+    eq([j["id"] for j in s["jokers"]], ["rg_pareidolia", "rg_business_card"],
+       "C2/mad_world 起始双小丑")
+    eq(s["jokers"][0].get("ed"), "negative", "C2/mad_world Pareidolia 负片")
+    p = RC._payout(dict(s, blindNo=0, hands=2, money=20))
+    eq((p["hands"], p["interest"]), (0, 0),
+       "C2/mad_world 剩手无钱、无利息（盲注奖励照给）")
+
+    s = raw_ch("fifteen_minute_city")
+    eq([(j["id"], j.get("stk")) for j in s["jokers"]],
+       [("rg_ride_the_bus", ["eternal"]), ("rg_shortcut", ["eternal"])],
+       "C2/15min 永恒巴士 + 永恒第一个到")
+
+
+def t_c2_misc():
+    """无规则或仅文档降级的挑战：On a Knife's Edge / Monolith 行在案且
+    note 写明缺卡；Long Night 本站样例保持原语义。"""
+    for cid, missing in (("on_a_knifes_edge", "Ceremonial Dagger"),
+                         ("monolith", "Obelisk")):
+        rec("C2/%s 在表且 note 写明缺卡" % cid,
+            cid in CHCFG and missing in str(CHCFG[cid].get("note") or ""),
+            str((CHCFG.get(cid) or {}).get("note") or "")[:60])
+    s = raw_ch("long_night", ccfg=CCFG, dcfg=DCFG)
+    eq((s.get("deckDef") or {}).get("id"), "blue", "C2/long_night 蓝牌组")
+    eq(RC.challenge_force_boss(s), "the_wall", "C2/long_night 强制 The Wall")
+    eq(RC.can_skip(s), False, "C2/long_night 禁跳关")
+    eq(RC.challenge_goal(s), {"type": "depth", "n": 12},
+       "C2/long_night 第 12 层目标")
+
+
+def t_c2_bad_refs():
+    """坏引用容错：未知 deck/stake/小丑/信物/消耗品/Boss/标签/包 id 注入时
+    静默忽略，词表外 rules 键归一化时丢弃，不抛错、不影响开局。"""
+    bad = {
+        "bad": {
+            "id": "bad", "name": "坏引用", "desc": "测试", "icon": "x",
+            "color": "#000000",
+            "deck": "no_such_deck", "stake": "no_such_stake",
+            "start": {"jokers": [{"id": "no_such_joker"}],
+                      "vouchers": ["no_such_voucher"],
+                      "consumables": ["no_such_consumable"]},
+            "rules": {"hands": 1, "bogus_key": 9,
+                      "ban_jokers": ["no_such_joker"],
+                      "ban_vouchers": ["no_such_voucher"],
+                      "ban_bosses": ["no_such_boss"],
+                      "ban_tags": ["no_such_tag"],
+                      "ban_packs": ["no_such_pack"],
+                      "ban_consumables": ["no_such_consumable"],
+                      "force_boss": "no_such_boss",
+                      "card_enh": "no_such_enh", "card_seal": "no_such_seal"},
+            "goal": {"type": "clear3"},
+        }
+    }
+    snap = RC.challenge_defs(bad)
+    eq("bogus_key" in (snap["bad"].get("rules") or {}), False,
+       "C2/坏 rules 键归一化丢弃")
+    s = RC.new_session(1, "t", JCFG, bcfg=BCFG_T, chcfg=bad, challenge="bad")
+    eq((s.get("deckDef") or {}).get("id"), "normal", "C2/坏牌组回落 normal")
+    eq(s.get("stakeId"), "white", "C2/坏赌注回落 white")
+    eq(s.get("jokers"), [], "C2/坏起始小丑忽略")
+    eq(s.get("consumables"), [], "C2/坏起始消耗品忽略")
+    eq(s.get("vouchers"), [], "C2/坏起始信物忽略")
+    eq(s.get("hands"), RC.effective_hands(s, JCFG), "C2/坏挑战仍能开局")
+    eq(RC.challenge_force_boss(s), "no_such_boss", "C2/坏 force_boss 原样保留")
+    eq(RC._pick_boss(dict(s, seed=1, ante=1, blindIndex=1)) in BOSS_IDS, True,
+       "C2/坏 force_boss 不生效（_pick_boss 忽略未知 id）")
+    eq(RC.joker_pool_left(s, JCFG) >= 0, True, "C2/坏 ban 列表不炸池查询")
+    s["phase"], s["money"] = "shop", 100
+    RC._open_shop(s, JCFG)          # 坏 ban 列表不应阻断开店
+    rec("C2/坏 ban 列表不影响开店", s.get("phase") == "shop")
+    rows = RC.challenge_defs(CHCFG)
+    eq(len(rows), 21, "C2/正常文件仍 21 行")
+
+
+def t_c2_ui():
+    """前端静态检查：21 行挑战弹层复用滚动容器、新幻灵效果进目标/盲注清单、
+    挑战摘要覆盖 C2 新规则键。"""
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("C2/ui Aura 进目标类清单",
+        "apply_edition" in src and "RG_TARGET_FX" in src)
+    rec("C2/ui 造牌/改点数进盲注清单",
+        "random_enhanced" in src and "rank_random" in src
+        and "RG_BLIND_FX" in src)
+    rec("C2/ui 挑战摘要覆盖新规则键",
+        all(k in src for k in ("no_hand_money", "no_shop_jokers",
+                               "card_enh", "face_down_chance",
+                               "joker_lock_ante", "ban_bosses")))
+    rec("C2/ui 挑战弹层仍用 2 列网格渲染全列表",
+        ".rg2-deckgrid" in open(os.path.join(ROOT, "index.html"),
+                                encoding="utf-8").read()
+        and "rg2-deckgrid" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("C2/ui 弹层内容超高时内部滚动（21 行不溢出）",
+        ".rg-modal-card{" in html and "overflow-y:auto" in html
+        and "max-height:calc(100dvh - 32px)" in html)
+    rec("C2/ui 挑战列表按文件行序渲染（不重排）",
+        "RG.challenges=(!err&&d&&d.challenges" in src)
 
 
 def t_engine_purity():
@@ -8209,6 +8910,22 @@ def main():
     t_challenge_compat()
     t_challenge_route()
     t_challenge_ui()
+    # S2 幻灵全量 / C2 挑战 20 全量
+    t_s2_file()
+    t_s2_random_enhanced()
+    t_s2_seals_aura()
+    t_s2_ouija_ectoplasm()
+    t_s2_ankh_hex()
+    t_s2_wraith_soul()
+    t_s2_pool_weight_sell()
+    t_s2_pack_weight_zero()
+    t_c2_file()
+    t_c2_economy()
+    t_c2_cards()
+    t_c2_jokers()
+    t_c2_misc()
+    t_c2_bad_refs()
+    t_c2_ui()
     t_engine_purity()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
