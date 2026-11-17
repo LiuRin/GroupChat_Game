@@ -1106,16 +1106,38 @@ def t_endless():
     eq([RC.blind_req(a, b) for a in (1, 2, 3) for b in (0, 1, 2)],
        [240, 360, 480, 640, 960, 1280, 1600, 2400, 3200], "endless 三章 9 关（BLIND_MULT=0.8 档，附录 C.2）")
     eq([RC.blind_req(4, b) for b in (0, 1, 2)], [4000, 6000, 8000],
-       "endless 第4章基数 ×2.5（0.8 档）")
-    eq(RC.blind_req(5, 1), 15000, "endless 第5章再 ×2.5（0.8 档）")
+       "B8 主局第4章（Balatro A4 真实表 ×0.8）")
+    eq([RC.blind_req(a, 0) for a in (5, 6, 7, 8)], [8800, 16000, 28000, 40000],
+       "B8 主局 5~8 章小盲（Balatro A5-A8 真实表 ×0.8）")
+    eq(RC.blind_req(5, 1), 13200, "B8 第5章大盲 = 16500×0.8（0.8 档）")
+    eq(RC.blind_req(8, 2), 80000, "B8 主局末章 Boss = 100000×0.8（终局位）")
+    eq(RC.blind_req(9, 0), 100000, "B8 无尽层 Ante 9 小盲 = A8 基数 ×2.5（0.8 档）")
     s = RC.new_session(7, "t", {})
     for _ in range(9):
         s["phase"] = "shop"
         RC._open_shop(s, {})
         RC.shop_action(s, {}, "cashout")
     eq((s["ante"], s["endless"], s["blindIndex"], s["blindReq"]),
-       (4, True, 10, 4000), "endless 9关通关后自动进无尽层（0.8 档）")
-    eq(s["depth"], 10, "endless depth=最深盲注序号")
+       (4, False, 10, 4000), "B8 第 9 关打穿仍在主局（Ante 4，不再立刻进无尽）")
+    for _ in range(12):
+        s["phase"] = "shop"
+        RC._open_shop(s, {})
+        RC.shop_action(s, {}, "cashout")
+    eq((s["ante"], s["endless"], s["blindIndex"], s["blindReq"]),
+       (8, False, 22, 40000), "B8 主局 Ante 8 小盲（blindIndex 22，仍未无尽）")
+    for _ in range(2):
+        s["phase"] = "shop"
+        RC._open_shop(s, {})
+        RC.shop_action(s, {}, "cashout")
+    eq((s["ante"], s["blindNo"], s["endless"]), (8, 2, False),
+       "B8 Ante 8 Boss 关仍在主局（endless=False；终局词条在 B8 组用真实文件测）")
+    for _ in range(1):
+        s["phase"] = "shop"
+        RC._open_shop(s, {})
+        RC.shop_action(s, {}, "cashout")
+    eq((s["ante"], s["endless"], s["blindIndex"], s["blindReq"]),
+       (9, True, 25, 100000), "B8 Ante 8 Boss 打穿后 cashout 进无尽层（Ante 9 起）")
+    eq(s["depth"], 25, "endless depth=最深盲注序号")
 
 
 def t_flow():
@@ -1174,6 +1196,36 @@ BOSS_PARAM = {"the_wall": {"hp_mult": 4}, "the_needle": {"hp_mult": 1, "hands": 
               "the_plant": {"min_ante": 4}}
 BOS = {k: {"id": k, "name": k, "effect": v, "param": dict(BOSS_PARAM.get(k, {}))}
        for k, v in BOSS_EFF.items()}
+# B8（2026-11-17）：data/rogue_bosses.json 全量 28 条的文件口径（合成池 BOS 仍是
+# 上面 13 条旧词条，机制测试用不受文件影响）。effect/param 与 wiki 原表逐字对齐，
+# showdown = 终局 Boss 标记（Ante 8 与无尽层每 8 章的 Boss 池）。
+FILE_BOSS_EFF = dict(BOSS_EFF)
+FILE_BOSS_EFF.update({
+    "the_hook": "hook", "the_ox": "ox", "the_house": "facedown",
+    "the_wheel": "facedown", "the_club": "debuff_suit", "the_fish": "facedown",
+    "the_window": "debuff_suit", "the_serpent": "serpent", "the_pillar": "pillar",
+    "the_mark": "facedown",
+    "amber_acorn": "acorn", "verdant_leaf": "leaf", "violet_vessel": "hp",
+    "crimson_heart": "crimson", "cerulean_bell": "bell"})
+FILE_BOSS_PARAM = dict(BOSS_PARAM)
+FILE_BOSS_PARAM.update({
+    "the_hook": {}, "the_ox": {"min_ante": 6},
+    "the_house": {"fd": "first", "min_ante": 2},
+    "the_wall": {"hp_mult": 4, "min_ante": 2},
+    "the_wheel": {"fd": "chance", "denom": 7, "min_ante": 2},
+    "the_arm": {"min_ante": 2}, "the_club": {"suit": 2},
+    "the_fish": {"fd": "after_play", "min_ante": 2},
+    "the_water": {"min_ante": 2}, "the_window": {"suit": 3},
+    "the_eye": {"min_ante": 3}, "the_mouth": {"min_ante": 2},
+    "the_serpent": {"min_ante": 5}, "the_pillar": {},
+    "the_needle": {"hp_mult": 1, "hands": 1, "min_ante": 2},
+    "the_tooth": {"min_ante": 3}, "the_flint": {"min_ante": 2},
+    "the_mark": {"fd": "face", "min_ante": 2},
+    "amber_acorn": {"reward": 8}, "verdant_leaf": {"reward": 8},
+    "violet_vessel": {"hp_mult": 6, "reward": 8},
+    "crimson_heart": {"reward": 8}, "cerulean_bell": {"reward": 8}})
+SHOWDOWN_IDS = {"amber_acorn", "verdant_leaf", "violet_vessel",
+                "crimson_heart", "cerulean_bell"}
 
 
 def raises_ve(fn, *a, **kw):
@@ -1382,19 +1434,23 @@ def t_bosses_file():
         and isinstance(rows, list) and isinstance(raw.get("meta"), dict),
         "n=%d" % (len(rows) if isinstance(rows, list) else -1))
     ids = [r.get("id") for r in rows if isinstance(r, dict)]
-    rec("bosses.json 十三词条 id 齐全无重复", sorted(ids) == sorted(BOSS_EFF),
+    rec("bosses.json B8 全量 28 词条 id 齐全无重复（23 普通 + 5 终局）",
+        sorted(ids) == sorted(FILE_BOSS_EFF) and len(set(ids)) == len(ids),
         "n=%d" % len(ids))
     bad = []
     for r in rows:
         jid = r.get("id", "?")
-        if r.get("effect") != BOSS_EFF.get(jid):
+        if r.get("effect") != FILE_BOSS_EFF.get(jid):
             bad.append("%s effect=%r" % (jid, r.get("effect")))
-        if r.get("param") != BOSS_PARAM.get(jid, {}):
+        if r.get("param") != FILE_BOSS_PARAM.get(jid, {}):
             bad.append("%s param=%r" % (jid, r.get("param")))
+        if bool(r.get("showdown")) != (jid in SHOWDOWN_IDS):
+            bad.append("%s showdown=%r" % (jid, r.get("showdown")))
         for k in ("name", "desc"):
             if not isinstance(r.get(k), str) or not r[k]:
                 bad.append("%s %s 缺失" % (jid, k))
-    rec("bosses.json effect/param 与 wiki 口径一致（Wall 4×/Needle 1×1手）",
+    rec("bosses.json effect/param/showdown 与 wiki 口径一致"
+        "（Wall 4×/Needle 1×1手/终局 reward $8/min_ante 照 wiki）",
         not bad, "; ".join(bad[:8]))
     # G7 预览含 Boss 修正组（gen_vectors 生成，preview_conformance 对拍）
     pv = os.path.join(ROOT, "tools", "preview_vectors.json")
@@ -5110,8 +5166,8 @@ def t_stake_green():
     eq(s["blindReq"], 720, "green/ante2 640×9/8=720（Balatro 800→900）")
     eq(RC.stake_blind_req(s, 3, 1), 3120, "green/ante3 大盲 2400×13/10=3120")
     eq(RC.stake_blind_req(s, 4, 0), 6400, "green/ante4 4000×8/5=6400")
-    eq(RC.stake_blind_req(s, 5, 0), 18181, "green/ante5 10000×20/11=18181")
-    eq(RC.stake_blind_req(s, 8, 0), 312500, "green/ante8 156250×2=312500")
+    eq(RC.stake_blind_req(s, 5, 0), 16000, "green/ante5 8800×20/11=16000（Balatro 11000→20000）")
+    eq(RC.stake_blind_req(s, 8, 0), 80000, "green/ante8 40000×2=80000（Balatro 50000→100000）")
     eq(RC.stake_blind_req(s, 9, 0), RC.stake_blind_req(s, 8, 0) * 5 // 2,
        "green/ante>8 沿用 ante8 乘比（无尽层同加压）")
     eq(s["discards"], 3, "green/弃牌不受影响")
@@ -5175,8 +5231,8 @@ def t_stake_purple():
        "purple/ante3 小盲 1600×13/10×16/13=2560（Balatro 3200/2000）")
     eq(RC.stake_blind_req(s, 4, 0), 7200,
        "purple/ante4 4000×8/5×9/8=7200（Balatro 9000/5000）")
-    eq(RC.stake_blind_req(s, 6, 0), 75000,
-       "purple/ante6 25000×9/5×5/3=75000（Balatro 3 倍：20000→60000）")
+    eq(RC.stake_blind_req(s, 6, 0), 48000,
+       "purple/ante6 16000×9/5×5/3=48000（Balatro 3 倍：20000→60000，B8 曲线）")
     eq(s["discards"], 2, "purple/继承蓝档 -1 弃牌")
     sd = _stk_seed("eternal")
     s2 = mk_st("purple", seed=sd, shopNo=1, shopJokers=["boom"])
@@ -6508,14 +6564,15 @@ def t_rogue_hand_highlight():
 
 
 def t_rogue_achievements():
-    """2026-11-15：第 3 章 Boss 打穿置 cleared3（终局成就「第一次掀桌」）。"""
+    """2026-11-15：主局末章 Boss 打穿置 cleared3（终局成就「第一次掀桌」）。
+    B8：主局口径从「第 3 章」顺延为「第 8 章（Ante 8 终局 Boss）」。"""
     s = mk(H_PAIR7, boss="the_mouth", bossDefs=BOS)
-    s["ante"] = 3
+    s["ante"] = 8
     s["blindNo"] = 2
     s["blindReq"] = 1
     s["roundScore"] = 0
     play(s, [0, 1])
-    rec("成就：打穿第 3 章 Boss 置 cleared3", s.get("cleared3") is True,
+    rec("成就：打穿主局末章（Ante 8）Boss 置 cleared3", s.get("cleared3") is True,
         "cleared3=%r phase=%r" % (s.get("cleared3"), s.get("phase")))
 
 
@@ -6709,14 +6766,14 @@ def t_clear3_reward_actions():
     """R14：next/cashout 同样记三章奖励，重复离店不重复发"""
     for action in ("next", "cashout"):
         s = RC.new_session(12345, action, JCFG)
-        s.update(phase="shop", ante=3, blindNo=2, blindIndex=9, earned=45)
+        s.update(phase="shop", ante=8, blindNo=2, blindIndex=24, earned=45)
         RC._open_shop(s, JCFG)
         save_state({"rogue": {"sessions": {action: s}}})
         h = _FakeHandler()
         RG.rogue_shop(h, {"token": action, "action": action})
         saved = load_state()["rogue"]["sessions"][action]
         eq((h.code, h.body.get("gain"), saved["earned"], saved["endless"]),
-           (200, 25, 70, True), "R14 %s 进入无尽层补发 25 名义积分" % action)
+           (200, 25, 70, True), "R14 %s 打穿主局（Ante 8 Boss）进无尽层补发 25" % action)
         h2 = _FakeHandler()
         RG.rogue_shop(h2, {"token": action, "action": action})
         eq((h2.code, load_state()["rogue"]["sessions"][action]["earned"]),
@@ -6727,7 +6784,7 @@ def t_clear3_reward_actions():
         h3 = _FakeHandler()
         RG.rogue_shop(h3, {"token": action, "action": action})
         eq((h3.code, h3.body.get("gain"), load_state()["rogue"]["sessions"][action]["earned"]),
-           (200, None, 70), "R14 %s 后续无尽关不重复发三章奖励" % action)
+           (200, None, 70), "R14 %s 后续无尽关不重复发主局通关奖励" % action)
 
 
 def t_round_end_without_refill():
@@ -6909,6 +6966,527 @@ def t_boss_decisions():
     _r("出过牌再用静音键被拒（免疫要提前）", msg is not None and "开局前" in msg, msg)
 
 
+
+# ================================================================
+# 12. B8 Boss / Ante 终局结构（2026-11-17：28 Boss 全量 + Ante 1~8 主局 +
+#     无尽层每 8 章终局 Boss；机制测试直接挂真实 data/rogue_bosses.json 词条）
+# ================================================================
+
+def _b8_sess(boss, seed=20241117, jokers=(), **over):
+    """B8 受控会话：真实开局（bcfg=全量文件）后挂指定 Boss 词条做机制测试。
+    over 直传会话字段（blindReq / hand / deck / ante / blindNo …）。"""
+    s = RC.new_session(seed, "t", CFG, bcfg=BCFG_T)
+    if boss:
+        s["boss"] = boss
+    s["blindReq"] = 10 ** 9
+    js = []
+    for n, j in enumerate(jokers, 1):
+        g_n = len((CFG.get(j) or {}).get("growth") or [])
+        js.append({"uid": n, "id": j, "g": [0] * g_n})
+    s["jokers"] = js
+    s["jokerSeq"] = len(js) + 1
+    for k, v in over.items():
+        s[k] = v
+    return s
+
+
+def _b8_inventory(s):
+    return s["hand"] + s["deck"]
+
+
+def t_b8_blind_curve():
+    """B8 八章全表（Balatro A1-A8 真实值 ×0.8）+ 无尽层锚点迁移。"""
+    want = [240, 360, 480, 640, 960, 1280, 1600, 2400, 3200,
+            4000, 6000, 8000, 8800, 13200, 17600, 16000, 24000, 32000,
+            28000, 42000, 56000, 40000, 60000, 80000]
+    eq([RC.blind_req(a, b) for a in range(1, 9) for b in (0, 1, 2)], want,
+       "B8 主局 Ante 1~8 全表（24 关，Balatro 真实值 ×BLIND_MULT）")
+    eq([RC.blind_req(a, 0) for a in (9, 10, 11)],
+       [100000, 250000, 625000], "B8 无尽层 Ante 9+ = A8 基数 ×2.5^(ante-8)")
+    eq(RC.is_showdown_ante(8) and RC.is_showdown_ante(16)
+       and RC.is_showdown_ante(24) and not RC.is_showdown_ante(7)
+       and not RC.is_showdown_ante(9) and not RC.is_showdown_ante(15),
+       True, "B8 终局位 = Ante 8 与此后每 8 章（16/24…）")
+
+
+def t_b8_pool_split():
+    """普通词条与终局词条分池：终局位只抽 showdown 池、其余位只抽普通池；
+    min_ante 照 wiki 过滤（Any 的普通词条 8 个）。"""
+    a = RC.new_session(20241117, "t", CFG, bcfg=BCFG_T)
+    b = RC.new_session(20241117, "t", CFG, bcfg=BCFG_T)
+    eq(RC._pick_boss(a, salt="probe"), RC._pick_boss(b, salt="probe"),
+       "B8 抽取确定性不变（同 seed 同状态两会话对拍）")
+    s = RC.new_session(20241117, "t", CFG, bcfg=BCFG_T)
+    # Ante 1 池：只含 min_ante<=1 的普通词条（wiki 标 Any 的 8 个）
+    s["ante"] = 1
+    normal1 = {b for b in BCFG_T
+               if not BCFG_T[b].get("showdown")
+               and int((BCFG_T[b].get("param") or {}).get("min_ante") or 0) <= 1}
+    eq(len(normal1), 8, "B8 wiki min_ante=Any 的普通词条恰 8 个")
+    for _ in range(40):
+        bid = RC._pick_boss(s, salt="p1")
+        rec("B8 Ante 1 只出 min_ante<=1 的普通词条", bid in normal1, bid)
+        s["blindIndex"] += 1
+    # Ante 8（终局位）：只出终局词条；Ante 7 只出普通词条
+    s["ante"] = 8
+    s["bossSeen"] = []
+    for _ in range(10):
+        bid = RC._pick_boss(s, salt="p8")
+        rec("B8 Ante 8 只出终局词条", bid in SHOWDOWN_IDS, bid)
+        s["blindIndex"] += 1
+    s["ante"] = 7
+    for _ in range(10):
+        bid = RC._pick_boss(s, salt="p7")
+        rec("B8 Ante 7 不出终局词条", not (BCFG_T.get(bid) or {}).get("showdown"), bid)
+        s["blindIndex"] += 1
+    # min_ante 限制照 wiki：Ante 5 不出 The Ox(6)
+    s["ante"] = 5
+    for _ in range(10):
+        bid = RC._pick_boss(s, salt="p5")
+        rec("B8 Ante 5 不出 The Ox（min_ante 6）", bid != "the_ox", bid)
+        s["blindIndex"] += 1
+
+
+def t_b8_hook():
+    """The Hook：每打过一手，随机弃掉手里 2 张（进弃牌堆、不打分）再常规补牌。"""
+    s = _b8_sess("the_hook")
+    full = _b8_inventory(s)
+    s["hand"] = [dict(c) for c in full[:8]]
+    s["deck"] = [dict(c) for c in full[8:]]
+    s["discardPile"] = []
+    r = play(s, [0, 1])                      # 打 2 张，blindReq=1e9 不击破
+    eq(len(s["hand"]), 8, "hook 打 2 弃 2 后补回上限（手牌 8）")
+    eq(len(s["discardPile"]), 4, "hook 弃牌堆 = 出牌 2 + 钩子 2")
+    eq(len(r["played"]), 2, "hook 出牌回包只有实际打出的 2 张")
+
+
+def t_b8_ox():
+    """The Ox：打出「最常打牌型」（关初定格）→ 钱包清零；其它牌型不动钱。"""
+    s = _b8_sess("the_ox", mostPlayed="pair", money=7)
+    s["handTypeCounts"] = {"pair": 5}
+    s["hand"] = [dict(c) for c in H_PAIR7]
+    s["deck"] = [dict(c) for c in FILL]
+    play(s, [0, 1])
+    eq(s["money"], 0, "ox 打出最常打的对子 → $7 清零")
+    s2 = _b8_sess("the_ox", mostPlayed="pair", money=7)
+    s2["handTypeCounts"] = {"pair": 5}
+    s2["hand"] = [dict(c) for c in H_TWOPAIR]
+    s2["deck"] = [dict(c) for c in FILL]
+    play(s2, [0, 1, 2, 3])
+    eq(s2["money"], 7, "ox 打两对（非最常打）不动钱")
+    # mostPlayed 在关初定格：进新关重算，本关打出不改变判定
+    s3 = _b8_sess("the_ox", handTypeCounts={"pair": 9})
+    s3["blindNo"] = 2
+    RC._advance_blind(s3, CFG)
+    eq(s3["mostPlayed"], "pair", "ox mostPlayed 在关初定格（本关打出不改）")
+
+
+def t_b8_house():
+    """The House：本关首手全部面朝下；之后的补牌不再翻（fd 只是藏面）。"""
+    s = _b8_sess("the_house")
+    full = _b8_inventory(s)
+    s["hand"] = []
+    s["deck"] = [dict(c) for c in full]
+    s["fdFirstPending"] = True
+    RC._deal(s, CFG)
+    rec("house 首手 8 张全部面朝下", all(c.get("fd") for c in s["hand"]),
+        repr([c.get("fd") for c in s["hand"]]))
+    s["fdFirstPending"] = False
+    s["hand"] = []
+    RC._deal(s, CFG)
+    rec("house 首手之后不再翻", not any(c.get("fd") for c in s["hand"]))
+    # 面朝下的牌照样能出、照常计分（对子分数与无词条对照一致）
+    s2 = _b8_sess(None)
+    s2["hand"] = [dict(c) for c in H_PAIR7]
+    s2["deck"] = [dict(c) for c in FILL]
+    base = play(s2, [0, 1])["score"]
+    s3 = _b8_sess("the_house")
+    s3["hand"] = [dict(c) for c in H_PAIR7]
+    s3["deck"] = [dict(c) for c in FILL]
+    for c in s3["hand"]:
+        c["fd"] = True
+    got = play(s3, [0, 1])["score"]
+    eq(got, base, "house 面朝下的牌照常计分（对子 %d）" % base)
+
+
+def t_b8_wheel():
+    """The Wheel：每张抽到的牌独立掷 1/7（锚点 blindIndex + 每关抽牌序）。"""
+    sd = 20241117
+    s = _b8_sess("the_wheel", seed=sd)
+    full = _b8_inventory(s)
+    s["hand"] = []
+    s["deck"] = [dict(c) for c in full]
+    s["fdSeq"] = 0
+    RC._deal(s, CFG)
+    want = [RC.rand(sd, "fddown", s["blindIndex"], k) % 7 == 0
+            for k in range(1, len(s["hand"]) + 1)]
+    got = [bool(c.get("fd")) for c in s["hand"]]
+    eq(got, want, "wheel 面朝下分布 = 逐张 1/7 掷骰（seed 派生可重放）")
+
+
+def t_b8_fish():
+    """The Fish：打过一手之后补来的牌全部面朝下；弃牌补牌不翻。"""
+    s = _b8_sess("the_fish")
+    full = _b8_inventory(s)
+    s["hand"] = [dict(c) for c in full[:8]]
+    s["deck"] = [dict(c) for c in full[8:]]
+    play(s, [0, 1, 2, 3, 4])                 # 打 5 张 → 补 5 张
+    eq(len(s["hand"]), 8, "fish 打 5 补 5")
+    rec("fish 出牌后的补牌全翻", all(c.get("fd") for c in s["hand"][3:]),
+        repr([bool(c.get("fd")) for c in s["hand"]]))
+    rec("fish 没被打出的旧牌不翻", not any(c.get("fd") for c in s["hand"][:3]))
+    n_before = len(s["discardPile"])
+    discard(s, [0])
+    rec("fish 弃牌补牌不翻（词条只认出牌后，手里旧 fd 牌不回收）",
+        not s["hand"][-1].get("fd") and len(s["discardPile"]) == n_before + 1)
+
+
+def t_b8_mark():
+    """The Mark：人头牌(J/Q/K)抽到时面朝下；非人头不翻。"""
+    s = _b8_sess("the_mark")
+    full = _b8_inventory(s)
+    s["hand"] = []
+    s["deck"] = [dict(c) for c in full]
+    RC._deal(s, CFG)
+    got = [bool(c.get("fd")) for c in s["hand"]]
+    want = [11 <= c["r"] <= 13 for c in s["hand"]]
+    eq(got, want, "mark 只翻人头牌（J/Q/K；A 不算人头）")
+
+
+def t_b8_window_club():
+    """The Window / The Club：花色削弱词条补齐到全四花色（♦3 / ♣2）。"""
+    s = _b8_sess("the_window")
+    eq(RC._is_debuffed(s, {"r": 5, "s": 3}, CFG), True, "window ♦下班被削")
+    eq(RC._is_debuffed(s, {"r": 5, "s": 0}, CFG), False, "window ♠不削")
+    s2 = _b8_sess("the_club")
+    eq(RC._is_debuffed(s2, {"r": 5, "s": 2}, CFG), True, "club ♣复读被削")
+    eq(RC._is_debuffed(s2, {"r": 5, "s": 1}, CFG), False, "club ♥不削")
+
+
+def t_b8_pillar():
+    """The Pillar：本 Ante 打过的牌全被削（cid 粒度），进新 Ante 清零。"""
+    s = _b8_sess("the_pillar")
+    full = _b8_inventory(s)
+    s["hand"] = [dict(c) for c in full[:8]]
+    s["deck"] = [dict(c) for c in full[8:]]
+    play(s, [0, 1])                          # 打两张（真实 dealt 手牌）
+    eq(len(s["antePlayed"]) >= 2, True, "pillar 记录本 Ante 打过的牌（cid）")
+    s3 = _b8_sess("the_pillar")
+    s3["hand"] = [dict(c) for c in full[:8]]
+    s3["deck"] = [dict(c) for c in full[8:]]
+    r3 = play(s3, [0, 1])                    # 真实 cid 记入 antePlayed
+    eq(len(s3["antePlayed"]) >= 2, True, "pillar 记录本 Ante 打过的牌（cid）")
+    # 刚打过的两张物理牌（同 cid）再上手 → 被削成裸牌型分（无面值）
+    ctl = _b8_sess(None)
+    ctl["hand"] = [dict(c) for c in r3["played"]]
+    ctl["deck"] = []
+    base2 = play(ctl, [0, 1])["score"]
+    s3["hand"] = [dict(c) for c in r3["played"]]
+    s3["deck"] = []
+    got = play(s3, [0, 1])["score"]
+    lv = s3["handLevels"][r3["handType"]]
+    eq(got, lv["chips"] * lv["mult"],
+       "pillar 打过的牌再打 = 裸牌型分（%d×%d，面值全削）"
+       % (lv["chips"], lv["mult"]))
+    rec("pillar 削后分数低于无词条同手", got < base2, "%d vs %d" % (got, base2))
+    # 进新 Ante（blindNo 2 → 0）清零：blindIndex 24 推进到 25（Ante 9 小盲）
+    s3["blindNo"] = 2
+    s3["blindIndex"] = 24
+    RC._advance_blind(s3, CFG)
+    eq((s3["blindNo"], s3["antePlayed"]), (0, []), "pillar 进新 Ante 清零")
+
+
+def t_b8_serpent():
+    """The Serpent：出牌/弃牌后恒抽 3 张（不再补到上限，手牌可超上限）。"""
+    s = _b8_sess("the_serpent")
+    full = _b8_inventory(s)
+    s["hand"] = [dict(c) for c in full[:8]]
+    s["deck"] = [dict(c) for c in full[8:]]
+    play(s, [0])                             # 打 1 张：8-1+3 = 10
+    eq(len(s["hand"]), 10, "serpent 打 1 张后手牌 10（超上限，wiki 口径）")
+    discard(s, [0])                          # 弃 1 张：10-1+3 = 12
+    eq(len(s["hand"]), 12, "serpent 弃 1 张后手牌 12")
+
+
+def t_b8_acorn():
+    """Amber Acorn（终局）：关初全部小丑翻面朝下并洗牌序；效果照常触发。"""
+    s = _b8_sess("amber_acorn", jokers=("joker4", "joker5", "mult10"))
+    uids_before = [j["uid"] for j in s["jokers"]]
+    RC._blind_start_apply(s, CFG)
+    rec("acorn 全部小丑面朝下", all(j.get("fd") for j in s["jokers"]))
+    eq(sorted(j["uid"] for j in s["jokers"]), sorted(uids_before),
+       "acorn 洗牌只换序不丢卡（同一组 uid）")
+    # 面朝下的小丑效果照常：对子 + joker4(+4) 与无词条对照同分
+    s2 = _b8_sess(None, jokers=("joker4",))
+    s2["hand"] = [dict(c) for c in H_PAIR7]
+    s2["deck"] = [dict(c) for c in FILL]
+    base = play(s2, [0, 1])["score"]
+    s3 = _b8_sess("amber_acorn", jokers=("joker4",))
+    RC._blind_start_apply(s3, CFG)
+    s3["hand"] = [dict(c) for c in H_PAIR7]
+    s3["deck"] = [dict(c) for c in FILL]
+    eq(play(s3, [0, 1])["score"], base,
+       "acorn 面朝下小丑照常触发（对子+%d）" % base)
+    # 关底翻回：击破进店（play_hand → _settle_blind）后 fd 清空
+    s3["blindReq"] = 1
+    s3["roundScore"] = 10 ** 9
+    s3["hand"] = [dict(c) for c in H_PAIR7]
+    s3["deck"] = [dict(c) for c in FILL]
+    play(s3, [0, 1])
+    rec("acorn 关底翻回（进店后 fd 清空）",
+        not any(j.get("fd") for j in s3["jokers"]))
+
+
+def t_b8_leaf():
+    """Verdant Leaf（终局）：全牌削弱直到本关卖 1 张小丑（盲注中可卖）。"""
+    s = _b8_sess("verdant_leaf", jokers=("joker4", "joker5"), money=10)
+    s["hand"] = [dict(c) for c in H_PAIR7]
+    s["deck"] = [dict(c) for c in FILL]
+    eq(play(s, [0, 1])["score"], 10 * (2 + 4 + 5),
+       "leaf 全削牌面 = 10×11=110（面值全关，小丑不在削弱范围）")
+    # 盲注阶段卖掉任意 1 张小丑（dummy joker5，合成卡无 cost → 卖价 $1）→ 解除
+    eq(RC.shop_action(s, CFG, "sell", 2)["state"]["money"], 10 + 1,
+       "leaf 盲注中可卖小丑（卖价 $1 入账）")
+    s["hand"] = [dict(c) for c in H_PAIR7]
+    s["deck"] = [dict(c) for c in FILL]
+    eq(play(s, [0, 1])["score"], (10 + 14) * (2 + 4),
+       "leaf 卖 1 张后解除：对子含面值与小丑 = 144")
+    # 挑战 no_sell 也管住盲注卖（同一 sell 入口）
+    syn = mk_syn_challenge({"no_sell": True})
+    s2 = _b8_sess("verdant_leaf", jokers=("joker4",),
+                  chDefs=RC.challenge_defs(syn), challengeId="synch")
+    msg = raises_ve(RC.shop_action, s2, CFG, "sell", 1)
+    rec("leaf 盲注卖被挑战 no_sell 拦截",
+        msg is not None and "禁止卖出" in msg, repr(msg))
+
+
+def t_b8_violet_vessel():
+    """Violet Vessel（终局）：6× 血量；终局奖励 $8；静音键回落默认 2×。"""
+    eq(RC.blind_req(8, 2, 6), 240000, "vessel Ante 8 = 50000×6×0.8 = 240000")
+    s = _b8_sess("violet_vessel", blindNo=2, blindReq=240000)
+    s["phase"] = "shop"
+    RC._settle_blind(s, CFG)
+    eq((s.get("lastGain") or {}).get("base"), 8,
+       "vessel 过关奖励 $8（wiki Showdown）")
+    s2 = _b8_sess("the_eye", blindNo=2)
+    s2["phase"] = "shop"
+    RC._settle_blind(s2, CFG)
+    eq((s2.get("lastGain") or {}).get("base"), 5, "普通 Boss 奖励 $5 不变")
+    # 静音键：词条失效 → 血量回落默认 2×
+    s3 = _b8_sess("violet_vessel", blindNo=2)
+    s3["bossMuted"] = True
+    eq(RC._boss_fx(s3), {}, "静音键下终局词条失效")
+    eq(RC.stake_blind_req(s3, 8, 2, None), 80000,
+       "静音后 Ante 8 Boss 回默认 2×（80000）")
+
+
+def t_b8_crimson():
+    """Crimson Heart（终局）：每手由 seed 禁用一个随机小丑（下一手换）。"""
+    sd = 20241117
+    s = _b8_sess("crimson_heart", seed=sd, jokers=("joker4", "mult10"))
+    s["hand"] = [dict(c) for c in H_PAIR7]
+    s["deck"] = [dict(c) for c in FILL]
+    res = play(s, [0, 1])
+    skip_uid = [1, 2][RC.rand(sd, "crimson", s["blindIndex"], 1) % 2]
+    want_mult = 12 if skip_uid == 1 else 6       # 禁 joker4 → 只剩 mult10；反之
+    eq(res["score"], (10 + 14) * want_mult,
+       "crimson 本手禁用 uid=%d → 倍率 %d（每手重掷）" % (skip_uid, want_mult))
+    slots = sorted({e["ref"] for e in res["breakdown"] if e["kind"] == "joker"})
+    disabled_slot = 0 if skip_uid == 1 else 1
+    rec("crimson 被禁小丑的槽位无任何事件",
+        disabled_slot not in slots, repr(slots))
+    # 下一手重掷：playCount 变化 → 逐手独立判定
+    s["hand"] = [dict(c) for c in H_PAIR7]
+    s["deck"] = [dict(c) for c in FILL]
+    res2 = play(s, [0, 1])
+    skip2 = [1, 2][RC.rand(sd, "crimson", s["blindIndex"], 2) % 2]
+    want2 = 12 if skip2 == 1 else 6
+    eq(res2["score"], (10 + 14) * want2, "crimson 第二手独立判定（uid=%d）" % skip2)
+
+
+def t_b8_bell():
+    """Cerulean Bell（终局）：强制选中 1 张手牌——出牌必带、弃牌必带、离手重指。"""
+    s = _b8_sess("cerulean_bell")
+    full = _b8_inventory(s)
+    s["hand"] = [dict(c) for c in full[:8]]
+    s["deck"] = [dict(c) for c in full[8:]]
+    RC._bell_ensure(s)
+    bells = [i for i, c in enumerate(s["hand"]) if c.get("bell")]
+    eq(len(bells), 1, "bell 恰指认 1 张手牌")
+    bi = bells[0]
+    others = [i for i in range(len(s["hand"])) if i != bi][:2]
+    msg = raises_ve(RC.play_hand, s, CFG, others)
+    rec("bell 不带强制牌出牌被拒", msg is not None and "强制选中" in msg, repr(msg))
+    r = play(s, others + [bi])
+    rec("bell 带强制牌可出", r["handType"] is not None)
+    rec("bell 牌离手后重新指认（手牌仍有恰 1 张 bell）",
+        len([c for c in s["hand"] if c.get("bell")]) == 1)
+    # 弃牌必带铃牌：选 1 张弃 → 实际弃 2 张（含铃牌）
+    s["discardPile"] = []
+    bi2 = [i for i, c in enumerate(s["hand"]) if c.get("bell")][0]
+    other = [i for i in range(len(s["hand"])) if i != bi2][0]
+    RC.discard_cards(s, CFG, [other])
+    eq(len(s["discardPile"]), 2, "bell 弃牌连带强制牌（选 1 弃 → 2 张进弃牌堆）")
+    # 选满 5 张不含铃牌 → 拒绝（不许悄悄弃 6 张）
+    s["hand"] = [dict(c) for c in full[:8]]
+    s["deck"] = []
+    RC._bell_ensure(s)
+    bi3 = [i for i, c in enumerate(s["hand"]) if c.get("bell")][0]
+    five = [i for i in range(len(s["hand"])) if i != bi3][:5]
+    msg3 = raises_ve(RC.discard_cards, s, CFG, five)
+    rec("bell 选满 5 张不含强制牌被拒",
+        msg3 is not None and "最多弃 5 张" in msg3, repr(msg3))
+
+
+def t_b8_showdown_ante():
+    """Ante 8 终局 Boss（真实推进）：预告 / Boss 关词条 / 重骰不出终局池。"""
+    s = RC.new_session(20241117, "t", CFG, bcfg=BCFG_T)
+    for _ in range(21):
+        RC._advance_blind(s, CFG)
+    eq((s["ante"], s["blindNo"]), (8, 0), "B8 推进到 Ante 8 小盲")
+    nxt = s.get("bossNext") or ""
+    rec("B8 Ante 8 预告 = 终局词条", nxt in SHOWDOWN_IDS, nxt)
+    for _ in range(2):
+        RC._advance_blind(s, CFG)
+    eq((s["ante"], s["blindNo"]), (8, 2), "B8 Ante 8 Boss 关")
+    rec("B8 Ante 8 Boss = 终局词条", s["boss"] in SHOWDOWN_IDS, s["boss"])
+    eq(s["blindReq"] in (80000, 240000), True,
+       "B8 Ante 8 终局血量 = 2×（80000）或 Vessel 6×（240000）")
+    s["money"] = 100
+    r = RC.reroll_boss(s)
+    rec("B8 终局位重骰仍出终局词条", r["to"] in SHOWDOWN_IDS, r["to"])
+
+
+def t_b8_endless_loop():
+    """无尽层循环：Ante 9 起每 8 章一个终局 Boss，其余 Boss 关全普通词条。"""
+    s = RC.new_session(20241117, "t", CFG, bcfg=BCFG_T)
+    hits = []
+    for _ in range(75):
+        if s["blindNo"] == 2:
+            hits.append((s["ante"], s["boss"],
+                         bool((BCFG_T.get(s["boss"]) or {}).get("showdown"))))
+        RC._advance_blind(s, CFG)
+    sd_antes = [a for a, b, sd in hits if sd]
+    eq(sd_antes, [8, 16, 24], "B8 终局 Boss 落在 Ante 8/16/24（每 8 章循环）")
+    rec("B8 其余 Boss 关全为普通词条",
+        all(not sd for a, b, sd in hits if a not in (8, 16, 24)),
+        repr([a for a, b, sd in hits if sd and a not in (8, 16, 24)]))
+    eq(len(set(b for a, b, sd in hits if sd)), 3,
+       "B8 终局池 exhaustion（3 抽全异）")
+    rec("B8 Ante 9+ 普通词条照常轮换",
+        len(set(b for a, b, sd in hits if not sd and a >= 9)) >= 5,
+        repr(sorted(set(b for a, b, sd in hits if not sd and a >= 9))))
+
+
+def t_b8_no_conflict():
+    """与挑战 / Stake / Voucher / 商店系统不冲突。"""
+    # 挑战 force_boss 不分池：Ante 8 终局位也让 The Wall 生效，重骰随之关闭
+    s = RC.new_session(42, "t", CFG, bcfg=BCFG_T, dcfg=DCFG,
+                       chcfg=CHCFG, challenge="long_night")
+    for _ in range(23):
+        RC._advance_blind(s, CFG)
+    eq((s["ante"], s["blindNo"], s["boss"]), (8, 2, "the_wall"),
+       "B8 挑战 force_boss 覆盖终局位（数据承诺优先）")
+    eq(RC.can_reroll_boss(s), False, "B8 挑战强制下终局 Boss 重骰同样关闭")
+    # Stake green × 终局血量：6× 再乘 2/1
+    s2 = mk_st("green", boss="violet_vessel")
+    s2["ante"] = 8
+    s2["blindNo"] = 2
+    eq(RC.stake_blind_req(s2, 8, 2, 6), 480000,
+       "B8 Stake green × Vessel = 240000×2 = 480000")
+    # Voucher boss_reroll（Director's Cut $10）在终局位照常生效
+    s3 = mk_v(vouchers=["directors_cut"], boss="amber_acorn")
+    s3["ante"] = 8
+    s3["blindNo"] = 2
+    s3["phase"] = "blind"
+    eq(RC.boss_reroll_cost(s3), 10, "B8 Voucher 重骰减价在终局位照常（$10）")
+    # 无挑战时终局位可正常重骰（决策权批口径不变）
+    s3b = mk_v(boss="amber_acorn")
+    s3b["ante"] = 8
+    s3b["blindNo"] = 2
+    s3b["phase"] = "blind"
+    eq(RC.can_reroll_boss(s3b), True, "B8 终局 Boss 可重骰（决策权批口径不变）")
+    # 补充包/商店：终局 Boss 关击破进店一切照旧（面朝下翻回 + 货架生成）
+    s4 = _b8_sess("amber_acorn", jokers=("joker4",))
+    RC._blind_start_apply(s4, CFG)
+    s4["blindReq"] = 1
+    s4["roundScore"] = 10 ** 9
+    s4["hand"] = [dict(c) for c in H_PAIR7]
+    s4["deck"] = [dict(c) for c in FILL]
+    play(s4, [0, 1])
+    eq(s4["phase"], "shop", "B8 终局关击破照常进店")
+    rec("B8 进店后小丑翻回（无 fd）", not any(j.get("fd") for j in s4["jokers"]))
+    RC._open_shop(s4, CFG)
+    rec("B8 终局后商店货架照常", isinstance(s4.get("shopJokers"), list))
+    # 静音键（幻灵）对终局词条同样可用
+    s5 = _b8_sess("verdant_leaf")
+    s5["blindNo"] = 2
+    s5["bossMuted"] = True
+    eq(RC._boss_fx(s5), {}, "B8 静音键对终局词条同样失效化")
+    # 跳关：终局前的小盲照常可跳（Boss 关不可跳的口径不变）
+    s6 = _b8_sess("the_hook")
+    s6["blindNo"] = 0
+    eq(RC.can_skip(s6), True, "B8 终局结构不改跳关口径（小盲可跳）")
+    s6["blindNo"] = 2
+    eq(RC.can_skip(s6), False, "B8 终局 Boss 关不可跳")
+
+
+def t_b8_compat():
+    """旧会话兼容：bossDefs 旧快照重定格 / bossNext 撞终局位清空 / 缺新字段推进不炸。"""
+    old = RC.new_session(9, "t", CFG, bcfg={k: dict(v) for k, v in BOS.items()})
+    rec("旧快照无 showdown 字段",
+        not any(d.get("showdown") for d in old["bossDefs"].values()))
+    old["ante"] = 8
+    old["blindNo"] = 1
+    old["blindIndex"] = 23
+    old["bossNext"] = "the_eye"
+    RC.migrate_boss_ante(old, BCFG_T)
+    rec("migrate bossDefs 用现行文件重定格（含终局标记）",
+        any(d.get("showdown") for d in old["bossDefs"].values()))
+    eq(old.get("bossNext"), "", "migrate bossNext 撞终局位清空")
+    RC._advance_blind(old, CFG)
+    eq((old["ante"], old["blindNo"]), (8, 2), "migrate 推进到 Ante 8 Boss 关")
+    rec("migrate 后 Ante 8 Boss 抽到终局词条", old["boss"] in SHOWDOWN_IDS,
+        old["boss"])
+    # Ante 7 的旧 bossNext（普通词条）匹配池位 → 保留不清
+    old["ante"] = 7
+    old["blindNo"] = 0
+    old["bossNext"] = "the_eye"
+    RC.migrate_boss_ante(old, BCFG_T)
+    eq(old.get("bossNext"), "the_eye", "migrate 池位匹配的 bossNext 保留")
+    # 极简旧会话（缺 B8 全部新字段）直接推进不炸
+    old2 = {"v": 1, "seed": 5, "blindIndex": 9, "ante": 3, "blindNo": 2,
+            "phase": "blind", "blindReq": 99999, "roundScore": 0, "money": 10,
+            "hands": 4, "discards": 3, "depth": 9, "over": False,
+            "hand": [], "deck": [], "jokers": [], "discardPile": [],
+            "handLevels": RC.hand_levels_initial(), "handTypeCounts": {},
+            "playCount": 0, "jokerSeq": 1, "shopJokers": []}
+    RC._advance_blind(old2, CFG)
+    eq((old2["ante"], old2["endless"], old2["blindReq"]),
+       (4, False, 4000), "旧会话推进用 B8 曲线（Ante 4 小盲 4000）")
+    eq(old2["mostPlayed"], "", "旧会话缺字段按兜底值补齐")
+    eq(old2["antePlayed"], [], "旧会话缺字段按兜底值补齐")
+    # Ante 8+ 的旧会话（旧无尽口径）继续推进：endless 翻转点自然迁移
+    old3 = dict(old2)
+    old3.update({"blindIndex": 24, "ante": 8, "blindNo": 2})
+    RC._advance_blind(old3, CFG)
+    eq((old3["ante"], old3["endless"]), (9, True),
+       "旧会话 Ante 8 Boss 后推进进无尽层（新口径）")
+
+
+def t_b8_engine_vocab():
+    """引擎词表覆盖全量 28 词条（数据先行底线：文件里的 effect 引擎全认得）。"""
+    s = RC.new_session(1, "t", CFG, bcfg=BCFG_T)
+    miss = []
+    for bid, d in BCFG_T.items():
+        probe = dict(s)
+        probe["boss"] = bid
+        probe["bossMuted"] = False
+        if not RC._boss_fx(probe).get("effect"):
+            miss.append(bid)
+    eq(miss, [], "B8 全量 28 词条 _boss_fx 全部可解析")
+
+
 def main():
     t_hand_types()
     t_order()
@@ -6932,6 +7510,27 @@ def main():
     t_flow()
     t_bosses()
     t_bosses_file()
+    t_b8_blind_curve()
+    t_b8_pool_split()
+    t_b8_hook()
+    t_b8_ox()
+    t_b8_house()
+    t_b8_wheel()
+    t_b8_fish()
+    t_b8_mark()
+    t_b8_window_club()
+    t_b8_pillar()
+    t_b8_serpent()
+    t_b8_acorn()
+    t_b8_leaf()
+    t_b8_violet_vessel()
+    t_b8_crimson()
+    t_b8_bell()
+    t_b8_showdown_ante()
+    t_b8_endless_loop()
+    t_b8_no_conflict()
+    t_b8_compat()
+    t_b8_engine_vocab()
     t_skip_gate()
     t_tag_investment()
     t_tag_coupon()

@@ -230,6 +230,10 @@ export function rgBossBlocked(st, selIdx){
   if (!boss) return null;
   var hand = (st && st.hand) || [];
   var n = (selIdx || []).length;
+  /* B8：选中集含面朝下的牌时不给词条建议（本地点数未知，判出来是假结论） */
+  for (var fi = 0; fi < (selIdx || []).length; fi++){
+    if (hand[selIdx[fi]] && hand[selIdx[fi]].fd) return null;
+  }
   if (boss.effect === 'psychic')
     return n === 0 ? null : (n === 5 ? null : (boss.name + '：必须打满 5 张牌'));
   if (!n || n > 5 || !hand.length) return null;

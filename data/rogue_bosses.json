@@ -1,81 +1,78 @@
 {
   "meta": {
-    "source": "balatrowiki.org Boss_Blinds 页（2026-11-14 拉取，P7-2 施工依据 docs/ROGUE-PLAN.md P7 段）",
-    "discipline": "引擎零知识：rogue_core 只认 effect 词表（eye/mouth/psychic/arm/flint/water/manacle/hp 参数/tooth/debuff_suit/debuff_face），id/name/desc 是给人看的；数值逐字照抄 wiki，禁自创",
-    "hp_note": "血量系数 param.hp_mult：默认 Boss=2×（已烘进 blind_req 曲线值）；The Wall=4×、The Needle=1× 整体替换后仍乘 BLIND_MULT(0.8)",
-    "pool": "每 ante 的 Boss 关（blindNo==2）由 seed 派生抽 1 个；同一词条不重复出现直到池内其他词条都出过（Balatro exhaustion 规则，session.bossSeen 记已出列表）",
-    "version": "P7-2 + P8 反制三词条",
-    "date": "2026-11-14 / P8 2026-11-15"
+    "source": "balatrowiki.org Boss_Blinds / Blinds 页（2026-11-17 B8 批拉取；P7-2 初版依据 docs/ROGUE-PLAN.md P7 段）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（eye/mouth/psychic/arm/flint/water/manacle/hp 参数/tooth/debuff_suit/debuff_face/hook/ox/facedown/pillar/serpent/acorn/leaf/crimson/bell），id/name/desc 是给人看的；数值逐字照抄 wiki，禁自创。后续新增或调整 Boss 只改本文件——引擎已实现的 effect 直接生效，新机制补引擎词表即亮",
+    "structure": "B8 主局结构 = Ante 1~8（每章 3 关），Ante 8 的 Boss 关打终局 Boss；无尽层 Ante 9 起、之后每 8 个 Ante（16/24/32…）再出终局 Boss。普通词条与 showdown=true 的终局词条分池抽取（终局位只抽终局池、其余位只抽普通池）；exhaustion（不重复直到池轮完）按各自池独立记在 session.bossSeen。挑战 rules.force_boss 不分池：已在 bossDefs 且过 min_ante 的强制词条覆盖任何 Ante（含终局位）",
+    "hp_note": "血量系数 param.hp_mult：默认 Boss=2×（已烘进 blind_req 曲线值）；The Wall=4×、The Needle=1×、终局 The Violet Vessel=6×，整体替换后再乘 BLIND_MULT(0.8)",
+    "min_ante": "param.min_ante = 词条最早出现的 Ante（wiki 原表：Ox=6 / Serpent=5 / Plant=4 / Eye=Tooth=3 / House·Wall·Wheel·Arm·Fish·Water·Mouth·Needle·Flint·Mark=2；标 Any 的不设键）",
+    "reward_note": "终局词条 param.reward=8（wiki：Showdown 奖励 $8、普通 Boss $5）；引擎 blind_reward_of 读 param 覆盖常量，Stake / 挑战的 blind_reward 覆盖仍在其后生效",
+    "fd_note": "面朝下（facedown）家族共用一个 effect，param.fd 选规则：first=The House 本关首手全翻 / chance+denom=The Wheel 每张抽牌 1/7 / face=The Mark 人头牌 / after_play=The Fish 出牌后补牌。面朝下的牌只是看不见，照样能出、照常计分、不被削弱（wiki 口径）",
+    "deviations": "① Ante 9+ 基数沿用本站既有 ×2.5/章（锚点 Ante 8），不抄原版 Ante 9+ 公式——原版 Ante 12 即 3 亿、Ante 16 即 8.6e20，远超本站卡池的算分天花板（单手上限 ~百万级），沿用 2.5 才能保住无尽层可玩性与「不下班的人」等深度成就；② The Pillar 的「打过的牌」按 cid 粒度记录：自然同面牌（两张 A♠）共享 cid，打过一张同面全部被削（原版按物理牌逐张，本站牌堆身份方案的自然推论）；③ Crimson Heart 的禁用只作用于每一手的出牌/小丑/held 三段，关底 round_end 结算（黄金小丑类）不受禁用影响；④ The Ox 的「最常打牌型」在关初定格、并列取 TYPE_KEYS 固定序第一个（原版 Lua pairs 序不可复现，本站保证同局面可重放）；⑤ Amber Acorn 的面朝下小丑在关底（过关进店）即翻回；原版 wiki 未记载关内解除时机，不做额外发明；⑥ 挑战 force_boss 在终局位也让强制词条生效（不分池）——挑战是整套规则包，「每个 Ante 同词条」的承诺优先于终局结构",
+    "version": "B8（Ante 8 终局结构 + Balatro 全量 28 Boss）",
+    "date": "2026-11-17"
   },
   "bosses": [
     {
-      "id": "the_eye",
-      "name": "The Eye",
-      "desc": "本关每种牌型只能打一次",
-      "effect": "eye",
+      "id": "the_hook",
+      "name": "The Hook",
+      "desc": "每打过一手牌，随机弃掉手里的 2 张牌（弃掉的牌不打分、进弃牌堆）",
+      "effect": "hook",
       "param": {}
     },
     {
-      "id": "the_mouth",
-      "name": "The Mouth",
-      "desc": "本关只许打一种牌型（第一手定死）",
-      "effect": "mouth",
-      "param": {}
+      "id": "the_ox",
+      "name": "The Ox",
+      "desc": "打出你打得最多的牌型，钱包直接清零（最低 Ante 6 出现）",
+      "effect": "ox",
+      "param": { "min_ante": 6 }
     },
     {
-      "id": "the_psychic",
-      "name": "The Psychic",
-      "desc": "必须打满 5 张牌",
-      "effect": "psychic",
-      "param": {}
-    },
-    {
-      "id": "the_arm",
-      "name": "The Arm",
-      "desc": "打出的牌型本手降 1 级计分",
-      "effect": "arm",
-      "param": {}
-    },
-    {
-      "id": "the_flint",
-      "name": "The Flint",
-      "desc": "本关基础筹码与倍率减半",
-      "effect": "flint",
-      "param": {}
-    },
-    {
-      "id": "the_water",
-      "name": "The Water",
-      "desc": "本关 0 次弃牌",
-      "effect": "water",
-      "param": {}
-    },
-    {
-      "id": "the_manacle",
-      "name": "The Manacle",
-      "desc": "本关手牌上限 -1",
-      "effect": "manacle",
-      "param": {}
+      "id": "the_house",
+      "name": "The House",
+      "desc": "本关第一手牌全部面朝下发出（面朝下的牌只是看不见，照样能出、照常计分）",
+      "effect": "facedown",
+      "param": { "fd": "first", "min_ante": 2 }
     },
     {
       "id": "the_wall",
       "name": "The Wall",
       "desc": "血量 4× 基础（Boss 默认 2×）",
       "effect": "hp",
-      "param": { "hp_mult": 4 }
+      "param": { "hp_mult": 4, "min_ante": 2 }
     },
     {
-      "id": "the_needle",
-      "name": "The Needle",
-      "desc": "只有 1 次出牌（血量 1× 基础）",
-      "effect": "hp",
-      "param": { "hp_mult": 1, "hands": 1 }
+      "id": "the_wheel",
+      "name": "The Wheel",
+      "desc": "本关每张抽到的牌有 1/7 概率面朝下发出",
+      "effect": "facedown",
+      "param": { "fd": "chance", "denom": 7, "min_ante": 2 }
     },
     {
-      "id": "the_tooth",
-      "name": "The Tooth",
-      "desc": "每打出 1 张牌 -$1",
-      "effect": "tooth",
+      "id": "the_arm",
+      "name": "The Arm",
+      "desc": "打出的牌型本手降 1 级计分",
+      "effect": "arm",
+      "param": { "min_ante": 2 }
+    },
+    {
+      "id": "the_club",
+      "name": "The Club",
+      "desc": "所有梅花(♣复读)牌被削弱：不计筹码、不触发效果，但仍计入牌型判定",
+      "effect": "debuff_suit",
+      "param": { "suit": 2 }
+    },
+    {
+      "id": "the_fish",
+      "name": "The Fish",
+      "desc": "打过一手牌之后，补来的牌全部面朝下发出",
+      "effect": "facedown",
+      "param": { "fd": "after_play", "min_ante": 2 }
+    },
+    {
+      "id": "the_psychic",
+      "name": "The Psychic",
+      "desc": "必须打满 5 张牌",
+      "effect": "psychic",
       "param": {}
     },
     {
@@ -86,11 +83,39 @@
       "param": { "suit": 0 }
     },
     {
-      "id": "the_head",
-      "name": "The Head",
-      "desc": "所有红桃(♥电动)牌被削弱：不计筹码、不触发效果，但仍计入牌型判定",
+      "id": "the_water",
+      "name": "The Water",
+      "desc": "本关 0 次弃牌",
+      "effect": "water",
+      "param": { "min_ante": 2 }
+    },
+    {
+      "id": "the_window",
+      "name": "The Window",
+      "desc": "所有方块(♦下班)牌被削弱：不计筹码、不触发效果，但仍计入牌型判定",
       "effect": "debuff_suit",
-      "param": { "suit": 1 }
+      "param": { "suit": 3 }
+    },
+    {
+      "id": "the_manacle",
+      "name": "The Manacle",
+      "desc": "本关手牌上限 -1",
+      "effect": "manacle",
+      "param": {}
+    },
+    {
+      "id": "the_eye",
+      "name": "The Eye",
+      "desc": "本关每种牌型只能打一次（最低 Ante 3 出现）",
+      "effect": "eye",
+      "param": { "min_ante": 3 }
+    },
+    {
+      "id": "the_mouth",
+      "name": "The Mouth",
+      "desc": "本关只许打一种牌型（第一手定死）",
+      "effect": "mouth",
+      "param": { "min_ante": 2 }
     },
     {
       "id": "the_plant",
@@ -98,6 +123,95 @@
       "desc": "所有人头牌(J/Q/K)被削弱（最低 Ante 4 出现）",
       "effect": "debuff_face",
       "param": { "min_ante": 4 }
+    },
+    {
+      "id": "the_serpent",
+      "name": "The Serpent",
+      "desc": "每次出牌或弃牌后固定只抽 3 张牌（不再补到手牌上限，手牌会越滚越多；最低 Ante 5 出现）",
+      "effect": "serpent",
+      "param": { "min_ante": 5 }
+    },
+    {
+      "id": "the_pillar",
+      "name": "The Pillar",
+      "desc": "本 Ante 里你已经打出过的牌全部被削弱：不计筹码、不触发效果，但仍计入牌型判定",
+      "effect": "pillar",
+      "param": {}
+    },
+    {
+      "id": "the_needle",
+      "name": "The Needle",
+      "desc": "只有 1 次出牌（血量 1× 基础）",
+      "effect": "hp",
+      "param": { "hp_mult": 1, "hands": 1, "min_ante": 2 }
+    },
+    {
+      "id": "the_head",
+      "name": "The Head",
+      "desc": "所有红桃(♥电动)牌被削弱：不计筹码、不触发效果，但仍计入牌型判定",
+      "effect": "debuff_suit",
+      "param": { "suit": 1 }
+    },
+    {
+      "id": "the_tooth",
+      "name": "The Tooth",
+      "desc": "每打出 1 张牌 -$1（最低 Ante 3 出现）",
+      "effect": "tooth",
+      "param": { "min_ante": 3 }
+    },
+    {
+      "id": "the_flint",
+      "name": "The Flint",
+      "desc": "本关基础筹码与倍率减半",
+      "effect": "flint",
+      "param": { "min_ante": 2 }
+    },
+    {
+      "id": "the_mark",
+      "name": "The Mark",
+      "desc": "人头牌(J/Q/K)抽到时面朝下发出",
+      "effect": "facedown",
+      "param": { "fd": "face", "min_ante": 2 }
+    },
+    {
+      "id": "amber_acorn",
+      "name": "Amber Acorn",
+      "desc": "终局词条：关初把你的所有小丑翻面朝下并打乱顺序（面朝下只是看不见，效果照常触发——靠触发动画认牌吧）",
+      "effect": "acorn",
+      "param": { "reward": 8 },
+      "showdown": true
+    },
+    {
+      "id": "verdant_leaf",
+      "name": "Verdant Leaf",
+      "desc": "终局词条：本关你的所有牌都被削弱（不计筹码、不触发效果）——卖掉 1 张小丑立刻解除（盲注中也可以卖）",
+      "effect": "leaf",
+      "param": { "reward": 8 },
+      "showdown": true
+    },
+    {
+      "id": "violet_vessel",
+      "name": "Violet Vessel",
+      "desc": "终局词条：超大血量 6× 基础分（普通 Boss 是 2×）",
+      "effect": "hp",
+      "param": { "hp_mult": 6, "reward": 8 },
+      "showdown": true
+    },
+    {
+      "id": "crimson_heart",
+      "name": "Crimson Heart",
+      "desc": "终局词条：每打过一手牌，随机有 1 个小丑被禁用（本手不触发，下一手换一个）",
+      "effect": "crimson",
+      "param": { "reward": 8 },
+      "showdown": true
+    },
+    {
+      "id": "cerulean_bell",
+      "name": "Cerulean Bell",
+      "desc": "终局词条：强制选中 1 张手牌——出牌必须带上它，弃牌也会带上它；它离手后立刻随机换一张",
+      "effect": "bell",
+      "param": { "reward": 8 },
+      "showdown": true
     }
   ]
 }

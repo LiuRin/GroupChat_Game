@@ -120,7 +120,7 @@ var MOCK_TYPES = ['high_card','pair','two_pair','trips','straight','flush','full
 var TYPE_CN = { high_card:'高牌', pair:'对子', two_pair:'两对', trips:'三条', straight:'顺子',
                 flush:'同花', full_house:'葫芦', quads:'四条', straight_flush:'同花顺',
                 five_of_a_kind:'五条', flush_house:'同花葫芦', flush_five:'同花五条' };
-var CURVE = [[300,450,600],[800,1200,1600],[2000,3000,4000]];
+var CURVE = [[300,450,600],[800,1200,1600],[2000,3000,4000],[5000,7500,10000],[11000,16500,22000],[20000,30000,40000],[35000,52500,70000],[50000,75000,100000]]; /* B8 八章真实表 */
 var BLIND_CN = ['小盲注','大盲注','Boss 盲注'];
 /* P7-2 mock Boss 词条（离线演示的显示数据；权威抽取与生效都在服务端 seed 派生） */
 var MOCK_BOSSES = [
@@ -180,8 +180,8 @@ function mkLevels(){
   return o;
 }
 function mkBlindReq(ante,blindNo){
-  if(ante<=3) return CURVE[ante-1][blindNo];
-  var base=Math.round(2000*Math.pow(2.5,ante-3));
+  if(ante<=8) return CURVE[ante-1][blindNo];
+  var base=Math.round(50000*Math.pow(2.5,ante-8));
   return Math.round(base*(1+blindNo*0.5));
 }
 function mkDepth(ante,blindNo){ return (ante-1)*3+blindNo+1; }
@@ -327,7 +327,7 @@ function mockPlay(cards, cb){
     resp.blindCleared=true;
     st.phase='shop';
     /* 2026-11-14 经济流重构：领钱再开商店——入账在进店前完成 */
-    var gb=st.ante<=3?[0,3,4,5][st.ante]:5;
+    var gb=st.ante<=8?[0,3,4,5,5,5,5,5,8][st.ante]:5;
     var gi=Math.min(5,Math.floor(st.money/5));
     MS.lastGain={base:gb,hands:st.hands,interest:gi,total:gb+st.hands+gi};
     st.money+=MS.lastGain.total;
@@ -393,7 +393,7 @@ function mockShop(action, arg, cb){
     st.jokers.splice(si,1);
   } else if(action==='next'||action==='cashout'){
     var gain=0;
-    if(st.ante===3 && st.blindNo===2){ st.endless=true; gain=25; }  /* 三章通关一次性 +25 */
+    if(st.ante===8 && st.blindNo===2){ st.endless=true; gain=25; }  /* 八章通关一次性 +25（B8） */
     else if(st.endless){ gain=10; }                                  /* 无尽层每层 +10 */
     else gain=5;                                                     /* 每过一关 +5 */
     if(st.blindNo<2) st.blindNo+=1;
@@ -515,7 +515,7 @@ function rgLevelOf(st,t){
   var lv=st&&st.handLevels&&st.handLevels[t];
   return rgLevelNum(t,lv?lv.chips:0);
 }
-function rgCardKey(c){ return c.r*4+c.s; }
+function rgCardKey(c){ return (c&&c.fd)?'fd':(c.r*4+c.s); } /* B8：面朝下无点数 */
 /* P7-4：增强/版本/蜡封定义与角标文案（state.edefs 服务端权威；缺省空） */
 var RG_ENH_ICON = { bonus:'+', mult:'×', wild:'W', glass:'◇', steel:'▣',
                     stone:'石', gold:'$', lucky:'?' };
@@ -546,21 +546,31 @@ function rgCardTip(c){
   return parts.join(' · ');
 }
 function rgCardHtml(c,cls,extra){
+  /* B8：面朝下的牌只渲染卡背（服务端只发 {fd:true}，点数/花色/角标全隐藏；
+     照样能点选、照常由服务端计分）。Cerulean Bell 的强制选中牌加铃角标。 */
+  if(c&&c.fd){
+    return '<button type="button" class="'+cls+' rg2-cardback" '+(extra||'')
+      +' aria-label="面朝下的牌"></button>';
+  }
   /* v2：白牌是全场唯一实体——角标/大点数/花色/面值筹码，扇形由外层 .rg2-slot 提供。
      P7-4：增强左下达文字缩写、蜡封右上点、版本走整卡描边 + 右上角标；石头牌
      无点数花色（显示「石」+ 50 筹码）。 */
-  var stone=!!(c&&c.enh==='stone'), enh=c&&c.enh, seal=c&&c.seal, ed=c&&c.ed;
+  var stone=!!(c&&c.enh==='stone'), enh=c&&c.enh, seal=c&&c.seal, ed=c&&c.ed,
+      bell=!!(c&&c.bell);
   var rank=stone?'石':rgRankTxt(c.r), suit=stone?'◆':rgSuitChar(c.s);
   var chip=stone?50:rgChipVal(c.r);
   var badges='';
   if(enh) badges+='<span class="rg2-enh" aria-hidden="true">'+esc(rgEnhIcon(c))+'</span>';
   if(seal) badges+='<span class="rg2-seal rg2-seal-'+esc(seal)+'" aria-hidden="true"></span>';
   return '<button type="button" class="'+cls+(rgRed(c.s)&&!stone?' red':'')+' rg2-card'
-    +(ed?(' rg2-ed-'+esc(ed)):'')+(enh?(' rg2-enh-'+esc(enh)):'')+'" '+(extra||'')
-    +' aria-label="'+esc(rank+' '+suit)+(enh?(' '+esc(rgEDefName('enhancements',enh))):'')
+    +(ed?(' rg2-ed-'+esc(ed)):'')+(enh?(' rg2-enh-'+esc(enh)):'')
+    +(bell?' rg2-bell':'')+'" '+(extra||'')
+    +' aria-label="'+esc(rank+' '+suit)+(bell?' · 被铃强制选中':'')
+    +(enh?(' '+esc(rgEDefName('enhancements',enh))):'')
     +(seal?(' '+esc(rgEDefName('seals',seal))):'')
     +(ed?(' '+esc(rgEDefName('editions',ed))):'')+'">'
     +badges
+    +(bell?'<span class="rg2-bellmark" aria-hidden="true">🔔</span>':'')
     +'<span class="rg2-corner">'+rank+'</span>'
     +'<b>'+rank+'</b><i>'+suit+'</i>'
     +'<span class="rg2-chip">'+chip+'</span></button>';
@@ -581,6 +591,13 @@ function rg2DealKey(st){
    出牌后仍由服务端 breakdown 逐事件滚动对账。 */
 function rg2Pv(){
   if(!RG.st||!RG.sel.length||RG.st.phase!=='blind'||RG.useMode) return null;
+  /* B8：选中集含面朝下的牌时不给预览（本地点数未知，算出来是假数字；
+     权威结算仍在服务端，打出即翻面对账）。 */
+  var hand=RG.st.hand||[];
+  for(var fi=0;fi<RG.sel.length;fi++){
+    var fc=hand[RG.sel[fi]];
+    if(fc&&fc.fd) return null;
+  }
   /* P7-3 用户反馈：预览要含确定性小丑筹码（card_scored 等）——rgPreview 全精确，
      chance/random 只进 notes 不计分；旧逻辑 rgPreviewBase 会漏小丑筹码。 */
   try{ return rgPreview(RG.st,rgSelIdxs()); }
@@ -702,8 +719,10 @@ function rgRulePanelHtml(st){
 }
 /* 三系消耗品：星球 / 塔罗 / 幻灵各有独立视觉，幻灵不再借塔罗皮 */
 function rgConsCls(c){ return (c&&c.kind==='planet')?'planet':((c&&c.kind==='spectral')?'spectral':'tarot'); }
-/* Boss 词条按作用分类，避免只有一行红字显得像报错 */
+/* Boss 词条按作用分类，避免只有一行红字显得像报错。
+   B8：终局 Boss（Ante 8 与无尽层每 8 章，showdown=true）单独一类。 */
 function rgBossKind(b){
+  if(b&&b.showdown) return {cn:'终局 Boss',icon:'☠'};
   var e=(b&&b.effect)||'';
   if(/eye|mouth|psychic/.test(e)) return {cn:'出牌限制',icon:'⛔'};
   if(/debuff/.test(e)) return {cn:'牌面削弱',icon:'▽'};
@@ -711,14 +730,25 @@ function rgBossKind(b){
   return {cn:'特殊规则',icon:'◆'};
 }
 function rgSortedHand(){ return rgHandEntries().map(function(e){ return e.c; }); }
+/* B8 Cerulean Bell：强制选中的手牌下标（没有 = -1）；渲染时自动并入选中集、
+   点击不可取消，出牌/弃牌都带着它（服务端同样强制，双保险）。 */
+function rgBellIdx(st){
+  var hand=(st&&st.hand)||[];
+  for(var i=0;i<hand.length;i++) if(hand[i]&&hand[i].bell) return i;
+  return -1;
+}
 /* 手牌显示序 + 原始下标（2026-11-15 用户实报：隐生复制出同点同花的 A♠ 后，
    rgCardKey=r*4+s 不再唯一，点一张 A 会选中全部 A♠，把两对推成葫芦被 The Mouth
-   拒出）。选中集改为存原始手牌下标，服务端 cards 接受 int 下标，天然支持重复牌。 */
+   拒出）。选中集改为存原始手牌下标，服务端 cards 接受 int 下标，天然支持重复牌。
+   B8：面朝下的牌没有点数/花色，排序时按 (0,0) 沉底，不打乱其余牌的相对序。 */
 function rgHandEntries(){
   var arr=(RG.st&&RG.st.hand)?RG.st.hand:[];
-  var out=arr.map(function(c,i){ return {c:c,i:i}; });
+  var out=arr.map(function(c,i){
+    var c2=c&&c.fd?{r:0,s:0}:c;
+    return {c:c,i:i,r:c2.r,s:c2.s};
+  });
   return out.sort(function(a,b){
-    return RG.sort==='rank' ? (b.c.r-a.c.r || a.c.s-b.c.s) : (a.c.s-b.c.s || b.c.r-a.c.r);
+    return RG.sort==='rank' ? (b.r-a.r || a.s-b.s) : (a.s-b.s || b.r-a.r);
   });
 }
 function rgDots(n,max){
@@ -781,12 +811,28 @@ function rgVouchersPanelHtml(st,emptyHint){
 function rgJrowHtml(st){
   /* 用户实报修复（P7-3）：击破动画期间 RG.st 已是 phase='shop'、画面却冻结在
      盲注帧——「卖」按钮不能只看 phase，必须确认当前显示的就是商店画面。
-     P7-4：槽位上限 = st.jokerCap（5 + 负片数量）；负片卡带 N 标记且不占槽。 */
+     P7-4：槽位上限 = st.jokerCap（5 + 负片数量）；负片卡带 N 标记且不占槽。
+     B8：① Amber Acorn 的面朝下小丑渲染卡背（名字/贴图/卖价全隐藏，移动按钮
+     保留——盲猜着挪位本来就是这关的玩法）；② Verdant Leaf 的「卖 1 张小丑
+     解除全削」需要在盲注阶段也能卖——当前 Boss 是 leaf 时盲注中也出「卖」钮。 */
   var shopChrome=rgShopChrome(st,RG.anim,RG.played,RG.cashing);
+  var blindSell=st.phase==='blind'&&st.boss&&st.boss.effect==='leaf'&&!RG.useMode;
+  var canSell=shopChrome||blindSell;
   var cap=Math.max(1,Number(st.jokerCap)||5);
   var jrow='';
   for(var i=0;i<cap;i++){
     var j=st.jokers[i];
+    if(j&&j.fd){
+      jrow+='<div class="rg2-jslot rg-jslot" data-rjslot="'+i+'">'
+        +'<button type="button" class="rg-joker rg2-joker rg2-jback" data-rgj="'+esc(j.uid)
+        +'" aria-label="面朝下的小丑"><span class="rg2-jbackface" aria-hidden="true">?</span></button>'
+        +'<span class="rg2-jmove"><button type="button" class="rg2-jm" data-rgmove="'+i+'" data-rgdir="-1"'
+        +(i===0||RG.pending?' disabled':'')+' aria-label="左移">◀</button>'
+        +'<button type="button" class="rg2-jm" data-rgmove="'+i+'" data-rgdir="1"'
+        +(i>=st.jokers.length-1||RG.pending?' disabled':'')+' aria-label="右移">▶</button></span>'
+        +'</div>';
+      continue;
+    }
     if(j){
       var ed=j.ed||'';
       var stks=(j.stk)||[];
@@ -809,8 +855,10 @@ function rgJrowHtml(st){
         +(live?('<span class="rg2-jlive" title="当前累计贡献">'+esc(live.txt)+live.unit+'</span>'):'')
         +(tgt?('<span class="rg2-jtgt" title="'+esc(tgt.line)+'">'+esc(tgt.badge)+'</span>'):'')
         +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
-        +(shopChrome?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgsell="'
-          +esc(j.uid)+'" data-rgarg="'+esc(j.uid)+'"'+(RG.pending?' disabled':'')+'>卖 $'+(j.sellV||1)+'</button>':'')
+        +(canSell?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgsell="'
+          +esc(j.uid)+'" data-rgarg="'+esc(j.uid)+'"'+(RG.pending?' disabled':'')
+          +(blindSell?' title="卖掉任意 1 张小丑即可解除 Verdant Leaf 的全牌削弱"':'')
+          +'>卖 $'+(j.sellV||1)+'</button>':'')
         +'<span class="rg2-jmove"><button type="button" class="rg2-jm" data-rgmove="'+i+'" data-rgdir="-1"'
           +(i===0||RG.pending?' disabled':'')+' aria-label="左移">◀</button>'
         +'<button type="button" class="rg2-jm" data-rgmove="'+i+'" data-rgdir="1"'
@@ -990,17 +1038,20 @@ function rgPaint(){
       +'<button type="button" class="rg2-btn discard" data-rgact="discard"'
       +((RG.sel.length&&st.discards>0&&!lock)?'':' disabled')+'>弃牌<kbd>D</kbd></button>';
   }
-  /* 选中集存原始手牌下标；RG.hold 是出牌动画的旧手牌快照，动画期间不显示选中态 */
+  /* 选中集存原始手牌下标；RG.hold 是出牌动画的旧手牌快照，动画期间不显示选中态。
+     B8：Cerulean Bell 的强制牌渲染时自动并入选中集（点击在事件层禁止取消）。 */
+  var bellIdx=(!RG.hold&&!RG.useMode)?rgBellIdx(st):-1;
+  if(bellIdx>=0&&RG.sel.indexOf(bellIdx)<0) RG.sel.push(bellIdx);
   var entries=RG.hold
     ? RG.hold.hand.map(function(c,i){ return {c:c,i:i}; })
     : rgHandEntries();
   var n=entries.length;
   var cards=entries.map(function(e,i){
-    var c=e.c, k=e.i, sel=!RG.hold&&RG.sel.indexOf(k)>=0;
+    var c=e.c, k=e.i, sel=!RG.hold&&(RG.sel.indexOf(k)>=0||k===bellIdx);
     return '<span class="rg2-slot'+(dealing?' rg2-deal':'')+'" style="'+rg2Fan(i,n)+'">'
       +rgCardHtml(c,'rg-card'+(sel?' sel':''),
         'data-rgk="'+k+'" aria-pressed="'+sel+'"'
-        +' data-tip="'+esc(rgCardTip(c))+'"')
+        +(c&&c.fd?'':' data-tip="'+esc(rgCardTip(c))+'"'))
       +'</span>';
   }).join('');
   var reward=new Array((st.blindNo||0)+4).join('$');
@@ -1023,7 +1074,8 @@ function rgPaint(){
         +(st.boss.muted?'（本关已用静音键失效）':'')+'</span></div>'; })():'')
     /* 2026-11-16 决策权批：小盲/大盲关就能看到本 Ante 的 Boss（情报），Boss 关可花钱重骰 */
     +(!boss&&st.bossNext?'<div class="rg2-bossnext" role="note"><i class="rg2-bosskind" aria-hidden="true">预告</i>'
-      +'<span class="rg2-bossname">下一关 Boss · '+esc(st.bossNext.name)+'</span>'
+      +'<span class="rg2-bossname">下一关 Boss · '+(st.bossNext.showdown?'终局 · ':'')
+      +esc(st.bossNext.name)+'</span>'
       +'<span class="rg2-bossdesc">'+esc(st.bossNext.desc||'')+'</span></div>':'')
     +(!RG.useMode&&st.bossReroll&&st.bossReroll.can?('<div class="rg2-skiprow"><button type="button"'
       +' class="rg2-skipbtn" data-rgact="reroll_boss"'+lock+'>换个 Boss（$'+st.bossReroll.cost
@@ -1528,7 +1580,7 @@ function rgChallengeSummary(d){
   if(r.no_reroll) bits.push('禁重掷');
   if(g.type==='depth') bits.push('目标第 '+(Number(g.n)||0)+' 层');
   else if(g.type==='hand_score') bits.push('单手 ≥'+(Number(g.n)||0)+' 分');
-  else bits.push('目标打穿三章');
+  else bits.push('目标打穿主局（八章）');
   return bits.join(' · ');
 }
 function rgChallengePickHtml(){
@@ -1610,7 +1662,7 @@ function rgPaintHome(){
     +'<div class="rg2-homegrid"><div class="rg2-homeleft">'
     +'<div class="rg2-homehead"><div class="rg2-poster">ROGUE RUN</div>'
     +'<h3>肉鸽牌局</h3>'
-    +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；三章打穿进无尽层。牌组、赌注难度与挑战可在开局前更换，参数写在入口上。</p></div>'
+    +'<p class="rg2-lede">凑牌型打伤害，过盲注进商店买小丑；八章打穿（Ante 8 终局 Boss）进无尽层。牌组、赌注难度与挑战可在开局前更换，参数写在入口上。</p></div>'
     +'<div class="rg2-start">'+rgChallengePickHtml()
     +rgDeckPickHtml(!!(chd&&chd.deck))
     +rgStakePickHtml(!!(chd&&chd.stake))
@@ -1625,7 +1677,7 @@ function rgPaintHome(){
     +'<li>每手出 1～5 张，牌型越大伤害越高（数值见上方速查）</li>'
     +'<li>基础每关 4 手出牌 + 3 次弃牌，牌组会改；弃牌一次扔 1～5 张换新牌</li>'
     +'<li>过关奖励 $3/$4/$5 + 剩手每手 $1，利息每 $5 得 $1（单关上限 $5）；重掷 $5 起每次 +$1</li>'
-    +'<li>商店里买小丑（默认 5 槽，负片小丑可扩容）或消耗品（星球升牌型 / 塔罗改手牌 / 幻灵赌一把，最多 2 槽）；$4 补充包开 3 选 1；三章打穿进无尽层，基数 ×2.5</li>'
+    +'<li>商店里买小丑（默认 5 槽，负片小丑可扩容）或消耗品（星球升牌型 / 塔罗改手牌 / 幻灵赌一把，最多 2 槽）；$4 补充包开 3 选 1；八章打穿进无尽层（Ante 9 起、每 8 章一个终局 Boss），基数 ×2.5</li>'
     +'<li>花色摸鱼♠ / 电动♥ / 复读♣ / 下班♦ 只影响个别小丑的触发条件，牌面本身没区别</li>'
     +'</ol></details>'
     +'<div class="lb rg2-lb"><div class="lb-head"><b>肉鸽排行榜</b><span>前 8 名</span></div>'
@@ -3079,6 +3131,12 @@ function rgTipShow(uid, anchor){
     if(slot&&RG.st) j=RG.st.jokers[Number(slot.getAttribute('data-rjslot'))]||null;
   }
   if(!j){ rgTipHide(); return; }
+  /* B8 Amber Acorn：面朝下的小丑弹「卡背」提示（身份隐藏，卖/移动照常） */
+  if(j.fd){
+    rgTipShowHtml('<b>面朝下的小丑</b><span>被 Amber Acorn 翻面了——效果照常生效，'
+      +'靠触发动画认牌；可以移动或卖掉（卖价盲卖）。</span>', anchor);
+    return;
+  }
   var rar=rgRarity(j), counter=rgJokerCounter(j,RG.st), tgt=rgJokerTarget(j,RG.st);
   rgTipShowHtml('<b>'+esc(j.name)+'</b>'
     +'<span class="rg2-tiprar '+rgRarityCls(j)+'">'+RG_RARITY[rar].en+' · '+RG_RARITY[rar].cn+'</span>'
@@ -3309,9 +3367,17 @@ document.addEventListener('click',function(e){
     }
     var k=Number(card.getAttribute('data-rgk')), i=RG.sel.indexOf(k);
     var cap=RG.useMode?RG.useMode.max:5;
-    if(i>=0) RG.sel.splice(i,1);                /* 再点已选卡即取消（B.3.1） */
-    else if(RG.sel.length<cap) RG.sel.push(k);
-    else{ rgMsg(RG.useMode?('这张塔罗最多选 '+cap+' 张'):'一手最多出 5 张',true); return; }
+    var bellK=(!RG.useMode)?rgBellIdx(RG.st):-1;
+    if(i>=0&&k===bellK){                        /* B8：铃牌强制选中，点它不取消 */
+      rgMsg('这张牌被铃强制选中，不能取消');
+    } else if(i>=0){
+      RG.sel.splice(i,1);                       /* 再点已选卡即取消（B.3.1） */
+    } else if(RG.sel.length<cap){
+      RG.sel.push(k);
+    } else {
+      rgMsg(RG.useMode?('这张塔罗最多选 '+cap+' 张'):'一手最多出 5 张',true);
+      return;
+    }
     RG.bubble=null; rgTipHide();
     if(RG.useMode){                             /* P7-3 塔罗选牌模式：整卡重绘最省心 */
       rgPaint();

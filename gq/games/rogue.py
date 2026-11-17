@@ -213,6 +213,25 @@ C1 挑战牌组（2026-11-17，Balatro 20 挑战框架落地；ROGUE-PLAN §8.2 
   （公开只读，同 decks/stakes/packs 口径）。旧会话零迁移：无 chDefs/
   challengeId 字段 = 全部挑战挂点原样、state.challenge = None。
 
+B8 Boss / Ante 终局结构（2026-11-17，ROGUE-PLAN §8.1 缺口 #5 落地）：
+  data/rogue_bosses.json 扩到 Balatro 全量 28 个（23 普通 + 5 终局 showdown）；
+  主局结构改 Balatro 口径——Ante 1~8（每章 3 关），Ante 8 的 Boss 关打终局
+  Boss，无尽层 Ante 9 起、之后每 8 个 Ante（16/24/32…）再出终局 Boss；普通与
+  终局词条分池抽取（引擎 _pick_boss 按当前 Ante 的池位过滤 + exhaustion 独立）。
+  新增机制位（全部数据驱动，effect 词表见 rogue_core「Boss 词条」段）：
+  hook（每手随机弃 2）/ ox（最常打牌型清钱包）/ facedown 家族（House/Wheel/
+  Fish/Mark，面朝下只藏牌面照样能出）/ pillar（本 Ante 打过的牌全削）/
+  serpent（出牌/弃牌后恒抽 3）/ acorn（小丑翻面洗牌）/ leaf（全牌削弱直到
+  卖 1 张小丑）/ crimson（每手禁用 1 个随机小丑）/ bell（强制选中 1 张手牌）。
+  终局奖励 $8 走数据 param.reward（blind_reward_of，Stake/挑战覆盖在其后）。
+  state 增量：boss/bossNext 的 showdown 标记（终局徽章）；hand 的 fd 卡只发
+  {fd:true}（隐藏牌面）、jokers 的 fd 槽只发 {uid,fd}（卖/移动按 uid，效果
+  照常在服务端触发）；bell 标记随手牌原样下发（前端锁定选中）。
+  兼容：旧会话载入时 migrate_boss_ante —— bossDefs 快照缺终局标记 → 用现行
+  文件重定格（同 vdefs 兜底口径）；bossNext 撞上新终局位 → 清空重抽；ante/
+  blindIndex/盲注公式自洽（(bi-1)//3+1 不变），无字段迁移；旧会话 cleared3
+  与三章通关奖励的历史入账保持不变，新局在 Ante 8 Boss 击破时记主局通关。
+
 gain 口径（附录 B.7.3 可选字段，toastGrant 用）：
   play blindCleared → gain = 5 / 无尽 10（本关名义入账，与终局一次性结算分开记）
   shop cashout（ante3 Boss 清 → 进无尽层那一刻）→ gain = 25（通关三章一次性）
@@ -245,8 +264,11 @@ MAX_SESSIONS = 64        # 单人局没有房号竞争，纯防内存堆积（go
 
 BLIND_NAMES = ("小盲注", "大盲注", "Boss 盲注")
 # 积分口径（ROGUE-PLAN §0 冻结，2026-11-13 用户选默认档；数值是拍板常量）
+# B8： PTS_CLEAR_CH3 的语义从「通关三章」变为「打穿主局（Ante 8 Boss）」——
+# 触发点由 endless 标志的翻转自然迁移（Ante 8 → 9 进店那次 cashout），常量名
+# 与旧会话历史入账保持不变。
 PTS_PER_BLIND = 5        # 每过一关
-PTS_CLEAR_CH3 = 25       # 通关三章一次性
+PTS_CLEAR_CH3 = 25       # 打穿主局一次性（B8：原「通关三章」口径顺延）
 PTS_ENDLESS_BLIND = 10   # 无尽层每层
 # P7-6 进场门槛（用户拍板 X=40，可调）：拥有表情包 <40 不开局。
 ROGUE_MIN_OWNED = 40
@@ -480,6 +502,10 @@ def _sessions(data):
                 s["vdefs"] = rogue_core.voucher_defs(_VCFG)
             s.setdefault("vouchers", [])
             _migrate_packs(s)
+            # B8 兼容（2026-11-17）：旧会话 bossDefs 快照没有终局标记 → 用现行
+            # 数据文件重定格；bossNext 撞上新终局位 → 清空（推进时按现行分池
+            # 重抽）。已在打的 Boss 关不动。
+            rogue_core.migrate_boss_ante(s, _BCFG)
     return sessions
 
 
@@ -550,11 +576,25 @@ def _deck_mx(s):
     return mx
 
 
+def _hand_pub(s):
+    """手牌下发（B8）：面朝下的牌只发 {fd:true}——隐藏点数/花色/增强/版本/
+    蜡封与 cid，防止从角标或身份倒推；Cerulean Bell 的 bell 标记原样带
+    （前端锁定选中）。其余牌原样。"""
+    out = []
+    for c in (s.get("hand") or []):
+        if isinstance(c, dict) and c.get("fd"):
+            out.append({"fd": True})
+        else:
+            out.append(dict(c))
+    return out
+
+
 def _boss_pub(s, bid=None):
-    """Boss 词条下发（P7-2）：{id,name,desc,effect,param}。
+    """Boss 词条下发（P7-2）：{id,name,desc,effect,param,showdown}。
     name 取会话快照（开局定格），desc/effect/param 取现行 _BCFG（改词条文案
     重启即生效，无需弃局）；非 Boss 关 / 无池 → None。effect+param 是机器读集
     （前端预览判定用，同 P6 jokers.eff 纪律），name/desc 是给人看的。
+    B8：showdown = 终局 Boss 标记（前端终局徽章/预告提示用）。
 
     2026-11-16：bid 可显式指定 → 同一个函数也能下发「下一关 Boss 预告」；
     muted 表示本关已用免疫道具（前端据此显示「词条已失效」）。"""
@@ -568,6 +608,7 @@ def _boss_pub(s, bid=None):
             "desc": jd.get("desc", ""),
             "effect": jd.get("effect") or snap.get("effect") or "",
             "param": jd.get("param") or snap.get("param") or {},
+            "showdown": bool(jd.get("showdown") or snap.get("showdown")),
             "muted": bool(s.get("bossMuted")) and bid == (s.get("boss") or "")}
 
 
@@ -664,6 +705,11 @@ def public_state(s):
     P8：补 rerolls/glassBroken/jokersSold（会话累计，预览数值同口径）。"""
     js = []
     for jk in s["jokers"]:
+        # B8 Amber Acorn：面朝下的小丑只发 {uid, fd}——名字/贴图/效果/卖价全部
+        # 隐藏（防从任何字段倒推身份），效果照常在服务端触发；卖/移动按 uid。
+        if jk.get("fd"):
+            js.append({"uid": jk["uid"], "fd": True})
+            continue
         jd = _JCFG.get(jk["id"], {})
         out = {"uid": jk["uid"], "id": jk["id"],
                "sticker": jd.get("sticker", ""),
@@ -702,7 +748,7 @@ def public_state(s):
         "money": s["money"],
         "hands": s["hands"],
         "discards": s["discards"],
-        "hand": [dict(c) for c in s["hand"]],
+        "hand": _hand_pub(s),
         "jokers": js,
         "jokerCap": rogue_core.effective_joker_slots(s),   # P7-4 负片槽位
         "handLevels": {t: dict(lv) for t, lv in s["handLevels"].items()},
