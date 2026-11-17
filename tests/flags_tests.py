@@ -149,16 +149,20 @@ def make_opener(port):
     return req, gate, state
 
 
-def ops_maint(*args, flags_path, state_path):
-    """真实 ops.py 子进程：服务运行中在线改 flags（不停服）。"""
+def ops_run(cmd, *args, flags_path, state_path):
+    """真实 ops.py 子进程：服务运行中在线改 flags（不停服）。cmd 可换 active 等只读命令。"""
     env = dict(os.environ, GQ_FLAGS_PATH=flags_path, GQ_STATE=state_path,
                GQ_PLAYLOG=os.path.join(TMP, "ops.db"), PYTHONIOENCODING="utf-8")
     # 中文 Windows 下 text=True 会按 GBK 解码子进程的 UTF-8 输出（ops 打印中文），
     # 必须显式指定 encoding，否则 B4/B9/B14 会因 UnicodeDecodeError 假失败。
-    p = subprocess.run([sys.executable, "ops.py", "maint"] + list(args),
+    p = subprocess.run([sys.executable, "ops.py", cmd] + list(args),
                        cwd=ROOT, env=env, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=60)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def ops_maint(*args, flags_path, state_path):
+    return ops_run("maint", *args, flags_path=flags_path, state_path=state_path)
 
 
 F1 = os.path.join(TMP, "flags.json")
@@ -181,7 +185,8 @@ try:
     pass_sig = {"pass": reg["pass"], "sig": reg["sig"]}
 
     st, out = req("/api/mj/create", dict(pass_sig, name="甲"))
-    check("B2 基线：mj 可正常开局", st == 200 and out.get("room"), "st=%s" % st)
+    mj_room, mj_tok = out.get("room"), out.get("token")
+    check("B2 基线：mj 可正常开局", st == 200 and mj_room, "st=%s" % st)
 
     rc, outp = ops_maint("mj", "on", "引擎检修", flags_path=F1, state_path=S1)
     check("B4 运行中 ops maint on 成功（不停服）", rc == 0 and "维护中" in outp,
@@ -218,6 +223,37 @@ try:
     rc, outp = ops_maint("list", flags_path=F1, state_path=S1)
     check("B14 maint list 兼容（坏文件按空列出）", rc == 0 and "无维护中的游戏" in outp,
           "rc=%s out=%s" % (rc, outp[-120:]))
+
+    # D) entry 模式（计划更新）：只拦进入/开新局，进行中的局可打完
+    rc, outp = ops_maint("mj", "on", "热更窗口", flags_path=F1, state_path=S1)
+    check("D1 entry 模式 on 成功（默认，不 --hard）",
+          rc == 0 and "只拦进入" in outp, "rc=%s out=%s" % (rc, outp[-160:]))
+    time.sleep(1.3)
+    st, out = req("/api/mj/create", dict(pass_sig, name="戊"))
+    check("D2 entry 下新局入口 503",
+          st == 503 and out.get("maintenance") is True and out.get("error") == "热更窗口",
+          "st=%s body=%s" % (st, json.dumps(out, ensure_ascii=False)[:120]))
+    st, out = req("/api/mj/state?room=%s&token=%s" % (mj_room, mj_tok))
+    check("D3 entry 下进行中局 state 放行 200",
+          st == 200 and isinstance(out.get("state"), dict), "st=%s" % st)
+    st, out = req("/api/mj/discard", dict(pass_sig, room=mj_room, token=mj_tok, tile=0))
+    check("D4 entry 下局内动作不被 503（落到业务校验）",
+          st != 503, "st=%s body=%s" % (st, json.dumps(out, ensure_ascii=False)[:120]))
+
+    rc, outp = ops_maint("mj", "on", "--hard", "紧急止血", flags_path=F1, state_path=S1)
+    time.sleep(1.3)
+    st, out = req("/api/mj/state?room=%s&token=%s" % (mj_room, mj_tok))
+    check("D5 --hard 覆盖：进行中 state 也 503",
+          st == 503 and out.get("error") == "紧急止血", "st=%s" % st)
+
+    rc, outp = ops_maint("mj", "off", flags_path=F1, state_path=S1)
+    time.sleep(1.3)
+    st, out = req("/api/mj/create", dict(pass_sig, name="己"))
+    check("D6 off 后恢复 200", st == 200 and out.get("room"), "st=%s" % st)
+
+    rc, outp = ops_run("active", flags_path=F1, state_path=S1)
+    check("D7 ops active 列出进行中的局（等局结束用）",
+          rc == 0 and "mj" in outp, "rc=%s out=%s" % (rc, outp[-200:]))
 finally:
     proc1.terminate()
     try:

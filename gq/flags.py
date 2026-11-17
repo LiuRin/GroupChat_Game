@@ -91,6 +91,24 @@ def reason(game):
     return str(ent.get("reason") or "维护中，稍后再来")
 
 
+def maint_entry(game):
+    """维护条目的语义视图：{mode, reason}；没开返回 None。
+
+    mode 两档：
+      - "entry"：计划更新用。只拦「进入 / 开新局」，放行进行中的局（app._maint_check
+        按动作名判断）；
+      - "hard"：紧急止血用。整局全拦（连进行中的轮询/动作一起 503）。
+    旧数据/写错的值一律按 "hard"（安全默认，宁可多拦）。
+    """
+    ent = load_flags().get("maintenance", {}).get(game)
+    if not (ent and ent.get("on")):
+        return None
+    mode = ent.get("mode")
+    if mode not in ("entry", "hard"):
+        mode = "hard"
+    return {"mode": mode, "reason": str(ent.get("reason") or "维护中，稍后再来")}
+
+
 def all_flags():
     """供 GET /api/flags 下发的只读快照（形状即文件形状，缺键补空）。"""
     return load_flags()

@@ -127,27 +127,34 @@ def cmd_top(data, args):
 def cmd_maint(data, args):
     """维护开关（2026-11-16 在线化）：读写 data/flags.json，**不再停服、不再抢 state 锁**。
 
-    用法不变：maint <game> on|off [原因] / maint list。白名单从注册表自动派生
-    （GAMES ∪ ROOM_GAMES），新游戏注册即自动可维护，不用再手抄这份清单。
+    用法：maint <game> on [原因] [--hard] | off | list。
+      - 默认 entry（计划更新）：只拦「进入 / 开新局」，进行中的局可以打完；
+        开完维护、等这些局结束再重启，玩家不受影响；
+      - --hard（紧急止血）：整局全拦，连进行中的轮询/动作也 503。
+    白名单从注册表自动派生（GAMES ∪ ROOM_GAMES），新游戏注册即可维护。
     写入走 app.write_flags_file（tmp + os.replace 原子替换），服务 ≤1 秒内生效。
 
     data 参数仅为调度签名统一保留，本命令不再读写账本。
     """
     game = args[0] if args else ""
     action = args[1] if len(args) > 1 else ""
-    reason = " ".join(args[2:]) if len(args) > 2 else ""
+    hard = "--hard" in args[2:]
+    rest = [a for a in args[2:] if a not in ("--hard", "--entry")]
+    reason = " ".join(rest)
     known = sorted(set(app.GAMES) | set(app.ROOM_GAMES))
     if action == "list" or not game or game == "list":
         mt = flags.load_flags().get("maintenance", {})
-        on = [(g, v.get("reason", "")) for g, v in sorted(mt.items()) if v.get("on")]
+        on = [(g, v.get("reason", ""), v.get("mode") or "hard")
+              for g, v in sorted(mt.items()) if v.get("on")]
         if on:
-            for g, r in on:
-                print("  {} : {}".format(g, r))
+            for g, r, mode in on:
+                print("  {} : {}（{}）".format(
+                    g, r, "全拦" if mode == "hard" else "只拦进入/开新局"))
         else:
             print("  (无维护中的游戏)")
         return 0
     if action not in ("on", "off"):
-        print("用法: python ops.py maint <game> on|off [原因]（在线生效，无需停服）")
+        print("用法: python ops.py maint <game> on [原因] [--hard] | off | list")
         return 2
     if action == "on":
         if game not in known:
@@ -155,9 +162,11 @@ def cmd_maint(data, args):
             return 2
         fl = flags.load_flags()
         mt = dict(fl.get("maintenance") or {})
-        mt[game] = {"on": True, "reason": reason or "维护中"}
+        mode = "hard" if hard else "entry"
+        mt[game] = {"on": True, "reason": reason or "维护中", "mode": mode}
         app.write_flags_file(mt, fl.get("features") or {})
-        print("  {} 维护中: {}（在线生效，无需停服）".format(game, mt[game]["reason"]))
+        print("  {} 维护中（{}）: {}（在线生效，无需停服）".format(
+            game, "全拦" if mode == "hard" else "只拦进入/开新局", mt[game]["reason"]))
         return 0
     if action == "off":
         fl = flags.load_flags()
@@ -177,6 +186,50 @@ def cmd_maint(data, args):
         else:
             print("  {} 维护结束".format(game))
         return 0
+
+
+def cmd_active(data, args):
+    """只读：列出还没结束的局/会话，用于「开维护 → 等这局打完 → 重启」。
+
+    数据来源是落盘 state（房间 + rogue/gomokuai 单人会话）；在线心跳在内存
+    PRESENCE 里，这里看不到「人是否还在页面」，只说明「局还活着」。
+    """
+    rows = []
+    for game in sorted(app.GAMES):
+        try:
+            rooms = app.game_rooms(data, game) or {}
+        except Exception:
+            rooms = {}
+        if not isinstance(rooms, dict):
+            continue
+        live = []
+        for code, room in rooms.items():
+            if not isinstance(room, dict):
+                continue
+            if room.get("status") in ("over", "results") or room.get("phase") == "over":
+                continue
+            if game == "gomoku":
+                n = sum(1 for k in ("black", "white") if room.get(k + "Name"))
+            else:
+                n = len(room.get("players") or [])
+            if n:
+                live.append("房 %s（%d 人）" % (code, n))
+        if live:
+            rows.append((game, "、".join(live)))
+    for key, label in (("rogue", "肉鸽"), ("gomokuai", "五子棋人机")):
+        st = data.get(key)
+        sess = st.get("sessions") if isinstance(st, dict) else None
+        if isinstance(sess, dict):
+            n = sum(1 for s in sess.values() if isinstance(s, dict) and not s.get("over"))
+            if n:
+                rows.append((label, "%d 个未结束会话" % n))
+    if not rows:
+        print("  (没有进行中的局)")
+        return 0
+    for game, detail in rows:
+        print("  %-10s %s" % (game, detail))
+    print("  提示：只看落盘状态；在线心跳在内存，不代表人还在页面。")
+    return 0
 
 
 def cmd_scan(data, args):
@@ -399,6 +452,7 @@ COMMANDS = {
     "plays": (cmd_plays, 0),
     "hands": (cmd_hands, 0),
     "maint": (cmd_maint, 1),
+    "active": (cmd_active, 0),
 }
 
 
