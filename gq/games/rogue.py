@@ -20,7 +20,7 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
-  POST /api/rogue/reroll_boss    → {state, bossReroll}         花钱重骰本关 Boss（2026-11-16）
+  POST /api/rogue/reroll_boss    → {state, bossReroll}         商店里换下一关 Boss 预告（2026-11-17 收紧：进关后不可换）
   POST /api/rogue/shop           → {state, shop?, gain?, pack?}   action: buy|buy_pack|upgrade|reroll|sell|next(cashout=兼容别名)
   POST /api/rogue/use            → {state, shop?, used|sold, detail}  使用/卖出消耗品（P7-3；sell:true 卖出）
   POST /api/rogue/open_pack      → {state, shop?, picked?, skipped?}  补充包 3 选 1 / 跳过（P7-3/P10a）
@@ -807,7 +807,9 @@ def public_state(s):
         # （blind 阶段 + 小盲/大盲 + 本关未出/弃过牌，引擎 can_skip 唯一口径）
         "boss": _boss_pub(s),
         # 2026-11-16 决策权批：bossNext = 本 Ante 的 Boss 预告（小盲/大盲关有值，
-        # 进 Boss 关即消费成 boss）；bossReroll = 本关重骰的价格/剩余次数/可用性。
+        # 进 Boss 关即消费成 boss）；bossReroll = 商店里换预告的价格/剩余/可用性。
+        # 2026-11-17 用户拍板：重骰只在**进 Boss 关之前**（商店）可用，关内 can=False
+        # —— 关内换只重算目标分，手数/弃牌/发牌是旧词条定格的（双词条 bug）。
         "bossNext": _boss_pub(s, s.get("bossNext")),
         "bossReroll": {"cost": rogue_core.boss_reroll_cost(s),
                        "left": max(0, rogue_core.REROLL_BOSS_MAX
@@ -1070,6 +1072,12 @@ def rogue_play(h, payload):
                 pass                       # 快照失败不许影响出牌回包
         out = {"score": res["score"], "handType": res["handType"],
                "breakdown": res["breakdown"], "state": public_state(s)}
+        if res.get("voided"):
+            # 2026-11-17 用户拍板：出牌限制（The Eye/Mouth）打出异型/重复牌型
+            # = 0 分空过。回包明确告诉前端「这手没算分」，前端据此跳过结算动画、
+            # 只弹提示（voidReason 里带词条名与原因）。
+            out["voided"] = True
+            out["voidReason"] = str(res.get("voidReason") or "")
         if res["blindCleared"]:
             # 本关名义入账（§0：每过一关 +5 / 无尽每层 +10）；真发分在终局一次性做
             pts = PTS_ENDLESS_BLIND if s["endless"] else PTS_PER_BLIND
@@ -1194,12 +1202,12 @@ def rogue_skip(h, payload):
 
 
 def rogue_reroll_boss(h, payload):
-    """花钱重骰本关 Boss 词条（2026-11-16 决策权批）。
+    """花钱重骰**下一关**的 Boss 预告（2026-11-16 决策权批；2026-11-17 收紧口径）。
 
-    门禁全在引擎 can_reroll_boss/reroll_boss：非 Boss 关、本关已出牌、次数用完、
-    钱不够一律 ValueError → 400。盲掷：换完立刻回新词条状态，不满意再花一次
-    （价格按本 Ante 已用次数递增）。不动任何计分数值，只重算本关目标分。
-    """
+    门禁全在引擎 can_reroll_boss/reroll_boss：只在商店（进 Boss 关之前）、有预告、
+    次数没用完、钱不够一律 ValueError → 400。换的是 session.bossNext（进关时由
+    _advance_blind 消费并一次性算好手数/弃牌/目标分），**不碰本关任何数值**——
+    关内重骰会留下旧词条定格的手数/弃牌/发牌，导致两个词条都生效（用户实报）。"""
     token = str(payload.get("token", ""))
     with LOCK:
         data = load_state()

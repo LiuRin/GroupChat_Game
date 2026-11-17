@@ -1310,15 +1310,22 @@ def t_bosses():
     eq(RC.blind_req(4, 2, 4), 16000, "boss/wall 无尽层 4×（5000×4×0.8）")
     eq(RC.blind_req(4, 2, 1), 4000, "boss/needle 无尽层 1×（5000×1×0.8）")
 
-    # The Eye：同型拒绝（文案带词条名、不计手数）、异型可打、无词条可重复
+    # The Eye：2026-11-17 用户拍板——同型不再硬拒绝，改成「打出＝0 分空过」：
+    # 照扣手数、牌进弃牌堆，但不结算、不记 blindTypes/handTypeCounts（否则等于
+    # 把 Eye 的限制自己洗白一次）。异型照常计分。
     s = mk(H_PAIR7, boss="the_eye", bossDefs=BOS)
     play(s, [0, 1])
     eq(s["blindTypes"], ["pair"], "boss/eye 首手登记 blindTypes")
     rehand(s, H_PAIR7)
-    msg = raises_ve(play, s, [0, 1])
-    rec("boss/eye 同型拒绝带词条名", msg is not None and "the_eye" in msg, str(msg))
-    eq(s["hands"], 3, "boss/eye 拒绝不计手数")
-    eq(s["blindTypes"], ["pair"], "boss/eye 拒绝不重复登记")
+    before_rs = s["roundScore"]
+    r = play(s, [0, 1])
+    rec("boss/eye 同型打出＝0 分空过（voidReason 带词条名）",
+        r.get("voided") is True and "the_eye" in str(r.get("voidReason")),
+        str(r.get("voidReason")))
+    eq((r["score"], s["roundScore"]), (0, before_rs), "boss/eye 空过不加分")
+    eq(s["hands"], 2, "boss/eye 空过照扣手数")
+    eq(s["blindTypes"], ["pair"], "boss/eye 空过不重复登记")
+    eq(s["handTypeCounts"]["pair"], 1, "boss/eye 空过不计牌型统计")
     rehand(s, H_TWOPAIR)
     play(s, [0, 1, 2, 3])
     eq(s["blindTypes"], ["pair", "two_pair"], "boss/eye 异型可打")
@@ -1328,12 +1335,17 @@ def t_bosses():
     play(s, [0, 1])
     eq(s["handTypeCounts"]["pair"], 2, "boss/eye 无词条同型可重复")
 
-    # The Mouth：首手登记后异型拒绝、同型可打、无词条异型随便打
+    # The Mouth：首手登记后异型＝0 分空过（同上口径）、同型可打、无词条异型随便打
     s = mk(H_PAIR7, boss="the_mouth", bossDefs=BOS)
     play(s, [0, 1])
     rehand(s, H_TRIPS)
-    msg = raises_ve(play, s, [0, 1, 2])
-    rec("boss/mouth 异型拒绝带词条名", msg is not None and "the_mouth" in msg, str(msg))
+    before_rs = s["roundScore"]
+    r = play(s, [0, 1, 2])
+    rec("boss/mouth 异型打出＝0 分空过（voidReason 带词条名）",
+        r.get("voided") is True and "the_mouth" in str(r.get("voidReason")),
+        str(r.get("voidReason")))
+    eq((r["score"], s["roundScore"]), (0, before_rs), "boss/mouth 空过不加分")
+    eq(s["hands"], 2, "boss/mouth 空过照扣手数")
     rehand(s, H_PAIR8)
     play(s, [0, 1])
     eq(s["blindTypes"], ["pair", "pair"], "boss/mouth 同型可打")
@@ -1343,13 +1355,14 @@ def t_bosses():
            boss="the_mouth", bossDefs=BOS)
     play(s, [0, 1, 2, 3])
     eq(s["blindTypes"][0], "two_pair", "boss/mouth 重复 A♠ 取两张仍判两对")
-    # 2026-11-15 死局提示：锁两对后剩余手牌凑不出两对 → no_legal_play
+    # 2026-11-15 死局提示：2026-11-17 起 The Mouth 异型改 0 分空过 → 永远有牌可出，
+    # 不再算死局（no_legal_play=false）；真正会卡的只剩 Psychic/挑战禁用牌型/手牌空。
     s = mk(H_PAIR7, boss="the_mouth", bossDefs=BOS)
     play(s, [0, 1])
     rehand(s, [C(2, 0), C(4, 1), C(6, 2), C(8, 3), C(10, 0)])
     s["discards"] = 0
-    rec("boss/mouth 无解时 no_legal_play=true", RC.no_legal_play(s, CFG) is True,
-        "hand=%r" % (s["hand"],))
+    rec("boss/mouth 无解时 no_legal_play=false（可 0 分空过）",
+        RC.no_legal_play(s, CFG) is False, "hand=%r" % (s["hand"],))
     rehand(s, [C(7, 0), C(7, 1), C(8, 2), C(8, 3), C(2, 0)])
     rec("boss/mouth 有两对时 no_legal_play=false", RC.no_legal_play(s, CFG) is False,
         "hand=%r" % (s["hand"],))
@@ -2142,8 +2155,10 @@ def t_tag_d2_voucher_boss():
             repr(s["vouchers"]))
         eq(s["money"] < m0, True, "T2/voucher 第二张信物照常扣钱")
         eq(s.get("shopVoucher2") or "", "", "T2/voucher 买后清空第二信物位")
-    # Boss 免费重骰
-    s = _mk_tag_full(tags=[], blindNo=2, boss="the_eye", bossRerolls=2)
+    # Boss 免费重骰（2026-11-17：只能在商店里换**预告**，故 phase=shop + bossNext）
+    s = _mk_tag_full(tags=[], blindNo=1, bossRerolls=2)
+    s["phase"] = "shop"
+    s["bossNext"] = "the_eye"
     s["bossDefs"] = {"the_eye": {"name": "眼", "effect": "eye", "param": {}},
                      "the_mouth": {"name": "嘴", "effect": "mouth", "param": {}}}
     s["tags"] = []
@@ -2153,12 +2168,13 @@ def t_tag_d2_voucher_boss():
     r = RC.reroll_boss(s)
     eq((r["cost"], s["bossRerolls"], s["bossFreeRerolls"]), (0, 2, 0),
        "T2/boss 免费重骰不占次数")
-    eq(s["boss"] != "the_eye", True, "T2/boss 换了词条")
+    eq(s["bossNext"] != "the_eye", True, "T2/boss 换了词条")
     eq((RC.boss_reroll_cost(s), RC.can_reroll_boss(s)), (35, False),
        "T2/boss 免费用完恢复原价/次数上限")
-    # 非 Boss 关不生效
+    # 非 Boss 关（没有预告）不生效
     s = _mk_tag_full(tags=["boss"], blindNo=1)
-    rec("T2/boss 非 Boss 关不可用", not RC.can_reroll_boss(s))
+    s["phase"] = "shop"
+    rec("T2/boss 没有预告时不可用", not RC.can_reroll_boss(s))
 
 
 def t_tag_d2_money():
@@ -5675,9 +5691,11 @@ def t_voucher_boss():
     if _need_vouchers():
         return
     s = mk_v(["directors_cut"], money=1000)
-    s["blindNo"] = 2
-    s["boss"] = "the_eye"
-    s["bossDefs"] = {"the_eye": {"name": "The Eye", "effect": "eye", "param": {}}}
+    s["blindNo"] = 1
+    s["phase"] = "shop"            # 2026-11-17：只在进关前的商店换预告
+    s["bossNext"] = "the_eye"
+    s["bossDefs"] = {"the_eye": {"name": "The Eye", "effect": "eye", "param": {}},
+                     "the_mouth": {"name": "The Mouth", "effect": "mouth", "param": {}}}
     eq(RC.boss_reroll_cost(s), 10, "voucher/directors_cut 重骰价 $10")
     rec("voucher/directors_cut 基线可重骰", RC.can_reroll_boss(s))
     r1 = RC.reroll_boss(s)
@@ -5685,9 +5703,11 @@ def t_voucher_boss():
     s["bossRerolls"] = 2
     rec("voucher/directors_cut 基线上限 2 次后不可", not RC.can_reroll_boss(s))
     s = mk_v(["retcon"], money=10000)
-    s["blindNo"] = 2
-    s["boss"] = "the_eye"
-    s["bossDefs"] = {"the_eye": {"name": "The Eye", "effect": "eye", "param": {}}}
+    s["blindNo"] = 1
+    s["phase"] = "shop"
+    s["bossNext"] = "the_eye"
+    s["bossDefs"] = {"the_eye": {"name": "The Eye", "effect": "eye", "param": {}},
+                     "the_mouth": {"name": "The Mouth", "effect": "mouth", "param": {}}}
     s["bossRerolls"] = 2
     rec("voucher/retcon 2 次后仍可重骰", RC.can_reroll_boss(s))
     eq(RC.boss_reroll_cost(s), 10, "voucher/retcon 重骰价 $10")
@@ -7004,6 +7024,8 @@ def t_challenge_rules():
         RC._advance_blind(s6, JCFG)
     eq(s6["boss"], "the_wall", "rules/Boss 关词条 = 强制值")
     s6["blindNo"] = 2
+    s6["phase"] = "shop"           # 进关前才可能重骰；这里补一个预告专测 force_boss
+    s6["bossNext"] = "the_wall"
     eq(RC.can_reroll_boss(s6), False, "rules/强制 Boss 重骰不可用")
     msg6 = raises_ve(RC.reroll_boss, s6)
     rec("rules/强制 Boss 重骰被拒", msg6 is not None and "挑战" in msg6, repr(msg6))
@@ -8316,45 +8338,69 @@ def t_boss_decisions():
         {"ante": a.get("ante"), "next": a.get("bossNext")})
     _r("换 Ante 重骰次数清零", int(a.get("bossRerolls") or 0) == 0, a.get("bossRerolls"))
 
-    # ② 重骰：$15 起、每次 +$10、每 Ante 2 次、钱不够 / 已出牌 / 非 Boss 关拒绝
+    # ② 重骰：$15 起、每次 +$10、每 Ante 2 次、钱不够 / 已进关 / 非 Boss 关拒绝
+    # 2026-11-17 用户拍板：重骰只能在**进 Boss 关之前**（打完大盲的商店）。
+    # 关内重骰只重算目标分，手数/弃牌/已发手牌是旧词条定格的 → 两个词条都生效。
     s = _to_boss(RC.new_session(777, "t", {}, bcfg=BOS))
     old = s.get("boss")
     s["money"] = 100
     s["phase"] = "blind"
-    _r("Boss 关开局前可以重骰", RC.can_reroll_boss(s), {"blindNo": s.get("blindNo")})
-    _r("首次重骰价格 $15", RC.boss_reroll_cost(s) == 15, RC.boss_reroll_cost(s))
-    res = RC.reroll_boss(s)
-    _r("重骰成功：扣 $15、换了词条、剩 1 次",
-        res["cost"] == 15 and res["from"] == old and res["to"] != old
-        and s["money"] == 85 and res["left"] == 1,
-        {"res": res, "money": s["money"]})
-    _r("重骰后词条进 bossSeen（不会无限刷同一张）",
-        res["to"] in (s.get("bossSeen") or []), s.get("bossSeen"))
-    _r("第二次价格涨到 $25", RC.boss_reroll_cost(s) == 25, RC.boss_reroll_cost(s))
-    RC.reroll_boss(s)
-    _r("第二次重骰后次数用完", not RC.can_reroll_boss(s), s.get("bossRerolls"))
-    msg = raises_ve(RC.reroll_boss, s)
-    _r("次数用完再重骰被拒", msg is not None and "只能重骰" in msg, msg)
-
-    # 打完大盲进商店（phase=shop / blindNo=2）：这里就能换 Boss，不必先点进关
-    sp = _to_boss(RC.new_session(888, "t", {}, bcfg=BOS))
+    _r("进了 Boss 关就不能重骰（双词条 bug 的根）", not RC.can_reroll_boss(s),
+        {"phase": s.get("phase"), "blindNo": s.get("blindNo")})
+    msg_in = raises_ve(RC.reroll_boss, s)
+    _r("关内重骰被拒且文案指向「进关前」",
+        msg_in is not None and "进关前" in msg_in, msg_in)
+    # 进关前的商店：换的是**预告** bossNext（小盲/大盲关的商店都有）
+    sp = RC.new_session(888, "t", {}, bcfg=BOS)
+    RC._advance_blind(sp, {})                 # → 大盲关（bossNext 已定，blindNo=1）
     sp["phase"] = "shop"
     sp["money"] = 60
-    _r("商店阶段（打完大盲）也能重骰 Boss", RC.can_reroll_boss(sp),
-        {"phase": sp.get("phase"), "blindNo": sp.get("blindNo")})
+    prev = sp.get("bossNext")
+    _r("商店（进关前）可以重骰预告", RC.can_reroll_boss(sp),
+        {"phase": sp.get("phase"), "blindNo": sp.get("blindNo"), "next": prev})
+    _r("首次重骰价格 $15", RC.boss_reroll_cost(sp) == 15, RC.boss_reroll_cost(sp))
     res_sp = RC.reroll_boss(sp)
-    _r("商店里重骰：扣 $15、换词条、余额对得上",
-        res_sp["cost"] == 15 and sp["money"] == 45 and res_sp["to"] != res_sp["from"],
+    _r("商店里重骰：扣 $15、换掉预告、余额对得上",
+        res_sp["cost"] == 15 and sp["money"] == 45 and res_sp["from"] == prev
+        and res_sp["to"] != prev and sp.get("bossNext") == res_sp["to"],
         {"res": res_sp, "money": sp.get("money")})
-    sp1 = _to_boss(RC.new_session(888, "t", {}, bcfg=BOS))
+    _r("重骰后词条进 bossSeen（不会无限刷同一张）",
+        res_sp["to"] in (sp.get("bossSeen") or []), sp.get("bossSeen"))
+    _r("第二次价格涨到 $25", RC.boss_reroll_cost(sp) == 25, RC.boss_reroll_cost(sp))
+    RC.reroll_boss(sp)
+    _r("第二次重骰后次数用完", not RC.can_reroll_boss(sp), sp.get("bossRerolls"))
+    msg = raises_ve(RC.reroll_boss, sp)
+    _r("次数用完再重骰被拒", msg is not None and "只能重骰" in msg, msg)
+    # 关键回归：商店里换完预告再进关，手数/弃牌按**新**词条一次性定格
+    # （旧 bug：关内换骰只重算目标分，The Water 换走后弃牌仍是 0）
+    last_next = sp.get("bossNext")
+    RC._advance_blind(sp, {})                 # 进 Boss 关
+    _r("换完再进关：boss 就是换来的那张预告", sp.get("boss") == last_next,
+        {"next": last_next, "boss": sp.get("boss")})
+    # 确定性反例：商店预告是 The Water（0 弃牌），换走它再进关 → 弃牌回到基础值；
+    # 若沿用旧口径（关内换骰不动 hands/discards），这里会拿到 0。
+    sw = RC.new_session(889, "t", {}, bcfg=BOS)
+    RC._advance_blind(sw, {})                 # 大盲关（bossNext 已定）
+    sw["phase"] = "shop"
+    sw["money"] = 100
+    sw["bossNext"] = "the_water"
+    wres = RC.reroll_boss(sw)
+    _r("换掉 The Water 后预告不再是 water", wres["to"] != "the_water", wres["to"])
+    RC._advance_blind(sw, {})                 # 进 Boss 关
+    _r("换走 water 后进关弃牌按新词条（≥1）",
+        sw.get("boss") == "the_water" or int(sw.get("discards") or 0) >= 1,
+        {"boss": sw.get("boss"), "discards": sw.get("discards")})
+    sp1 = RC.new_session(888, "t", {}, bcfg=BOS)
+    RC._advance_blind(sp1, {})
     sp1["phase"] = "shop"
-    sp1["blindNo"] = 1
-    _r("打完小盲的商店（下一关是大盲）不能重骰", not RC.can_reroll_boss(sp1),
+    sp1["bossNext"] = ""
+    _r("打完 Boss 的商店（无预告）不能重骰", not RC.can_reroll_boss(sp1),
         {"blindNo": sp1.get("blindNo")})
 
-    s2 = _to_boss(RC.new_session(777, "t", {}, bcfg=BOS))
+    s2 = RC.new_session(777, "t", {}, bcfg=BOS)
+    RC._advance_blind(s2, {})
     s2["money"] = 5
-    s2["phase"] = "blind"
+    s2["phase"] = "shop"
     msg = raises_ve(RC.reroll_boss, s2)
     _r("钱不够重骰被拒（文案带价格与余额）",
         msg is not None and "钱不够" in msg and "15" in msg and "5" in msg, msg)
@@ -8364,13 +8410,14 @@ def t_boss_decisions():
     s3["phase"] = "blind"
     s3["roundScore"] = 50
     msg = raises_ve(RC.reroll_boss, s3)
-    _r("出过牌的 Boss 关不能重骰", msg is not None and "出过牌" in msg, msg)
+    _r("进了 Boss 关（已出过牌）不能重骰", msg is not None and "进关前" in msg, msg)
 
-    s4 = RC.new_session(777, "t", {}, bcfg=BOS)     # 小盲关
+    s4 = RC.new_session(777, "t", {}, bcfg=BOS)     # 小盲关（盲注阶段）
     s4["money"] = 100
     s4["phase"] = "blind"
     msg = raises_ve(RC.reroll_boss, s4)
-    _r("非 Boss 关不能重骰", msg is not None and "只有 Boss 关" in msg, msg)
+    _r("盲注阶段不能重骰（只能在商店换预告）",
+        msg is not None and "进关前" in msg, msg)
 
     # ③ 免疫幻灵：Boss 关开局前用，词条失效、目标分回到无词条基准
     s5 = _to_boss(RC.new_session(2025, "t", {}, bcfg=BOS, ccfg=MUTE_CCFG))
@@ -8790,7 +8837,13 @@ def t_b8_showdown_ante():
     rec("B8 Ante 8 Boss = 终局词条", s["boss"] in SHOWDOWN_IDS, s["boss"])
     eq(s["blindReq"] in (80000, 240000), True,
        "B8 Ante 8 终局血量 = 2×（80000）或 Vessel 6×（240000）")
+    # 2026-11-17：重骰只在进关前（商店里换的是预告 bossNext）。回到「进 Boss 关
+    # 之前」的商店位（blindNo=2 且预告还在时只有进关瞬间，这里直接构造）。
     s["money"] = 100
+    s["phase"] = "shop"
+    s["bossNext"] = s["boss"]
+    s["boss"] = ""
+    s["bossRerolls"] = 0
     r = RC.reroll_boss(s)
     rec("B8 终局位重骰仍出终局词条", r["to"] in SHOWDOWN_IDS, r["to"])
 
@@ -8838,12 +8891,13 @@ def t_b8_no_conflict():
     s3["blindNo"] = 2
     s3["phase"] = "blind"
     eq(RC.boss_reroll_cost(s3), 10, "B8 Voucher 重骰减价在终局位照常（$10）")
-    # 无挑战时终局位可正常重骰（决策权批口径不变）
+    # 无挑战时终局位可正常重骰（决策权批口径不变，2026-11-17 起换的是商店预告）
     s3b = mk_v(boss="amber_acorn")
     s3b["ante"] = 8
-    s3b["blindNo"] = 2
-    s3b["phase"] = "blind"
-    eq(RC.can_reroll_boss(s3b), True, "B8 终局 Boss 可重骰（决策权批口径不变）")
+    s3b["blindNo"] = 1
+    s3b["phase"] = "shop"
+    s3b["bossNext"] = "amber_acorn"
+    eq(RC.can_reroll_boss(s3b), True, "B8 终局 Boss 预告可重骰（决策权批口径不变）")
     # 补充包/商店：终局 Boss 关击破进店一切照旧（面朝下翻回 + 货架生成）
     s4 = _b8_sess("amber_acorn", jokers=("joker4",))
     RC._blind_start_apply(s4, CFG)

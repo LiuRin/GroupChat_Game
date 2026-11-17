@@ -3587,6 +3587,41 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   opacity:0;visibility:hidden;transition:opacity .16s ease,transform .16s ease}
 .rg2-jdesc b{display:block;color:var(--rg2-amber);font-size:12.5px;margin-bottom:3px}
 .rg2-jrow{overflow:visible}
+/* 窄屏小丑槽条必须能横滚（2026-11-17 用户实报：竖屏 5 槽只看到 4 张，后面的
+   看不到也划不动）。根因：本层为了让 PC 悬浮气泡溢出外框，无条件写了
+   overflow:visible，把 @media(max-width:759px) 里 .rg2-jrow 的 overflow-x:auto
+   压掉了——一格一卡 flex:0 0 auto 不换行，375 竖屏 5×76+gap 必溢出，溢出部分
+   被祖先裁掉且滚不动。窄屏一律允许横滚：气泡在触摸设备本来就是 display:none，
+   窄窗 PC 点小丑仍有 JS 提示，横滚（看全 5 张）优先级更高。
+   滚动条按 .rg2-hand 的惯例给细轨，作为「还有内容」的可见线索（DESIGN §9.1）。
+   气泡在窄屏一并关掉：它是 visibility:hidden 的绝对定位块，仍算进 scrollWidth，
+   留着会让槽条能横向划出空白；点按小丑走 rgTipShow 的 JS 置顶框，信息不丢。 */
+@media (max-width:759px){
+  .rg2-jrow{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+  .rg2-jrow .rg2-jdesc{display:none}
+}
+/* 宽屏（>759px）但槽条真的溢出（多张负片/面朝下小丑）：rgFitJrow() 挂这个类才变
+   滚动容器，没溢出时保持 overflow:visible（PC 悬浮气泡要溢出才看得见）。
+   justify-content:flex-start 是必须的：居中 + overflow 的老坑，溢出后左端会被裁掉
+   且滚不到（同 .rg2-hand 的处理）。 */
+.rg2-jrow.rg2-jscroll{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;
+  -webkit-overflow-scrolling:touch}
+.rg2-jrow.rg2-jscroll .rg2-jdesc{display:none}
+/* 肉鸽所有横滚容器统一一套细滚动条（2026-11-17 用户实报：槽条是细深色、消耗品槽是
+   15px 白底带箭头的系统样式、手牌是 thin 但默认浅色 —— 一屏三种长相）。
+   小丑槽条 / 消耗品槽 / 手牌 / 牌型矩阵共用：细轨 + --rg2-line 拖块，深底上不抢眼。
+   两条都要留：Chrome 设了 scrollbar-width 就忽略 ::-webkit-scrollbar，Safari 只认后者。
+   注意它占布局高度（Chrome thin=10px），横滚行下方要么留出空间、要么内容自带 padding。 */
+.rg2-jrow,.rg2-crow,.rg2-hand,.rg2-mx{scrollbar-width:thin;
+  scrollbar-color:var(--rg2-line) transparent}
+.rg2-jrow::-webkit-scrollbar,.rg2-crow::-webkit-scrollbar,
+.rg2-hand::-webkit-scrollbar,.rg2-mx::-webkit-scrollbar{height:5px}
+.rg2-jrow::-webkit-scrollbar-track,.rg2-crow::-webkit-scrollbar-track,
+.rg2-hand::-webkit-scrollbar-track,.rg2-mx::-webkit-scrollbar-track{
+  background:rgba(255,255,255,.05);border-radius:3px}
+.rg2-jrow::-webkit-scrollbar-thumb,.rg2-crow::-webkit-scrollbar-thumb,
+.rg2-hand::-webkit-scrollbar-thumb,.rg2-mx::-webkit-scrollbar-thumb{
+  background:var(--rg2-line);border-radius:3px}
 .rg2-jslot:hover{z-index:25}
 .rg2-jslot:hover .rg2-jdesc{opacity:1;visibility:visible;transform:translate(-50%,0)}
 /* 纯触摸设备没有 hover，粘性 :hover 会和点击钉住框重复 → 气泡让位给 JS 提示 */
