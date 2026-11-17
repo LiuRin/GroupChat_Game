@@ -8,7 +8,9 @@
 > 两套的目录、单元名、口令、数据差异见 [SERVER.md](SERVER.md) 第二节；本文下面的命令默认只对**正式服**（`group-quiz` / `/opt/group_quiz`），要动测试服就把这两处一起换掉。
 > 另：手动跑 ops.py 要用 `/opt/miniconda3/bin/python`（系统 python3 是 3.8，import app 会因麻将库的 `match` 语法直接炸，2026-11-07 实测）。
 
-## 一、标准操作流程（所有写操作通用）
+## 一、标准操作流程
+
+**账本写操作（grant / resetpw / recheck / honor）仍必须停服**——服务每请求读-改-写 `state.json`，外部同时改会被覆盖，且服务持有 state 独占锁：
 
 ```bash
 systemctl stop group-quiz            # 1. 停服（必须！运行时改 state.json 会被 save_state 覆盖）
@@ -19,12 +21,14 @@ systemctl start group-quiz           # 3. 起服
 
 停服几秒钟而已，群友最多看到一次刷新失败。
 
-> **2026-11-16 修正：maint 与 honor 写入同样必须停服**。所有写命令在读取前先取得服务使用的独占锁；服务仍运行或其它写命令占用时返回退出码 3，不读改写账本。只读命令可在线运行。维护开关示例在上面的停服/起服步骤之间执行：
+> **维护开关（maint）例外：2026-11-17 起在线生效、不用停服。** 开关本体在 `data/flags.json`，服务每请求按 mtime 读（≤1 秒生效），`ops.py maint` 直接原子写该文件，不再碰 state、不再抢独占锁：
 > ```bash
-> python3 ops.py maint mj on "修 bug 中，预计 10 分钟"   # 起服后 mj 返回 503
-> python3 ops.py maint mj off                            # 起服后 mj 恢复
+> cd /opt/group_quiz
+> /opt/miniconda3/bin/python ops.py maint mj on "修 bug 中，预计 10 分钟"   # 服务运行中直接执行
+> /opt/miniconda3/bin/python ops.py maint mj off                            # 恢复
 > ```
-> 拦截面：注册表游戏的 GET `/api/{game}/state` 与 POST 动作都过 `_maint_check`（app.py 两处）。能对谁开由 ops.py 的硬编码白名单决定（`cmd_maint`：gomoku spy draw duel ddz mj）；`gq/registry.py` 的 ROOM_GAMES 实际是 spy/draw/duel/ddz/mj/lianli/liar 七个——lianli/liar 要拦得先把 ops.py 那行白名单补上；gomoku 虽不在 ROOM_GAMES（room_game=False）但在 ops.py 白名单里，`maint gomoku on` 照样拦它。单人玩法（gomokuai/mines/chimp/num/seq/stocks）/留言板/榜不受影响。
+> 白名单从注册表自动派生（`GAMES ∪ ROOM_GAMES`），新游戏注册即可维护，不用再手改清单。拦截面 = 注册表游戏的 GET `/api/{game}/state` 与 POST 动作（`app.py` 的 `_maint_check`）；单人玩法（gomokuai/mines/chimp/num/seq/stocks/rogue）/留言板/榜不受影响。
+> 迁移：旧 `state.maintenance` 里的 on 项会在服务启动时自动搬进 `flags.json` 并清空 state 侧记录，不需要手工处理。
 
 > **`honor --live` 已停用**：读回荣誉只证明该字段存在，无法发现工具把服务刚写入的积分等其它字段覆盖成旧值。停服后去掉 `--live` 再执行；旧参数会明确拒绝，退出码 2。荣誉内容与查询方式保持原有规则。
 
@@ -36,7 +40,7 @@ systemctl start group-quiz           # 3. 起服
 | `python3 ops.py grant <uid\|pid\|名字> <±分>` | 发积分 / 扣积分 | `python3 ops.py grant xiaolin +100` |
 | `python3 ops.py resetpw <uid> <新密码>` | 重置登录密码（同 PBKDF2 方案，≥6 位） | `python3 ops.py resetpw xiaolin newpw123` |
 | `python3 ops.py top [N]` | 积分榜前 N | `python3 ops.py top 20` |
-| `python3 ops.py maint <game> on [原因]` | **维护开关**：把某个多人游戏标为「维护中」，API 全部 503，前端显示原因。**停服修改，起服后生效**（每次调用实时读盘） | `python3 ops.py maint mj on "修 bug 中，预计 10 分钟"` |
+| `python3 ops.py maint <game> on [原因]` | **维护开关**：把某个注册表游戏标为「维护中」，API 全部 503，返回里的 `error` 就是原因。**在线生效，不用停服**（写 `data/flags.json`，服务 ≤1 秒读到；每次请求实时读盘） | `python3 ops.py maint mj on "修 bug 中，预计 10 分钟"` |
 | `python3 ops.py maint <game> off` | 恢复该游戏 | `python3 ops.py maint mj off` |
 | `python3 ops.py maint list` | 看哪些在维护中 | |
 | `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
@@ -84,9 +88,9 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
 | 看服务日志 | `journalctl -u group-quiz -n 100`（服务本身不记请求日志，只看崩溃/启动） |
 | 手动备份 | 停服后同时备份 `state.json` + `plays.db`，见下方「备份与恢复」 |
 | 恢复备份 | 停服 → 按下方「备份与恢复」放回两件 → 验证 → 起服 |
-| 改题库/词库 | 见 `docs/RULES.md` 第 2 节（重启生效；卧底/画猜词库可热替换） |
+| 改题库/贴纸/角色卡/卡池 | 见 `docs/RULES.md` 第 2 节：`questions/personalities/stickers/gacha` 支持热加载，只许尾部追加/改文案，≤1 秒生效；删改 id 会被拒绝并提示重启。卧底/画猜词库照旧热替换 |
 | 下架 | 见 `docs/DEPLOY.md` 第八节 |
-| 某个多人游戏出 bug，先别让玩家玩 | `python3 ops.py maint mj on "修 bug 中"` ——**停服修改后起服**，修完再停服执行 `maint mj off` 后起服恢复。详见上方 maint 说明 |
+| 某个多人游戏出 bug，先别让玩家玩 | `python3 ops.py maint mj on "修 bug 中"` ——**服务运行中直接执行**，≤1 秒生效；修完 `maint mj off` 立即恢复。详见上方 maint 说明 |
 
 ### 备份与恢复（state.json + plays.db）
 
@@ -128,7 +132,7 @@ systemctl start group-quiz
 
 - **web 管理页**：要加管理员鉴权、新接口、新前端 = 违背功能冻结，且多一个可被扫到的攻击面。不做。
 - **直接 SQL/手工改 JSON**：state.json 格式有 `normalize` 兜底但手改容易漏字段；ops.py 走主程序同一套读写函数，零漂移。
-- **在线热改**：服务每请求读-改-写 state.json，外部同时改必被覆盖。所以"停服 → 改 → 起服"是唯一正确姿势。
+- **在线热改**：服务每请求读-改-写 state.json，外部同时改必被覆盖。所以账本（积分/账号/荣誉）仍是"停服 → 改 → 起服"唯一正确姿势。**例外是维护开关**：它从 2026-11-17 起放在独立的 `data/flags.json`（只读下发、不参与账本），因此可以在线改、≤1 秒生效。
 
 ## 六、月底下架前的活动数据统计
 

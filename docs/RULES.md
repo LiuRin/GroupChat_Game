@@ -28,18 +28,24 @@
 
 ---
 
-## 2. 改题库 / 数据文件 —— 必须重启
+## 2. 改题库 / 数据文件 —— 热加载为主，结构大改才重启
 
-`app.py` 里 `VALID_CARDS`、`TYPES_DATA`、`QUESTIONS_DATA`、`STICKER_DATA`、`STICKER_POOL`、`STICKER_IDS`、`RATES` 都是**模块级缓存，只在进程启动时读一次**。
+`questions.json`、`personalities.json`、`stickers.json`、`gacha.json` 由请求入口（过 gate 之后）调用 `gq.store.refresh_master()` / `gq.gacha.refresh()` 按 mtime 热刷新，**改完 ≤1 秒生效，不用重启**；原地更新，`from gq.store import ...` 的旧引用不会失效。
 
-> **改完 `data/*.json` 不重启，前台行为不变，会误判成"没生效"。** 这是本项目踩得最多的一条。
+**契约（违反会被拒绝、保持旧数据并打 `[hot-reload]` 日志）：**
 
-`data/spy_words.json` 和 `data/draw_words.json` 是例外：每次开局都重读文件，**可以热替换**（改了立刻生效，不用重启）。
+- `questions.json`：只许**尾部追加**或改文案；删题、中间插入、重排都会被拒（小测按 `zip(QUESTIONS_DATA, answers)` 的序号对答案，错位 = 判错卡）。
+- `personalities.json`：卡 id 只增不减（历史留言 `card` 关联会断）。
+- `stickers.json`：贴纸 id 只增不减（图鉴 `owned` / 卡池按 id 记）。
+- `gacha.json`：缺 `pools` 这类结构破坏会被拒；**删池/改池名没有契约保护**，大改仍建议重启。
+
+> 其余 `data/*.json`：`rogue_decks.json` / 词库每次调用重读，本来就热替换；`data/stocks.json` 等引擎参数仍按原约定重启。
+> **加题时正在做小测的人交卷可能 400**（`/api/quiz/done` 校验答案数 = 当前题数）——尽量低峰加题，或接受让他重测一次。
 
 改题库后的检查清单：
 
 - [ ] `python validate.py` 全绿（现 18 题 / 8 卡：每卡至少出现在 3 题、28 对两两区分度 ≥2 题、2000 次随机抽样每类都测得到）
-- [ ] 重启 `app.py`，浏览器跑一遍完整小测
+- [ ] 浏览器跑一遍完整小测（热加载无需重启；被拒绝时看 `[hot-reload]` 日志，删改 id 类变更按提示重启）
 - [ ] 新卡的 `id` 不能和表情包 `id` 混用 —— **两套 ID 空间**（详见 `DATA.md`）
 - [ ] 题目里的"群史梗"必须能在 `资料/聊天记录导出-2026-11-05/` 里搜到原文。搜不到的不入题（元宝总结有过转述失真的先例）
 

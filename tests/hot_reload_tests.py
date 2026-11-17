@@ -93,6 +93,14 @@ poke()
 check("b1 删题被拒绝，题数不变", len(store.QUESTIONS_DATA) == n_q0 + 1)
 check("b2 被删的旧题仍在内存里", any(q["id"] == "q1" for q in store.QUESTIONS_DATA))
 
+# b3) 旧题重排（id 齐全但顺序变了）→ 同样拒绝：小测按序号对答案，重排必错位
+qs = [dict(q) for q in store.QUESTIONS_DATA]
+qs[0], qs[1] = qs[1], qs[0]
+write(store.QUESTIONS, qs)
+poke()
+check("b3 旧题重排被拒绝（只允许尾部追加）",
+      store.QUESTIONS_DATA[0]["id"] == "q1" and store.QUESTIONS_DATA[1]["id"] == "q2")
+
 # c) 改 stickers.json 加一张 → STICKER_IDS/POOL/LABELS 原地更新，对象 id 不变
 st = read(store.STICKERS)
 n_s0 = len(st)
