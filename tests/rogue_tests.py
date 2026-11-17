@@ -8752,6 +8752,596 @@ def t_b8_engine_vocab():
     eq(miss, [], "B8 全量 28 词条 _boss_fx 全部可解析")
 
 
+def _syn(jid, **kw):
+    d = {"id": jid, "name": jid, "desc": "", "cost": 4, "rarity": "common"}
+    d.update(kw)
+    return d
+
+
+def _syn_mk(hand, defs, extra=None, ccfg=None, seed=12345):
+    """J1/J2 合成小丑会话：只含给定 defs（与生产 84 张隔离），手牌/牌堆受控。"""
+    cfg = {d["id"]: d for d in defs}
+    s = RC.new_session(seed, "t", cfg, ccfg=ccfg)
+    s["hand"] = [dict(c) for c in hand]
+    s["deck"] = []
+    s["jokers"] = [RC._new_joker(d["id"], d, i + 1)
+                   for i, d in enumerate(defs)]
+    s["jokerSeq"] = len(defs) + 1
+    s["blindReq"] = 10 ** 9
+    for k, v in (extra or {}).items():
+        s[k] = v
+    return s, cfg
+
+
+def _syn_score(hand, defs, cards=None, extra=None, ccfg=None):
+    s, cfg = _syn_mk(hand, defs, extra, ccfg)
+    r = RC.play_hand(s, cfg, cards if cards is not None else list(range(len(hand))))
+    return r["score"], s, cfg
+
+
+def t_j1_file_weights():
+    import json as _json
+    p = os.path.join(ROOT, "data", "rogue_jokers.json")
+    with open(p, encoding="utf-8") as f:
+        raw = _json.load(f)
+    eq(raw["meta"].get("rarityWeights"),
+       {"common": 70, "uncommon": 25, "rare": 5, "legendary": 0},
+       "J1 数据文件 meta.rarityWeights = 70/25/5/0")
+    eq(RC.rarity_weights(None), RC.DEFAULT_RARITY_WEIGHTS,
+       "J1 缺省权重 = 引擎默认")
+    w = RC.rarity_weights({"rare": 12, "legendary": -3, "bogus": 9})
+    eq((w["common"], w["uncommon"], w["rare"], w["legendary"]),
+       (70, 25, 12, 0), "J1 配置覆盖/坏键忽略/负值夹 0")
+    s, _ = _syn_mk([], [])
+    eq(s.get("rarityW"), RC.DEFAULT_RARITY_WEIGHTS, "J1 新局定格权重快照")
+    old = {"jokers": [], "seed": 1}
+    eq(RC._rarity_weights_of(old), RC.DEFAULT_RARITY_WEIGHTS,
+       "J1 旧会话无快照 = 默认权重")
+
+
+def t_j1_distribution():
+    cfg = {}
+    for r, n in (("common", 20), ("uncommon", 20), ("rare", 20),
+                 ("legendary", 1)):
+        for i in range(n):
+            jid = "%s%d" % (r[0], i)
+            cfg[jid] = {"id": jid, "rarity": r}
+    ids = sorted(cfg)
+    s = {"seed": 1, "rarityW": RC.DEFAULT_RARITY_WEIGHTS}
+    from collections import Counter
+    cnt = Counter()
+    n = 6000
+    for k in range(n):
+        s["seed"] = 1000 + k
+        jid = RC._pick_joker_weighted(s, cfg, ids, ("dist",), k)
+        cnt[cfg[jid]["rarity"]] += 1
+    c = cnt["common"] / n
+    u = cnt["uncommon"] / n
+    r = cnt["rare"] / n
+    rec("J1 大样本 common 落在 70%±6", 0.64 <= c <= 0.76, "%.3f" % c)
+    rec("J1 大样本 uncommon 落在 25%±6", 0.19 <= u <= 0.31, "%.3f" % u)
+    rec("J1 大样本 rare 落在 5%±3", 0.02 <= r <= 0.08, "%.3f" % r)
+    eq(cnt["legendary"], 0, "J1 传奇默认权重 0 = 不出")
+    # 商店货架同口径：传奇 0 不出
+    leg = 0
+    for sd in range(1, 301):
+        s2 = {"seed": sd, "shopNo": 1, "jokers": [], "jokerSeen": [],
+              "rarityW": RC.DEFAULT_RARITY_WEIGHTS}
+        for jid in RC._shop_pair(s2, cfg):
+            if cfg[jid]["rarity"] == "legendary":
+                leg += 1
+    eq(leg, 0, "J1 商店 300 局无传奇")
+
+
+def t_j1_stable_and_specified():
+    cfg = {}
+    for r in ("common", "uncommon", "rare"):
+        for i in range(10):
+            jid = "%s_%d" % (r, i)
+            cfg[jid] = {"id": jid, "rarity": r}
+    cfg["leg0"] = {"id": "leg0", "rarity": "legendary"}
+    ids = sorted(cfg)
+
+    def shop(seed):
+        s = {"seed": seed, "shopNo": 3, "jokers": [], "jokerSeen": [],
+             "rarityW": RC.DEFAULT_RARITY_WEIGHTS}
+        return RC._shop_pair(s, cfg)
+
+    a = shop(4242)
+    b = shop(4242)
+    eq(a, b, "J1 同 seed/同店货架完全稳定")
+    rec("J1 不同 seed 货架可不同", shop(4242) != shop(4243), repr((a, shop(4243))))
+    s = {"seed": 7, "shopNo": 1, "jokers": [], "jokerSeen": [],
+         "rarityW": {"common": 0, "uncommon": 100, "rare": 0, "legendary": 0}}
+    picks = []
+    for k in range(20):
+        s["seed"] = 700 + k
+        s["shopNo"] = k + 1
+        picks.extend(RC._shop_pair(s, cfg))
+    eq(sorted({cfg[x]["rarity"] for x in picks}), ["uncommon"],
+       "J1 自定义权重 100% uncommon 生效")
+
+    # 指定稀有度：不走全局档位权重（传奇全局 0 也能生成）
+    def gen(rarity):
+        s2, cfg2 = _syn_mk([], [cfg["rare_0"], cfg["leg0"]])
+        s2["jokers"] = []
+        s2["jokerSeq"] = 1
+        ok = RC._give_random_joker(s2, cfg2, rarity)
+        return ok, (s2["jokers"][-1]["id"] if ok else "")
+
+    legend_ok = 0
+    for _ in range(10):
+        ok, jid = gen("legendary")
+        legend_ok += 1 if (ok and jid == "leg0") else 0
+    eq(legend_ok, 10, "J1 指定传奇可生成")
+    ok, jid = gen("rare")
+    rec("J1 指定 rare 只出 rare", ok and jid == "rare_0", repr((ok, jid)))
+
+
+def t_j1_empty_and_pack():
+    s = {"seed": 1, "rarityW": {"common": 0, "uncommon": 0, "rare": 0,
+                                "legendary": 0}}
+    eq(RC._pick_joker_weighted(s, {}, [], ("x",), 0), "", "J1 空池返回空串")
+    eq(RC._pick_joker_weighted(s, {"a": {"id": "a", "rarity": "common"}},
+                               ["a"], ("x",), 0), "",
+       "J1 权重全 0 返回空串")
+    s["jokers"] = []
+    s["jokerSeen"] = []
+    s["shopNo"] = 1
+    eq(RC._shop_pair(s, {"a": {"id": "a", "rarity": "common"}}), [],
+       "J1 权重全 0 商店空货架不抛异常")
+
+    cfg = {}
+    for r, n in (("common", 8), ("uncommon", 8), ("rare", 8)):
+        for i in range(n):
+            jid = "%s%d" % (r[0], i)
+            cfg[jid] = {"id": jid, "rarity": r}
+    cfg["leg0"] = {"id": "leg0", "rarity": "legendary"}
+    pcfg = {"packs": [{"id": "buffoon", "name": "小丑包", "cost": 4,
+                       "size": 4, "choose": 1, "kind": "joker",
+                       "weight": 1, "family": "buffoon"}]}
+    s2, cfg2 = _syn_mk([], [])
+    cfg2.update(cfg)
+    s2["pdefs"] = RC.pack_defs(pcfg)
+    s2["shopNo"] = 1
+    got = []
+    for k in range(400):
+        s2["shopNo"] = k + 1
+        got.extend(x["cid"] for x in RC._pack_items(s2, "buffoon", 0, cfg2))
+    eq(len(got) % 4, 0, "J1 小丑包张数稳定")
+    eq(sum(1 for x in got if cfg[x]["rarity"] == "legendary"), 0,
+       "J1 Buffoon 包不刷传奇")
+
+    # 免费小丑标签（指定 rare）→ 只上 rare
+    s3, cfg3 = _syn_mk([], [cfg["r0"], cfg["leg0"]])
+    s3["jokers"] = []
+    s3["jokerSeq"] = 1
+    s3["tagFreeJokers"] = [{"rarity": "rare", "ed": ""}]
+    s3["shopJokers"] = []
+    s3["shopFreeIds"] = []
+    RC._apply_tag_shop(s3, cfg3)
+    eq([cfg3[x]["rarity"] for x in s3["shopJokers"]], ["rare"],
+       "J1 免费 rare 标签只上 rare")
+
+
+def t_j1_soul_legendary():
+    if "the_soul" not in CCFG:
+        skip("J1 The Soul 传奇", "无幻灵数据")
+        return
+    J = dict(JCFG)
+    J["syn_legend"] = {"id": "syn_legend", "name": "合成传奇", "desc": "",
+                       "rarity": "legendary", "cost": 20}
+    s = mk_s2([C(2, 0)], ids=("the_soul",), jcfg=J, money=10)
+    s["rarityW"] = {"common": 0, "uncommon": 0, "rare": 0, "legendary": 0}
+    RC.use_consumable(s, J, 1)
+    eq(RC._rarity_of(J[s["jokers"][-1]["id"]]), "legendary",
+       "J1 全局权重全 0 时 The Soul 仍出传奇")
+
+
+def t_j2_retrigger_chance():
+    base = [ _syn("bonus", trigger="card_scored", cond="rank:7",
+                  ops=[["chips", 10]]) ]
+    plain, _, _ = _syn_score([C(7, 0), C(7, 1)], base)
+    dusk, _, _ = _syn_score([C(7, 0), C(7, 1)],
+                            base + [_syn("dusk", retrigger={"on": "final_hand",
+                                                            "times": 1})],
+                            extra={"hands": 1})
+    eq((plain, dusk), (88, 156), "J2 Dusk 最后一手全牌复跑")
+
+    s, cfg = _syn_mk([C(7, 0), C(7, 1)],
+                     base + [_syn("seltzer", retrigger={
+                         "on": "all_scored", "times": 1, "expire_hands": 1})],
+                     {"hands": 2})
+    first = RC.play_hand(s, cfg, [0, 1])["score"]
+    s["hand"] = [C(7, 0), C(7, 1)]
+    second = RC.play_hand(s, cfg, [0, 1])["score"]
+    eq((first, second, s["jokers"][-1].get("rh")), (156, 88, 0),
+       "J2 Seltzer 限次复跑到期停摆")
+
+    blood, _, _ = _syn_score([C(5, 1)], [_syn(
+        "blood", chance={"denom": 1, "xmult": 1.5, "cond": "suit:1"})])
+    plain2, _, _ = _syn_score([C(5, 1)], [])
+    eq((plain2, blood), (10, 15), "J2 Bloodstone 命中 ×1.5")
+
+
+def t_j2_conditionals():
+    plain = _syn_score([C(5, 0)], [])[0]
+    acro = _syn_score([C(5, 0)], [_syn("acro", xmult_if="final_hand",
+                                       xmult=3)], extra={"hands": 1})[0]
+    eq((plain, acro), (10, 30), "J2 Acrobat 最后一手 ×3")
+
+    s, cfg = _syn_mk([C(7, 0), C(7, 1)],
+                     [_syn("sharp", xmult_if="hand_type_repeated", xmult=3)],
+                     {"hands": 4})
+    first = RC.play_hand(s, cfg, [0, 1])["score"]
+    s["hand"] = [C(7, 0), C(7, 1)]
+    second = RC.play_hand(s, cfg, [0, 1])["score"]
+    eq((first, second), (48, 144), "J2 Card Sharp 同关重复牌型 ×3")
+
+    lic = _syn_score([C(5, 0)],
+                     [_syn("lic", xmult_if="enhanced_deck_ge:1", xmult=3)],
+                     extra={"extraCards": [{"r": 2, "s": 0, "enh": "bonus",
+                                            "cid": "x:1"}]})[0]
+    eq((plain, lic), (10, 30), "J2 Driver's License 增强牌数门槛")
+
+    stencil = _syn_score([C(5, 0)], [_syn(
+        "stencil", xmult_empty={"base": 1, "per": 1})])[0]
+    eq((plain, stencil), (10, 50), "J2 Joker Stencil 空槽 ×5")
+
+    base = _syn("base", rarity="rare", xmult_per_rarity={
+        "rarity": "uncommon", "xmult": 1.5})
+    bb = _syn_score([C(5, 0)], [base,
+                                _syn("u1", rarity="uncommon"),
+                                _syn("u2", rarity="uncommon")])[0]
+    eq((plain, bb), (10, 22), "J2 Baseball 每个 Uncommon ×1.5")
+
+    loy = _syn_score([C(5, 0)], [_syn(
+        "loyal", xmult_cycle={"every": 5, "xmult": 4})],
+        extra={"playCount": 4})[0]
+    eq((plain, loy), (10, 40), "J2 Loyalty Card 每 5 手 ×4")
+
+    ramen = _syn_score([C(5, 0)], [_syn(
+        "ramen", xmult_decay={"base": 2, "step": 0.01})],
+        extra={"discardsUsed": 10})[0]
+    eq((plain, ramen), (10, 19), "J2 Ramen 每弃一次衰减")
+
+
+def t_j2_targets():
+    s, _ = _syn_mk([], [])
+    suit = RC._target_suit(s)
+    anc = _syn_score([C(5, suit)], [_syn(
+        "anc", xmult_target={"kind": "suit", "xmult": 1.5})])[0]
+    eq(anc, 15, "J2 Ancient 目标花色 ×1.5")
+    r, ss = RC._target_card(s)
+    plain_idol = _syn_score([C(r, ss)], [])[0]
+    idol = _syn_score([C(r, ss)], [_syn(
+        "idol", xmult_target={"kind": "card", "xmult": 2})])[0]
+    eq(idol, plain_idol * 2, "J2 The Idol 目标牌 ×2")
+
+
+def t_j2_growth():
+    s, cfg = _syn_mk([C(2, 0), C(2, 1)], [_syn(
+        "wee", growth=[{"on": "card_scored", "cond": "rank:2",
+                        "op": ["chips", 8]}])], {"hands": 4})
+    RC.play_hand(s, cfg, [0, 1])
+    eq(s["jokers"][0]["g"], [16], "J2 Wee 两张 2 计分 +16")
+    s["hand"] = [C(2, 0), C(2, 1)]
+    eq(RC.play_hand(s, cfg, [0, 1])["score"], 60, "J2 Wee 成长下一手生效")
+
+    vamp = _syn("vamp", strip_enh=True,
+                xgrowth={"on": "enhanced_scored", "bp": 10})
+    s2, cfg2 = _syn_mk([EC(5, 0, enh="bonus")], [vamp], {"hands": 3})
+    RC.play_hand(s2, cfg2, [0])
+    eq(s2.get("enhScored"), 1, "J2 Vampire 增强牌计分计数")
+    eq((s2["hand"][0].get("enh"), _card_mod_enh(s2, 5, 0)), (None, ""),
+       "J2 Vampire 剥掉增强")
+    s2["hand"] = [C(5, 0)]
+    eq(RC.play_hand(s2, cfg2, [0])["score"], 11, "J2 Vampire ×1.1")
+
+    eq(_syn_score([C(5, 0)], [_syn(
+        "holo", xgrowth={"on": "cards_added", "bp": 25})],
+        extra={"extraCards": [{"r": 2, "s": 0, "cid": "x:1"},
+                              {"r": 3, "s": 0, "cid": "x:2"},
+                              {"r": 4, "s": 0, "cid": "x:3"},
+                              {"r": 5, "s": 0, "cid": "x:4"}]})[0], 20,
+       "J2 Hologram 每张新增牌 ×1.25")
+    eq(_syn_score([C(5, 0)], [_syn(
+        "hitr", xgrowth={"on": "discarded_jacks", "bp": 50})],
+        extra={"discardedJacks": 2})[0], 20,
+       "J2 Hit the Road 每张弃掉的 J ×1.5")
+    eq(_syn_score([C(5, 0)], [_syn(
+        "steel", xgrowth={"on": "steel_cards", "bp": 20})],
+        extra={"extraCards": [{"r": 2, "s": 0, "enh": "steel",
+                               "cid": "x:1"}]})[0], 12,
+       "J2 Steel Joker 每张钢铁牌 ×1.2")
+    eq(_syn_score([C(5, 0)], [_syn(
+        "stone", trigger="scaler", key="stone_cards",
+        ops=[["chips", 25]])],
+        extra={"extraCards": [{"r": 2, "s": 0, "enh": "stone",
+                               "cid": "x:1"}]})[0], 35,
+       "J2 Stone Joker 每张石头牌 +25 筹码")
+    eq(_syn_score([C(5, 0)], [_syn(
+        "throw", xgrowth={"on": "blinds_skipped", "bp": 25})],
+        extra={"skipCount": 2})[0], 15,
+       "J2 Throwback 每跳过一关 ×1.25")
+    eq(_syn_score([C(5, 0)], [_syn(
+        "yor", xgrowth={"on": "discards", "bp": 100, "div": 23})],
+        extra={"discardedCards": 46})[0], 30,
+       "J2 Yorick 每 23 张弃牌 +1")
+
+    s3, cfg3 = _syn_mk([C(5, 0)], [_syn(
+        "canio", xgrowth={"on": "destroyed_faces", "bp": 100})])
+    RC._remove_card_forever(s3, C(11, 0))
+    RC._remove_card_forever(s3, C(12, 1))
+    eq(RC.play_hand(s3, cfg3, [0])["score"], 30, "J2 Canio 每销毁人头 +1")
+
+    s4, cfg4 = _syn_mk([C(5, 0)], [_syn(
+        "obelisk", obelisk=True, xgrowth={"on": "obelisk", "bp": 20})],
+        {"mostPlayed": "pair", "hands": 3})
+    s4["jokers"][0]["ob"] = 3
+    eq(RC.play_hand(s4, cfg4, [0])["score"], 16, "J2 Obelisk ×1.6")
+    eq(s4["jokers"][0]["ob"], 4, "J2 Obelisk 未打最常牌型累积")
+    s4["hand"] = [C(7, 0), C(7, 1)]
+    RC.play_hand(s4, cfg4, [0, 1])
+    eq(s4["jokers"][0]["ob"], 0, "J2 Obelisk 打到最常牌型清零")
+
+
+def _card_mod_enh(sess, r, s):
+    return (sess.get("cardMods") or {}).get("%d:%d" % (r, s), {}).get("enh", "")
+
+
+def t_j2_cardmods():
+    s, cfg = _syn_mk([C(11, 0)], [_syn(
+        "midas", convert_played={"cond": "face", "enh": "gold"})],
+        {"hands": 3})
+    RC.play_hand(s, cfg, [0])
+    eq(_card_mod_enh(s, 11, 0), "gold", "J2 Midas Mask 计分人头变金")
+
+    s, cfg = _syn_mk([C(5, 0)], [_syn(
+        "hiker", card_growth={"chips": 5, "cond": "rank:5"})],
+        {"hands": 3})
+    RC.play_hand(s, cfg, [0])
+    eq((s.get("cardMods") or {}).get("5:0", {}).get("chip"), 5,
+       "J2 Hiker 永久 +5 筹码落 cardMods")
+    s["hand"] = [C(5, 0)]
+    eq(RC.play_hand(s, cfg, [0])["score"], 15,
+       "J2 Hiker 永久筹码下一手计入")
+
+
+def t_j2_blind_start():
+    s, cfg = _syn_mk([], [_syn("burglar", blind_start={
+        "mod": {"hands": 3}, "discards_zero": True})],
+        {"hands": 4, "discards": 3})
+    RC._blind_start_apply(s, cfg)
+    eq((s["hands"], s["discards"]), (7, 0), "J2 Burglar +3 手/弃牌清零")
+
+    s, cfg = _syn_mk([], [_syn("marble", blind_start={
+        "add_card": {"enh": "stone"}})])
+    RC._blind_start_apply(s, cfg)
+    eq((len(s["extraCards"]), s["extraCards"][0].get("enh")), (1, "stone"),
+       "J2 Marble 加一张石头牌")
+
+    s, cfg = _syn_mk([], [_syn("cert", blind_start={
+        "add_card": {"random": True, "seal": True}})])
+    RC._blind_start_apply(s, cfg)
+    rec("J2 Certificate 加一张带蜡封的随机牌", bool(s["extraCards"][0].get("seal")),
+        repr(s["extraCards"]))
+
+    s, cfg = _syn_mk([], [
+        _syn("cer", blind_start={"destroy_right": True},
+             growth=[{"on": "neighbor_sell", "op": ["mult", 2]}]),
+        _syn("victim", cost=6)])
+    RC._blind_start_apply(s, cfg)
+    eq(([j["id"] for j in s["jokers"]], s["jokers"][0]["g"]),
+       (["cer"], [6]), "J2 Ceremonial Dagger 销毁右邻并 +2×卖价")
+
+    s, cfg = _syn_mk([C(5, 0)], [
+        _syn("mad", blind_start={"destroy_random": True},
+             per_blind_xmult=0.5),
+        _syn("dummy")])
+    RC._blind_start_apply(s, cfg)
+    eq([j["id"] for j in s["jokers"]], ["mad"], "J2 Madness 销毁随机小丑")
+    s["hand"] = [C(5, 0)]
+    eq(RC.play_hand(s, cfg, [0])["score"], 15, "J2 Madness 每次选盲注 ×0.5")
+
+    s, cfg = _syn_mk([], [_syn("chicot", boss_mute=True)])
+    s["blindNo"] = 2
+    s["bossDefs"] = {"bwall": {"id": "bwall", "effect": "wall",
+                               "param": {"hp_mult": 4}}}
+    s["boss"] = "bwall"
+    s["ante"] = 1
+    RC._blind_start_apply(s, cfg)
+    eq((s.get("bossMuted"), RC._boss_fx(s)), (True, {}),
+       "J2 Chicot 常驻禁用 Boss 词条")
+
+
+def t_j2_round_end():
+    s, cfg = _syn_mk([], [_syn("egg", growth=[
+        {"on": "round_end", "op": ["sell_value", 3]}])])
+    RC._round_end(s, cfg)
+    eq(s["jokers"][0].get("sv"), 3, "J2 Egg 每关自身卖价 +$3")
+
+    s, cfg = _syn_mk([], [_syn("gift", jokers_sell_value=True),
+                          _syn("other", cost=6)])
+    RC._round_end(s, cfg)
+    eq(s["jokers"][1].get("sv"), 1, "J2 Gift Card 其他小丑卖价 +$1")
+
+    s, cfg = _syn_mk([], [_syn("rocket", round_end_money=1)])
+    s["money"] = 10
+    RC._round_end(s, cfg)
+    eq(s["money"], 11, "J2 Rocket 每关 +$1")
+
+    s, cfg = _syn_mk([], [_syn("vag", round_end_make={
+        "cond": "money_le:4", "kind": "tarot"})], ccfg=CCFG)
+    s["money"] = 4
+    n0 = len(s["consumables"])
+    RC._round_end(s, cfg)
+    eq(len(s["consumables"]), n0 + 1, "J2 Vagabond 钱 ≤$4 关底造塔罗")
+
+    s, cfg = _syn_mk([], [_syn(
+        "sat", trigger="round_end", ops=[["money", 1]],
+        per="planets_used")])
+    s["money"] = 10
+    s["planetsUsed"] = 3
+    RC._round_end(s, cfg)
+    eq(s["money"], 13, "J2 Satellite 每张星球 +$1")
+
+    s, cfg = _syn_mk([], [_syn("turtle", mod_decay={
+        "hand_size": 5, "start": 5, "per_round": -1})])
+    eq(RC.effective_hand_size(s, cfg), 13, "J2 Turtle Bean 起手 +5")
+    RC._round_end(s, cfg)
+    eq((s["jokers"][0].get("md"), RC.effective_hand_size(s, cfg)), (4, 12),
+       "J2 Turtle Bean 每关 -1 手牌")
+
+    s, cfg = _syn_mk([], [_syn("moon", extra_interest=1)])
+    s["money"] = 10
+    eq(RC._payout(s, cfg)["interest"], 4, "J2 To the Moon 额外一份利息")
+
+    s, cfg = _syn_mk([], [_syn("rocket2", boss_kill_money=2)],
+                     {"blindNo": 2, "ante": 1, "money": 0, "hands": 0,
+                      "discards": 0, "roundScore": 0, "blindReq": 0})
+    RC._settle_blind(s, cfg)
+    eq(s["money"], 7, "J2 Rocket 击败 Boss 额外 +$2")
+
+    s, cfg = _syn_mk([], [_syn("perkeo", shop_exit_negative=True)],
+                     ccfg=CCFG, extra={"phase": "shop",
+                                       "consumables": [
+                                           {"uid": 1, "id": "mercury"}]})
+    RC._shop_exit_jokers(s, cfg)
+    eq((len(s["consumables"]), s["consumables"][-1].get("neg")), (2, True),
+       "J2 Perkeo 离店复制负片消耗品")
+
+
+def t_j2_economy():
+    s, cfg = _syn_mk([], [_syn("cc", debt_limit=20),
+                          _syn("stuff", cost=10)],
+                     {"money": 0, "phase": "shop", "shopJokers": ["stuff"],
+                      "shopEds": {}, "shopStickers": {}, "consumables": []})
+    RC.shop_action(s, cfg, "buy", "stuff")
+    eq(s["money"], -10, "J2 Credit Card 可买到 -$10")
+
+    other = _syn("other", cost=6)
+    sw = _syn_score([C(5, 0)], [_syn("swash", sell_sum_mult=True), other])[0]
+    eq(sw, 40, "J2 Swashbuckler 其他小丑卖价进倍率")
+
+    s, cfg = _syn_mk([], [_syn("astro", free_planets=True)], ccfg=CCFG)
+    eq(RC._consumable_price(s, cfg, "mercury"), 0,
+       "J2 Astronomer 星球卡免费")
+    eq(RC._pack_price(s, cfg, {"kind": "planet", "cost": 6}), 0,
+       "J2 Astronomer 天界包免费")
+
+    s, cfg = _syn_mk([], [_syn("show", allow_dupes=True),
+                          _syn("owned")], {"jokerSeen": ["show", "owned"]})
+    eq(len(RC._shop_pair(s, cfg)), 2, "J2 Showman 允许重复上架已持有")
+
+
+def t_j2_discard_play():
+    s, cfg = _syn_mk([C(5, 0), C(6, 1)], [_syn(
+        "trade", discard_hook={"once_per_blind": True, "single": True,
+                               "destroy": True, "money": 3})],
+        {"discards": 3, "money": 10})
+    RC.discard_cards(s, cfg, [0])
+    eq((s["money"], RC.cards_removed(s)), (13, 1),
+       "J2 Trading Card 单弃销毁 +$3")
+
+    s, cfg = _syn_mk([C(7, 0), C(7, 1), C(2, 2)], [
+        _syn("burnt", discard_hook={"once_per_blind": True,
+                                    "upgrade_hand_type": True})],
+        {"discards": 3})
+    before = s["handLevels"]["pair"]["chips"]
+    RC.discard_cards(s, cfg, [0, 1])
+    eq(s["handLevels"]["pair"]["chips"], before + 10,
+       "J2 Burnt Joker 首次弃牌升级牌型")
+
+    s, cfg = _syn_mk([], [_syn("castle", growth=[
+        {"on": "discard", "cond": "suit_target", "op": ["chips", 3]}])],
+        {"discards": 3})
+    want = RC._target_suit(s)
+    s["hand"] = [C(5, want)]
+    RC.discard_cards(s, cfg, [0])
+    eq(s["jokers"][0]["g"], [3], "J2 Castle 目标花色弃牌 +3 筹码")
+
+    s, cfg = _syn_mk([C(6, 0)], [_syn("sixth", play_once={
+        "once_per_blind": True, "single": True, "rank": 6,
+        "destroy": True, "make": "spectral"})], ccfg=CCFG,
+        extra={"hands": 3})
+    n0 = len(s["consumables"])
+    RC.play_hand(s, cfg, [0])
+    eq((RC.cards_removed(s), len(s["consumables"])), (1, n0 + 1),
+       "J2 Sixth Sense 销毁单张 6 并造幻灵")
+
+    s, cfg = _syn_mk([C(9, 0)], [_syn("dna", play_once={
+        "once_per_blind": True, "single": True, "copy_card": True})],
+        {"hands": 3})
+    RC.play_hand(s, cfg, [0])
+    eq([(c["r"], c["s"]) for c in s["extraCards"]], [(9, 0)],
+       "J2 DNA 首手单牌复制进牌组")
+
+    s, cfg = _syn_mk([C(5, 1), C(6, 1), C(7, 1), C(8, 1), C(9, 1)],
+                     [_syn("seance", trigger="hand_contains", cond="flush",
+                           make="spectral")], ccfg=CCFG, extra={"hands": 3})
+    n0 = len(s["consumables"])
+    RC.play_hand(s, cfg, [0, 1, 2, 3, 4])
+    eq(len(s["consumables"]), n0 + 1, "J2 Séance 同花造幻灵")
+
+
+def t_j2_on_sell():
+    s, cfg = _syn_mk([], [_syn("luch", on_sell="boss_mute")],
+                     {"phase": "blind", "blindNo": 2, "ante": 1,
+                      "boss": "bwall",
+                      "bossDefs": {"bwall": {"id": "bwall",
+                                             "effect": "wall",
+                                             "param": {"hp_mult": 4}}}})
+    RC.shop_action(s, cfg, "sell", 1)
+    eq(s.get("bossMuted"), True, "J2 Luchador 卖出禁用本关 Boss")
+
+    s, cfg = _syn_mk([], [_syn("cola", on_sell="double_tag")],
+                     {"phase": "blind"})
+    RC.shop_action(s, cfg, "sell", 1)
+    eq(s.get("doubleTag"), True, "J2 Diet Cola 卖出获得双倍标签")
+
+    s, cfg = _syn_mk([], [
+        _syn("invis", on_sell={"kind": "duplicate_joker", "rounds": 2}),
+        _syn("target", cost=6)], {"phase": "blind"})
+    s["jokers"][0]["ra"] = 2
+    RC.shop_action(s, cfg, "sell", 1)
+    eq([(j["id"], j["uid"]) for j in s["jokers"]],
+       [("target", 2), ("target", 3)],
+       "J2 Invisible Joker 满 2 关卖出复制随机小丑")
+
+
+def t_j2_copy():
+    jok = _syn("plain", trigger="static", ops=[["mult", 4]])
+    bp = _syn("bp", copy=1)
+    eq(_syn_score([C(5, 0)], [jok])[0], 50, "J2 基准：单张 Joker +4")
+    eq(_syn_score([C(5, 0)], [bp, jok])[0], 90,
+       "J2 Blueprint 复制右侧（本体+复制各触发一次）")
+    bs = _syn("bs", copy=-1)
+    eq(_syn_score([C(5, 0)], [jok, bs])[0], 90,
+       "J2 Brainstorm 复制左侧（本体+复制各触发一次）")
+
+    s, cfg = _syn_mk([C(5, 0), C(6, 0), C(7, 0), C(8, 0)],
+                     [bp, _syn("ff", four_fingers=True)])
+    eq(RC.play_hand(s, cfg, [0, 1, 2, 3])["handType"], "straight_flush",
+       "J2 Blueprint 复制 Four Fingers（4 张同花顺）")
+
+    dead = _syn("dead", trigger="static", ops=[["mult", 4]],
+                stk=None)
+    s, cfg = _syn_mk([C(5, 0)], [bp, dead])
+    s["jokers"][1]["stk"] = ["perishable"]
+    s["jokers"][1]["pr"] = 0
+    eq(RC.play_hand(s, cfg, [0])["score"], 10,
+       "J2 复制到的易逝失效小丑不生效")
+
+
+def t_j2_data():
+    eq(len(JCFG), 84, "J2 未新增小丑数据行（仍 84）")
+    eq(sorted(x for x in JCFG if x.startswith("syn_")), [],
+       "J2 无合成卡混入数据文件")
+    eq((JCFG.get("rg_stuntman") or {}).get("rarity"), "rare",
+       "J2 Stuntman 稀有度按 wiki 修正为 Rare")
+
+
 def main():
     t_hand_types()
     t_order()
@@ -8927,6 +9517,24 @@ def main():
     t_c2_bad_refs()
     t_c2_ui()
     t_engine_purity()
+    # J1 稀有度权重 / J2 机制预埋（2026-11-17）
+    t_j1_file_weights()
+    t_j1_distribution()
+    t_j1_stable_and_specified()
+    t_j1_empty_and_pack()
+    t_j1_soul_legendary()
+    t_j2_retrigger_chance()
+    t_j2_conditionals()
+    t_j2_targets()
+    t_j2_growth()
+    t_j2_cardmods()
+    t_j2_blind_start()
+    t_j2_round_end()
+    t_j2_economy()
+    t_j2_discard_play()
+    t_j2_on_sell()
+    t_j2_copy()
+    t_j2_data()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
     print("\n==== rogue_tests: PASS %d / FAIL %d / total %d ====" % (

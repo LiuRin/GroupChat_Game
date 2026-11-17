@@ -167,6 +167,8 @@
 
 肉鸽挑战全量（C1/C2，2026-11-17）：`POST /api/rogue/challenges`（公开只读）回 **21 行**，行序 = `data/rogue_challenges.json` 文件行序（wiki 20 个 + 本站 long_night）；每行 `{id,name,desc,icon,color,deck,stake,start,rules,goal}`。`POST /api/rogue/new {deck?,stake?,challenge?}` 不变（未知挑战 400）。`state.challenge` 为选中挑战快照，`rules` 可含 C2 新键（`no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_div/hand_size_money_step/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`）；`state.chWon` 仍为纯派生目标达成。数据/词表/偏离见 `docs/ROGUE-PLAN.md` C1/C2。
 
+肉鸽稀有度权重 / 66 卡机制预埋（J1/J2，2026-11-17）：**无新路由、无回包形状变更**。商店 2 小丑位、Buffoon 小丑包、Riff-Raff/Top-up 造卡、免费小丑标签的抽取改为服务端 seed 派生的两级权重（稀有度档 `meta.rarityWeights` 70/25/5/0 → 档内卡级 `weight`）；The Soul 指定传奇不受全局 0 限制。会话新增 `rarityW` 快照（旧会话缺字段 = 默认权重），不改变任何现有接口字段；J2 新增小丑效果字段只影响未来补卡，旧 84 张行为不变。权重口径/66 卡映射/词表/偏离见 `docs/ROGUE-PLAN.md` J1/J2。
+
 ### 行为要点（散在源码里的跨请求契约）
 
 **gomoku**：state 返回 `you` 字段告诉客户端自己是黑是白，颜色以此为准（本地 localStorage 只是缓存）。座位规则：主动退位/离开立即释放；被动离开（关页、断网）保留 60 秒，超时或 60 秒没动静可顶（注册观众 `takeover` 接盘）；被顶者降级为观战名牌，可再接回。房间按 `max(最后动作, 双方座位最后轮询)` 计时，双方都静默 3 小时才回收；上限 24 间。投降（`resign`）只有对手在场才允许。**`seatPass` 经 `specs` 透传，退位接回不断绑定。**

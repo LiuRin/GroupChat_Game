@@ -289,6 +289,107 @@
 
 
 
+### J1 商店/小丑池稀有度权重（2026-11-17 立项施工；§8.2「商店稀有度权重」落地）
+
+- 目标：补到 150 张后不能再用池内等概率（84 张时 58/23/3 巧合接近 70/25/5，150 张会滥出 Rare）。权重**数据驱动**，后续调稀有度只改 `data/rogue_jokers.json` 的 `meta.rarityWeights`。
+- 数据：`meta.rarityWeights = {"common":70,"uncommon":25,"rare":5,"legendary":0}`（balatrowiki.org Joker 稀有度口径；原版商店约 70/25/5，Legendary 只从 The Soul 出，随机池权重 0）。`meta.rarityWeightsNote` 存同一说明。每张小丑可选 `weight`（卡级权重，缺省 1；0 = 不参与随机抽取）。
+- 引擎（`rogue_core.py`「J1 稀有度权重」段）：`rarity_weights(cfg)` 归一（缺省键沿用默认、负值夹 0）/ `_pick_joker_weighted(...)` 单点抽取，**两级**——先按稀有度档位权重掷档，再在该档内按卡级 `weight` 加权。全部 seed 派生（`rand(seed, label, shopNo, k, 0/1)`），不读系统随机；空池/参与权重全 0 返回 `""`（货架空位/不生成，不抛异常）。
+- 挂点：商店 2 小丑位（`_shop_pair`，含重掷/Overstock 扩容）｜Buffoon 小丑包内容（`_pack_items` kind=joker）｜Riff-Raff / Top-up 造卡（`_give_random_joker`）｜免费小丑标签（`_apply_tag_shop`，Uncommon/Rare 指定稀有度走档内加权）｜The Soul 指定 `legendary` 生成（指定稀有度**不受**全局 0 限制）。
+- 会话：`new_session(..., rcfg=…)` 定格 `sess.rarityW` 快照；旧会话无该字段 = 引擎默认（零迁移）。服务端 `rogue.py` 从 `_JCFG_META.rarityWeights` 传入。
+- 稀有度修正：`rg_stuntman` 原标 Uncommon，按 wiki 修正为 **Rare**（84 张新分布 Common 58 / Uncommon 22 / Rare 4）。任务简报里的「缺 Uncommon 41 / Rare 17」是按旧标注算的；按 wiki 修正后是 **缺 Uncommon 42 / Rare 16**，总数仍 66。
+- 漂移：种子局的商店/小丑包具体上架 id 会因权重变化而变（这是本批目的，不为保基线回退）；分布统计与种子稳定性见 `tests/rogue_tests.py` J1 组。现有黄金值与 `regress.py` 204 条接口断言均未依赖具体货架 id，故本批复跑零漂移、**未重存基线**；实测分布 Common 69.5% / Uncommon 25.6% / Rare 4.9%（8000 次货架）。
+
+### J2 小丑缺失机制预埋（2026-11-17；为最后补 66 张做到「只加 JSON + 贴图」）
+
+- 口径：对照 balatrowiki.org 150 张全表（2026-11-17 拉取），本仓库已实现 84 张；缺 66 张（Common 3 / Uncommon 42 / Rare 16 / Legendary 5）。**本批不新增任何小丑数据行**，只把机制词表与引擎挂点补齐，用 `tests/rogue_tests.py` J2 组的合成小丑验证。
+- 新 effect 词表（全部可选字段，旧 84 张不写 = 零影响；`rogue_core.py`「J2 机制预埋」段）：
+  - 计分乘区：`xmult_if`（`final_hand`/`hand_type_repeated`/`enhanced_deck_ge:N`/`boss_blind`）｜`xmult_empty:{base,per}`｜`xmult_per_rarity:{rarity,xmult}`｜`xmult_target:{kind:"suit"|"card",xmult}`（目标每关 seed 轮换）｜`xmult_cycle:{every,xmult}`｜`xmult_decay:{base,step}`｜`per_blind_xmult:n`｜`sell_sum_mult:true`
+  - 成长/触发：`growth.on` 增 `card_scored`；`xgrowth.on` 增 `enhanced_scored/cards_added/discarded_jacks/destroyed_faces/discards/obelisk/steel_cards/stone_cards/enhanced_cards/blinds_skipped`（可带 `div`）；`strip_enh`｜`convert_played:{cond,enh}`｜`card_growth:{chips,mult,cond}`（写 `cardMods.chip/mult`）｜`retrigger.on` 增 `final_hand/all_scored` + `retrigger.expire_hands`｜`play_once:{once_per_blind,single,rank,destroy,copy_card,make}`｜`chance.xmult`｜`make:"spectral"`（hand_contains/chance）
+  - 盲注/关底/弃牌/sell：`blind_start:{mod:{hands,discards},discards_zero,add_card:{random,r,s,enh,seal,count,ed},destroy_right,destroy_random}`｜`growth.on:"neighbor_sell"`｜`round_end_make:{cond:"money_le:N",kind:"tarot"|"spectral"}`｜`round_end_money`｜`boss_kill_money`｜`jokers_sell_value`｜`mod_decay:{hand_size,start,per_round}`｜`discard_hook:{once_per_blind,single,destroy,money,upgrade_hand_type}`｜`on_sell:"boss_mute"|"double_tag"|{kind:"duplicate_joker",rounds:n}`｜`shop_exit_negative:true`
+  - 经济/全局：`debt_limit:n`（Credit Card，负钱买入）｜`free_planets:true`｜`allow_dupes:true`｜`boss_mute:true`｜`copy:1|-1`（Blueprint/Brainstorm：解引用右/左邻；计分三段 + 关底 + 全局 flag）
+- 66 卡映射（稀有度 / 所需机制 / 引擎状态）。**状态 = 本批已完成，补卡时只需加 JSON 数据行与贴图**，除非备注另有说明：
+
+| # | 卡 | 稀有度 | 所需机制 | 状态 | 备注 |
+|---|---|---|---|---|---|
+| 1 | Credit Card | Common | `debt_limit` | ✅ 本批 | 买入可到 -$20；卖/租借仍按原账 |
+| 2 | Egg | Common | `growth.on:round_end op:sell_value`（实例 `sv`） | ✅ 本批 | 卖价走 `sell_value_for(…, jk)` |
+| 3 | Swashbuckler | Common | `sell_sum_mult` | ✅ 本批 | 其他小丑卖价（含 `sv`）加进倍率 |
+| 4 | Joker Stencil | Uncommon | `xmult_empty` | ✅ 本批 | 空槽+自身 = `base+per×empty` |
+| 5 | Ceremonial Dagger | Uncommon | `blind_start.destroy_right` + `growth.neighbor_sell` | ✅ 本批 | 销毁右邻，永久 +2×卖价倍率 |
+| 6 | Marble Joker | Uncommon | `blind_start.add_card`（enh=stone） | ✅ 本批 | 进 extraCards + 当前牌堆 |
+| 7 | Loyalty Card | Uncommon | `xmult_cycle` | ✅ 本批 | 每 5 手 ×4（全局出牌计数） |
+| 8 | Dusk | Uncommon | `retrigger.on:final_hand` | ✅ 本批 | 本关最后一手全牌复跑 |
+| 9 | Fibonacci | Uncommon | `card_scored` + `cond:rank_any:14,2,3,5,8` | ✅ 现有词表 | 纯数据 |
+| 10 | Steel Joker | Uncommon | `xgrowth.on:steel_cards`（bp 20） | ✅ 本批 | 全牌组钢铁牌计数 |
+| 11 | Burglar | Uncommon | `blind_start.mod` + `discards_zero` | ✅ 本批 | +3 手、弃牌清零 |
+| 12 | Sixth Sense | Uncommon | `play_once`（single/rank6/destroy/make spectral） | ✅ 本批 | 首手单张 6 |
+| 13 | Hiker | Uncommon | `card_growth:{chips:5,cond}` | ✅ 本批 | 永久写 `cardMods.chip`，计分读取 |
+| 14 | Card Sharp | Uncommon | `xmult_if:hand_type_repeated` | ✅ 本批 | 本关同牌型已打过 |
+| 15 | Madness | Uncommon | `blind_start.destroy_random` + `per_blind_xmult` | ✅ 本批 | 每次选盲注 +0.5 并毁随机小丑 |
+| 16 | Séance | Uncommon | `hand_contains` + `make:spectral` | ✅ 本批 | 同花顺造幻灵 |
+| 17 | Vampire | Uncommon | `xgrowth.on:enhanced_scored` + `strip_enh` | ✅ 本批 | 每张增强牌计分 +0.1 并剥增强 |
+| 18 | Hologram | Uncommon | `xgrowth.on:cards_added` | ✅ 本批 | 读 `extraCards` 张数（隐生/新增牌） |
+| 19 | Rocket | Uncommon | `round_end_money` + `boss_kill_money` | ✅ 本批 | 每关 +$1，Boss 击破 +$2 |
+| 20 | Midas Mask | Uncommon | `convert_played:{cond:face,enh:gold}` | ✅ 本批 | 计分人头牌永久变金 |
+| 21 | Luchador | Uncommon | `on_sell:"boss_mute"` | ✅ 本批 | 卖出即禁本关 Boss（可重算目标分） |
+| 22 | Gift Card | Uncommon | `jokers_sell_value` | ✅ 本批 | 关底其他小丑 `sv` +$1 |
+| 23 | Turtle Bean | Uncommon | `mod_decay:{hand_size,start,per_round}` | ✅ 本批 | 实例 `md` 每关 -1，夹 ≥0 |
+| 24 | To the Moon | Uncommon | `extra_interest` | ✅ 本批 | 每 $5 多一份利息（仍受利息上限） |
+| 25 | Stone Joker | Uncommon | `trigger:scaler,key:stone_cards` | ✅ 本批 | 每张石头 +25 筹码 |
+| 26 | Bull | Uncommon | `trigger:scaler,key:money` | ✅ 现有词表 | 纯数据（每 $1 +2 筹码） |
+| 27 | Diet Cola | Uncommon | `on_sell:"double_tag"` | ✅ 本批 | 卖出获得双倍标签 |
+| 28 | Trading Card | Uncommon | `discard_hook`（single/destroy/money） | ✅ 本批 | 首次单弃销毁 +$3 |
+| 29 | Spare Trousers | Uncommon | `growth.on:hand_contains cond:two_pair` | ✅ 现有词表 | 纯数据 |
+| 30 | Ramen | Uncommon | `xmult_decay:{base:2,step:.01}` | ✅ 本批 | 本关每弃一次 -0.01 |
+| 31 | Seltzer | Uncommon | `retrigger.on:all_scored` + `expire_hands` | ✅ 本批 | 10 手后停摆（实例 `rh`） |
+| 32 | Castle | Uncommon | `growth.on:discard cond:suit_target` | ✅ 本批 | 目标花色由 `_target_suit` 每关轮换 |
+| 33 | Mr. Bones | Uncommon | `death_save` | ✅ 本批 | 分数 ≥25% 目标时消耗自身保命过关 |
+| 34 | Acrobat | Uncommon | `xmult_if:final_hand` | ✅ 本批 | 最后一手 ×3 |
+| 35 | Sock and Buskin | Uncommon | `retrigger.on:card_match cond:face` | ✅ 现有词表 | 纯数据 |
+| 36 | Certificate | Uncommon | `blind_start.add_card`（random/seal） | ✅ 本批 | 随机牌 + 随机蜡封 |
+| 37 | Throwback | Uncommon | `xgrowth.on:blinds_skipped` | ✅ 本批 | 读本局 `skipCount` |
+| 38 | Rough Gem | Uncommon | `chance:{denom:1,money:1,cond:suit:3}` | ✅ 现有词表 | 纯数据（♦ 计分 +$1） |
+| 39 | Bloodstone | Uncommon | `chance.xmult` | ✅ 本批 | ♥ 计分 1/2 命中 ×1.5 |
+| 40 | Arrowhead | Uncommon | `card_scored cond:suit:0 ops:chips50` | ✅ 现有词表 | 纯数据 |
+| 41 | Onyx Agate | Uncommon | `card_scored cond:suit:2 ops:mult7` | ✅ 现有词表 | 纯数据 |
+| 42 | Showman | Uncommon | `allow_dupes` | ✅ 本批 | 关闭本局无放回 + 允许已持有重复上架 |
+| 43 | The Idol | Uncommon | `xmult_target:{kind:card,xmult:2}` | ✅ 本批 | 目标 rank+suit 每关轮换 |
+| 44 | Satellite | Uncommon | `round_end per:planets_used` | ✅ 本批 | 每用一张星球 +$1 |
+| 45 | Astronomer | Uncommon | `free_planets` | ✅ 本批 | 星球卡/天界包价格 0 |
+| 46 | DNA | Rare | `play_once`（single/copy_card） | ✅ 本批 | 首手单牌复制进牌组 |
+| 47 | Vagabond | Rare | `round_end_make:{cond:money_le:4}` | ✅ 本批 | 关底钱 ≤$4 造塔罗 |
+| 48 | Obelisk | Rare | `obelisk` + `xgrowth.on:obelisk` | ✅ 本批 | 连续未打最常牌型累计；打到清零 |
+| 49 | Baseball Card | Rare | `xmult_per_rarity` | ✅ 本批 | 每个 Uncommon ×1.5 |
+| 50 | Ancient Joker | Rare | `xmult_target:{kind:suit}` | ✅ 本批 | 目标花色每关轮换 |
+| 51 | Blueprint | Rare | `copy:1` | ✅ 本批 | 复制右邻；计分/held/关底/全局 flag（经济类 sell/shop 挂点不复制，补卡时按需扩） |
+| 52 | Wee Joker | Rare | `growth.on:card_scored cond:rank:2` | ✅ 本批 | 每张 2 计分 +8 筹码 |
+| 53 | Hit the Road | Rare | `xgrowth.on:discarded_jacks` | ✅ 本批 | 每张弃掉的 J +0.5 |
+| 54 | The Duo | Rare | `hand_contains cond:pair ops:xmult2` | ✅ 现有词表 | 纯数据 |
+| 55 | The Trio | Rare | `hand_contains cond:trips ops:xmult3` | ✅ 现有词表 | 纯数据 |
+| 56 | The Family | Rare | `hand_contains cond:quads ops:xmult4` | ✅ 现有词表 | 纯数据 |
+| 57 | The Order | Rare | `hand_contains cond:straight ops:xmult3` | ✅ 现有词表 | 纯数据 |
+| 58 | Invisible Joker | Rare | `on_sell:{duplicate_joker,rounds:2}` | ✅ 本批 | 熬满 2 关卖出复制随机小丑（含成长/版本/贴纸） |
+| 59 | Brainstorm | Rare | `copy:-1` | ✅ 本批 | 复制左邻（同 Blueprint 边界） |
+| 60 | Driver's License | Rare | `xmult_if:enhanced_deck_ge:16` | ✅ 本批 | 全牌组增强牌 ≥16 ×3 |
+| 61 | Burnt Joker | Rare | `discard_hook.upgrade_hand_type` | ✅ 本批 | 首次弃牌升级被弃牌型 |
+| 62 | Canio | Legendary | `xgrowth.on:destroyed_faces` | ✅ 本批 | 每销毁一张人头 +1（`_remove_card_forever` 计数） |
+| 63 | Triboulet | Legendary | `card_scored cond:rank_any:13,12 ops:xmult2` | ✅ 现有词表 | 纯数据 |
+| 64 | Yorick | Legendary | `xgrowth.on:discards div:23` | ✅ 本批 | 每 23 张弃牌 +1 |
+| 65 | Chicot | Legendary | `boss_mute` | ✅ 本批 | 常驻禁用 Boss 词条（卖出/离场后重算） |
+| 66 | Perkeo | Legendary | `shop_exit_negative` | ✅ 本批 | 离店复制一张随机消耗品为负片 |
+
+- 覆盖率：**66/66 已支持**（其中 12 张纯现有词表即可上数据；54 张依赖本批新增机制）。无「仍需机制」的卡。
+- 已知边界/偏离（补卡时按此写 desc/验收）：
+  1. Blueprint/Brainstorm 的 `copy` 覆盖计分三段、关底与全局 flag；不复制 `on_sell`/`shop_exit`/`extra_interest`/卖价类经济挂点（原版可复制，属极端组合；补卡时若需要再扩）。
+  2. Perkeo 的负片消耗品仍占消耗品槽（原版 Negative 不占槽；槽满跳过），标 `neg:true` 供 UI 区分。
+  3. Obelisk 的「最常打牌型」读关初定格 `mostPlayed`（与 The Ox 同源），不在本关内实时重算。
+  4. Castle 的目标花色与 Ancient/Idol 一样走 `_target_suit/_target_card`（seed+blindIndex）；Castle 成长按弃牌动作累计。
+  5. Madness 的 `per_blind_xmult` 从第一次选盲注起就 +0.5（原版从持有后起算；本站口径记录于此）。
+  6. Chicot 在盲注中途卖出时，本关 `bossMuted` 会按剩余 Chicot 重算（无则恢复词条与目标分）。
+  7. Seltzer 的 `expire_hands` 只对自身复跑来源计数；被 Blueprint 复制时复制者不消耗目标次数（避免双扣）。
+  8. `debt_limit` 只放开购买；租借扣费仍夹 0（原版可负，本站保持钱夹 ≥0）。
+
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。
@@ -402,7 +503,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 
 | 模块 | 当前 | 原版完整 | 差距 / 备注 |
 |---|---|---|---|
-| 小丑 | **84**（Common 58 / Uncommon 23 / Rare 3 / Legendary 0） | **150**（61 / 64 / 20 / 5） | 缺 66 张：Common 3 / Uncommon 41 / Rare 17 / Legendary 5；Legendary 只从 The Soul 幻灵出 |
+| 小丑 | **84**（Common 58 / Uncommon 22 / Rare 4 / Legendary 0；J1 按 wiki 修正 Stuntman 为 Rare） | **150**（61 / 64 / 20 / 5） | 缺 66 张：Common 3 / Uncommon 42 / Rare 16 / Legendary 5；J2 已把 66 张所需机制全部预埋（只差数据行+贴图），Legendary 只从 The Soul 幻灵出 |
 | 塔罗 | 22 | 22 | ✅ 齐 |
 | 星球 | 9 | 9 | ✅ 齐 |
 | 幻灵 | **4** | **18** | 缺 14，含 The Soul；部分幻灵要新机制（销毁小丑、负债、负片消耗品等） |
@@ -420,7 +521,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 ### 8.1 影响最大的五个缺口
 
 1. **Voucher 系统（最高优先）**：32 张 Voucher 负责小丑槽/消耗品槽 +1、手牌上限、利息、重掷、商店扩容、包尺寸等长期成长。它同时是 Magic/Nebula/Zodiac 等牌组和一批标签的前置，先做这个收益最大。
-2. **小丑内容量 84 → 150**：缺 66 张，其中 41 Uncommon、17 Rare、5 Legendary；少数还需要新引擎机制（复制小丑、负债、卖价成长、复制/负片消耗品）。**素材约束**：当前 104 张贴纸里只有 20 张闲置，最多先补 20 张；剩余 46 张要新贴图/抽卡池，不能只改 JSON。
+2. **小丑内容量 84 → 150**：缺 66 张，其中 42 Uncommon、16 Rare、5 Legendary（J2 已预埋全部机制，含复制小丑/负债/卖价成长/动态目标/逐卡改造/弃牌钩子等）；少数仍需补卡时按具体卡联动（见 J2 边界）。**素材约束**：当前 104 张贴纸里只有 20 张闲置，最多先补 20 张；剩余 46 张要新贴图/抽卡池，不能只改 JSON。
 3. **Stake + 小丑贴纸**：8 档难度决定长线重玩；Eternal（不能卖/毁）、Rental（每回合扣钱）、Perishable（几回合后失效）都要先有难度/贴纸系统。
 4. **补充包完整化**：Standard/Buffoon 包、Jumbo/Mega 尺寸、Mega 2 选、第二个包位；直接决定中后期 build 成型速度。
 5. **终局结构与 Boss 内容**：补 15 个 Boss（含 5 终局）、Ante 8 结构、终局 Boss 池；只补 15 条数据不够，还要改 `blind_req`/主局推进。
@@ -430,7 +531,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 - **标签 8 → 24**：多数可数据驱动，少数依赖 Voucher/包尺寸。
 - **牌组 6 → 15**：Abandoned/Checkered/Erratic 要改牌堆构成，Plasma 要改算分，其余依赖 Voucher。
 - **挑战牌组 20 套**：需要独立的 challenge 配置/入口系统。
-- **商店稀有度权重**：现在 `_shop_pair` 是池内等概率；当前 58/23/3 恰好接近原版 70/25/5，补到 150 张后必须显式按稀有度加权，否则 Rare 会滥出。
+- **商店稀有度权重**：~~现在 `_shop_pair` 是池内等概率~~ **已落地（J1，2026-11-17）**：`meta.rarityWeights` 70/25/5/0 两级抽取，覆盖商店/小丑包/造卡/免费标签；见 J1。
 - **种子局/局内统计/150 张收藏页**：体验层长尾，不影响核心循环。
 
 ### 8.3 实施顺序建议（若用户拍板做完整版）

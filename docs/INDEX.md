@@ -132,7 +132,7 @@
 | `stickers/*.webp` | 网页用的 104 张图 | ✅ | 重启（大小写敏感，路径写死） |
 | `data/gacha.json` | 卡池/概率/价格/重复返分（引擎 `gq/gacha.py`） | ✅ | 重启 |
 | `data/stocks.json` | 游戏股池子白名单 + 引擎参数（λ/α/β/κ/面值/佣金；引擎 `gq/games/stocks.py`） | ✅ | 重启；改数值前先跑 `tools/stock_sim.py` 复验 |
-| `data/rogue_jokers.json` | 肉鸽牌局小丑表（84 张；schema 见 `docs/ROGUE-PLAN.md` §5；已并入 main） | ✅ | 重启 |
+| `data/rogue_jokers.json` | 肉鸽牌局小丑表（84 张；schema 见 `docs/ROGUE-PLAN.md` §5；J1 稀有度权重 `meta.rarityWeights` + 卡级 `weight`，J2 66 卡机制预埋词表见 J1/J2；已并入 main） | ✅ | 重启 |
 | `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表 28 个 = 23 普通 + 5 终局（B8，Balatro 全量；effect 词表与 `showdown/min_ante/reward` 见 `rogue_core.py`「Boss 词条」段，见 `docs/ROGUE-PLAN.md` B8；后续新增 Boss 只改本文件） | ✅ | 重启 |
 | `data/rogue_tags.json` | 肉鸽牌局标签池 24 种（T2，Balatro 全量；effect 词表与 `min_ante/weight` 见 `rogue_core.py`「标签」段，见 `docs/ROGUE-PLAN.md` T2；后续新增标签只改本文件） | ✅ | 重启 |
 | `data/rogue_enhancements.json` | 肉鸽牌局增强 8 / 版本 4 / 蜡封 4 定义（P7-4，effect 词表见 `rogue_core.py` 头注；已并入 main） | ✅ | 重启 |

@@ -1,5 +1,8 @@
 {
   "meta": {
+    "rarityWeights": {"common": 70, "uncommon": 25, "rare": 5, "legendary": 0},
+    "rarityWeightsNote": "J1（2026-11-17）：商店 2 小丑位 / Buffoon 小丑包 / Riff-Raff·Top-up 造卡 / 免费小丑标签共用。两级抽取：先按本表掷稀有度档，再在该档内按卡级 weight（缺省 1）加权。0 = 该档不可随机出；Legendary 0 = 只从 The Soul 指定稀有度生成。缺字段/坏值回落引擎默认 70/25/5/0。",
+    "j2Note": "J2（2026-11-17）：本文件本批不新增小丑行（仍 84 张），只为最后 66 张补齐引擎词表。新增可选字段见 docs/ROGUE-PLAN.md J2；旧行不写这些字段 = 零行为变化。rg_stuntman 稀有度按 balatrowiki（Rare）修正，84 张分布 58/22/4。",
     "source": "Balatro Common 61 张之 51 张（v1 排除依赖未实现机制 9 张 + Fortune Teller）+ P8 批 8 张 Uncommon/Rare（Bootstraps/Flash Card/Glass Joker/Campfire/Four Fingers/The Tribe/Baron/Mime）+ P9 批 9 张 Uncommon/Rare（Matador/Erosion/Lucky Cat/Stuntman/Flower Pot/Cloud 9/Merry Andy/Smeared Joker/Shortcut）+ P10a 补卡 8 张（8 Ball/Superposition/Hallucination/Red Card/Golden Ticket/Riff-Raff/Fortune Teller/Cartomancer）+ P10b 补卡 8 张（Blackboard/Hack/Oops! All 6s/Pareidolia/Space Joker/Troubadour/Seeing Double/Constellation），全 84 张数值逐字照抄 balatrowiki.org；效果与数值不许改，只换梗名与牌面",
     "suits": {"0": "摸鱼", "1": "电动", "2": "复读", "3": "下班"},
     "schema": "docs/ROGUE-PLAN.md §5（2026-11-14 定稿版）+ P8 扩展：xgrowth（乘区基点数成长）/ four_fingers / retrigger_held；scaler.key 增 rerolls；xmult op 允许 1.5 类小数——pct%100==0 的整数倍率进 mult，分数级倍率累积 score_bp（最终 chips×mult×bp//10000 一次取整）。P9 扩展：cond 增 boss_blind / four_suits；scaler.key 增 cards_removed；xgrowth.on 增 lucky_triggers；round_end 的 per 增 nines；flag 增 smeared / shortcut；mod 支持负值。P10a 扩展：cond 增 enh:<id>；scaler.key 增 packs_skipped / tarots_used；chance 增 make:'tarot'；新增 held_cond / make / pack_chance / blind_start / rarity 字段。P10b 扩展：cond 增 held_suits:<suits>（static 手中全花色门）与 contains 的 suit:<k>（hand_contains 含花色）；retrigger.on 增 card_match + cond；flag 增 pareidolia（全局人头）/ double_odds（全局概率翻倍）；新增 hand_upgrade_chance:{denom}；mod 增 hands；xgrowth.on 增 planets_used",
@@ -192,7 +195,7 @@
     {"id": "rg_lucky_cat", "sticker": "87", "cost": 6, "rarity": "uncommon", "xgrowth": {"on": "lucky_triggers", "bp": 25},
      "name": "猫耳招财", "desc": "每次幸运触发 ×0.25 倍率——讲师把欧气讲成可复现公式",
      "note": "Lucky Cat=招财猫；猫耳讲师=同款猫耳，开课讲概率。幸运牌每成功触发一次（+倍率或 +$）叠一层，跨关累计"},
-    {"id": "rg_stuntman", "sticker": "82", "cost": 7, "rarity": "uncommon", "trigger": "static", "ops": [["chips", 250]], "mod": {"hand_size": -2},
+    {"id": "rg_stuntman", "sticker": "82", "cost": 7, "rarity": "rare", "trigger": "static", "ops": [["chips", 250]], "mod": {"hand_size": -2},
      "name": "客厅替身", "desc": "+250 筹码，手牌上限 -2——站着不动也算一件家具，牌少两张照样撑住场面",
      "note": "Stuntman=特技演员拿命换筹码；客厅手办=摆着不动但分量十足（高筹码 / 少两张手牌）"},
     {"id": "rg_flower_pot", "sticker": "79", "cost": 6, "rarity": "uncommon", "trigger": "hand_contains", "cond": "four_suits", "ops": [["xmult", 3]],

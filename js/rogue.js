@@ -1219,7 +1219,7 @@ function rgPaintShop(){
     var cap=Math.max(1,Number(st.jokerCap)||5);
     var neg=(j.ed==='negative');
     var full=neg?false:(st.jokers.length>=cap);
-    var cost=free?0:(Number(j.cost)||0), poor=st.money<cost, isFree=(free||cost===0);
+    var cost=free?0:(Number(j.cost)||0), poor=(st.money+(Number(st.debtFloor)||0))<cost, isFree=(free||cost===0);
     var stks=(j.stk)||[];
     return '<div class="rg2-shopcard '+rgRarityCls(j)
       +(j.ed?(' rg2-ed-'+esc(j.ed)):'')+'" data-rgid="'+esc(j.id)+'" style="--rg2-i:'+i+'"><span class="rg2-price">'
@@ -1232,7 +1232,7 @@ function rgPaintShop(){
       +'<b>'+esc(j.name)+'</b><span class="rg2-shopdesc" title="'+esc(j.desc)+'">'+esc(j.desc)+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(j.id)+'"'
       +((poor||full||RG.pending)?' disabled':'')+'>'
-      +(poor?('还差 $'+(cost-st.money)):(full?'槽满 · 先卖旧的':(isFree?'免费拿':('买入 · $'+cost))))+'</button>'
+      +(poor?('还差 $'+(cost-st.money-(Number(st.debtFloor)||0))):(full?'槽满 · 先卖旧的':(isFree?'免费拿':('买入 · $'+cost))))+'</button>'
       +'</div>';
   }).join('');
   /* P7-3 货架：消耗品 1 张（$3，星球/塔罗随机，槽满禁用）+ 补充包 1 个
@@ -1242,20 +1242,20 @@ function rgPaintShop(){
   var consCard='';
   var c0=(sh.consumables||[])[0];
   if(c0){
-    var poorC=st.money<c0.cost;
+    var poorC=(st.money+(Number(st.debtFloor)||0))<c0.cost;
     consCard='<div class="rg2-shopcard rg2-cons-shop '+rgConsCls(c0)
       +'" data-rgid="'+esc(c0.id)+'" style="--rg2-i:2"><span class="rg2-price">$'+(Number(c0.cost)||0)+'</span>'
       +'<div class="rg2-cicon big" aria-hidden="true">'+esc(rgConsIcon(c0))+'</div>'
       +'<b>'+esc(c0.name)+'</b><span class="rg2-shopdesc">'+esc(c0.desc)+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(c0.id)+'"'
       +((poorC||fullC||RG.pending)?' disabled':'')+'>'
-      +(poorC?('还差 $'+((Number(c0.cost)||0)-st.money)):(fullC?'槽满 · 先用一张':(c0.kind==='planet'?'买入 · 升级牌型':(c0.kind==='spectral'?'买入 · 一张幻灵':'买入 · 一张塔罗'))))+'</button>'
+      +(poorC?('还差 $'+((Number(c0.cost)||0)-st.money-(Number(st.debtFloor)||0))):(fullC?'槽满 · 先用一张':(c0.kind==='planet'?'买入 · 升级牌型':(c0.kind==='spectral'?'买入 · 一张幻灵':'买入 · 一张塔罗'))))+'</button>'
       +'</div>';
   }
   var vchCard='';
   [sh.voucher, sh.voucher2].forEach(function(v,vi){
     if(!v) return;
-    var poorV=st.money<(Number(v.cost)||0);
+    var poorV=(st.money+(Number(st.debtFloor)||0))<(Number(v.cost)||0);
     vchCard+='<div class="rg2-shopcard rg2-vouch-shop" data-rgid="voucher:'+esc(v.id)+'" style="--rg2-i:'+(4+vi)+'">'
       +'<span class="rg2-price">$'+(Number(v.cost)||0)+'</span>'
       +(Number(v.tier)===2?'<span class="rg2-vtier">升级</span>':'')
@@ -1263,7 +1263,7 @@ function rgPaintShop(){
       +'<b>'+esc(v.name)+'</b><span class="rg2-shopdesc">'+esc(v.desc||'')+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(v.id)+'"'
       +((poorV||RG.pending)?' disabled':'')+'>'
-      +(poorV?('还差 $'+((Number(v.cost)||0)-st.money)):'买入 · 本局永久')+'</button></div>';
+      +(poorV?('还差 $'+((Number(v.cost)||0)-st.money-(Number(st.debtFloor)||0))):'买入 · 本局永久')+'</button></div>';
   });
   /* PC 补充包：货架 2 包位（服务端 sh.packs 数组逐位下发，含尺寸/选张数）；
      待选包优先给「继续选包」卡，其余包位仍可见但买不了（服务端一包未选完）。 */
@@ -1280,7 +1280,7 @@ function rgPaintShop(){
       +(RG.pending?' disabled':'')+'>继续选包 →</button></div>';
   }
   (sh.packs||[]).forEach(function(p){
-    var poorP=st.money<Number(p.cost||0);
+    var poorP=(st.money+(Number(st.debtFloor)||0))<Number(p.cost||0);
     var ch=Number(p.choose)||1;
     var sz=Number(p.size)||0;
     var sizeCls=sz>=5?' rg2-pack-jumbo':(ch>1?' rg2-pack-mega':'');
@@ -1293,7 +1293,7 @@ function rgPaintShop(){
       +'<b>'+esc(p.name||rgPackName(p.kind))+'</b><span class="rg2-shopdesc">'+esc(p.desc||'')+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy_pack" data-rgarg="'+Number(p.slot||0)+'"'
       +((poorP||RG.pending||pending.length||kindFull)?' disabled':'')+'>'
-      +(pending.length?'先开完待选包':(poorP?('还差 $'+(Number(p.cost||0)-st.money))
+      +(pending.length?'先开完待选包':(poorP?('还差 $'+(Number(p.cost||0)-st.money-(Number(st.debtFloor)||0)))
         :(kindFull?(p.kind==='joker'?'小丑槽已满':'槽满 · 先用一张')
         :(p.free?('免费 · 选 '+ch+' 张'):(ch>1?('购买 · 选 '+ch+' 张'):'购买 · 选 1 张')))))+'</button></div>';
   });
