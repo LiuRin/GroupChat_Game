@@ -188,7 +188,7 @@
     "type": "echo",
     "w": "num"
    },
-   "len": 104
+   "len": 151
   }
  },
  {
@@ -503,9 +503,24 @@
      "name": "先不说",
      "tier": "N"
     },
+    "100": {
+     "desc": "long",
+     "name": "牛市反着买",
+     "tier": "N"
+    },
     "101": {
      "desc": "long",
      "name": "太空船长",
+     "tier": "SSR"
+    },
+    "102": {
+     "desc": "long",
+     "name": "黑玛瑙凑近看",
+     "tier": "N"
+    },
+    "103": {
+     "desc": "long",
+     "name": "左边那个说得对",
      "tier": "SSR"
     },
     "104": {
@@ -513,25 +528,270 @@
      "name": "杂鱼应援团",
      "tier": "SR"
     },
+    "105": {
+     "desc": "long",
+     "name": "重复上架",
+     "tier": "N"
+    },
+    "106": {
+     "desc": "long",
+     "name": "持证上岗",
+     "tier": "N"
+    },
+    "107": {
+     "desc": "long",
+     "name": "备用裤子",
+     "tier": "N"
+    },
+    "108": {
+     "desc": "long",
+     "name": "石头也是资历",
+     "tier": "N"
+    },
+    "109": {
+     "desc": "long",
+     "name": "泡面续命",
+     "tier": "N"
+    },
     "11": {
      "desc": "long",
      "name": "七连感叹",
      "tier": "R"
+    },
+    "110": {
+     "desc": "long",
+     "name": "守花色城堡",
+     "tier": "N"
+    },
+    "111": {
+     "desc": "long",
+     "name": "狐狸按掉Boss",
+     "tier": "SSR"
+    },
+    "112": {
+     "desc": "long",
+     "name": "一家四口",
+     "tier": "SSR"
+    },
+    "113": {
+     "desc": "long",
+     "name": "抢完还体面",
+     "tier": "R"
+    },
+    "114": {
+     "desc": "long",
+     "name": "钢铁直镜",
+     "tier": "SR"
+    },
+    "115": {
+     "desc": "long",
+     "name": "袜子与戏靴",
+     "tier": "R"
+    },
+    "116": {
+     "desc": "long",
+     "name": "摔跤手认输",
+     "tier": "R"
+    },
+    "117": {
+     "desc": "long",
+     "name": "箭头指哪打哪",
+     "tier": "R"
+    },
+    "118": {
+     "desc": "long",
+     "name": "最后一手翻跟头",
+     "tier": "SR"
+    },
+    "119": {
+     "desc": "long",
+     "name": "复制粘贴狂魔",
+     "tier": "SSR"
     },
     "12": {
      "desc": "无条件 +4 倍率——再离谱的牌它都先应一声",
      "name": "哦璃璃",
      "tier": "N"
     },
+    "120": {
+     "desc": "long",
+     "name": "又是这套",
+     "tier": "SR"
+    },
+    "121": {
+     "desc": "long",
+     "name": "拔刀清人头",
+     "tier": "SSR"
+    },
+    "122": {
+     "desc": "long",
+     "name": "持证开车",
+     "tier": "SSR"
+    },
+    "123": {
+     "desc": "long",
+     "name": "全息掌机",
+     "tier": "R"
+    },
+    "124": {
+     "desc": "long",
+     "name": "一手交牌",
+     "tier": "R"
+    },
+    "125": {
+     "desc": "含顺子 ×3 倍率——帽子一戴，按顺序排队",
+     "name": "排队戴帽",
+     "tier": "SSR"
+    },
+    "126": {
+     "desc": "long",
+     "name": "通灵抱猫",
+     "tier": "SR"
+    },
+    "127": {
+     "desc": "long",
+     "name": "缩被窝少一张",
+     "tier": "R"
+    },
+    "128": {
+     "desc": "long",
+     "name": "弃J上路",
+     "tier": "SSR"
+    },
+    "129": {
+     "desc": "long",
+     "name": "王后天天加班",
+     "tier": "SSR"
+    },
     "13": {
      "desc": "long",
      "name": "咪的天",
      "tier": "SR"
     },
+    "130": {
+     "desc": "long",
+     "name": "弃到天亮",
+     "tier": "SSR"
+    },
+    "131": {
+     "desc": "long",
+     "name": "月亮利息",
+     "tier": "R"
+    },
+    "132": {
+     "desc": "long",
+     "name": "心血来潮",
+     "tier": "SR"
+    },
+    "133": {
+     "desc": "long",
+     "name": "最后一手才上班",
+     "tier": "SR"
+    },
+    "134": {
+     "desc": "long",
+     "name": "第六感上头",
+     "tier": "SR"
+    },
+    "135": {
+     "desc": "long",
+     "name": "加班吸血鬼",
+     "tier": "SR"
+    },
+    "136": {
+     "desc": "long",
+     "name": "古老花色",
+     "tier": "SSR"
+    },
+    "137": {
+     "desc": "long",
+     "name": "天台队友加成",
+     "tier": "SSR"
+    },
+    "138": {
+     "desc": "long",
+     "name": "跳关失踪",
+     "tier": "N"
+    },
+    "139": {
+     "desc": "long",
+     "name": "工位养蛋",
+     "tier": "N"
+    },
     "14": {
      "desc": "含顺子 +12 倍率——上一句才看见，语气先跟上",
      "name": "噢~！",
      "tier": "SR"
+    },
+    "140": {
+     "desc": "long",
+     "name": "烧船升级",
+     "tier": "SSR"
+    },
+    "141": {
+     "desc": "long",
+     "name": "送礼加价",
+     "tier": "SR"
+    },
+    "142": {
+     "desc": "long",
+     "name": "先记你账上",
+     "tier": "N"
+    },
+    "143": {
+     "desc": "long",
+     "name": "憋两关再分身",
+     "tier": "SSR"
+    },
+    "144": {
+     "desc": "long",
+     "name": "摸谁谁镀金",
+     "tier": "SR"
+    },
+    "145": {
+     "desc": "long",
+     "name": "对的人只有一个",
+     "tier": "N"
+    },
+    "146": {
+     "desc": "long",
+     "name": "疯起来连自己人",
+     "tier": "SR"
+    },
+    "147": {
+     "desc": "long",
+     "name": "骨头保命",
+     "tier": "N"
+    },
+    "148": {
+     "desc": "long",
+     "name": "无糖也有劲",
+     "tier": "R"
+    },
+    "149": {
+     "desc": "long",
+     "name": "发射红包",
+     "tier": "SR"
+    },
+    "15": {
+     "desc": "long",
+     "name": "先摸一块石头",
+     "tier": "R"
+    },
+    "150": {
+     "desc": "long",
+     "name": "看星星不要钱",
+     "tier": "N"
+    },
+    "151": {
+     "desc": "long",
+     "name": "背后递茶",
+     "tier": "R"
+    },
+    "152": {
+     "desc": "long",
+     "name": "全员变卖",
+     "tier": "N"
     },
     "16": {
      "desc": "含顺子 +ID 筹码——听到上句就该接了",
@@ -608,6 +868,11 @@
      "name": "绊倒猫",
      "tier": "SSR"
     },
+    "31": {
+     "desc": "long",
+     "name": "第三遍才懂数列",
+     "tier": "R"
+    },
     "32": {
      "desc": "long",
      "name": "叠加态猫猫",
@@ -678,9 +943,19 @@
      "name": "鲸鱼女仆",
      "tier": "SSR"
     },
+    "47": {
+     "desc": "long",
+     "name": "小二号也要计分",
+     "tier": "SSR"
+    },
     "48": {
      "desc": "long",
      "name": "麦当劳女仆",
+     "tier": "SSR"
+    },
+    "49": {
+     "desc": "long",
+     "name": "照着右边抄",
      "tier": "SSR"
     },
     "50": {
@@ -783,9 +1058,24 @@
      "name": "被叫上黑板",
      "tier": "SSR"
     },
+    "70": {
+     "desc": "long",
+     "name": "两个人正好",
+     "tier": "SSR"
+    },
     "71": {
      "desc": "long",
      "name": "樱花星座",
+     "tier": "SSR"
+    },
+    "72": {
+     "desc": "long",
+     "name": "三只鸽子",
+     "tier": "SSR"
+    },
+    "73": {
+     "desc": "long",
+     "name": "连打不停",
      "tier": "SSR"
     },
     "74": {
@@ -796,6 +1086,11 @@
     "75": {
      "desc": "long",
      "name": "双子看对眼",
+     "tier": "SSR"
+    },
+    "76": {
+     "desc": "long",
+     "name": "穷到出塔罗",
      "tier": "SSR"
     },
     "77": {
@@ -833,15 +1128,40 @@
      "name": "糊成一片",
      "tier": "SSR"
     },
+    "84": {
+     "desc": "long",
+     "name": "第六手才发功",
+     "tier": "SR"
+    },
     "85": {
      "desc": "long",
      "name": "笑到弃牌",
+     "tier": "SR"
+    },
+    "86": {
+     "desc": "long",
+     "name": "气跑完就没了",
      "tier": "SR"
     },
     "87": {
      "desc": "long",
      "name": "猫耳招财",
      "tier": "SSR"
+    },
+    "88": {
+     "desc": "long",
+     "name": "复制一份",
+     "tier": "SSR"
+    },
+    "89": {
+     "desc": "long",
+     "name": "钻石笑一半",
+     "tier": "R"
+    },
+    "90": {
+     "desc": "long",
+     "name": "空槽躺平",
+     "tier": "R"
     },
     "91": {
      "desc": "long",
@@ -877,6 +1197,16 @@
      "desc": "long",
      "name": "红牌警告",
      "tier": "N"
+    },
+    "98": {
+     "desc": "long",
+     "name": "卫星数星球",
+     "tier": "R"
+    },
+    "99": {
+     "desc": "long",
+     "name": "爬山带两顿",
+     "tier": "R"
     }
    },
    "pools": {
@@ -897,7 +1227,7 @@
       "len": 4
      }
     },
-    "len": 4
+    "len": 5
    }
   }
  },
@@ -2158,7 +2488,7 @@
      "rarity": "common",
      "sticker": "12"
     },
-    "len": 84
+    "len": 150
    },
    "dex": {
     "list": null,

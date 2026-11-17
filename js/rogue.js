@@ -624,15 +624,16 @@ function rgSticker(j){
   return 'stickers/'+esc(String(j.sticker).length<2?'0'+j.sticker:String(j.sticker))+'.webp';
 }
 
-/* ── P11 新牌信息层（84 张三档稀有度 / 成长现值 / 全局规则改写） ──
+/* ── P11 新牌信息层（全量小丑四档稀有度 / 成长现值 / 全局规则改写） ──
    数据源只有一处：state.jokers[].eff 与 shop.jokers[].eff 由服务端从
    rogue_jokers.json 展开（_eff_of 只排除 id/sticker/cost/name/desc/note），
    rarity、growth、xgrowth、scaler、flag 全在里面；图鉴 all[].rarity 由
    /api/rogue/dex 直接下发。前端不建第二份卡表，也不复算权威数值。 */
 var RG_RARITY = {
-  common:  {cn:'普通', en:'COMMON',   k:'c'},
-  uncommon:{cn:'精良', en:'UNCOMMON', k:'u'},
-  rare:    {cn:'稀有', en:'RARE',     k:'r'}
+  common:   {cn:'普通', en:'COMMON',   k:'c'},
+  uncommon: {cn:'精良', en:'UNCOMMON', k:'u'},
+  rare:     {cn:'稀有', en:'RARE',     k:'r'},
+  legendary:{cn:'传奇', en:'LEGENDARY',k:'l'}
 };
 function rgRarity(j){
   var r=(j&&((j.eff&&j.eff.rarity)||j.rarity))||'common';
@@ -2210,16 +2211,18 @@ function rgPaintDex(){
   }
   var d=RG.dexData, dex=d.dex||[], owned={}, all=d.all||[];
   dex.forEach(function(id){ owned[id]=1; });
-  /* P11：84 张三档分色 + 分档筛选。档位来自 /api/rogue/dex 的 all[].rarity，
-     前端不建第二份卡表；未解锁也保留档位轮廓，收藏进度按档可读。 */
+  /* P11：全量小丑四档分色 + 分档筛选（J2 起含 Legendary）。档位来自
+     /api/rogue/dex 的 all[].rarity，前端不建第二份卡表；未解锁也保留档位
+     轮廓，收藏进度按档可读。 */
   var stat={all:[0,0]}, flt=RG.dexFilter||'all';
-  ['common','uncommon','rare'].forEach(function(k){ stat[k]=[0,0]; });
+  var rarKeys=['common','uncommon','rare','legendary'];
+  rarKeys.forEach(function(k){ stat[k]=[0,0]; });
   all.forEach(function(j){
     var k=rgRarity(j), on=owned[j.id]?1:0;
     stat.all[0]+=on; stat.all[1]++;
     stat[k][0]+=on; stat[k][1]++;
   });
-  var chips=[['all','全部']].concat(['common','uncommon','rare'].map(function(k){
+  var chips=[['all','全部']].concat(rarKeys.map(function(k){
     return [k,RG_RARITY[k].cn];
   })).map(function(row){
     var k=row[0], s=stat[k]||[0,0];

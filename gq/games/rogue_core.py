@@ -2361,6 +2361,8 @@ def _cons_available(sess, cid):
     req = (_cdefs(sess).get(str(cid or "")) or {}).get("requires") or {}
     rarity = str(req.get("joker_rarity") or "")
     if rarity:
+        if effective_joker_slots(sess) <= 0:   # Jokerless 等 0 槽挑战：不生成
+            return False
         counts = sess.get("jokerRarities") or {}
         try:
             return int(counts.get(rarity) or 0) > 0
@@ -6829,6 +6831,7 @@ def _blind_start_apply(sess, jcfg):
         if isinstance(jk, dict):
             jk.pop("fd", None)
     sess["blindDiscards"] = 0
+    sess["discardedJacks"] = 0     # J2 Hit the Road：每关重新计数（wiki 口径）
     # ---- J2 盲注开局小丑机制 ----
     if sess.get("bossMutedByJoker"):
         sess["bossMuted"] = False              # 上一关是 Chicot 压的，重算
@@ -6843,7 +6846,10 @@ def _blind_start_apply(sess, jcfg):
         if not jdef or (jk is not jk_self and _joker_perished(sess, jk)):
             continue
         bs = jdef.get("blind_start") or {}
-        if jk_self.get("bx") is not None or jdef.get("per_blind_xmult"):
+        # J2 Madness：wiki 只在小盲/大盲选定时成长；Boss 关不叠 bx/不毁卡。
+        not_boss = int(sess.get("blindNo") or 0) != 2
+        if not_boss and (jk_self.get("bx") is not None
+                         or jdef.get("per_blind_xmult")):
             jk_self["bx"] = int(jk_self.get("bx") or 0) + 1
         if jdef.get("boss_mute") and not mute:
             mute = True
@@ -6880,7 +6886,7 @@ def _blind_start_apply(sess, jcfg):
                                 jk_self["g"][gi] += int(item["op"][1]) * gain
                             except (KeyError, IndexError, TypeError, ValueError):
                                 pass
-        if bs.get("destroy_random"):
+        if bs.get("destroy_random") and not_boss:
             js = sess.get("jokers") or []
             others = [x for x in js if x is not jk_self]
             if others:

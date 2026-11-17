@@ -3689,10 +3689,11 @@ body.rg2-live #view-rogue{animation:none}
 .rg2-modal{--rg2-amber:#F2B544;--rg2-dim:#93AC9F;--rg2-ink:#F3F7F2;
   --rg2-mint:#62D6A8;--rg2-line:rgba(190,222,205,.13)}
 
-/* ① 稀有度：三档局部令牌（只给卡牌装饰用，不表达成功/失败） */
+/* ① 稀有度：四档局部令牌（只给卡牌装饰用，不表达成功/失败） */
 .rg2-r-c{--rg2-rar:#9CAEC2;--rg2-rarbg:rgba(156,174,194,.16)}
 .rg2-r-u{--rg2-rar:#46D6B0;--rg2-rarbg:rgba(70,214,176,.16)}
 .rg2-r-r{--rg2-rar:#9B8CFA;--rg2-rarbg:rgba(155,140,250,.20)}
+.rg2-r-l{--rg2-rar:#F2B544;--rg2-rarbg:rgba(242,181,68,.22)}
 
 /* 槽内小丑：顶部细色条 + 左上角单字档位 + 右下成长现值 */
 .rg2-jslot>.rg2-joker::before{content:'';position:absolute;left:9px;right:9px;top:0;height:3px;
@@ -3732,7 +3733,8 @@ body.rg2-live #view-rogue{animation:none}
   font-size:10px;font-weight:700;line-height:1.2;color:#101C18;
   background:var(--rg2-rar,#9CAEC2);border:1px solid rgba(0,0,0,.22);
   box-shadow:0 2px 6px rgba(0,0,0,.32)}
-.rg2-shopcard.rg2-r-c::before,.rg2-shopcard.rg2-r-u::before,.rg2-shopcard.rg2-r-r::before{
+.rg2-shopcard.rg2-r-c::before,.rg2-shopcard.rg2-r-u::before,.rg2-shopcard.rg2-r-r::before,
+.rg2-shopcard.rg2-r-l::before{
   content:'';position:absolute;left:12px;right:12px;top:0;height:3px;border-radius:0 0 4px 4px;
   background:var(--rg2-rar);pointer-events:none}
 /* 长描述不再串行溢出：固定 3 行、名称单行省略、按钮始终贴底 */
@@ -3756,6 +3758,7 @@ body.rg2-live #view-rogue{animation:none}
 .rg2-dexchip.on{color:#0E1A16;background:var(--rg2-amber);border-color:var(--rg2-amber);font-weight:700}
 .rg2-dexchip.rg2-r-u.on{background:#46D6B0;border-color:#46D6B0}
 .rg2-dexchip.rg2-r-r.on{background:#9B8CFA;border-color:#9B8CFA;color:#170F2C}
+.rg2-dexchip.rg2-r-l.on{background:#F2B544;border-color:#F2B544;color:#170F2C}
 .rg2-dexchip.rg2-r-c.on{background:#9CAEC2;border-color:#9CAEC2}
 .rg2-dexcell{position:relative;border-left:3px solid var(--rg2-rar,#9CAEC2)}
 .rg2-dexrar{position:absolute;top:6px;right:7px;padding:1px 5px;border-radius:5px;
@@ -4554,7 +4557,7 @@ body.ui-lock{overflow:hidden}
       </button>
       <button class="module" data-go="gacha" style="--accent:var(--rose)">
         <span class="module-no">GACHA</span><span class="module-title">表情包抽卡</span>
-        <span class="module-desc">48 张，抽到就发</span><span class="module-arrow">→</span>
+        <span class="module-desc">群友表情包，抽到就发</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="hb" style="--accent:var(--red)">
         <span class="module-no">HONGBAO</span><span class="module-title">官方红包</span>

@@ -3153,7 +3153,8 @@ def t_pack_kinds():
                     bad_pack.append((seed, ps["key"], it))
     rec("pack 内容与类型一致（60 seed 全部包位）", not bad_pack, repr(bad_pack[:3]))
     rec("pack 幻灵不进 $3 单张货架（60 seed）", not bad_shelf, repr(bad_shelf[:3]))
-    # 幻灵包内容只含幻灵（S2：18 张可用池，The Soul 因无传奇小丑休眠；加大包 4 张互不相同）
+    # 幻灵包内容只含幻灵（J2 起 5 张传奇落库 → The Soul 点亮，可用池 19；
+    # 加大包 4 张互不相同）
     seed = _pack_seed_for("spectral_jumbo")
     s = mk([C(7, 0)], ccfg=CCFG, pcfg=PCFG, seed=seed)
     items = RC._pack_items(s, "spectral_jumbo", 1, JCFG)
@@ -3162,9 +3163,8 @@ def t_pack_kinds():
     eq(len({x["cid"] for x in items}), 4, "pack 幻灵加大包 4 张不重复")
     avail = set(RC._kind_pool(s, "spectral"))
     eq({x["cid"] for x in items} <= avail, True,
-       "pack 幻灵包内容来自可用幻灵池（S2 18 张，The Soul 休眠）")
-    rec("pack The Soul 休眠不进幻灵包", "the_soul" not in avail
-        and "the_soul" not in {x["cid"] for x in items}, repr(sorted(avail)[:3]))
+       "pack 幻灵包内容来自可用幻灵池（J2 起 19 张）")
+    eq("the_soul" in avail, True, "pack The Soul 有传奇池时点亮")
     # 天界/奥术（含加大/超级）不含幻灵、幻灵包不含塔罗
     for pid, kind in (("arcane_jumbo", "tarot"), ("celestial_jumbo", "planet")):
         seed = _pack_seed_for(pid)
@@ -3442,11 +3442,21 @@ TRIGGERS = {"static", "hand_contains", "card_scored", "held_card", "round_end", 
 OP_KEYS = {"chips", "mult", "xmult", "money"}
 SCALER_KEYS = {"hands_left", "discards_left", "money", "joker_count",
                "deck_left", "hand_type_plays", "rerolls", "cards_removed",
-               "packs_skipped", "tarots_used"}
+               "packs_skipped", "tarots_used", "steel_cards", "stone_cards",
+               "enhanced_cards", "blinds_skipped"}
+J2_EXTRA_FIELDS = {"xmult", "xmult_if", "xmult_empty", "xmult_per_rarity",
+                   "xmult_target", "xmult_cycle", "xmult_decay",
+                   "per_blind_xmult", "sell_sum_mult", "strip_enh",
+                   "convert_played", "card_growth", "play_once", "death_save",
+                   "allow_dupes", "free_planets", "debt_limit", "boss_mute",
+                   "shop_exit_negative", "round_end_make", "round_end_money",
+                   "boss_kill_money", "jokers_sell_value", "mod_decay",
+                   "discard_hook", "on_sell", "copy", "extra_interest",
+                   "obelisk"}
 COND_EXACT = {"pair", "two_pair", "trips", "straight", "flush", "full_house",
               "quads", "straight_flush", "face", "face_first", "even", "odd",
               "discards_zero", "no_discards_used", "no_face_scored",
-              "boss_blind", "four_suits"}
+              "boss_blind", "four_suits", "suit_target"}
 COND_PREFIX = ("rank:", "rank_any:", "suit:", "cards_le:", "cards_eq:",
                "discarded_face_ge:", "enh:", "held_suits:")
 
@@ -4649,11 +4659,12 @@ def t_p10a_jokers():
     rec("P10a 全池贴纸无重复（%d 张）" % len(FILE),
         len({r.get("sticker") for r in FILE.values()}) == len(FILE),
         "n=%d" % len(FILE))
-    rec("P10a 全部卡 rarity 字段合法",
-        all(r.get("rarity") in ("common", "uncommon", "rare")
+    rec("P10a 全部卡 rarity 字段合法（J2 起含 legendary）",
+        all(r.get("rarity") in ("common", "uncommon", "rare", "legendary")
             for r in FILE.values()),
         "bad=%r" % [jid for jid, r in FILE.items()
-                    if r.get("rarity") not in ("common", "uncommon", "rare")])
+                    if r.get("rarity") not in ("common", "uncommon", "rare",
+                                               "legendary")])
 
 
 def t_p10b_jokers():
@@ -5001,8 +5012,9 @@ def t_jokers_file():
         if not (r.get("trigger") is None or r.get("trigger") in TRIGGERS):
             bad.append("%s trigger=%r" % (jid, r.get("trigger")))
         cost = r.get("cost")
-        # §0 Common $2–6；P8 Uncommon/Rare 按 wiki 原价（最高 Campfire $9）
-        if not isinstance(cost, int) or not (2 <= cost <= 9):
+        # §0 Common $2–6；P8 Uncommon/Rare 按 wiki 原价（最高 Campfire $9）；
+        # J2：Credit Card $1、Blueprint/Brainstorm $10、Legendary $20
+        if not isinstance(cost, int) or not (1 <= cost <= 20):
             bad.append("%s cost=%r" % (jid, cost))
         if sticker_ids is not None and r.get("sticker") not in sticker_ids:
             bad.append("%s sticker=%r 不在 stickers.json" % (jid, r.get("sticker")))
@@ -5023,7 +5035,7 @@ def t_jokers_file():
             bad.append("%s key=%r" % (jid, r["key"]))
         if r.get("div") is not None and (not isinstance(r["div"], int) or r["div"] < 1):
             bad.append("%s div=%r" % (jid, r["div"]))
-        extra = set(r) - {"id", "sticker", "cost", "name", "desc", "note",
+        extra = set(r) - ({"id", "sticker", "cost", "name", "desc", "note",
                           "trigger", "cond", "ops", "key", "div", "per",
                           "growth", "mod", "chance", "target", "random",
                           "score_all", "free_rerolls", "destroy", "retrigger",
@@ -5031,19 +5043,28 @@ def t_jokers_file():
                           "retrigger_held", "smeared", "shortcut",
                           "rarity", "held_cond", "make", "pack_chance",
                           "blind_start", "pareidolia", "double_odds",
-                          "hand_upgrade_chance"}
+                          "hand_upgrade_chance", "weight"} | J2_EXTRA_FIELDS)
         if extra:
             bad.append("%s 超纲字段 %r" % (jid, sorted(extra)))
-        if r.get("per") is not None and r["per"] not in ("discards", "nines"):
+        if r.get("per") is not None and r["per"] not in ("discards", "nines",
+                                                         "planets_used"):
             bad.append("%s per=%r" % (jid, r["per"]))
         xg = r.get("xgrowth")
         if xg is not None and (not isinstance(xg, dict)
-                               or set(xg) - {"on", "bp"}
-                               or xg.get("on") not in ("glass_broken", "joker_sold",
-                                                       "lucky_triggers",
-                                                       "planets_used")
+                               or set(xg) - {"on", "bp", "div"}
+                               or xg.get("on") not in (
+                                   "glass_broken", "joker_sold",
+                                   "lucky_triggers", "planets_used",
+                                   "enhanced_scored", "cards_added",
+                                   "discarded_jacks", "destroyed_faces",
+                                   "discards", "obelisk", "steel_cards",
+                                   "stone_cards", "enhanced_cards",
+                                   "blinds_skipped")
                                or not isinstance(xg.get("bp"), int)
-                               or xg["bp"] < 1):
+                               or xg["bp"] < 1
+                               or (xg.get("div") is not None
+                                   and (not isinstance(xg["div"], int)
+                                        or xg["div"] < 1))):
             bad.append("%s xgrowth=%r" % (jid, xg))
         ff = r.get("four_fingers")
         if ff is not None and not isinstance(ff, bool):
@@ -5079,11 +5100,15 @@ def t_jokers_file():
                     bad.append("%s growth item=%r" % (jid, it))
                     continue
                 if it.get("on") not in ("hand_played", "hand_contains",
-                                        "discard", "round_end"):
+                                        "discard", "round_end",
+                                        "neighbor_sell", "card_scored"):
                     bad.append("%s growth on=%r" % (jid, it.get("on")))
                 op = it.get("op")
                 if not (isinstance(op, list) and len(op) == 2
-                        and op[0] in ("chips", "mult") and isinstance(op[1], int)):
+                        and op[0] in ("chips", "mult", "sell_value")
+                        and isinstance(op[1], int)
+                        and (op[0] != "sell_value"
+                             or it.get("on") == "round_end")):
                     bad.append("%s growth op=%r" % (jid, op))
                 if it.get("cond") is not None and not _cond_ok(it["cond"]):
                     bad.append("%s growth cond=%r" % (jid, it["cond"]))
@@ -5095,20 +5120,24 @@ def t_jokers_file():
             bad.append("%s mod=%r" % (jid, m))
         ch = r.get("chance")
         if ch is not None and (not isinstance(ch, dict)
-                               or set(ch) - {"denom", "money", "on", "cond", "make"}
+                               or set(ch) - {"denom", "money", "on", "cond",
+                                             "make", "xmult"}
                                or ch.get("on") not in ("card_scored", "held")
                                or not isinstance(ch.get("denom"), int)
                                or ch["denom"] < 1
-                               or ch.get("make") not in (None, "tarot")):
+                               or ch.get("make") not in (None, "tarot")
+                               or (ch.get("xmult") is not None
+                                   and not isinstance(ch["xmult"], (int, float)))):
             bad.append("%s chance=%r" % (jid, ch))
         rar = r.get("rarity")
-        if rar is not None and rar not in ("common", "uncommon", "rare"):
+        if rar is not None and rar not in ("common", "uncommon", "rare",
+                                           "legendary"):
             bad.append("%s rarity=%r" % (jid, rar))
         hc = r.get("held_cond")
         if hc is not None and not _cond_ok(hc):
             bad.append("%s held_cond=%r" % (jid, hc))
         mk = r.get("make")
-        if mk is not None and mk != "tarot":
+        if mk is not None and mk not in ("tarot", "spectral"):
             bad.append("%s make=%r" % (jid, mk))
         pc = r.get("pack_chance")
         if pc is not None and (not isinstance(pc, dict)
@@ -5119,12 +5148,28 @@ def t_jokers_file():
             bad.append("%s pack_chance=%r" % (jid, pc))
         bs = r.get("blind_start")
         if bs is not None and (not isinstance(bs, dict)
-                               or set(bs) - {"tarot", "jokers", "rarity"}
-                               or (not bs.get("tarot") and not bs.get("jokers"))
+                               or set(bs) - {"tarot", "jokers", "rarity",
+                                             "mod", "discards_zero", "add_card",
+                                             "destroy_right", "destroy_random"}
+                               or (not any(bs.get(k) for k in (
+                                   "tarot", "jokers", "mod", "discards_zero",
+                                   "add_card", "destroy_right",
+                                   "destroy_random")))
                                or bs.get("rarity") not in
-                               (None, "common", "uncommon", "rare")
+                               (None, "common", "uncommon", "rare",
+                                "legendary")
                                or any(not isinstance(bs.get(k), int) or bs[k] < 1
-                                      for k in ("tarot", "jokers") if bs.get(k))):
+                                      for k in ("tarot", "jokers") if bs.get(k))
+                               or (bs.get("mod") is not None
+                                   and (not isinstance(bs["mod"], dict)
+                                        or set(bs["mod"]) - {"hands", "discards"}
+                                        or any(not isinstance(v, int)
+                                               for v in bs["mod"].values())))
+                               or (bs.get("add_card") is not None
+                                   and (not isinstance(bs["add_card"], dict)
+                                        or set(bs["add_card"]) -
+                                        {"random", "r", "s", "enh", "seal",
+                                         "count", "ed"}))):
             bad.append("%s blind_start=%r" % (jid, bs))
         tg = r.get("target")
         if tg is not None and (not isinstance(tg, dict)
@@ -5148,17 +5193,134 @@ def t_jokers_file():
             bad.append("%s destroy=%r" % (jid, ds))
         rt = r.get("retrigger")
         if rt is not None and (not isinstance(rt, dict)
-                               or set(rt) - {"on", "times", "cond"}
+                               or set(rt) - {"on", "times", "cond",
+                                             "expire_hands"}
                                or rt.get("on") not in ("first_scored", "face_scored",
-                                                        "card_match")
+                                                        "card_match",
+                                                        "final_hand", "all_scored")
                                or not isinstance(rt.get("times"), int)
                                or rt["times"] < 1
+                               or (rt.get("expire_hands") is not None
+                                   and (not isinstance(rt["expire_hands"], int)
+                                        or rt["expire_hands"] < 1))
                                or (rt.get("on") == "card_match"
                                    and not _cond_ok(rt.get("cond")))):
             bad.append("%s retrigger=%r" % (jid, rt))
         hlm = r.get("held_lowest_mult")
         if hlm is not None and (not isinstance(hlm, int) or hlm < 1):
             bad.append("%s held_lowest_mult=%r" % (jid, hlm))
+        # ---- J2 新增字段的形状校验（拼错会被引擎静默跳过，必须挡在数据层）
+        def num(v):
+            return isinstance(v, (int, float)) and not isinstance(v, bool)
+        xif = r.get("xmult_if")
+        if xif is not None and (not isinstance(xif, str)
+                               or not (xif in ("final_hand",
+                                               "hand_type_repeated",
+                                               "boss_blind")
+                                       or xif.startswith("enhanced_deck_ge:"))
+                               or not num(r.get("xmult"))
+                               or r["xmult"] <= 1):
+            bad.append("%s xmult_if/xmult=%r/%r" % (jid, xif, r.get("xmult")))
+        xe = r.get("xmult_empty")
+        if xe is not None and (not isinstance(xe, dict)
+                               or set(xe) - {"base", "per"}
+                               or not all(num(v) for v in xe.values())):
+            bad.append("%s xmult_empty=%r" % (jid, xe))
+        xpr = r.get("xmult_per_rarity")
+        if xpr is not None and (not isinstance(xpr, dict)
+                                or set(xpr) != {"rarity", "xmult"}
+                                or xpr.get("rarity") not in
+                                ("common", "uncommon", "rare", "legendary")
+                                or not num(xpr.get("xmult"))):
+            bad.append("%s xmult_per_rarity=%r" % (jid, xpr))
+        xt = r.get("xmult_target")
+        if xt is not None and (not isinstance(xt, dict)
+                               or set(xt) != {"kind", "xmult"}
+                               or xt.get("kind") not in ("suit", "card")
+                               or not num(xt.get("xmult"))):
+            bad.append("%s xmult_target=%r" % (jid, xt))
+        xc = r.get("xmult_cycle")
+        if xc is not None and (not isinstance(xc, dict)
+                               or set(xc) != {"every", "xmult"}
+                               or not isinstance(xc.get("every"), int)
+                               or xc["every"] < 1 or not num(xc.get("xmult"))):
+            bad.append("%s xmult_cycle=%r" % (jid, xc))
+        xd = r.get("xmult_decay")
+        if xd is not None and (not isinstance(xd, dict)
+                               or set(xd) != {"base", "step"}
+                               or not num(xd.get("base")) or not num(xd.get("step"))):
+            bad.append("%s xmult_decay=%r" % (jid, xd))
+        pb = r.get("per_blind_xmult")
+        if pb is not None and (not num(pb) or pb <= 0):
+            bad.append("%s per_blind_xmult=%r" % (jid, pb))
+        for k in ("sell_sum_mult", "strip_enh", "allow_dupes", "free_planets",
+                  "boss_mute", "shop_exit_negative", "jokers_sell_value",
+                  "obelisk"):
+            if r.get(k) is not None and not isinstance(r[k], bool):
+                bad.append("%s %s=%r" % (jid, k, r[k]))
+        cpv = r.get("convert_played")
+        if cpv is not None and (not isinstance(cpv, dict)
+                                or set(cpv) - {"cond", "enh"}
+                                or not cpv.get("enh")
+                                or (cpv.get("cond") is not None
+                                    and not _cond_ok(cpv["cond"]))):
+            bad.append("%s convert_played=%r" % (jid, cpv))
+        cg = r.get("card_growth")
+        if cg is not None and (not isinstance(cg, dict)
+                               or set(cg) - {"chips", "mult", "cond"}
+                               or not any(num(cg.get(k)) for k in ("chips", "mult"))
+                               or (cg.get("cond") is not None
+                                   and not _cond_ok(cg["cond"]))):
+            bad.append("%s card_growth=%r" % (jid, cg))
+        po = r.get("play_once")
+        if po is not None and (not isinstance(po, dict)
+                               or set(po) - {"once_per_blind", "single", "rank",
+                                             "destroy", "copy_card", "make"}
+                               or po.get("make") not in (None, "tarot", "spectral")):
+            bad.append("%s play_once=%r" % (jid, po))
+        dsav = r.get("death_save")
+        if dsav is not None and (not isinstance(dsav, dict)
+                                 or set(dsav) - {"pct"}
+                                 or not isinstance(dsav.get("pct"), int)
+                                 or not (0 < dsav["pct"] <= 100)):
+            bad.append("%s death_save=%r" % (jid, dsav))
+        dl = r.get("debt_limit")
+        if dl is not None and (not isinstance(dl, int) or dl < 1):
+            bad.append("%s debt_limit=%r" % (jid, dl))
+        rm = r.get("round_end_make")
+        if rm is not None and (not isinstance(rm, dict)
+                               or set(rm) - {"cond", "kind"}
+                               or rm.get("kind") not in (None, "tarot", "spectral")):
+            bad.append("%s round_end_make=%r" % (jid, rm))
+        for k in ("round_end_money", "boss_kill_money"):
+            if r.get(k) is not None and (not isinstance(r[k], int) or r[k] < 0):
+                bad.append("%s %s=%r" % (jid, k, r[k]))
+        md = r.get("mod_decay")
+        if md is not None and (not isinstance(md, dict)
+                               or set(md) - {"hand_size", "start", "per_round"}
+                               or not isinstance(md.get("start"), int)
+                               or not isinstance(md.get("per_round"), int)):
+            bad.append("%s mod_decay=%r" % (jid, md))
+        dh = r.get("discard_hook")
+        if dh is not None and (not isinstance(dh, dict)
+                               or set(dh) - {"once_per_blind", "single",
+                                             "destroy", "money",
+                                             "upgrade_hand_type"}):
+            bad.append("%s discard_hook=%r" % (jid, dh))
+        osl = r.get("on_sell")
+        if osl is not None and not (
+                osl in ("boss_mute", "double_tag")
+                or (isinstance(osl, dict)
+                    and osl.get("kind") == "duplicate_joker"
+                    and isinstance(osl.get("rounds"), int)
+                    and osl["rounds"] >= 1)):
+            bad.append("%s on_sell=%r" % (jid, osl))
+        cp = r.get("copy")
+        if cp is not None and cp not in (1, -1):
+            bad.append("%s copy=%r" % (jid, cp))
+        ei = r.get("extra_interest")
+        if ei is not None and (not isinstance(ei, int) or ei < 1):
+            bad.append("%s extra_interest=%r" % (jid, ei))
     rec("jokers.json 全部字段在定稿词表内（%d 张）" % len(rows), not bad,
         "; ".join(bad[:8]))
     # 逐张触发冒烟：给定手牌 + 该小丑，出牌 + 弃牌各一次不炸、分为整数
@@ -7299,8 +7461,8 @@ def t_s2_ankh_hex():
 
 
 def t_s2_wraith_soul():
-    """Wraith 稀有 + 清零；The Soul 无传奇池休眠、合成传奇池点亮、
-    must_have_room 无空槽拒绝。"""
+    """Wraith 稀有 + 清零；The Soul 有传奇池即点亮（J2 起 5 张传奇落库）、
+    造出传奇、must_have_room 无空槽拒绝。"""
     if _need_cons("S2 稀有/传奇"):
         return
     s = mk_s2([C(2, 0)], ids=("wraith",), money=30)
@@ -7318,28 +7480,22 @@ def t_s2_wraith_soul():
     eq(s2["money"], 0, "S2/wraith 槽满仍清零")
 
     base = mk_s2([C(2, 0)], ids=("the_soul",))
-    eq(RC._cons_available(base, "the_soul"), False,
-       "S2/the_soul 无传奇池休眠")
-    eq(len(RC._kind_pool(base, "spectral")), 18,
-       "S2/休眠时幻灵池 18（不含 the_soul）")
-
-    J2 = dict(JCFG)
-    J2["rg_test_legend"] = {"id": "rg_test_legend", "name": "合成传奇",
-                            "desc": "", "rarity": "legendary", "cost": 20}
-    lit = mk_s2([C(2, 0)], ids=("the_soul",), jcfg=J2, money=10)
-    eq(RC._cons_available(lit, "the_soul"), True,
-       "S2/补传奇卡后 the_soul 点亮")
-    eq(len(RC._kind_pool(lit, "spectral")), 19,
+    eq(RC._cons_available(base, "the_soul"), True,
+       "S2/J2 有传奇池 the_soul 点亮")
+    eq(len(RC._kind_pool(base, "spectral")), 19,
        "S2/点亮后幻灵池 19")
-    r3 = RC.use_consumable(lit, J2, 1)
-    eq(r3["detail"]["joker"], "rg_test_legend", "S2/the_soul 造出传奇")
+
+    lit = mk_s2([C(2, 0)], ids=("the_soul",), money=10)
+    r3 = RC.use_consumable(lit, JCFG, 1)
+    eq(RC._rarity_of(JCFG[r3["detail"]["joker"]]), "legendary",
+       "S2/the_soul 造出传奇（5 张真卡）")
     eq(lit["money"], 10, "S2/the_soul 不动现金")
 
-    full = mk_s2([C(2, 0)], ids=("the_soul",), jcfg=J2,
+    full = mk_s2([C(2, 0)], ids=("the_soul",), jcfg=JCFG,
                  jokers=("rg_joker", "rg_cavendish", "rg_baron",
                          "rg_the_tribe", "rg_campfire"))
     try:
-        RC.use_consumable(full, J2, 1)
+        RC.use_consumable(full, JCFG, 1)
         rec("S2/the_soul 无空槽拒绝", False, "未抛错")
     except ValueError as e:
         rec("S2/the_soul 无空槽拒绝", "槽" in str(e), str(e))
@@ -7352,7 +7508,8 @@ def t_s2_pool_weight_sell():
         return
     s = mk_s2([C(2, 0)])
     eq(len(RC._shelf_pool(s)), 31, "S2/$3 货架池仍 31（幻灵不进单张货架）")
-    eq(len(RC._kind_pool(s, "spectral")), 18, "S2/幻灵可用池 18（Soul 休眠）")
+    eq(len(RC._kind_pool(s, "spectral")), 19,
+       "S2/J2 幻灵可用池 19（传奇池点亮 Soul）")
     eq(RC._cpool(s), sorted(RC._cdefs(s)), "S2/存在性池含休眠卡")
     eq(RC._pack_item_weight(s, {"cid": "black_hole"}), 3,
        "S2/Black Hole 包权重 3")
@@ -8996,9 +9153,9 @@ def t_j2_conditionals():
     eq((plain, bb), (10, 22), "J2 Baseball 每个 Uncommon ×1.5")
 
     loy = _syn_score([C(5, 0)], [_syn(
-        "loyal", xmult_cycle={"every": 5, "xmult": 4})],
-        extra={"playCount": 4})[0]
-    eq((plain, loy), (10, 40), "J2 Loyalty Card 每 5 手 ×4")
+        "loyal", xmult_cycle={"every": 6, "xmult": 4})],
+        extra={"playCount": 5})[0]
+    eq((plain, loy), (10, 40), "J2 Loyalty Card 每 6 手 ×4（wiki）")
 
     ramen = _syn_score([C(5, 0)], [_syn(
         "ramen", xmult_decay={"base": 2, "step": 0.01})],
@@ -9334,12 +9491,240 @@ def t_j2_copy():
        "J2 复制到的易逝失效小丑不生效")
 
 
+# J2 补卡 66 张：id ↔ balatrowiki 英文名（数据行 note 必须以「英文名=」开头）
+NEW_J2 = {
+    "rg_credit_card": "Credit Card", "rg_egg": "Egg",
+    "rg_swashbuckler": "Swashbuckler", "rg_joker_stencil": "Joker Stencil",
+    "rg_ceremonial_dagger": "Ceremonial Dagger", "rg_marble_joker": "Marble Joker",
+    "rg_loyalty_card": "Loyalty Card", "rg_dusk": "Dusk",
+    "rg_fibonacci": "Fibonacci", "rg_steel_joker": "Steel Joker",
+    "rg_burglar": "Burglar", "rg_sixth_sense": "Sixth Sense",
+    "rg_hiker": "Hiker", "rg_card_sharp": "Card Sharp",
+    "rg_madness": "Madness", "rg_seance": "Séance",
+    "rg_vampire": "Vampire", "rg_hologram": "Hologram",
+    "rg_rocket": "Rocket", "rg_midas_mask": "Midas Mask",
+    "rg_luchador": "Luchador", "rg_gift_card": "Gift Card",
+    "rg_turtle_bean": "Turtle Bean", "rg_to_the_moon": "To the Moon",
+    "rg_stone_joker": "Stone Joker", "rg_bull": "Bull",
+    "rg_diet_cola": "Diet Cola", "rg_trading_card": "Trading Card",
+    "rg_spare_trousers": "Spare Trousers", "rg_ramen": "Ramen",
+    "rg_seltzer": "Seltzer", "rg_castle": "Castle",
+    "rg_mr_bones": "Mr. Bones", "rg_acrobat": "Acrobat",
+    "rg_sock_and_buskin": "Sock and Buskin", "rg_certificate": "Certificate",
+    "rg_throwback": "Throwback", "rg_rough_gem": "Rough Gem",
+    "rg_bloodstone": "Bloodstone", "rg_arrowhead": "Arrowhead",
+    "rg_onyx_agate": "Onyx Agate", "rg_showman": "Showman",
+    "rg_the_idol": "The Idol", "rg_satellite": "Satellite",
+    "rg_astronomer": "Astronomer", "rg_dna": "DNA",
+    "rg_vagabond": "Vagabond", "rg_obelisk": "Obelisk",
+    "rg_baseball_card": "Baseball Card", "rg_ancient_joker": "Ancient Joker",
+    "rg_blueprint": "Blueprint", "rg_wee_joker": "Wee Joker",
+    "rg_hit_the_road": "Hit the Road", "rg_the_duo": "The Duo",
+    "rg_the_trio": "The Trio", "rg_the_family": "The Family",
+    "rg_the_order": "The Order", "rg_invisible_joker": "Invisible Joker",
+    "rg_brainstorm": "Brainstorm", "rg_drivers_license": "Driver's License",
+    "rg_burnt_joker": "Burnt Joker", "rg_canio": "Canio",
+    "rg_triboulet": "Triboulet", "rg_yorick": "Yorick",
+    "rg_chicot": "Chicot", "rg_perkeo": "Perkeo",
+}
+
+
 def t_j2_data():
-    eq(len(JCFG), 84, "J2 未新增小丑数据行（仍 84）")
+    """J2 落地数据完整性：150 张、稀有度 61/64/20/5、贴纸唯一且存在、
+    66 张新卡 id/EnglishName/note 对应、前端稀有度档不硬编码三档。"""
+    eq(len(JCFG), 150, "J2 数据文件小丑总数 = 150")
     eq(sorted(x for x in JCFG if x.startswith("syn_")), [],
        "J2 无合成卡混入数据文件")
     eq((JCFG.get("rg_stuntman") or {}).get("rarity"), "rare",
        "J2 Stuntman 稀有度按 wiki 修正为 Rare")
+    from collections import Counter
+    cnt = Counter(r.get("rarity") for r in JCFG.values())
+    eq((cnt["common"], cnt["uncommon"], cnt["rare"], cnt["legendary"]),
+       (61, 64, 20, 5), "J2 稀有度分布 61/64/20/5")
+
+    # 66 张新卡全部落库；note 以 balatrowiki 英文名开头（梗名在 name）
+    miss = sorted(set(NEW_J2) - set(JCFG))
+    eq(miss, [], "J2 66 张新卡 id 全部落库")
+    bade = []
+    for jid, en in NEW_J2.items():
+        r = JCFG.get(jid) or {}
+        if not str(r.get("note") or "").startswith(en + "="):
+            bade.append("%s note 未以 %r 开头" % (jid, en + "="))
+        if r.get("id") != jid or not r.get("name"):
+            bade.append("%s 行缺 id/name" % jid)
+    eq(bade, [], "J2 66 张新卡 note 的 EnglishName 与 wiki 对应")
+
+    # 贴纸：全 150 唯一、全部存在；66 张新卡只用闲置池（旧 84 不重复另测）
+    sp = os.path.join(ROOT, "data", "stickers.json")
+    with open(sp, encoding="utf-8") as f:
+        sticker_ids = {x["id"] for x in json.load(f)}
+    all_stk = [str(r.get("sticker")) for r in JCFG.values()]
+    eq(len(all_stk), len(set(all_stk)), "J2 150 张贴纸无重复")
+    eq([s for s in all_stk if s not in sticker_ids], [],
+       "J2 全部贴纸存在于 data/stickers.json")
+    pool = set("01,15,31,47,49,70,72,73,76,84,86,88,89,90,98,99,100,102,103,"
+               "105".split(",")) | {str(i) for i in range(106, 153)}
+    new_stk = [str(JCFG[j].get("sticker")) for j in NEW_J2]
+    eq(sorted(set(new_stk) - pool), [], "J2 新卡贴纸全部来自指定闲置池")
+    eq(len(set(new_stk)), 66, "J2 新卡 66 张贴纸各不相同")
+
+    # 前端图鉴/卡面稀有度档：数据里有的档位必须在 RG_RARITY 里有中文/class，
+    # 不许再把 84 张三档写死（否则 Legendary 全部回落 common）。
+    js = os.path.join(ROOT, "js", "rogue.js")
+    with open(js, encoding="utf-8") as f:
+        src = f.read()
+    blk = src.split("var RG_RARITY = {", 1)[-1].split("};", 1)[0]
+    for rar in sorted(cnt):
+        rec("J2 前端 RG_RARITY 含 %s" % rar, ("%s:" % rar) in blk,
+            blk[:120])
+
+
+def t_j2_landing_effects():
+    """J2 落地卡实测：直接拿 data/rogue_jokers.json 的真行，数值按 wiki 手算
+    （基准：单张 5 高牌 = 5+5=10 筹码 ×1；对子 5+5 = 20 筹码 ×2 = 40）。"""
+    eq(_syn_score([C(5, 0)], [])[0], 10, "J2 落地基准 单张 5 = 10")
+
+    # Credit Card：可负 $20；买 $15 的小丑后钱包 -15
+    s, cfg = _syn_mk([], [JCFG["rg_credit_card"], _syn("buy", cost=15)],
+                     {"money": 0, "phase": "shop", "shopJokers": ["buy"],
+                      "shopEds": {}, "shopStickers": {}, "consumables": []})
+    eq(RC._debt_floor(s, cfg), 20, "J2 落地 Credit Card debt_limit=20")
+    RC.shop_action(s, cfg, "buy", "buy")
+    eq(s["money"], -15, "J2 落地 Credit Card 买到 -$15")
+
+    # Swashbuckler：另一张 $8 小丑卖价 4 → +4 倍率 → 10×(1+4)=50
+    eq(_syn_score([C(5, 0)], [JCFG["rg_swashbuckler"],
+                              _syn("other", cost=8)])[0], 50,
+       "J2 落地 Swashbuckler 卖价进倍率 50")
+
+    # Joker Stencil：5 槽只放它 = 1+1×4 = ×5；放满 5 张 = ×1
+    eq(_syn_score([C(5, 0)], [JCFG["rg_joker_stencil"]])[0], 50,
+       "J2 落地 Joker Stencil 4 空槽 ×5 = 50")
+    full = [JCFG["rg_joker_stencil"]] + [_syn("d%d" % i) for i in range(4)]
+    eq(_syn_score([C(5, 0)], full)[0], 10,
+       "J2 落地 Joker Stencil 槽满 ×1 = 10")
+
+    # Blueprint / Brainstorm：复制 +4 倍率 Joker → 10×(1+4+4)=90
+    eq(_syn_score([C(5, 0)], [JCFG["rg_blueprint"],
+                              JCFG["rg_joker"]])[0], 90,
+       "J2 落地 Blueprint 复制右侧 +4 → 90")
+    eq(_syn_score([C(5, 0)], [JCFG["rg_joker"],
+                              JCFG["rg_brainstorm"]])[0], 90,
+       "J2 落地 Brainstorm 复制左侧 +4 → 90")
+
+    # Canio：销毁 2 张人头 → ×3；单张 5 = 10×3=30
+    s, cfg = _syn_mk([C(5, 0)], [JCFG["rg_canio"]])
+    RC._remove_card_forever(s, C(11, 0))
+    RC._remove_card_forever(s, C(12, 1))
+    eq(RC.play_hand(s, cfg, [0])["score"], 30, "J2 落地 Canio 销毁 2 人头 ×3 = 30")
+
+    # Yorick：弃 46 张 = 46//23 = 2 → ×3；10×3=30
+    eq(_syn_score([C(5, 0)], [JCFG["rg_yorick"]],
+                  extra={"discardedCards": 46})[0], 30,
+       "J2 落地 Yorick 46 弃牌 ×3 = 30")
+
+    # Triboulet：K 单张 = 5+10=15 筹码，×2 = 30
+    eq(_syn_score([C(13, 0)], [JCFG["rg_triboulet"]])[0], 30,
+       "J2 落地 Triboulet K 计分 ×2 = 30")
+
+    # Driver's License：16 张增强牌 ×3；15 张不够 = ×1
+    enh16 = [{"r": 2, "s": 0, "enh": "bonus", "cid": "x:%d" % i}
+             for i in range(1, 17)]
+    eq(_syn_score([C(5, 0)], [JCFG["rg_drivers_license"]],
+                  extra={"extraCards": enh16})[0], 30,
+       "J2 落地 Driver's License 16 增强 ×3 = 30")
+    eq(_syn_score([C(5, 0)], [JCFG["rg_drivers_license"]],
+                  extra={"extraCards": enh16[:15]})[0], 10,
+       "J2 落地 Driver's License 15 增强不触发 = 10")
+
+    # Burglar：+3 手、弃牌清零
+    s, cfg = _syn_mk([], [JCFG["rg_burglar"]], {"hands": 4, "discards": 3})
+    RC._blind_start_apply(s, cfg)
+    eq((s["hands"], s["discards"]), (7, 0),
+       "J2 落地 Burglar +3 手/弃牌清零")
+
+    # Trading Card：本关首次单弃销毁 +$3
+    s, cfg = _syn_mk([C(5, 0), C(6, 1)], [JCFG["rg_trading_card"]],
+                     {"discards": 3, "money": 10})
+    RC.discard_cards(s, cfg, [0])
+    eq((s["money"], RC.cards_removed(s)), (13, 1),
+       "J2 落地 Trading Card 单弃销毁 +$3")
+
+    # Egg：每关自身卖价 +$3，卖价 4//2=2 → (4+3)//2=3
+    s, cfg = _syn_mk([], [JCFG["rg_egg"]])
+    before = RC.sell_value_for(s, cfg["rg_egg"], s["jokers"][0])
+    RC._round_end(s, cfg)
+    after = RC.sell_value_for(s, cfg["rg_egg"], s["jokers"][0])
+    eq((before, s["jokers"][0].get("sv"), after), (2, 3, 3),
+       "J2 落地 Egg 每关卖价 +$3（2→3）")
+
+    # The Duo：对子 20 筹码×2=40，再 ×2 = 80
+    eq(_syn_score([C(5, 0), C(5, 1)], [])[0], 40, "J2 落地基准 对子 5 = 40")
+    eq(_syn_score([C(5, 0), C(5, 1)], [JCFG["rg_the_duo"]])[0], 80,
+       "J2 落地 The Duo 对子 ×2 = 80")
+
+    # Hit the Road：每张弃 J ×0.5；2 张 → ×2 = 20；新盲注清零
+    s, cfg = _syn_mk([C(5, 0)], [JCFG["rg_hit_the_road"]],
+                     {"discardedJacks": 2})
+    eq(RC.play_hand(s, cfg, [0])["score"], 20,
+       "J2 落地 Hit the Road 弃 2 张 J ×2 = 20")
+    RC._blind_start_apply(s, cfg)
+    eq(s.get("discardedJacks"), 0, "J2 落地 Hit the Road 新盲注计数清零")
+
+    # Madness：wiki 只在小/大盲成长；Boss 关不叠 bx、不毁卡
+    s, cfg = _syn_mk([], [JCFG["rg_madness"], _syn("dummy")], {"blindNo": 2})
+    RC._blind_start_apply(s, cfg)
+    eq((len(s["jokers"]), s["jokers"][0].get("bx")), (2, 0),
+       "J2 落地 Madness Boss 关不叠不毁")
+    s["blindNo"] = 0
+    RC._blind_start_apply(s, cfg)
+    eq((len(s["jokers"]), s["jokers"][0].get("bx")), (1, 1),
+       "J2 落地 Madness 小盲叠 +0.5 并毁随机")
+
+    # Obelisk：实例连续 3 次 → ×1.6 = 16（未打最常牌型再 +1）
+    s, cfg = _syn_mk([C(5, 0)], [JCFG["rg_obelisk"]],
+                     {"mostPlayed": "pair", "hands": 3})
+    s["jokers"][0]["ob"] = 3
+    eq(RC.play_hand(s, cfg, [0])["score"], 16,
+       "J2 落地 Obelisk 3 连 ×1.6 = 16")
+    eq(s["jokers"][0]["ob"], 4, "J2 落地 Obelisk 未打最常牌型 +1")
+
+    # Ancient Joker：本关目标花色 ×1.5（10→15）
+    base, _ = _syn_mk([], [])
+    suit = RC._target_suit(base)
+    eq(_syn_score([C(5, suit)], [JCFG["rg_ancient_joker"]])[0], 15,
+       "J2 落地 Ancient 目标花色 ×1.5 = 15")
+
+    # The Idol：命中目标点数+花色 ×2（基准 5+rank）
+    r, ss = RC._target_card(base)
+    plain = _syn_score([C(r, ss)], [])[0]
+    eq(_syn_score([C(r, ss)], [JCFG["rg_the_idol"]])[0], plain * 2,
+       "J2 落地 The Idol 目标牌 ×2")
+
+    # Astronomer：星球卡 / 天界包 0 元
+    s, cfg = _syn_mk([], [JCFG["rg_astronomer"]], ccfg=CCFG)
+    eq((RC._consumable_price(s, cfg, "mercury"),
+        RC._pack_price(s, cfg, {"kind": "planet", "cost": 6})), (0, 0),
+       "J2 落地 Astronomer 星球/天界包免费")
+
+    # Perkeo：离店复制一张负片消耗品
+    s, cfg = _syn_mk([], [JCFG["rg_perkeo"]], ccfg=CCFG,
+                     extra={"phase": "shop",
+                            "consumables": [{"uid": 1, "id": "mercury"}]})
+    RC._shop_exit_jokers(s, cfg)
+    eq((len(s["consumables"]), s["consumables"][-1].get("neg")), (2, True),
+       "J2 落地 Perkeo 离店复制负片")
+
+    # Chicot：常驻禁用 Boss 词条
+    s, cfg = _syn_mk([], [JCFG["rg_chicot"]])
+    s["blindNo"] = 2
+    s["bossDefs"] = {"bwall": {"id": "bwall", "effect": "wall",
+                               "param": {"hp_mult": 4}}}
+    s["boss"] = "bwall"
+    s["ante"] = 1
+    RC._blind_start_apply(s, cfg)
+    eq((s.get("bossMuted"), RC._boss_fx(s)), (True, {}),
+       "J2 落地 Chicot 禁用 Boss 词条")
 
 
 def main():
@@ -9535,6 +9920,7 @@ def main():
     t_j2_on_sell()
     t_j2_copy()
     t_j2_data()
+    t_j2_landing_effects()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
     print("\n==== rogue_tests: PASS %d / FAIL %d / total %d ====" % (

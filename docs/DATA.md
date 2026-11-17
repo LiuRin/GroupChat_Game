@@ -206,7 +206,7 @@
 
 `answer` 是**下标从 0 开始**。前端静态 `fetch` 这个文件并本地判分，所以答案对前端可见 —— 这是彩蛋不是考试，可以接受。
 
-### `stickers.json`（104 张表情包元数据）
+### `stickers.json`（151 张表情包元数据）
 
 ```json
 {"id":"01","file":"stickers/01.webp","src":"说了一堆小璃话.png","label":"发完自己也愣了一下",
@@ -216,13 +216,13 @@
 
 | 字段 | 作用 |
 |---|---|
-| `id` | `"01"`~`"105"`，**图鉴和抽卡的唯一键**，共 104 张（**40 已下架**：2026-11-06 与 47 重复，文件与配置三处同删）。原声组 + 头像组 `type=muse`：39-49（第一弹）、50-76（第二弹）、77-105（卡池3，2026-11-14） |
+| `id` | `"01"`~`"152"`，**图鉴和抽卡的唯一键**，共 151 张（**40 已下架**：2026-11-06 与 47 重复，文件与配置三处同删）。原声组 + 头像组 `type=muse`：39-49（第一弹）、50-76（第二弹）、77-105（卡池3，2026-11-14）、**106-152（卡池4 / `gacha.json` 的 `up4`，2026-11-17）** |
 | `file` | 网页实际加载的 webp 路径 |
 | `src` | **原始表情包文件名（人肉手写的私货）** —— 服务端 `/api/stickers` 下发前剥除，静态直读也已封死。加新卡时可以继续填 |
 | `rarity` | `N` / `R` / `SR` / `SSR`；抽卡概率不在本文件，在 `data/gacha.json` 各池 `rates`（import 期读一次，改配置要重启） |
 | `label` `alias` `scene` | 图鉴里展示的文案 |
 
-> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"105"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
+> ⚠️ **两套 ID 空间别混**：表情包是 `"01"`–`"152"`，小测卡是 `worker`/`night`… 校验图鉴要用 `STICKER_IDS`，不是 `VALID_CARDS`。踩过。
 
 ### `gacha.json`（抽卡配置，2026-11-06 起配置驱动）
 
@@ -237,13 +237,13 @@
 |---|---|
 | `default_pool` | 默认池名（`"base"`） |
 | `pools.<名>.label` | 池显示名；抽卡页池按钮与预览条按 `pools` 顺序配置驱动，加池前端零改动 |
-| `rates` | 各稀有度概率（base：SSR 5%/SR 18%/R 32%/N 45%；up1/up2：SSR 10%）；**顺序即累加序，最后一段兜底**，原样下发前端不做归一化 |
-| `cost` | 单抽/十连价（`{"1":20,"10":180}`，三池一致） |
+| `rates` | 各稀有度概率（base：SSR 5%/SR 18%/R 32%/N 45%；up1–up4：SSR 10%/SR 20%/R 32%/N 38%）；**顺序即累加序，最后一段兜底**，原样下发前端不做归一化 |
+| `cost` | 单抽/十连价（`{"1":20,"10":180}`，各池一致） |
 | `dupe_refund` | 重复卡返分（N 2 / R 5 / SR 10 / SSR 20） |
 | `source` | 可选卡源标记（base = `stickers` 全图鉴按稀有度抽） |
-| `cards` | 按稀有度**显式锁卡**：base SSR 锁 4 张老 SSR（拍板口 12，UP 头像组不回流常驻）、up1 锁 39/41-49、up2 锁 50-76；缺省回落全图鉴 |
+| `cards` | 按稀有度**显式锁卡**：base SSR 锁 4 张老 SSR（拍板口 12，UP 头像组不回流常驻）、up1 锁 39/41-49、up2 锁 50-76、up3 锁 77-105 的 19 张（SSR 11 + SR 8）、up4 锁卡池4 的 106-152 全部 47 张（N/SR/R/SSR 分档）；缺省回落全图鉴 |
 
-现 3 池：`base`（群友原声）/ `up1`（头像第一弹）/ `up2`（头像第二弹）。SSR 200 抽天井跨池共享（`st.gacha_pity`，`app.py::GACHA_SSR_CEILING`）。**加池 = 配置加一节，代码零改动；本文件 import 期读一次，改完必须重启**（注意本文件是 CRLF 行尾，`stickers.json` 是 LF，写回按各自行尾否则整文件假 diff）。
+现 5 池：`base`（群友原声）/ `up1`（头像第一弹）/ `up2`（头像第二弹）/ `up3`（头像第三弹）/ `up4`（头像第四弹，2026-11-17）。SSR 200 抽天井跨池共享（`st.gacha_pity`，`app.py::GACHA_SSR_CEILING`）。**加池 = 配置加一节，代码零改动；本文件 import 期读一次，改完必须重启**（注意本文件是 CRLF 行尾，`stickers.json` 是 LF，写回按各自行尾否则整文件假 diff）。
 
 ### `spy_words.json` / `draw_words.json`
 
@@ -265,7 +265,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `rogue_jokers.json` | 84 张小丑（id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…）。**J1（2026-11-17）**：`meta.rarityWeights` 抽取权重（默认 `{common:70,uncommon:25,rare:5,legendary:0}`；0=不可随机出，传奇只从 The Soul 指定生成），每张可选 `weight`（卡级权重，缺省 1）。**J2**：新增可选字段 `xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult/strip_enh/convert_played/card_growth/play_once/retrigger.expire_hands/discard_hook/blind_start/death_save/allow_dupes/free_planets/debt_limit/boss_mute/copy/shop_exit_negative/on_sell/round_end_make/round_end_money/boss_kill_money/jokers_sell_value/mod_decay`；词表与 66 卡映射见 `docs/ROGUE-PLAN.md` J1/J2，旧数据缺字段零影响 |
+| `rogue_jokers.json` | **150 张小丑**（Common 61 / Uncommon 64 / Rare 20 / Legendary 5；id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…）。**J1（2026-11-17）**：`meta.rarityWeights` 抽取权重（默认 `{common:70,uncommon:25,rare:5,legendary:0}`；0=不可随机出，传奇只从 The Soul 指定生成），每张可选 `weight`（卡级权重，缺省 1）。**J2 落地（2026-11-17）**：追加 66 行（3/42/16/5），数值逐字照 balatrowiki（145 张普通/罕见/稀有 + 5 张传奇），贴纸用旧闲置 20 + 卡池4 46 张（留 `01`）；可选字段 `xmult/xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult/strip_enh/convert_played/card_growth/play_once/retrigger.expire_hands/discard_hook/blind_start/death_save/allow_dupes/free_planets/debt_limit/boss_mute/copy/shop_exit_negative/on_sell/round_end_make/round_end_money/boss_kill_money/jokers_sell_value/mod_decay/extra_interest/obelisk`；词表与 66 卡映射见 `docs/ROGUE-PLAN.md` J1/J2，旧数据缺字段零影响 |
 | `rogue_bosses.json` | 28 个 Boss 词条 = 23 普通 + 5 终局（B8，Balatro 全量；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
 | `rogue_tags.json` | 24 个标签（T2：Balatro 全量；effect 词表 + `min_ante`/`weight` 抽取字段，见 `rogue_core.py`「标签」段） |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
