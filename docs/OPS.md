@@ -36,6 +36,7 @@ systemctl start group-quiz           # 3. 起服
 >
 > 白名单从注册表自动派生（`GAMES ∪ ROOM_GAMES`），新游戏注册即可维护。拦截面 = 注册表游戏的 GET `/api/{game}/state` 与 POST 动作（`app.py` 的 `_maint_check`）；单人玩法（gomokuai/mines/chimp/num/seq/stocks/rogue）/留言板/榜不受影响。
 > 迁移：旧 `state.maintenance` 里的 on 项会在服务启动时自动搬进 `flags.json` 并清空 state 侧记录，不需要手工处理；旧条目没有 mode，按 hard 处理。
+> **完整操作流程（排干步骤 / 等不到局结束怎么办 / 紧急止血 / 边界）见下面「维护开关与排干式发布」小节。**
 
 > **`honor --live` 已停用**：读回荣誉只证明该字段存在，无法发现工具把服务刚写入的积分等其它字段覆盖成旧值。停服后去掉 `--live` 再执行；旧参数会明确拒绝，退出码 2。荣誉内容与查询方式保持原有规则。
 
@@ -58,6 +59,62 @@ systemctl start group-quiz           # 3. 起服
 
 uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂在账号上）。
 实现上它直接 `import app` 复用 `load_state` / `save_state` / `hash_pw`——数据格式和哈希方案永远跟主程序一致。
+
+### 维护开关与排干式发布（drain，2026-11-17）
+
+维护开关解决的是「要重启又不想打断玩家」：先把游戏的**入口**关掉，让已经开局的人打完，再部署重启，最后放开。两档语义：
+
+| 档位 | 命令 | 拦截范围 | 用在哪 |
+|---|---|---|---|
+| **entry**（默认） | `maint <game> on [原因]` | 只拦进入/开新局：`new/create/join/start/again/rematch`；放行进行中局的 `GET /api/{game}/state` 与局内动作 | 计划更新：等现有局结束再重启 |
+| **hard** | `maint <game> on [原因] --hard` | 整局全拦，连进行中的轮询/动作一起 503 | 紧急止血：出严重 bug、必须立刻停 |
+
+**计划更新标准流程**
+
+1. 开 entry（可以一次开多个游戏）：
+   ```bash
+   cd /opt/group_quiz
+   /opt/miniconda3/bin/python ops.py maint mj on "今晚更新，本局可打完"
+   /opt/miniconda3/bin/python ops.py maint ddz on "今晚更新，本局可打完"
+   /opt/miniconda3/bin/python ops.py maint liar on "今晚更新，本局可打完"
+   ```
+2. 看还有哪些局没结束：
+   ```bash
+   /opt/miniconda3/bin/python ops.py active
+   ```
+   输出 = 游戏 + 房间号/人数（或肉鸽/人机会话数）。只反映**落盘状态**；在线心跳在内存，不代表人还在页面上。
+3. 等这些局打完（房间结束/过期、会话 over 或被 TTL 回收）。期间新玩家进不来，旧玩家可以继续玩。
+4. 部署 + 重启：按 [DEPLOY.md](DEPLOY.md) 传包，`systemctl restart`（约 0.5 秒；state 在盘上，旧局刷新后可续）。
+5. 关维护：
+   ```bash
+   /opt/miniconda3/bin/python ops.py maint mj off
+   ```
+6. 复核：`ops.py maint list` 应回「无维护中的游戏」；再抽一个游戏开局确认 200。
+
+**等不到局结束怎么办**
+
+- 长局（肉鸽几十层）可能等很久：要么继续等，要么 `--hard` 硬清（进行中的局立刻 503，重启后玩家刷新可续，但体验是「被打断」）。
+- 直接重启也不会丢数据：0.5 秒窗口内正在提交的动作会失败一次，玩家重试即可。entry 的价值是避免「半局卡住 + 旧局跑新代码」，不是替代等待。
+
+**什么时候不要用 entry**
+
+本次改动涉及**局内规则/结算/会话结构**（改麻将算番、肉鸽计分、房间状态机）时，旧局打完也可能对不上新代码——用 `--hard` 全拦，或挑没人的时间直接发。entry 只适合不影响进行中局语义的改动（加接口、改前端、加数据）。
+
+**紧急止血**
+
+```bash
+/opt/miniconda3/bin/python ops.py maint mj on "正在修 bug" --hard
+# 修完/重启后
+/opt/miniconda3/bin/python ops.py maint mj off
+```
+
+**已知边界（别踩）**
+
+- `maint on` 自 2026-11-17 起默认 **entry**；要全拦必须显式 `--hard`。
+- 单人玩法也在注册表里：`maint rogue on` 会拦 `rogue/new`（开新局），但放行进行中的出牌（entry）。
+- **没有「全站一键维护」开关**；整体停服走 `systemctl stop`，或逐个游戏开 hard。
+- `data/flags.json` 写坏/丢失 = 按「无维护」处理（服务不崩），别删它指望拦住玩家。
+- `maint list` 会标 `（只拦进入/开新局）` 或 `（全拦）`；配合 `ops.py active` 一起看。
 
 ### 荣誉标识（`ops.py honor`，2026-11-15）
 
