@@ -3273,6 +3273,10 @@ function rgPaintCashout(){
         +'<div class="rg2-cashrow"><span>剩余弃牌奖励（$1/次）</span><b>$'+g.discards+'</b></div>'
       : '<div class="rg2-cashrow"><span>剩余出牌 '+g.hands+' 次（每次 $1）</span><b>$'+g.hands+'</b></div>'
         +'<div class="rg2-cashrow"><span>利息</span><b>$'+(g.interest||0)+'</b></div>')
+    /* CC2 合约奖金（击破赏金/里程碑/专型过关奖）：非零才显示，已计入 total */
+    +(g.ccBoss?'<div class="rg2-cashrow"><span>合约 · 击破赏金</span><b>$'+g.ccBoss+'</b></div>':'')
+    +(g.ccAnte?'<div class="rg2-cashrow"><span>合约 · 里程碑</span><b>$'+g.ccAnte+'</b></div>':'')
+    +(g.ccTypeReward?'<div class="rg2-cashrow"><span>合约 · 专型过关奖</span><b>$'+g.ccTypeReward+'</b></div>':'')
     +'</div>'
     +'<button type="button" class="btn primary rg2-cashbtn" data-rgact="cashgo">提现 →</button>'
     +'</div></div>');
