@@ -1214,11 +1214,11 @@ function rgPaintShop(){
     var cap=Math.max(1,Number(st.jokerCap)||5);
     var neg=(j.ed==='negative');
     var full=neg?false:(st.jokers.length>=cap);
-    var cost=free?0:(Number(j.cost)||0), poor=st.money<cost;
+    var cost=free?0:(Number(j.cost)||0), poor=st.money<cost, isFree=(free||cost===0);
     var stks=(j.stk)||[];
     return '<div class="rg2-shopcard '+rgRarityCls(j)
       +(j.ed?(' rg2-ed-'+esc(j.ed)):'')+'" data-rgid="'+esc(j.id)+'" style="--rg2-i:'+i+'"><span class="rg2-price">'
-      +(free?'免费':('$'+cost))+'</span>'
+      +(isFree?'免费':('$'+cost))+'</span>'
       +rgRarityTag(j)
       +(j.ed?('<span class="rg2-shoped rg2-shoped-'+esc(j.ed)+'">'+esc(RG_ED_TXT[j.ed]||j.ed)+'</span>'):'')
       +(stks.length?('<span class="rg2-shopstk" title="'+esc(stks.map(function(s){ return RG_STK_TXT[s]||s; }).join(' / '))+'">'
@@ -1227,7 +1227,7 @@ function rgPaintShop(){
       +'<b>'+esc(j.name)+'</b><span class="rg2-shopdesc" title="'+esc(j.desc)+'">'+esc(j.desc)+'</span>'
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(j.id)+'"'
       +((poor||full||RG.pending)?' disabled':'')+'>'
-      +(poor?('还差 $'+(cost-st.money)):(full?'槽满 · 先卖旧的':(free?'免费拿':('买入 · $'+cost))))+'</button>'
+      +(poor?('还差 $'+(cost-st.money)):(full?'槽满 · 先卖旧的':(isFree?'免费拿':('买入 · $'+cost))))+'</button>'
       +'</div>';
   }).join('');
   /* P7-3 货架：消耗品 1 张（$3，星球/塔罗随机，槽满禁用）+ 补充包 1 个
@@ -1248,10 +1248,10 @@ function rgPaintShop(){
       +'</div>';
   }
   var vchCard='';
-  if(sh.voucher){
-    var v=sh.voucher;
+  [sh.voucher, sh.voucher2].forEach(function(v,vi){
+    if(!v) return;
     var poorV=st.money<(Number(v.cost)||0);
-    vchCard='<div class="rg2-shopcard rg2-vouch-shop" data-rgid="voucher:'+esc(v.id)+'" style="--rg2-i:4">'
+    vchCard+='<div class="rg2-shopcard rg2-vouch-shop" data-rgid="voucher:'+esc(v.id)+'" style="--rg2-i:'+(4+vi)+'">'
       +'<span class="rg2-price">$'+(Number(v.cost)||0)+'</span>'
       +(Number(v.tier)===2?'<span class="rg2-vtier">升级</span>':'')
       +'<div class="rg2-cicon big" aria-hidden="true">'+RG_VOUCH_ICON+'</div>'
@@ -1259,7 +1259,7 @@ function rgPaintShop(){
       +'<button type="button" class="rg2-buy" data-rgact="buy" data-rgarg="'+esc(v.id)+'"'
       +((poorV||RG.pending)?' disabled':'')+'>'
       +(poorV?('还差 $'+((Number(v.cost)||0)-st.money)):'买入 · 本局永久')+'</button></div>';
-  }
+  });
   /* PC 补充包：货架 2 包位（服务端 sh.packs 数组逐位下发，含尺寸/选张数）；
      待选包优先给「继续选包」卡，其余包位仍可见但买不了（服务端一包未选完）。 */
   var fullJ=(st.jokers||[]).length>=(Number(st.jokerCap)||5);
@@ -1282,7 +1282,7 @@ function rgPaintShop(){
     /* 槽位按内容 kind 对应：小丑包看小丑槽、标准包无槽位限制、其余看消耗品槽 */
     var kindFull=(p.kind==='joker')?fullJ:((p.kind==='card')?false:fullC);
     packCards+='<div class="rg2-shopcard rg2-pack-shop'+sizeCls+'" data-rgid="pack:'+esc(p.key)+'" style="--rg2-i:'+(3+Number(p.slot||0))+'">'
-      +'<span class="rg2-price">$'+p.cost+'</span>'
+      +'<span class="rg2-price">'+(p.free?'免费':('$'+p.cost))+'</span>'
       +'<span class="rg2-pksize">'+sz+' 张 · 选 '+ch+'</span>'
       +'<div class="rg2-cicon big" aria-hidden="true">'+esc(p.icon||'🎁')+'</div>'
       +'<b>'+esc(p.name||rgPackName(p.kind))+'</b><span class="rg2-shopdesc">'+esc(p.desc||'')+'</span>'
@@ -1290,7 +1290,7 @@ function rgPaintShop(){
       +((poorP||RG.pending||pending.length||kindFull)?' disabled':'')+'>'
       +(pending.length?'先开完待选包':(poorP?('还差 $'+(Number(p.cost||0)-st.money))
         :(kindFull?(p.kind==='joker'?'小丑槽已满':'槽满 · 先用一张')
-        :(ch>1?('购买 · 选 '+ch+' 张'):'购买 · 选 1 张'))))+'</button></div>';
+        :(p.free?('免费 · 选 '+ch+' 张'):(ch>1?('购买 · 选 '+ch+' 张'):'购买 · 选 1 张')))))+'</button></div>';
   });
   var packCard=packCards;
   var active='';
@@ -1403,10 +1403,20 @@ function rgDeckStats(d){
   function val(k,base){ var n=Number(p[k]); return (isFinite(n)?n:0)+base; }
   var hands=val('hands',b.hands),discards=val('discards',b.discards);
   var hand=val('hand_size',b.hand),slots=val('joker_slots',b.slots),money=val('money_start',b.money);
+  var cons=val('consumable_slots',2);
   var bits=[hands+' 手',discards+' 弃'];
   if(hand!==b.hand) bits.push(hand+' 张起手');
   if(slots!==b.slots) bits.push(slots+' 小丑槽');
+  if(cons!==2) bits.push(cons+' 消耗品槽');
   if(money!==b.money) bits.push('$'+money+' 起手');
+  if(d&&d.no_interest) bits.push('无利息');
+  if(d&&d.plasma) bits.push('筹码倍率取平均');
+  var sv=Number((d&&d.start_vouchers||[]).length||0);
+  var sc=Number((d&&d.start_consumables||[]).length||0);
+  var st=Number((d&&d.start_tags||[]).length||0);
+  if(sv) bits.push('信物×'+sv);
+  if(sc) bits.push('消耗品×'+sc);
+  if(st) bits.push('标签×'+st);
   return bits.join(' · ');
 }
 /* 牌型速查：数值唯一来源 MOCK_BASE（与服务端 rogue_core 冻结表一致），
@@ -2633,8 +2643,11 @@ function rgPaintCashout(){
     +'<div class="rg2-cashrows">'
     +'<div class="rg2-cashrow"><span>第 '+(Number(st.depth)||1)+' 层 · 本关得分</span><b>'+rgBig(st.roundScore||0)+'</b></div>'
     +'<div class="rg2-cashrow"><span>击败奖励</span><b>$'+g.base+'</b></div>'
-    +'<div class="rg2-cashrow"><span>剩余出牌 '+g.hands+' 次（每次 $1）</span><b>$'+g.hands+'</b></div>'
-    +'<div class="rg2-cashrow"><span>利息</span><b>$'+g.interest+'</b></div>'
+    +(g.discards!=null
+      ? '<div class="rg2-cashrow"><span>剩余出牌奖励（绿牌组 $2/手）</span><b>$'+g.hands+'</b></div>'
+        +'<div class="rg2-cashrow"><span>剩余弃牌奖励（$1/次）</span><b>$'+g.discards+'</b></div>'
+      : '<div class="rg2-cashrow"><span>剩余出牌 '+g.hands+' 次（每次 $1）</span><b>$'+g.hands+'</b></div>'
+        +'<div class="rg2-cashrow"><span>利息</span><b>$'+(g.interest||0)+'</b></div>')
     +'</div>'
     +'<button type="button" class="btn primary rg2-cashbtn" data-rgact="cashgo">提现 →</button>'
     +'</div></div>');
