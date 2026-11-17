@@ -223,8 +223,53 @@ function rgBossLevel(boss, htype, lv){
     return { chips: Math.floor(lv.chips / 2), mult: Math.floor(lv.mult / 2) };
   return lv;
 }
+/* 出牌限制词条的「0 分空过」判定（2026-11-17 用户拍板：The Eye 重复牌型 /
+ * The Mouth 异型不再硬拒绝，改成能打、但本手 0 分）。返回 null = 正常计分；
+ * 否则返回 {htype, why}，why 与 rogue_core._void_hand 下发的 voidReason 同义，
+ * 预览直接显示 0 分 + 原因（不能先亮出 490 再变 0）。 */
+export function rgHandVoid(st, selIdx){
+  var boss = rgBossEff(st);
+  if (!boss) return null;
+  var eff = boss.effect;
+  if (eff !== 'eye' && eff !== 'mouth') return null;
+  var hand = (st && st.hand) || [];
+  var n = (selIdx || []).length;
+  if (!n || n > 5 || !hand.length) return null;
+  for (var fi = 0; fi < (selIdx || []).length; fi++){
+    if (hand[selIdx[fi]] && hand[selIdx[fi]].fd) return null;   /* 面朝下：点数未知 */
+  }
+  var seen = {}, order = [], i;
+  var idxs = selIdx.slice().sort(function(a,b){ return a - b; });
+  for (i = 0; i < idxs.length; i++){
+    var k = idxs[i];
+    if (typeof k === 'number' && k >= 0 && k < hand.length && !(k in seen)){
+      seen[k] = 1; order.push(k);
+    }
+  }
+  if (!order.length) return null;
+  var played = order.map(function(x){ return hand[x]; });
+  var anyFF = false, anySM = false, anySC = false;
+  for (i = 0; i < (st.jokers || []).length; i++){
+    var eFF = (st.jokers[i] && st.jokers[i].eff) || null;
+    if (!eFF) continue;
+    if (eFF.four_fingers) anyFF = true;
+    if (eFF.smeared) anySM = true;
+    if (eFF.shortcut) anySC = true;
+  }
+  var htype = rgHandType(played, anyFF, anySM, anySC)[0];
+  var bt = (st && st.blindTypes) || [];
+  if (eff === 'eye' && bt.indexOf(htype) >= 0)
+    return { htype: htype, why: boss.name + '：本关每种牌型只能打一次（'
+      + (RG_TYPE_CN[htype] || htype) + ' 已打过）—— 本手 0 分' };
+  if (eff === 'mouth' && bt.length && htype !== bt[0])
+    return { htype: htype, why: boss.name + '：本关只许打一种牌型（已定 '
+      + (RG_TYPE_CN[bt[0]] || bt[0]) + '）—— 本手 0 分' };
+  return null;
+}
 /* 入口拒绝判定（P7-2）：返回 null = 可出；否则返回带词条名的拒绝文案（与
- * rogue_core._boss_msg 逐字同义，服务端 play 回包是权威，这里只做提示）。 */
+ * rogue_core._boss_msg 逐字同义，服务端 play 回包是权威，这里只做提示）。
+ * 2026-11-17：eye/mouth 不再拒绝（改 0 分空过，见 rgHandVoid），只剩 psychic
+ * 的「必须打满 5 张」。 */
 export function rgBossBlocked(st, selIdx){
   var boss = rgBossEff(st);
   if (!boss) return null;
@@ -255,12 +300,7 @@ export function rgBossBlocked(st, selIdx){
     if (eFF.smeared) anySM = true;
     if (eFF.shortcut) anySC = true;
   }
-  var htype = rgHandType(played, anyFF, anySM, anySC)[0];
-  var bt = (st && st.blindTypes) || [];
-  if (boss.effect === 'eye' && bt.indexOf(htype) >= 0)
-    return boss.name + '：本关每种牌型只能打一次（' + (RG_TYPE_CN[htype] || htype) + ' 已打过）';
-  if (boss.effect === 'mouth' && bt.length && htype !== bt[0])
-    return boss.name + '：本关只许打一种牌型（已定 ' + (RG_TYPE_CN[bt[0]] || bt[0]) + '）';
+  /* eye/mouth 的「已打过 / 异型」不再拒绝出牌（改 0 分空过，见 rgHandVoid） */
   return null;
 }
 

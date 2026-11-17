@@ -2038,13 +2038,17 @@ def _play_combos(n, cap=5):
 
 
 def no_legal_play(sess, jcfg):
-    """当前手牌是否已无任何合法出牌（只算出牌限制：The Eye/Mouth/Psychic，
-    C1 起挑战禁用牌型一并计入——否则「只剩禁用牌型 + 0 弃牌」卡死没提示）。
+    """当前手牌是否**真的**一手都打不出去（给前端「认输并结算」的提示用）。
 
-    2026-11-15 用户反馈：The Mouth 锁牌型后，若剩余手牌凑不出该型且弃牌用完，
-    服务端会拒绝一切出牌、手数不消耗 → 永久卡死。这里给前端一个「已无合法
-    出牌」提示（并配合认输入口）；不把消耗品算进来——塔罗/幻灵仍可能改牌。
-    """
+    2026-11-17 用户拍板后口径变了：The Eye/Mouth 的异型/重复牌型不再硬拒绝，
+    改成「打出＝0 分空过」（play_hand → _void_hand），所以这两种词条永远有牌可出，
+    不再算死局。剩下会真卡的只有两处：
+      · The Psychic：每手必须正好 5 张，手牌 <5 张就一手都打不了；
+      · C1 挑战 ban_hand_types：禁用牌型仍硬拒绝，剩下的组合全是禁用型才卡死。
+    外加「手牌被销毁类效果清空」（无牌可出）。
+    2026-11-15 的老口径（The Mouth 锁型 + 弃牌用完 → 服务端拒绝一切出牌）已随
+    0 分空过上线而消失。不把消耗品算进来——塔罗/幻灵仍可能改牌（只影响提示，
+    现在提示也只在这种真死局时出现）。"""
     if sess.get("phase") != "blind" or int(sess.get("hands") or 0) <= 0:
         return False
     if not (sess.get("hand") or []):
@@ -2053,14 +2057,9 @@ def no_legal_play(sess, jcfg):
         return False                      # 还有弃牌可换牌，不算死局
     banned = _challenge_banned(sess, "ban_hand_types")
     eff = _boss_fx(sess).get("effect")
-    if eff not in ("eye", "mouth", "psychic") and not banned:
-        return False
-    types = [str(t) for t in (sess.get("blindTypes") or [])]
-    if eff == "mouth" and not types:
-        return False                      # 第一手随便打，还没锁
+    if eff != "psychic" and not banned:
+        return False                      # 其余词条：想打就能打（最差 0 分空过）
     hand = sess.get("hand") or []
-    if not hand:
-        return True
     ff = _four_fingers(sess, jcfg)
     sm = _smeared(sess, jcfg)
     sc = _shortcut(sess, jcfg)
@@ -2072,10 +2071,6 @@ def no_legal_play(sess, jcfg):
         htype, _ = hand_type(played, ff, sm, sc)
         if htype in banned:
             continue                      # C1：禁用牌型不算合法出牌
-        if eff == "mouth" and htype != types[0]:
-            continue
-        if eff == "eye" and htype in types:
-            continue
         return False
     return True
 
@@ -2199,20 +2194,22 @@ def boss_reroll_cost(sess):
 
 
 def can_reroll_boss(sess):
-    """重骰可用性（单一口径，前端只读这个布尔）：Boss 关 + 本关还没出牌 +
-    次数没用完（Retcon 的 boss_reroll param.extra 抬高上限——99 = 实际无限）；
-    C1 挑战 force_boss 固定了词条 → 恒 False（换骰无意义）。
+    """重骰「下一关 Boss」的可用性（单一口径，前端只读这个布尔）。
 
-    2026-11-16 放宽到 shop：打完大盲进商店时 blindNo 已经是 2、Boss 已定，
-    玩家正是在这里看到预告才想换——让人先进 Boss 关才能换，多此一举。"""
-    if sess.get("phase") not in ("blind", "shop"):
-        return False
-    if int(sess.get("blindNo") or 0) != 2:
+    **只能在商店里、进 Boss 关之前换**（2026-11-17 用户拍板）：原来 phase='blind'
+    也允许，但 Boss 关一进去，手数/弃牌数/已发手牌都按**旧词条**定格在会话里
+    （_advance_blind 一次算好），关内重骰只重算目标分 → 旧词条的手数/弃牌/发牌
+    残留 + 新词条效果同时生效（实测 The Needle 换掉后仍只剩 1 手、The Water
+    换掉后弃牌还是 0、The Manacle 换掉后手牌上限 8 却只发 7 张）。
+    商店里换的是**预告** bossNext（小盲/大盲关的商店都看得见），进关时
+    _advance_blind 消费它并一次性算好手数/弃牌/发牌，零残留。Balatro 同款。
+    挑战 force_boss 固定词条 → 恒 False；没预告（打完 Boss 的商店）→ 无可换。"""
+    if sess.get("phase") != "shop":
         return False
     if challenge_force_boss(sess):
         return False
-    if int(sess.get("roundScore") or 0) > 0:
-        return False
+    if not str(sess.get("bossNext") or ""):
+        return False                  # 没有待打的 Boss（如打完 Boss 的商店）
     if int(sess.get("bossFreeRerolls") or 0) > 0:
         return True                  # T2 Boss 标签：免费额外重骰
     return int(sess.get("bossRerolls") or 0) < (
@@ -2220,19 +2217,19 @@ def can_reroll_boss(sess):
 
 
 def reroll_boss(sess):
-    """花钱重骰本关 Boss 词条 → {cost,from,to,left}；非法 raise ValueError。
+    """花钱重骰**下一关**的 Boss 预告（bossNext）→ {cost,from,to,left}。
 
     盲掷：换完立刻下发新词条，不满意可以再花一次（价格递增）。新词条不含当前
-    那张（池里只剩它时除外），血量按新词条的 hp_mult 重算。
-    """
-    if sess.get("phase") not in ("blind", "shop"):
-        raise ValueError("只能在对局中重骰 Boss（盲注关或打完大盲的商店）")
-    if int(sess.get("blindNo") or 0) != 2:
-        raise ValueError("只有 Boss 关可以重骰 Boss")
+    那张（池里只剩它时除外）。**只改 bossNext**，不碰 blindReq / hands / discards
+    —— 那些在进关时（_advance_blind）按新词条一次性算，所以不会「两个词条都生效」
+    （2026-11-17 用户拍板；关内重骰的旧口径已废，见 can_reroll_boss 注）。"""
+    if sess.get("phase") != "shop":
+        raise ValueError("Boss 词条只能在进关前换（打完小盲/大盲的商店里）")
     if challenge_force_boss(sess):
         raise ValueError("挑战已固定本局 Boss，不能重骰")
-    if int(sess.get("roundScore") or 0) > 0:
-        raise ValueError("本关已经出过牌，不能再重骰 Boss")
+    old = str(sess.get("bossNext") or "")
+    if not old:
+        raise ValueError("现在没有待打的 Boss 预告可以换")
     used = int(sess.get("bossRerolls") or 0)
     free = int(sess.get("bossFreeRerolls") or 0)
     limit = REROLL_BOSS_MAX + voucher_sum(sess, "boss_reroll", "extra")
@@ -2242,18 +2239,13 @@ def reroll_boss(sess):
     have = int(sess.get("money") or 0)
     if have < cost:
         raise ValueError("钱不够：重骰 Boss 要 $%d（现有 $%d）" % (cost, have))
-    old = sess.get("boss") or ""
     sess["money"] = have - cost
     if free > 0:
         sess["bossFreeRerolls"] = free - 1   # T2 Boss 标签：免费重骰不占次数
     else:
         sess["bossRerolls"] = used + 1
-    sess["boss"] = _pick_boss(sess, exclude=old, salt="bossrr")
-    sess["bossMuted"] = False
-    px = _boss_fx(sess).get("param") or {}
-    sess["blindReq"] = stake_blind_req(sess, sess["ante"], sess["blindNo"],
-                                       px.get("hp_mult"))
-    return {"cost": cost, "from": old, "to": sess["boss"],
+    sess["bossNext"] = _pick_boss(sess, exclude=old, salt="bossrr")
+    return {"cost": cost, "from": old, "to": sess["bossNext"],
             "left": max(0, limit - int(sess.get("bossRerolls") or 0))}
 
 
@@ -4715,12 +4707,19 @@ def play_hand(sess, jcfg, cards):
     htype, _ = hand_type(played, _four_fingers(sess, jcfg),
                          _smeared(sess, jcfg), _shortcut(sess, jcfg))
     blind_types = sess.setdefault("blindTypes", [])
+    # 2026-11-17 用户拍板：出牌限制类 Boss（The Eye 重复牌型 / The Mouth 异型）
+    # 不再硬拒绝 —— **允许打出，本手 0 分**。原来硬拒绝会在「弃牌用完 + 凑不出指定
+    # 牌型」时把局面彻底锁死（服务端拒绝一切出牌、手数也不消耗），只剩认输一条路；
+    # 0 分空过让玩家至少能把牌打掉换牌，输赢仍由目标分决定。空过的口径见
+    # _void_hand：不结算、不触发任何小丑/牌面效果、不计牌型统计与盲注视听记录
+    # （否则等于白送一次弃牌 + 每手成长型小丑的成长）。
+    void_why = ""
     if eff == "eye" and htype in blind_types:     # The Eye：每种牌型只许一次
-        raise ValueError(_boss_msg(fx, "本关每种牌型只能打一次（%s 已打过）"
-                                   % _TYPE_CN.get(htype, htype)))
-    if eff == "mouth" and blind_types and htype != blind_types[0]:
-        raise ValueError(_boss_msg(fx, "本关只许打一种牌型（已定 %s）"
-                                   % _TYPE_CN.get(blind_types[0], blind_types[0])))
+        void_why = _boss_msg(fx, "本关每种牌型只能打一次（%s 已打过）—— 本手 0 分"
+                             % _TYPE_CN.get(htype, htype))
+    elif eff == "mouth" and blind_types and htype != blind_types[0]:
+        void_why = _boss_msg(fx, "本关只许打一种牌型（已定 %s）—— 本手 0 分"
+                             % _TYPE_CN.get(blind_types[0], blind_types[0]))
     # C1 挑战：禁用牌型（数据先行——ban_hand_types 在 rules 词表里即生效）
     banned_types = _challenge_banned(sess, "ban_hand_types")
     if htype in banned_types:
@@ -4731,6 +4730,8 @@ def play_hand(sess, jcfg, cards):
     sess["hands"] -= 1                       # 手数先扣（hands_left scaler 口径）
     sess["playCount"] += 1
     sess["blindTouched"] = True              # P7-1：本关已操作，跳过不可用
+    if void_why:                             # 0 分空过（见 _void_hand）：不走结算
+        return _void_hand(sess, jcfg, played, played_hand_idx, htype, void_why)
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     blind_types.append(htype)
     # B8 The Pillar：本 Ante 打过的牌（cid 粒度）全部记录，进新 Ante 才清零
@@ -4818,6 +4819,47 @@ def play_hand(sess, jcfg, cards):
             "state": sess, "blindCleared": cleared, "over": over,
             # B8：打出的牌下发时剥掉 fd/bell 临时标记——面朝下的牌打出即翻面
             # （Balatro 同款，出牌区显示真实牌面供动画对账）
+            "played": [{k: v for k, v in dict(c).items() if k not in ("fd", "bell")}
+                       for c in played]}
+
+
+def _void_hand(sess, jcfg, played, played_hand_idx, htype, why):
+    """出牌限制（The Eye 重复牌型 / The Mouth 异型）下的一手：**0 分空过**。
+
+    口径（2026-11-17 用户拍板「允许出牌但不算分」）：
+      · 手数照常扣（调用方已扣）、出牌计入 playCount、本关标记已操作；
+      · 打出的牌离开手牌进弃牌堆（＝一次「免费弃牌」），其余效果一律不跑：
+        不结算（score_play 不跑）、不触发小丑/牌面/标签/词条（The Hook 的
+        「每打一手随机弃 2 张」也不罚），不计 handTypeCounts / blindTypes /
+        lastHandType —— 否则 The Eye 打同一牌型会把自己「再记一次」，等于白送成长；
+      · 补牌沿用正常出牌口径（Serpent 恒抽 3 / Bell 重新指认），手数打空仍走
+        Mr. Bones 保命与终局判定，结算路径与正常出牌一致。
+    返回结构与 play_hand 相同，另带 voided/voidReason 供前端提示。"""
+    for i in sorted(played_hand_idx, reverse=True):
+        sess["hand"].pop(i)
+    _push_bottom(sess, list(played))
+    cleared = sess["roundScore"] >= sess["blindReq"]
+    over = False
+    if cleared:                       # 理论上到不了（0 分不会达标），兜底同正常出牌
+        sess["phase"] = "shop"
+        _settle_blind(sess, jcfg)
+        _open_shop(sess, jcfg)
+    elif sess["hands"] <= 0:
+        if _death_save(sess, jcfg):
+            cleared = True
+            sess["phase"] = "shop"
+            _settle_blind(sess, jcfg)
+            _open_shop(sess, jcfg)
+        else:
+            sess["phase"] = "over"
+            sess["over"] = True
+            over = True
+    else:
+        _refill(sess, jcfg, after_play=True)
+        _bell_ensure(sess)
+    return {"score": 0, "handType": htype, "breakdown": [], "state": sess,
+            "blindCleared": cleared, "over": over,
+            "voided": True, "voidReason": why,
             "played": [{k: v for k, v in dict(c).items() if k not in ("fd", "bell")}
                        for c in played]}
 

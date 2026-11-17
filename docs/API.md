@@ -161,6 +161,10 @@
 
 肉鸽 Voucher 信物（V1，2026-11-16）：**无新路由**——购买复用 `shop` 的 `buy` 动作（`arg=<voucherId>`，`shop.voucher` 为本店在售位，买了进 `state.vouchers` 本局永久生效、不可卖）；`state` 增量 `vouchers`/`consCap`，`shop` 增量 `voucher`/`rerollBase`，全场商品价格由服务端按清仓/清算折扣折算，前端不复算。effect 词表与休眠卡规则见 `rogue_core.py`「Voucher」段与 `docs/ROGUE-PLAN.md` V1。
 
+肉鸽出牌限制改「0 分空过」+ Boss 重骰收紧（2026-11-17 用户拍板，**无新路由、回包增量**）：
+① `POST /api/rogue/play` 在 The Eye（重复牌型）/ The Mouth（异型）下不再 400，改成**允许出牌、本手 0 分**，回包增量 `voided:true` + `voidReason`（带词条名与「本手 0 分」文案，`breakdown` 为空数组）。空过口径：照扣手数、牌进弃牌堆、补牌同正常出牌，但**不结算、不触发任何小丑/牌面/标签/词条效果、不计 `handTypeCounts`/`blindTypes`/`lastHandType`**（否则等于白送一次弃牌 + 每手成长型小丑的成长）。C1 挑战 `ban_hand_types` 仍是硬拒绝 400（挑战约束不放松）。`state.noPlay`（死局提示）随之收窄：只剩 The Psychic 手牌不足 5 张 / 挑战禁用牌型 / 手牌为空三种。
+② `POST /api/rogue/reroll_boss` **只在商店（进 Boss 关之前）可用**，换的是下一关预告 `state.bossNext`（`bossReroll.{from,to}` 都是预告 id），**不再重算 `blindReq`、不碰 hands/discards** —— 进关时 `_advance_blind` 消费预告并一次性按新词条定格。旧口径在 Boss 关内也能换，会留下旧词条的手数/弃牌/发牌（实测 Needle 换掉仍只剩 1 手、Water 换掉弃牌仍 0、Manacle 换掉仍少发 1 张），用户实报「两个词条都生效」。`state.bossReroll.can` 在盲注阶段恒 false；`state.boss` 语义不变（Boss 关内才是当前词条）。
+
 肉鸽赌注难度（S1，2026-11-17）：`POST /api/rogue/new` 增 `stake` 参数（缺省 `white`，未知 id 400；开局选定本局不可换），`POST /api/rogue/stakes`（公开只读，同 `decks` 口径）回八档 `{stakes:[{id,num,name,desc,effect,param,color}]}` 按 num 升序；`state` 增量 `stake`（当前档展开，旧会话兜底白档），`jokers[]` 增量 `stk`（永恒/易逝/租借贴纸）与 `pr`（易逝倒计时），商店货架卡带 `stk`、租借贴纸买入价由服务端钉 $1。累积式与全部引擎挂点见 `rogue_core.py`「Stake 赌注难度」段与 `docs/ROGUE-PLAN.md` S1。
 补充包完整化（PC，2026-11-17）：商店 2 个补充包位（引擎 `pack_slots_of` = 2 + Voucher `pack_slots` 引擎位），`shop` 对象增量 `packs` 数组（各包位 `{key,slot,name,desc,kind,icon,cost,size,choose}`，未购前内容不下发；`pack` 保留为第一个在售包位的旧形状镜像）与 `pendingPackChoose`。买包复用 `POST /api/rogue/shop {action:"buy_pack", arg:<包位下标>}`（回包带 `pack` 内容展开 + `packChoose`）；开包 `POST /api/rogue/open_pack {token, arg}`，arg = 单下标（选 1，旧口径）或下标数组（Mega 选 2，去重 ≤choose）或 `skip:true`；内容按 kind 落位（消耗品进槽 / 小丑进小丑槽 / 扑克牌经 `extraCards` 加入牌组），拿的张数 < choose 也计一次 `packsSkipped`（wiki Red Card 口径）。新增 `POST /api/rogue/packs`（公开只读，同 decks/stakes 口径）回 15 包全表。包定义/权重/首包规则见 `data/rogue_packs.json` 与 `docs/ROGUE-PLAN.md` PC。
 

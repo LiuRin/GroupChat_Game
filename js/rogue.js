@@ -9,7 +9,7 @@ import { S } from './store.js';
 import { roomStatus } from './room.js';
 import { confirmAction } from './ui.js';
 import { gjson, apiPost } from './http.js';
-import { rgPreview, rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked, rgShopChrome } from './rogue_preview.js';
+import { rgPreview, rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked, rgHandVoid, rgShopChrome } from './rogue_preview.js';
 
 /* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-PLAN §5）；联调只改这一行 ★★★ */
 const LIVE = true;
@@ -600,6 +600,14 @@ function rg2Pv(){
   }
   /* P7-3 用户反馈：预览要含确定性小丑筹码（card_scored 等）——rgPreview 全精确，
      chance/random 只进 notes 不计分；旧逻辑 rgPreviewBase 会漏小丑筹码。 */
+  /* 2026-11-17 用户拍板：The Eye/Mouth 下打异型/重复牌型不再被拒，而是 0 分空过
+     ——预览必须直接显示 0 分 + 原因，否则会先亮出真实分再变 0（服务端权威）。 */
+  var voided=null;
+  try{ voided=rgHandVoid(RG.st,rgSelIdxs()); }catch(e){ voided=null; }
+  if(voided&&voided.why){
+    return { handType:voided.htype, level:0, chips:0, mult:0, bp:10000, score:0,
+             base:0, cardChips:0, jokerChips:0, notes:[], void:true, voidReason:voided.why };
+  }
   try{ return rgPreview(RG.st,rgSelIdxs()); }
   catch(e){
     try{ return rgPreviewBase(RG.st,rgSelIdxs()); }catch(e2){ return null; }
@@ -1005,9 +1013,29 @@ function rgPaintCons(){
    刚好装下（页面可滚，按钮不再被 overflow:hidden 裁掉）；② 桌面视口比牌桌自然
    内容高时写 auto（不锁），保持内容高度 + 跟左轨底部对齐，避免把舞台撑出空白。
    矮视口桌面 / 手机横屏两套紧凑布局不读这个变量，这里把残留值清掉，布局零变化。 */
+/* 小丑槽条「溢出才横滚」（2026-11-17 用户实报：PC 上一排 13 张面朝下小丑冲出牌桌、
+   压到左轨上还滚不动）。槽条一格一卡 flex:0 0 auto 不换行，桌面主区装不下 10 张
+   以上时，overflow:visible 会让卡片越过面板边界；窄屏已由 CSS 一律横滚兜底，这里补
+   「宽屏但真的溢出」的情况：量最左/最右子项的实际占位（offsetLeft/offsetWidth，绝对
+   定位的说明气泡不参与），超出容器才挂 .rg2-jscroll。**只有溢出才变滚动容器**，
+   没溢出时保持 overflow:visible —— PC 悬浮说明气泡靠溢出显示，不能被裁。 */
+function rgFitJrow(){
+  var row=document.getElementById('rgJrow'); if(!row) return;
+  /* 商店 OWNED 那条同一个 id：它是 wrap 换行布局（`.rg2-owned .rg2-jrow`），
+     不能变滚动容器（会裁掉悬在卡外的小丑「卖」按钮和气泡）。 */
+  if(row.closest&&row.closest('.rg2-owned')){ row.classList.remove('rg2-jscroll'); return; }
+  var minL=0,maxR=0,first=true;
+  for(var i=0;i<row.children.length;i++){
+    var el=row.children[i], l=el.offsetLeft, r=l+el.offsetWidth;
+    if(first){ minL=l; maxR=r; first=false; }
+    else { if(l<minL) minL=l; if(r>maxR) maxR=r; }
+  }
+  row.classList.toggle('rg2-jscroll', (maxR-minL)>(row.clientWidth||0)+1);
+}
 function rgFitAvail(){
   var mm=(window.matchMedia&&window.matchMedia.bind(window))||null;
   var w=document.querySelector('#rgHost .rg2-wrap'); if(!w) return;
+  rgFitJrow();                    /* 槽条溢出才横滚（paint / resize 都会经过这里） */
   if(mm && mm('(max-width:759px) and (orientation:portrait)').matches){
     var top=w.getBoundingClientRect().top+window.scrollY;   /* 文档坐标：不随页面滚动变 */
     var avail=Math.max(320, Math.round(window.innerHeight-top-8));
@@ -1015,24 +1043,38 @@ function rgFitAvail(){
     /* 2026-11-17 复核补丁（短竖屏 P0）：375×667 / 360×640 / 390×664 / 412×732
        这类「矮竖屏」主区固定内容约 404px，按 1fr:1.78fr 分行锁进 496px 高的
        视口时，出牌/弃牌行动作行会被 .rg2-wrap 的 overflow:hidden 裁到容器外，
-       页面滚动也看不到（滚的是页面，裁的是 wrap 内部）。这里以「出牌按钮下缘」
+       页面滚动也看不到（滚的是页面，裁的是 wrap 内部）。这里以「行动作行下缘」
        为准量一次：被裁就按行比把 --rg2-avail 抬到按钮刚好落在 wrap 内的高度 ——
        牌桌比视口高、页面可滚，按钮仍在牌桌内，不会被裁；没被裁保持原样，
        390×844 / 414×896 这类高视口仍锁首屏（360×800 只溢出 1px，不误撞）。
        不用 main.scrollHeight 是因为手牌扇形旋转会把 scrollHeight 撑高几像素，
-       高视口会被误判成“装不下”而被迫滚动。 */
-    var play=w.querySelector('[data-rgact="play"]');
-    if(play){
-      var over=play.getBoundingClientRect().bottom-w.getBoundingClientRect().bottom;
+       高视口会被误判成“装不下”而被迫滚动。
+       2026-11-17 用户实报补充：量的是**行动作行**，不是只认「出牌」按钮 ——
+       塔罗/幻灵的选牌态（RG.useMode）把三键换成「确认使用/取消/暂停」，还多一条
+       .rg2-usebar，按 data-rgact="play" 量会直接量不到（原实现就这么漏的，
+       375×667 实测「确认使用」被裁到 wrap 外 145px，页面怎么滚都看不到）。 */
+    var act=w.querySelector('.rg2-actions')
+      ||w.querySelector('[data-rgact="play"],[data-rgact="useconfirm"]');
+    if(act){
+      var over=act.getBoundingClientRect().bottom-w.getBoundingClientRect().bottom;
       if(over>2){
         /* 行比 1fr:1.78fr：wrap 每加 1px，主区只加 1/2.78、按钮下移 1/2.78，
            被裁量减少 1.78/2.78 → 需要 over/(1.78/2.78) ≈ 1.562*over。 */
         var fit=avail+Math.ceil(over*2.78/1.78)+4;
         w.style.setProperty('--rg2-avail', fit+'px');
         /* 取整后可能还差 1~2px，再校一次 */
-        var over2=play.getBoundingClientRect().bottom-w.getBoundingClientRect().bottom;
+        var over2=act.getBoundingClientRect().bottom-w.getBoundingClientRect().bottom;
         if(over2>1) w.style.setProperty('--rg2-avail',
           (fit+Math.ceil(over2*2.78/1.78)+2)+'px');
+        /* 选牌态是用户主动点进来的：按钮已被推到首屏外，替他把页面滚到按钮露出来
+           （否则「确认使用」在折线下面，看着像没这个按钮）。只滚一次：滚到位后
+           act 下缘已在视口内，下一个 paint 不再触发。 */
+        if(RG.useMode){
+          var bb=act.getBoundingClientRect();
+          if(bb.bottom>window.innerHeight-8){
+            try{ window.scrollBy(0,Math.round(bb.bottom-window.innerHeight+16)); }catch(e){}
+          }
+        }
       }
     }
     return;
@@ -1055,7 +1097,17 @@ function rgFitAvail(){
   var davail=Math.max(360, Math.round(window.innerHeight-dtop-pad-bor-2));
   w.style.setProperty('--rg2-avail', 'auto');
   var natural=Math.round(w.getBoundingClientRect().height);
-  if(natural>davail) w.style.setProperty('--rg2-avail', davail+'px');
+  if(natural>davail){
+    w.style.setProperty('--rg2-avail', davail+'px');
+    /* 锁高后行动作行仍被裁（桌面主区跟 wrap 1:1 长，抬高 wrap 只会让按钮一起往下
+       走，抬不动）：解回内容高度、让页面滚 —— 宁可多滚一屏，不能把「确认使用」
+       这类主操作裁在 overflow:hidden 里（DESIGN §0.1）。选牌态多一条 usebar
+       最容易撞到这条（2026-11-17 用户实报竖屏同款问题的桌面版）。 */
+    var act=w.querySelector('.rg2-actions');
+    if(act&&act.getBoundingClientRect().bottom>w.getBoundingClientRect().bottom+2){
+      w.style.setProperty('--rg2-avail', 'auto');
+    }
+  }
 }
 
 /* ---------- 竖屏手牌宽度：按容器实宽缩牌，8 张不用横滚（2026-11-17 视觉审查 P0-3 附带） ----------
@@ -1208,7 +1260,8 @@ function rgPaint(){
     +(st.phase==='blind'&&!RG.useMode?('<div class="rg2-quitrow"><button type="button"'
       +' class="rg2-link danger" data-rgact="concede"'+lock+'>认输并结算</button></div>'):'')
     +(st.noPlay&&!RG.useMode?('<div class="rg2-noplay" role="status">本关已无合法出牌'
-      +'（手牌已空或规则限制）；可以点「认输并结算」。</div>'):'')
+      +'（手牌已空 / The Psychic 要求打满 5 张而手牌不足 / 挑战禁用牌型）；'
+      +'可以点「认输并结算」。若身上还有改牌类消耗品，先试试它们。</div>'):'')
     +'</div>'
     +'<div class="rg2-panel rg2-scorebox"><small>回合分数 / 第 '+st.depth+' 层</small>'
     +'<b class="rg-score" id="rgScore" data-v="'+st.roundScore+'">'+rgBig(st.roundScore)+'</b></div>'
@@ -1262,6 +1315,17 @@ function rgCalcInner(){
      牌面筹码 / 小丑 / 持有增益加进来（Balatro 口径，选牌阶段绝不剧透最终分）。 */
   var scoring=!!(RG.played&&RG.played.length&&RG.playBase);
   var pv=scoring?RG.playBase:rg2Pv();
+  if(pv&&pv.void){
+    /* 0 分空过（2026-11-17 用户拍板）：The Eye/Mouth 下打异型/重复牌型不再被拒，
+       本手 0 分。这里不给「会算出来的分」，直接 0 + 原因，避免先亮 490 再变 0。 */
+    return '<div class="rg2-handtype"><b>'+esc(TYPE_CN[pv.handType]||pv.handType)
+      +'</b><i>0 分</i></div>'
+      +'<div class="rg2-eq"><b class="rg-chips rg2-chips" id="rgChips" data-v="0">0</b>'
+      +'<i>×</i><b class="rg-mult rg2-mult" id="rgMult" data-v="0">0</b></div>'
+      +'<div class="rg2-eqtotal"><span class="rg2-fclabel">本手</span>'
+      +'<b class="rg2-fcscore">0</b>'
+      +'<i id="rgEqNote">'+esc(pv.voidReason||'本手 0 分')+'</i></div>';
+  }
   var t=pv?(TYPE_CN[pv.handType]||pv.handType):null;
   var lv=pv?rgLevelOf(RG.st,pv.handType):'';
   var pc=pv?pv.chips:0, pm=pv?pv.mult:0;
@@ -1328,6 +1392,8 @@ function rgPvChipHtml(){
   if(blk) return '<span class="rg2-preview rg2-pvblock">'+esc(blk)+'</span>';
   var pv=rg2Pv();
   if(!pv) return '<span class="rg2-preview dim">点选手牌凑牌型 · 每手 1～5 张</span>';
+  if(pv.void)                                  /* 0 分空过（The Eye/Mouth 限制） */
+    return '<span class="rg2-preview rg2-pvblock">'+esc(pv.voidReason||'本手 0 分')+'</span>';
   var t=TYPE_CN[pv.handType]||pv.handType;
   /* T1 分解式 + P7-3：预览含确定性小丑（rgPreview），三段「基础+牌面+小丑」。 */
   var cardVal=(pv.cardOnly!=null)?pv.cardOnly:(pv.cardChips||0);
@@ -1449,12 +1515,14 @@ function rgPaintShop(){
     +(pending.length?' disabled title="先把补充包选完"':'')
     +'>下一关 →</button></div>'
     /* 2026-11-16：商店是买对策的地方，Boss 情报和「换个 Boss」就该在这里。
-       打完小盲/大盲进店时 blindNo<2 → bossNext 是预告（只读）；
-       打完大盲进店时 blindNo==2 → 下一关就是 Boss，可花钱换（服务端 can 口径）。 */
+       2026-11-17 用户拍板：重骰只在这里（进 Boss 关之前）换**预告** bossNext；
+       打完小盲/大盲的商店 blindNo 是 0/1 → 显示预告并可换；Boss 关内 can 恒 false。
+       （旧写法把可换条件绑在 blindNo===2：那是打完 Boss 的商店，roundScore>0
+       永远换不了，等于按钮从来没出现过。） */
     +(function(){
       var nb=(st.blindNo===2)?st.boss:st.bossNext;
       if(!nb) return '';
-      var rr=(st.blindNo===2)?(st.bossReroll||{}):{};
+      var rr=st.bossReroll||{};
       return '<div class="rg2-panel rg2-nb"><div class="rg2-kicker">'
         +(st.blindNo===2?'下一关 · BOSS':'本 ANTE · BOSS 预告')+'</div>'
         +'<div class="rg2-nbname">'+esc(nb.name)+'</div>'
@@ -3005,6 +3073,15 @@ function rgPlay(){
     RG.pending=false;
     if(err){ RG.hold=null; RG.sel=[]; rgMsg(String(err.error||err),true); rgPaint(); return; }
     if(d.state&&d.state.token!==tok){ RG.hold=null; return; }   /* 回包 token 不符：整包丢弃（B.5） */
+    if(d.voided){
+      /* 0 分空过（2026-11-17 用户拍板）：The Eye/Mouth 下打异型/重复牌型 —— 不播
+         算分动画（breakdown 为空），直接落状态 + 红字说明；手数打空就是终局。 */
+      RG.hold=null; RG.played=null; RG.anim=false;
+      RG.st=d.state; RG.sel=[];
+      rgSave(); rgPaint();
+      rgMsg(d.voidReason||'本手 0 分',true);
+      return;
+    }
     rgMsg('');
     rgRunPlayFx(d,cards);
   });
@@ -3189,9 +3266,11 @@ function rgOpenPack(items){
    不满意可以再花一次，价格递增）。门禁在服务端，st.bossReroll.can 只是展示口径。 */
 function rgRerollBoss(){
   if(RG.pending||RG.anim||!RG.st) return;
-  if(RG.st.phase!=='blind'&&RG.st.phase!=='shop') return;
+  /* 2026-11-17 用户拍板：只能在进 Boss 关之前换（商店里换的是**预告** bossNext）。
+     关内换会留下旧词条定格的 手数/弃牌/发牌，两个词条都生效。 */
+  if(RG.st.phase!=='shop'){ rgMsg('Boss 词条只能在进关前换（商店里）',true); return; }
   var rr=RG.st.bossReroll||{};
-  if(!rr.can){ rgMsg('现在不能重骰：要 Boss 关开局前，且本 Ante 还有次数',true); return; }
+  if(!rr.can){ rgMsg('现在不能重骰：商店里要有下一关的 Boss 预告，且本 Ante 还有次数',true); return; }
   RG.pending=true;
   Array.prototype.forEach.call(document.querySelectorAll('[data-rgact="reroll_boss"]'),
     function(b){ b.disabled=true; });
@@ -3199,8 +3278,10 @@ function rgRerollBoss(){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
     RG.st=d.state;
+    if(d.state&&d.state.shop) RG.shop=d.state.shop;
     var left=((d.state&&d.state.bossReroll)||{}).left||0;
-    rgMsg('换了个 Boss：'+(d.state&&d.state.boss?d.state.boss.name:'')+'（本 Ante 还能换 '+left+' 次）');
+    var nb=(d.state&&(d.state.bossNext||d.state.boss))||{};
+    rgMsg('换了个 Boss：'+(nb.name||'')+'（本 Ante 还能换 '+left+' 次）');
     rgPaint();
   });
 }
