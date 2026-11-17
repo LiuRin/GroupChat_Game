@@ -1408,6 +1408,31 @@ def rogue_dex(h, payload=None):
                       # 前端不另建映射表（state/shop 的 jokers 走 eff 里同字段）。
                       "rarity": jd.get("rarity", "common")}
                      for jd in _JCFG.values()]
+        # 2026-11-17 图鉴补全：小丑之外的效果百科（消耗品/强化/版本/蜡封/信物/标签）。
+        # 这些没有跨局收藏记账，全部公开；前端按 tab 展示 desc，服务端不另做接口。
+        ed = _ECFG or {}
+        catalog = {
+            "consumables": [{"id": d.get("id"), "name": d.get("name", ""),
+                             "desc": d.get("desc", ""), "kind": d.get("kind", ""),
+                             "icon": d.get("icon", "")}
+                            for d in _CCFG.values()],
+            "enhancements": [{"id": d.get("id"), "name": d.get("name", ""),
+                              "desc": d.get("desc", ""), "icon": d.get("icon", "")}
+                             for d in (ed.get("enhancements") or [])],
+            "editions": [{"id": d.get("id"), "name": d.get("name", ""),
+                          "desc": d.get("desc", ""), "icon": d.get("icon", "")}
+                         for d in (ed.get("editions") or [])],
+            "seals": [{"id": d.get("id"), "name": d.get("name", ""),
+                       "desc": d.get("desc", ""), "icon": d.get("icon", "")}
+                      for d in (ed.get("seals") or [])],
+            "vouchers": [{"id": d.get("id"), "name": d.get("name", ""),
+                          "desc": d.get("desc", ""), "cost": d.get("cost", 0),
+                          "tier": d.get("tier", 1), "icon": "◈"}
+                         for d in _VCFG.values()],
+            "tags": [{"id": d.get("id"), "name": d.get("name", ""),
+                      "desc": d.get("desc", ""), "icon": d.get("icon", "")}
+                     for d in _TCFG.values()],
+        }
         # P7-6：入口页门槛提示走本回包（owned/need/gate/poolN），不新增轻量接口
         me = {"bestDepth": best,
               "bestHand": int(st.get("rogue_max_hand") or 0),
@@ -1415,7 +1440,7 @@ def rogue_dex(h, payload=None):
               "owned": len(owned),
               "need": ROGUE_MIN_OWNED, "gate": _gate_enabled(),
               "poolN": len(_joker_pool_for(owned))}
-        h._json({"dex": dex, "all": all_cards, "me": me})
+        h._json({"dex": dex, "all": all_cards, "catalog": catalog, "me": me})
     return
 
 

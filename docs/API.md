@@ -170,6 +170,8 @@
 
 肉鸽挑战全量（C1/C2，2026-11-17）：`POST /api/rogue/challenges`（公开只读）回 **21 行**，行序 = `data/rogue_challenges.json` 文件行序（wiki 20 个 + 本站 long_night）；每行 `{id,name,desc,icon,color,deck,stake,start,rules,goal}`。`POST /api/rogue/new {deck?,stake?,challenge?}` 不变（未知挑战 400）。`state.challenge` 为选中挑战快照，`rules` 可含 C2 新键（`no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_div/hand_size_money_step/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`）；`state.chWon` 仍为纯派生目标达成。数据/词表/偏离见 `docs/ROGUE-PLAN.md` C1/C2。
 
+肉鸽图鉴效果百科（2026-11-17）：`POST /api/rogue/dex` 回包新增 `catalog`（**无新路由**）：`consumables` 50 条（塔罗22/星球9/幻灵19）、`enhancements` 8、`editions` 4、`seals` 4、`vouchers` 32、`tags` 24；每行 `{id,name,desc,icon}`，信物另带 `cost/tier`。小丑仍走 `all/dex` 的收藏记账；其余为纯展示百科，不做跨局解锁。前端图鉴弹层新增「小丑 / 消耗品 / 牌面强化 / 信物 / 标签」五个 tab。
+
 肉鸽稀有度权重 / 小丑全量落地（J1/J2，2026-11-17）：**无新路由、无回包形状变更**。商店 2 小丑位、Buffoon 小丑包、Riff-Raff/Top-up 造卡、免费小丑标签的抽取改为服务端 seed 派生的两级权重（稀有度档 `meta.rarityWeights` 70/25/5/0 → 档内卡级 `weight`）；The Soul 指定传奇不受全局 0 限制。会话新增 `rarityW` 快照（旧会话缺字段 = 默认权重），不改变任何现有接口字段。**同一批 J2 数据落地**：`data/rogue_jokers.json` 84→**150** 张（61/64/20/5），`POST /api/rogue/dex` 的 `all` 由 84 条变 150 条（每行形状仍是 `{id,sticker,name,desc,rarity}`）；`/api/stickers` 的 `list` 由 104 条变 151 条（卡池4 106-152）；旧 84 张效果与数值零变化。权重口径/66 卡映射/贴纸分配/偏离见 `docs/ROGUE-PLAN.md` J1/J2。
 
 ### 行为要点（散在源码里的跨请求契约）
