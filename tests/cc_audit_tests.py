@@ -57,9 +57,10 @@ def t_enum_stable():
     eq(len(COMBOS), len(again), "enum: 两次调用数量一致")
     eq([_key(c) for c in COMBOS], [_key(c) for c in again],
        "enum: 两次调用逐位一致")
-    # 锚定当前数据表（debuff 11 / buff 9）的合法组合数；改数据表需同步改这里
-    eq(len(COMBOS), 1524, "enum: 合法组合数 = 1524（当前 11+9 数据表口径；路人小丑 cost 5 后）")
-    eq(len(KDEFS), 20, "enum: 数据表 20 条（11 debuff + 9 buff）")
+    # 锚定当前数据表（debuff 25 / buff 21）的合法组合数；改数据表需同步改这里
+    eq(len(COMBOS), 144409,
+       "enum: 合法组合数 = 144409（当前 25+21 数据表口径，CC2 + 首跳/首用调价 2 后）")
+    eq(len(KDEFS), 46, "enum: 数据表 46 条（25 debuff + 21 buff）")
 
 
 def t_enum_legal():
@@ -159,6 +160,101 @@ def t_combo_score():
                              arc_pair, KCFG, JCFG, base_pair)
     eq(row5["economy"]["boss_scale_pct"], 15, "combo: Boss 加压 → +15%")
     rec("combo: Boss 加压不减少单手分", row5["delta_pct"] == 0.0)
+
+
+def t_combo_score_cc2():
+    """CC2 第二批词条的组合评估挂点：重掷价/商店折扣/首手失手/磐石/顺子税。"""
+    arc_pair = [a for a in CA.ARCHETYPES if a["id"] == "pair"][0]
+    base = CA.baseline(arc_pair, JCFG)
+    # 重掷税：起价 +$2 进经济快照与压力分（2×3 = 6）
+    row = CA.evaluate_combo({"debuffs": ["cc_reroll_up"], "buffs": []},
+                            arc_pair, KCFG, JCFG, base)
+    eq(row["economy"]["reroll_price"], 2, "cc2: 重掷税 → 快照 +$2")
+    eq(row["pressure"], 6.0, "cc2: 重掷税压力分 = 2×3")
+    eq(row["risk"], 1, "cc2: 重掷税单独 = 合约 Lv.1")
+    # 重掷降价（buff）：增益分 = 1×3
+    row2 = CA.evaluate_combo({"debuffs": [], "buffs": ["cc_reroll_down"]},
+                             arc_pair, KCFG, JCFG, base)
+    eq(row2["economy"]["reroll_price"], -1, "cc2: 重掷降价 → 快照 -$1")
+    eq(row2["benefit"], 3.0, "cc2: 重掷降价增益分 = 1×3")
+    # 商店折扣（负 shop_price_pct）：增益分 = 10×0.4 = 4，分数不变
+    row3 = CA.evaluate_combo({"debuffs": [], "buffs": ["cc_shop_down"]},
+                             arc_pair, KCFG, JCFG, base)
+    eq(row3["economy"]["shop_price_pct"], -10, "cc2: 商店折扣 → 快照 -10%")
+    eq(row3["benefit"], 4.0, "cc2: 商店折扣增益分 = 10×0.4")
+    eq(row3["delta_pct"], 0.0, "cc2: 商店折扣不动分数")
+    # 首手失手：分数级乘区直接体现在 delta（约 -10%），不折算压力
+    row4 = CA.evaluate_combo({"debuffs": ["cc_first_play_tax"], "buffs": []},
+                             arc_pair, KCFG, JCFG, base)
+    rec("cc2: 首手失手 → 分数约 -10%",
+        -11.0 <= row4["delta_pct"] <= -9.0, "delta=%r" % row4["delta_pct"])
+    eq(row4["pressure"], 0.0, "cc2: 首手失手不折算压力（分数口径已覆盖）")
+    # 磐石开局：固定场分数看不见 → 全走压力折算（5×3 = 15）
+    row5 = CA.evaluate_combo({"debuffs": ["cc_stone5"], "buffs": []},
+                             arc_pair, KCFG, JCFG, base)
+    eq(row5["economy"]["start_enh"], {"stone": 5}, "cc2: 磐石 → 快照 5 张石头")
+    eq(row5["pressure"], 15.0, "cc2: 磐石压力分 = 5×3")
+    # 顺子税：对子流派不命中 → 分数持平（定向税口径）
+    row6 = CA.evaluate_combo({"debuffs": ["cc_straight_tax"], "buffs": []},
+                             arc_pair, KCFG, JCFG, base)
+    eq(row6["delta_pct"], 0.0, "cc2: 顺子税不命中对子流 → 分数持平")
+    # 顺子流命中 → 掉 15%
+    arc_st = [a for a in CA.ARCHETYPES if a["id"] == "straight"][0]
+    base_st = CA.baseline(arc_st, JCFG)
+    row7 = CA.evaluate_combo({"debuffs": ["cc_straight_tax"], "buffs": []},
+                             arc_st, KCFG, JCFG, base_st)
+    rec("cc2: 顺子税命中顺子流 → 约 -15%",
+        -16.0 <= row7["delta_pct"] <= -14.0, "delta=%r" % row7["delta_pct"])
+    # 高档风险：出牌 -2 与 Boss +30%
+    row8 = CA.evaluate_combo({"debuffs": ["cc_hands_down2"], "buffs": []},
+                             arc_pair, KCFG, JCFG, base)
+    eq(row8["resources"]["hands"], 2, "cc2: 高压双锁 → 2 手")
+    eq(row8["risk"], 7, "cc2: 高压双锁 = 合约 Lv.7")
+    row9 = CA.evaluate_combo({"debuffs": ["cc_boss_up30"], "buffs": []},
+                             arc_pair, KCFG, JCFG, base)
+    eq(row9["economy"]["boss_scale_pct"], 30, "cc2: Boss 重压 → +30%")
+    # 增益族：里程碑 / 首跳（需要点数——用两条高档 debuff 支付）
+    row11 = CA.evaluate_combo(
+        {"debuffs": ["cc_boss_up30", "cc_hands_down2"],
+         "buffs": ["cc_ante_money", "cc_first_skip_money"]},
+        arc_pair, KCFG, JCFG, base)
+    eq(row11["economy"]["ante_money"], 5, "cc2: 里程碑 → 面值 $5")
+    eq(row11["economy"]["first_skip_money"], 5, "cc2: 首跳 → 面值 $5")
+    eq(row11["risk"], 13, "cc2: 13 点合约（7+6）")
+    eq(row11["buff_cost"], 5, "cc2: 里程碑(3)+首跳(2)花 5 点")
+    rec("cc2: 同类 boss 限 1 → 组合非法",
+        RC.cc_check({"debuffs": ["cc_boss_up", "cc_boss_up30"], "buffs": [],
+                     "specialty": "pair"}, KCFG) != "")
+
+
+def t_pressure_cc2_weights():
+    """CC2 压力/增益权重表：pack_price_pct / consumable_price_pct / start_fd /
+    start_consumable / pack_discount_once / boss_kill_money 面值折算。"""
+    arc = [a for a in CA.ARCHETYPES if a["id"] == "econ"][0]
+    base = CA.baseline(arc, JCFG)
+    row = CA.evaluate_combo(
+        {"debuffs": ["cc_pack_up25", "cc_cons_up40", "cc_fd_start"],
+         "buffs": []}, arc, KCFG, JCFG, base)
+    eq(row["pressure"],
+       round(25 * 0.12 + 40 * 0.15 + 1 * 4.0, 2),
+       "cc2: 包25%+货架40%+迷眼 压力分逐项折算")
+    eq(row["risk"], 3, "cc2: 三条 1 点 debuff = 合约 Lv.3")
+    row2 = CA.evaluate_combo(
+        {"debuffs": [], "buffs": ["cc_pack_half"]}, arc, KCFG, JCFG, base)
+    eq(row2["benefit"], 3.0, "cc2: 首包半价增益分 = 50×0.06")
+    row3 = CA.evaluate_combo(
+        {"debuffs": [], "buffs": ["cc_start_cons"]}, arc, KCFG, JCFG, base)
+    eq(row3["economy"]["start_consumable"], 1, "cc2: 开局补给 → 快照 1 张")
+    eq(row3["benefit"], 4.0, "cc2: 开局补给增益分 = 1×4")
+    row4 = CA.evaluate_combo(
+        {"debuffs": ["cc_reward_down", "cc_interest_down"], "buffs": []},
+        arc, KCFG, JCFG, base)
+    eq(row4["economy"]["reward_small"], 2, "cc2: 过关缩水 → 小盲 $2")
+    eq(row4["economy"]["interest_cap"], 4, "cc2: 低息 → 利息上限 $4")
+    # 同类 economy 限 1：过关缩水 + 低息不能同选 → 上面组合应非法
+    rec("cc2: economy 类两条 debuff 互斥",
+        RC.cc_check({"debuffs": ["cc_reward_down", "cc_interest_down"],
+                     "buffs": [], "specialty": "pair"}, KCFG) != "")
 
 
 # ---------- 审计结论函数（合成数据驱动） ----------
@@ -306,6 +402,8 @@ def main():
     t_enum_excludes_illegal()
     t_baselines()
     t_combo_score()
+    t_combo_score_cc2()
+    t_pressure_cc2_weights()
     t_free_lunch()
     t_dominant_and_frequent()
     t_loose_economy()

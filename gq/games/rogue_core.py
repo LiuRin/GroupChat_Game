@@ -783,7 +783,9 @@ def discounted_cost(sess, cost):
     Sale / Liquidation 打 (100-pct)% 折（整数向下取整、最低 $1；wiki 口径：
     折扣「描述没写但同样作用于 Voucher 本身」）。作用于小丑/消耗品/补充包/
     Voucher 自身；卖价方向走 sell_value_for（不吃加价）。无赌注无折扣 = 原价，
-    旧会话零漂移。CC 的 shop_price_pct（商店加价合约）与 Stake 加算后同乘一次。"""
+    旧会话零漂移。CC 的 shop_price_pct 与 Stake 加算后同乘一次；CC2 起合约
+    侧可为负（「商店折扣」buff），负值 = 打折、结果夹 ≥$1（正负共用一条
+    公式：cost×(100+pct)//100）。"""
     cost = max(0, int(cost or 0))
     # C2 Inflation：每次购买后永久涨价的累计额（priceStep，只有花钱买商品
     # 才涨；重掷不涨——wiki 原文）。先加价，再吃百分比折扣/加价。
@@ -791,6 +793,8 @@ def discounted_cost(sess, cost):
     pct = stake_price_pct(sess) + cc_sum(sess, "shop_price_pct", "pct")
     if pct > 0 and cost > 0:
         cost = cost * (100 + pct) // 100
+    elif pct < 0 and cost > 0:
+        cost = max(1, cost * (100 + pct) // 100)
     dpct = _discount_pct(sess)
     if dpct <= 0 or cost <= 0:
         return cost
@@ -829,10 +833,13 @@ def interest_cap_of(sess):
 
 def reroll_base_cost(sess):
     """商店重掷起价：Reroll Surplus -$2 / Reroll Glut 再 -$2（加算）+ Stake
-    reroll_base 加算 + 挑战 rules 加算，夹 ≥0。"""
+    reroll_base 加算 + 挑战 rules 加算 + CC reroll_price 加算（CC2：重掷价
+    +$2 / -$1，可负），夹 ≥0。CC 命中在开店定格（_open_shop）与重掷步进
+    之外——只改起价，每次重掷仍 +REROLL_STEP。"""
     return max(0, REROLL_BASE + voucher_sum(sess, "reroll_base", "n")
                + stake_sum(sess, "reroll_base")
-               + challenge_sum(sess, "reroll_base"))
+               + challenge_sum(sess, "reroll_base")
+               + cc_sum(sess, "reroll_price", "n"))
 
 
 def shop_joker_slots(sess):
@@ -1578,6 +1585,12 @@ def _ch_start_inject(sess, jcfg):
 #   ccSpecialty   str             专精牌型（cc_specialty 的玩家选择；仅基础 8 型）
 #   ccRerollFree  int             剩余免费重掷次数（reroll_free；重掷时扣减）
 #   ccLovePaid    [type...]       博爱已发过钱的牌型（hand_type_money 去重）
+#  —— CC2 运行时字段（旧会话缺省走 .get 兜底，效果未选中时永不写）——
+#   ccFirstPlayed bool            首手失手：本关首手已打完（每关重置）
+#   ccPackHalfUsed bool           首包半价已消费（本局一次）
+#   ccSkipPaid    bool            首跳奖金已发（本局一次）
+#   ccUsePaid     bool            首用消耗品奖金已发（本局一次）
+#   ccLastType    str             连击奖金：上一手打出的牌型（play_hand 每手写）
 #
 # effect 词表（引擎全部认得的具体语义就这些；词表外 effect 的条目照常入选、
 # 挂点全部忽略——数据先行，补词表即亮）：
@@ -1588,18 +1601,49 @@ def _ch_start_inject(sess, jcfg):
 #   blind_reward        param={small?/big?/boss?:n}  过关奖励绝对覆盖（晚于
 #                         Stake 阶梯与挑战 rules 生效——CC 是玩家自选的最后层）
 #   shop_price_pct      param={pct}  商店购入价加价 %（与 Stake 加算后同乘一次；
-#                         先加价后吃 Voucher 折扣；卖价不吃）
+#                         先加价后吃 Voucher 折扣；卖价不吃。CC2 起支持负值 =
+#                         折扣 buff，与正加价共用同一条公式，结果夹 ≥$1）
 #   boss_scale          param={pct}  Boss 关（blindNo==2）目标分 ×(100+pct)/100
 #   hand_type_mult      param={types?:[...], mode?:"not_specialty", pct}
 #                         命中牌型的本手得分 ×pct/100（分数级乘区；mode=
 #                         not_specialty = 牌型 ≠ ccSpecialty 时命中）
 #   reroll_free         param={n}    本局免费重掷 n 次（不推高重掷价）
-#   interest_cap        param={n}    每关利息上限加算（晚于 Stake/挑战 min 覆盖）
+#   interest_cap        param={n}    每关利息上限加算（晚于 Stake/挑战 min 覆盖，
+#                         可负 = 削利息 debuff；总上限夹 ≥0）
 #   hand_type_money     param={money} 本局每种牌型首次打出 +$（ccLovePaid 去重）
 #   start_joker         param={rarity, count}  开局从本局池随机注入小丑
 #                         （槽满/池空即停，不报错；与 Riff-Raff 同一管线）
 #   start_hand_level    param={levels}  开局给 ccSpecialty 牌型 +levels 级
 #                         （步长走 _planet_step，与商店升级同源）
+#  —— CC2（2026-11-18 第二批词条）新增 effect ——
+#   reroll_price        param={n}    商店重掷起价加算（可负；进 reroll_base_cost
+#                         与 Stake/挑战同一条 max(0,…) 链，先于重掷步进）
+#   pack_price_pct      param={pct}  补充包购入价 ×(100+pct)/100（可负；夹 ≥$1，
+#                         在 discounted_cost 之后二次乘）
+#   consumable_price_pct param={pct} 货架消耗品购入价 ×(100+pct)/100（可负；夹
+#                         ≥$1，在 discounted_cost 之后二次乘）
+#   start_fd            param={n}    每关开始随机 n 张手牌面朝下（信息税：看不见
+#                         牌面，出牌/计分不削弱；fd 语义与 Boss 词条同源）
+#   first_play_mult     param={pct}  每关首次出牌得分 ×pct/100（分数级乘区，
+#                         breakdown kind="cc"；ccFirstPlayed 每关重置）
+#   start_enh           param={enh, count}  开局整副牌随机 count 张贴增强 enh
+#                         （cardMods 持久化，跨关重洗仍在；seed 派生选牌）
+#   start_consumable    param={kind, count}  开局随机注入消耗品（kind ∈
+#                         tarot/planet/spectral/any，any = 塔罗+星球等权；走
+#                         _give_consumable 同一管线：槽满/池空/休眠即停）
+#   pack_discount_once  param={pct}  本局第一次买补充包打 (100-pct)% 折
+#                         （ccPackHalfUsed 去重；免费包不消耗次数）
+#   boss_kill_money     param={money} 每击败一个 Boss +$（_settle_blind，不参与
+#                         本关利息）
+#   ante_money          param={every, money}  每打通 every 关 +$（按 blindIndex
+#                         取模；every=3 = 每个 Boss 关打完各一次）
+#   first_skip_money    param={money} 本局首次跳关额外 +$（ccSkipPaid 去重）
+#   first_use_money     param={money} 本局首次使用消耗品 +$（ccUsePaid 去重；
+#                         愚者复制也算「用过」）
+#   hand_type_reward    param={types, money}  用指定牌型过关 → 本关过关奖励
+#                         额外 +$（_payout 读 lastHandType = 过关那一手）
+#   streak_type_money   param={money} 连续两手打出同牌型 +$（跨关也算连续；
+#                         ccLastType 由 play_hand 每手更新）
 #
 # 校验（服务端 400 的唯一口径在 cc_check；引擎 new_session 对坏选择静默兜底）：
 #   未知 id / debuff-buff kind 混用 / 超数量（meta.limits，缺省 3 debuff + 2 buff）/
@@ -1736,8 +1780,9 @@ def cc_blind_reward(sess, blind_no):
 
 
 def cc_shop_price_pct(sess):
-    """商店购入价加价 %（与 Stake 加算后同乘一次；见 discounted_cost）。"""
-    return max(0, cc_sum(sess, "shop_price_pct", "pct"))
+    """商店购入价加价 %（与 Stake 加算后同乘一次；见 discounted_cost）。
+    CC2 起可为负 = 折扣 buff（「商店折扣」），正负同一条公式。"""
+    return cc_sum(sess, "shop_price_pct", "pct")
 
 
 def cc_hand_taxes(sess, htype):
@@ -1812,10 +1857,161 @@ def cc_hand_level_spec(sess):
     return (spec, levels) if levels else ("", 0)
 
 
+# ---- CC2（2026-11-18 第二批词条）求值入口：新 effect 一律「数据先行」——
+# 词表外 effect 照常入选、挂点全部忽略；本段每个函数都带旧会话/坏参兜底 ----
+
+def cc_start_enh_specs(sess):
+    """开局牌面改造规格 [(enh, count)...]（start_enh 词表；enh 必须在增强池里
+    才生效，count 坏值忽略）。"""
+    out = []
+    ok_enh = _defs(sess).get("enhancements") or {}
+    for d in cc_defs_of_effect(sess, "start_enh"):
+        p = d.get("param") or {}
+        enh = str(p.get("enh") or "")
+        if not enh or enh not in ok_enh:
+            continue
+        try:
+            count = max(1, int(p.get("count", 1)))
+        except (TypeError, ValueError):
+            continue
+        out.append((enh, count))
+    return out
+
+
+def cc_start_cons_specs(sess):
+    """开局随机消耗品规格 [(kind, count)...]（start_consumable 词表；kind ∈
+    tarot/planet/spectral/any，其他 kind 视作 any 兜底）。"""
+    out = []
+    for d in cc_defs_of_effect(sess, "start_consumable"):
+        p = d.get("param") or {}
+        kind = str(p.get("kind") or "any").lower()
+        if kind not in ("tarot", "planet", "spectral", "any"):
+            kind = "any"
+        try:
+            count = max(1, int(p.get("count", 1)))
+        except (TypeError, ValueError):
+            continue
+        out.append((kind, count))
+    return out
+
+
+def cc_start_fd_n(sess):
+    """每关开始面朝下的手牌数 n（start_fd 词表求和；负数视为 0）。"""
+    return max(0, cc_sum(sess, "start_fd", "n"))
+
+
+def cc_first_play_taxes(sess):
+    """首手失手：本关首次出牌的得分乘区 [(条目 id, pct)...]。本关首手已打完
+    （ccFirstPlayed）= 空列表；多张命中取最强（pct 最小）只发一条事件；
+    pct 落在 (0,100) 开区间才生效（坏行忽略）。"""
+    if sess.get("ccFirstPlayed"):
+        return []
+    best = None
+    for d in cc_defs_of_effect(sess, "first_play_mult"):
+        p = d.get("param") or {}
+        try:
+            pct = int(p.get("pct", 100))
+        except (TypeError, ValueError):
+            continue
+        if not 0 < pct < 100:
+            continue
+        if best is None or pct < best[1]:
+            best = (d["id"], pct)
+    return [best] if best else []
+
+
+def cc_pack_half_pct(sess):
+    """首包半价折扣 %（pack_discount_once 词表取最大；本局已消费过 = 0）。
+    0 = 不打折。"""
+    if sess.get("ccPackHalfUsed"):
+        return 0
+    best = 0
+    for d in cc_defs_of_effect(sess, "pack_discount_once"):
+        p = d.get("param") or {}
+        try:
+            pct = int(p.get("pct", 0))
+        except (TypeError, ValueError):
+            continue
+        if 0 < pct < 100:
+            best = max(best, pct)
+    return best
+
+
+def cc_type_reward_money(sess, htype):
+    """专型过关奖：过关牌型 ∈ param.types → 本关 +$ 求和（_payout 调用；
+    未给 types = 任意牌型都算）。htype 空 = 0。"""
+    if not htype:
+        return 0
+    money = 0
+    for d in cc_defs_of_effect(sess, "hand_type_reward"):
+        p = d.get("param") or {}
+        types = p.get("types")
+        if isinstance(types, (list, tuple)) \
+                and htype not in [str(x) for x in types]:
+            continue
+        try:
+            money += max(0, int(p.get("money", 0)))
+        except (TypeError, ValueError):
+            pass
+    return money
+
+
+def cc_streak_money_pay(sess, htype):
+    """连击奖金：本次牌型与上一手相同（跨关也算连续）→ +$ 求和；否则 0。
+    调用方（play_hand）负责结算后写 ccLastType = htype。"""
+    if not htype or str(sess.get("ccLastType") or "") != htype:
+        return 0
+    money = 0
+    for d in cc_defs_of_effect(sess, "streak_type_money"):
+        try:
+            money += max(0, int((d.get("param") or {}).get("money", 0)))
+        except (TypeError, ValueError):
+            pass
+    return money
+
+
+def cc_ante_money_specs(sess):
+    """每 N 关奖金规格 [(every, money)...]（ante_money 词表；every 夹 ≥1，
+    money ≤0 忽略）。"""
+    out = []
+    for d in cc_defs_of_effect(sess, "ante_money"):
+        p = d.get("param") or {}
+        try:
+            every = max(1, int(p.get("every", 3)))
+            money = max(0, int(p.get("money", 0)))
+        except (TypeError, ValueError):
+            continue
+        if money:
+            out.append((every, money))
+    return out
+
+
+def cc_one_shot_money_sum(sess, effect):
+    """一次性奖金求和（first_skip_money / first_use_money 共用形状；
+    param.money 求和，负值忽略）。"""
+    money = 0
+    for d in cc_defs_of_effect(sess, effect):
+        try:
+            money += max(0, int((d.get("param") or {}).get("money", 0)))
+        except (TypeError, ValueError):
+            pass
+    return money
+
+
+def _cc_first_use_pay(sess):
+    """CC2 首用消耗品奖金（first_use_money）：本局第一次成功使用消耗品（含
+    愚者复制）额外 +$，ccUsePaid 去重。由 use_consumable 两条成功路径调用。"""
+    pay = cc_one_shot_money_sum(sess, "first_use_money")
+    if pay and not sess.get("ccUsePaid"):
+        sess["money"] += pay
+        sess["ccUsePaid"] = True
+
+
 def _cc_start_inject(sess, jcfg):
     """CC 起始注入（new_session 首关发牌前调用，顺序固定）：专精牌型升级 →
     随机小丑注入（_give_random_joker 同一管线：本局池内、稀有度档加权、槽满
-    即停）。没打合约直接返回；坏参数静默忽略（服务端已 400 校验，引擎不白配）。"""
+    即停）→ 随机消耗品注入（_give_random_kind 同一管线）。没打合约直接返回；
+    坏参数静默忽略（服务端已 400 校验，引擎不白配）。"""
     if not cc_selected(sess):
         return
     lv_t, lv_n = cc_hand_level_spec(sess)
@@ -1826,6 +2022,35 @@ def _cc_start_inject(sess, jcfg):
         for _ in range(count):
             if not _give_random_joker(sess, jcfg, rarity=rarity):
                 break                      # 槽满/池空即停，不硬塞
+    for kind, count in cc_start_cons_specs(sess):
+        for _ in range(count):
+            if not _give_random_kind(sess, kind):
+                break                      # 槽满/池空即停，不硬塞
+
+
+def _cc_start_deck_mods(sess):
+    """CC 开局牌面改造（start_enh，磐石/钢铁开局）：从整副牌随机挑 count 张
+    贴增强（cardMods 持久化，跨关重洗仍在；同时改当前牌对象，本关立即生效）。
+    必须在 _new_deck 之后、_deal 之前调用（此刻整副牌都在 deck 里）。seed 派生
+    选牌（锚点 "ccenh"），同一局面可重放；被选牌弹出后压回牌尾（牌组组成不变，
+    只动顺序——同一张牌不会被选两次）。没打合约 / 无合法规格不动。"""
+    specs = cc_start_enh_specs(sess)
+    if not specs:
+        return
+    deck = sess.get("deck") or []
+    seq = 0
+    for enh, count in specs:
+        taken = []
+        for _ in range(count):
+            if not deck:
+                break
+            seq += 1
+            i = rand(sess["seed"], "ccenh", seq) % len(deck)
+            taken.append(deck.pop(i))    # 先离池再选：同一张不会被选两次
+        for c in taken:
+            c["enh"] = enh
+            _set_card_mod(sess, c, "enh", enh)
+        deck.extend(taken)               # 压回牌尾：牌组组成不变，只动顺序
 
 
 def cc_check(spec, kcfg, challenge="", slot_base=None):
@@ -3552,6 +3777,24 @@ def _give_random_spectral(sess):
     return _give_consumable(sess, cid)
 
 
+def _give_random_kind(sess, kind):
+    """CC2 起始注入：从指定类型消耗品池随机给一张进槽（seed 派生，锚点
+    "make_cons"）。kind ∈ tarot/planet/spectral/any（any = 塔罗+星球等权，
+    幻灵只走显式 kind——幻灵偏强且含一次性大额效果，开局不白送）。槽满 /
+    池空 / 全部休眠 → False，不推进随机流（同局面可重放）。"""
+    kind = str(kind or "any").lower()
+    want = ("tarot", "planet") if kind == "any" else (kind,)
+    pool = [cid for cid in sorted(_cdefs(sess))
+            if (_cdefs(sess)[cid].get("kind") or "") in want
+            and _cons_available(sess, cid) and not _cons_banned(sess, cid)]
+    if not pool or len(sess.get("consumables") or []) \
+            >= effective_consumable_slots(sess):
+        return False
+    sess["makeSeq"] = int(sess.get("makeSeq") or 0) + 1
+    cid = pool[rand(sess["seed"], "make_cons", sess["makeSeq"], 0) % len(pool)]
+    return _give_consumable(sess, cid)
+
+
 def _gain_hand_level(sess, t, chips, mult, levels=1):
     """升 t 牌型 levels 级：handLevels 加数值、handLevelNums 加 levels
     （等级号权威；星球逐型步长不同，不能再用 chips 反推）。"""
@@ -4352,6 +4595,12 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
                             for x in cc_buffs
                             if kdefs[x].get("effect") == "reroll_free"),
         "ccLovePaid": [],
+        # CC2 运行时字段（旧会话缺字段全走 .get 兜底；效果未选中时值无意义）
+        "ccFirstPlayed": False,     # 首手失手：本关首手已打完（每关重置）
+        "ccPackHalfUsed": False,    # 首包半价已消费（本局一次）
+        "ccSkipPaid": False,        # 首跳奖金已发（本局一次）
+        "ccUsePaid": False,         # 首用消耗品奖金已发（本局一次）
+        "ccLastType": "",           # 连击奖金：上一手牌型（play_hand 每手写）
         # ITEM 道具（开局定格；旧会话无这些字段 = 没带道具，全部挂点原样）。
         # itemRerollFree = reroll_free 道具的剩余免费重掷次数（重掷时扣减，
         # 与 ccRerollFree 各自独立）；itemSellPaid = 回收购物袋首卖加成已发。
@@ -4509,6 +4758,10 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         + cc_sum(sess, "money_start", "n")
     sess["blindReq"] = stake_blind_req(sess, 1, 0)
     sess["deck"] = _new_deck(sess, 1)
+    if cc_selected(sess):
+        _cc_start_deck_mods(sess)   # CC2 磐石/钢铁开局：整副牌随机 N 张贴 enh
+                                    # （cardMods 持久化；必须在发牌前——此刻
+                                    # 整副牌都在 deck 里，随机覆盖全牌组）
     _deal(sess, jcfg)
     sess["fdFirstPending"] = False
     _blind_start_make(sess, jcfg)        # P10a：Riff-Raff/Cartomancer 开局造卡
@@ -5388,12 +5641,18 @@ def score_play(sess, jcfg, played, played_hand_idx):
                 held_cards, skip_uid=_crimson_uid(sess))
     _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br,
                skip_uid=_crimson_uid(sess))
-    # CC 牌型税（偏科税/对子税/同花税）：命中牌型的本手得分 ×pct%（分数级
+    # CC 牌型税（偏科税/对子税/同花税…）：命中牌型的本手得分 ×pct%（分数级
     # 乘区，全整数；逐条相乘——category 限制下当前最多 1 条）。breakdown 带
     # kind="cc" 事件，前端计分流水按 ×0.9/×0.85 展示。
     for tid, tpct in cc_hand_taxes(sess, htype):
         _apply_xmult(st, tpct)
         _emit(br, st, "cc", tid, xmult=tpct / 100.0)
+    # CC2 首手失手：本关首次出牌得分 ×pct%（分数级乘区；ccFirstPlayed 标记
+    # 由 play_hand 在本手结算后写，score_play 保持只读——审计/单测直接调
+    # score_play 时同样按「首手」口径吃税）。
+    for tid, fpct in cc_first_play_taxes(sess):
+        _apply_xmult(st, fpct)
+        _emit(br, st, "cc", tid, xmult=fpct / 100.0)
     # Observatory（Voucher）：消耗品槽里的星球卡给对应牌型每手 ×xmult（逐张
     # 结算，多张同牌型星球可叠；分数级乘区累积进 score_bp，全整数）。
     x = voucher_x(sess, "planet_held_xmult", "xmult", 0.0)
@@ -5540,6 +5799,8 @@ def play_hand(sess, jcfg, cards):
     score, br, htype, scoring = score_play(sess, jcfg, played, played_hand_idx)
     sess["roundScore"] += score
     sess["lastHandType"] = htype          # P7-4 蓝封：本关最终出牌牌型
+    if cc_flag(sess, "first_play_mult"):
+        sess["ccFirstPlayed"] = True      # CC2 首手失手：本关首手已打完
     if challenge_flag(sess, "debuff_played"):
         # C2 Double or Nothing：本手算完再永久削弱（本手照常计分，之后不再
         # 提供数值/触发；cid 粒度持久化，跨关重洗仍削弱）。
@@ -5552,6 +5813,11 @@ def play_hand(sess, jcfg, cards):
     lm = cc_first_type_money(sess, htype)
     if lm:
         sess["money"] += lm
+    # CC2 连击奖金：连续两手同牌型 +$（跨关也算连续；先判再更新 ccLastType）
+    sm_pay = cc_streak_money_pay(sess, htype)
+    if sm_pay:
+        sess["money"] += sm_pay
+    sess["ccLastType"] = htype
     j2_destroyed = _play_once_hooks(sess, jcfg, played,
                                     len(blind_types) == 1)
     if eff == "tooth":                       # The Tooth：每打出 1 张牌 -$1（夹 0）
@@ -6362,17 +6628,36 @@ def _free_planets(sess, jcfg):
 
 
 def _consumable_price(sess, jcfg, cid):
+    """货架消耗品购入价：统一折扣口径后再吃 CC consumable_price_pct（CC2：
+    「消耗品加价」合约 / 负值 = 折扣；夹 ≥$1）。星球免费（Astronomer）优先。"""
     d = _cdefs(sess).get(str(cid or "")) or {}
     if (d.get("kind") or "") == "planet" and _free_planets(sess, jcfg):
         return 0
-    return discounted_cost(sess, CONSUMABLE_COST)
+    cost = discounted_cost(sess, CONSUMABLE_COST)
+    pct = cc_sum(sess, "consumable_price_pct", "pct")
+    if pct and cost > 0:
+        cost = max(1, cost * (100 + pct) // 100)
+    return cost
 
 
 def _pack_price(sess, jcfg, pdef):
+    """补充包购入价：统一折扣口径后再吃 CC pack_price_pct（「补充包加价」
+    合约）与 pack_discount_once（CC2「首包半价」：本局第一次买包打折，已在
+    ccPackHalfUsed 消费后不再打折；免费包/星球免费包 cost=0 优先，且不消耗
+    半价次数——消耗点在 shop_action buy_pack 成功扣款处）。"""
     d = pdef or {}
     if (d.get("kind") or "") == "planet" and _free_planets(sess, jcfg):
         return 0
-    return discounted_cost(sess, pack_cost_of(sess, d))
+    cost = discounted_cost(sess, pack_cost_of(sess, d))
+    if cost <= 0:
+        return cost
+    pct = cc_sum(sess, "pack_price_pct", "pct")
+    if pct:
+        cost = max(1, cost * (100 + pct) // 100)
+    half = cc_pack_half_pct(sess)
+    if half:
+        cost = max(1, cost * (100 - half) // 100)
+    return cost
 
 
 def shop_view(sess, jcfg):
@@ -6496,6 +6781,9 @@ def _payout(sess, jcfg=None):
     ccb = cc_blind_reward(sess, sess["blindNo"])
     if ccb is not None:
         base = ccb                   # CC 覆盖最后生效（小盲无奖励 = 0）
+    # CC2 专型过关奖：过关那一手（lastHandType 在 play_hand 里每次出牌更新，
+    # 结算时 = 过关牌型）∈ param.types → 额外 +$，单列一项便于核对。
+    tr = cc_type_reward_money(sess, sess.get("lastHandType") or "")
     hands_pay = 0 if challenge_flag(sess, "no_hand_money") else sess["hands"]
     if deck_flag(sess, "no_interest"):
         # D2 绿牌组（wiki）：没有利息；每剩 1 手 +$2、每剩 1 次弃牌 +$1。
@@ -6503,7 +6791,7 @@ def _payout(sess, jcfg=None):
         dp = int(sess.get("discards") or 0) * deck_int(
             sess, "round_end_discard_money", 1)
         return {"base": base, "hands": hp, "discards": dp, "interest": 0,
-                "total": base + hp + dp}
+                "ccTypeReward": tr, "total": base + hp + dp + tr}
     interest = max(0, sess["money"] // INTEREST_STEP)
     # J2 To the Moon：每有 1 张在场，额外按每 $5 +$1 计一次利息（上限不变）
     extra = sum(int((jcfg or {}).get(j["id"], {}).get("extra_interest") or 0)
@@ -6513,7 +6801,7 @@ def _payout(sess, jcfg=None):
         interest += max(0, sess["money"] // INTEREST_STEP) * extra
     interest = min(interest, interest_cap_of(sess))
     return {"base": base, "hands": hands_pay, "interest": interest,
-            "total": base + hands_pay + interest}
+            "ccTypeReward": tr, "total": base + hands_pay + interest + tr}
 
 
 def sell_value(jdef):
@@ -6680,6 +6968,20 @@ def _settle_blind(sess, jcfg):
     _clear_blind_flags(sess)                  # B8：关底翻回——橡果面朝下小丑/铃
     _round_end(sess, jcfg)
     gain = _payout(sess, jcfg)
+    # CC2 击破赏金 / 每 N 关奖金：过关结算直接进钱，不参与本关利息（与
+    # money_boss 标签同一口径——利息已在上面的 _payout 里按现有现金算完）。
+    # boss_kill_money 只在 Boss 关发；ante_money 不限关别（第 N 关打完就发）。
+    bm = cc_sum(sess, "boss_kill_money", "money")
+    if bm and sess.get("blindNo") == 2:
+        gain["ccBoss"] = bm
+        gain["total"] += bm
+    am = 0
+    for every, money in cc_ante_money_specs(sess):
+        if int(sess.get("blindIndex") or 0) % every == 0:
+            am += money
+    if am:
+        gain["ccAnte"] = am
+        gain["total"] += am
     sess["money"] += gain["total"]
     sess["lastGain"] = gain
     # T2 废料标签计价基线：本关结算时剩余的弃牌次数累计（跳过/失败不计）。
@@ -6833,6 +7135,11 @@ def shop_action(sess, jcfg, action, arg=None):
         if not _can_pay(sess, jcfg, cost):
             raise ValueError("钱不够")
         sess["money"] -= cost
+        # CC2 首包半价：真金白银买到（cost>0）且折扣还在 → 消费本局唯一一次；
+        # 免费包（标签/星球免费）不消耗。
+        if cost > 0 and cc_flag(sess, "pack_discount_once") \
+                and not sess.get("ccPackHalfUsed"):
+            sess["ccPackHalfUsed"] = True
         pack_bought = _norm_pack_items(slots[slot].get("items"))
         sess["pendingPack"] = [dict(x) for x in pack_bought]
         sess["pendingPackKind"] = pid
@@ -6987,6 +7294,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
         uid2 = sess.get("consumableSeq", 1)
         slots.append({"uid": uid2, "id": last})
         sess["consumableSeq"] = uid2 + 1
+        _cc_first_use_pay(sess)              # CC2 首用消耗品奖金（愚者也算用过）
         return {"id": cid, "effect": "copy_last", "source": last,
                 "detail": {"copied": last, "uid": uid2}, "cards": []}
     eff, param, source = eff0, dict(d0.get("param") or {}), cid
@@ -7327,6 +7635,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
         sess["planetsUsed"] = int(sess.get("planetsUsed") or 0) + 1
     if (d0.get("kind") or "") in ("tarot", "planet"):
         sess["lastConsumable"] = cid            # 愚者只认最后一张塔罗/星球
+    _cc_first_use_pay(sess)                     # CC2 首用消耗品奖金（成功使用才发）
     return {"id": cid, "effect": eff, "source": source,
             "detail": detail, "cards": idxs}
 
@@ -7734,6 +8043,22 @@ def _blind_start_apply(sess, jcfg):
                 jk["fd"] = True
     if eff == "bell":
         _bell_ensure(sess)
+    # CC2 迷眼：每关开始随机 n 张手牌面朝下（信息税：只是看不见，出牌/计分
+    # 不削弱，与 Boss fd 词条同语义）。seed 派生选牌（锚点 "ccfd"），每关独立
+    # 重掷；不打 Boss 关门——所有盲注关生效。
+    n_fd = cc_start_fd_n(sess)
+    if n_fd > 0:
+        hand = sess.get("hand") or []
+        k = min(n_fd, len(hand))
+        if k > 0:
+            rng_fd = _Rng(sess["seed"], "ccfd", sess.get("blindIndex", 1))
+            order = list(range(len(hand)))
+            for i in range(len(order) - 1, 0, -1):
+                j = rng_fd.draw() % (i + 1)
+                order[i], order[j] = order[j], order[i]
+            for i in order[:k]:
+                if isinstance(sess["hand"][i], dict):
+                    sess["hand"][i]["fd"] = True
 
 
 def _bell_ensure(sess):
@@ -7855,6 +8180,7 @@ def _advance_blind(sess, jcfg):
     sess["soldAtBlind"] = int(sess.get("jokersSold") or 0)
     sess["fdSeq"] = 0
     sess["bellSeq"] = 0
+    sess["ccFirstPlayed"] = False            # CC2 首手失手：每关重新可用
     if sess["blindNo"] == 0:
         sess["antePlayed"] = []
     # P7-1 杂耍标签：进入下一关时消费，整关有效（handBonus 只活这一关）
@@ -7911,5 +8237,11 @@ def skip_blind(sess, jcfg, bcfg=None):
         extra = _draw_tag(sess, 1)
         if extra:
             gained.append(gain_tag(sess, extra, 1, jcfg))
+    # CC2 首跳奖金：本局首次成功跳关额外 +$（ccSkipPaid 去重；跳关本身没有
+    # 结算流程，奖金在此直发，不参与任何利息）
+    fsm = cc_one_shot_money_sum(sess, "first_skip_money")
+    if fsm and not sess.get("ccSkipPaid"):
+        sess["money"] += fsm
+        sess["ccSkipPaid"] = True
     _advance_blind(sess, jcfg)               # 只推进，不跑 _settle_blind
     return {"tags": gained, "skipped": skipped, "state": sess}

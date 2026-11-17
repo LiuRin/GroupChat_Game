@@ -640,6 +640,82 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 - **点数经济**：默认 seed 下存在一批 Lv≤3 低风险高净值组合，全部由「路人小丑」驱动（该 seed 抽到 rg_sly，含对子手 +50 筹码，小基线流派分数 +83%）；seed 777 下无低风险高收益组合。→ 路人小丑（cost 3）价值随 seed 方差大，是唯一「时强时白送」的 buff。**2026-11-18 处理：cost 3 → 5**，压掉 Lv≤3 低风险高净值档；多 seed 复测仍建议保留在观察名单。
 - **建议调价（供拍板，本批未改数据）**：① 偏科税建议让专精牌型也吃微税（如 ×0.95）或降低点数，把「偏科税+专精 = 净赚」收敛到净 0——这是当前最明显的套利位；② 对子税/同花税白送面 7/9，若不希望免费点可给非命中流派留一点全局代价，或接受「定向税」定位（3-debuff 上限与同类限 1 已压住免费点总量，白拿 2 点最多推进到免费重掷档）；③ Boss 加压 +3 在单手分口径 0 损失，真实成本在通关率——后续可用 deck_sim 挂 CC 组合跑通关率对照再定；④ 路人小丑先观察，调价前多 seed 对照（工具 --seed 即为此准备）。
 
+### 8.2.3b CC 词条第二批落地（CC2，2026-11-18 开工，任务拍板表逐条落地 + 多 seed 审计）
+
+> 实现范围 = 第二批 14 debuff + 12 buff（数据驱动，词表扩到 25 个 effect）+ 13 个新引擎挂点 + 审计工具流式化 + CC 组 12 个新测试。改动文件：`data/rogue_cc.json`（25 debuff + 21 buff）、`gq/games/rogue_core.py`（「危机合约 CC」段词表与挂点扩展）、`tools/cc_audit.py`（新权重 + 流式评估 + 枚举剪枝）、`tests/rogue_tests.py`（CC2 组 12 测试）、`tests/cc_audit_tests.py`（99 测试）、`docs/DATA.md` / `docs/INDEX.md`、`regress_baseline.json`（`/api/rogue/cc` 列表随词条变化，已 `--save --force` 重存）。
+
+**词条全表（CC2 新增 26 条，定价 = 审计口径校准后拍板）**
+
+debuff 14 条：
+
+| id | 名称 | 点数 | effect / param | 定位 |
+|---|---|---|---|---|
+| cc_cons_slot_down | 格子紧张 | 2 | mod consumable_slots:-1 | 资源（slots 类与小丑槽-1 互斥） |
+| cc_reroll_up | 重掷税 | 1 | reroll_price n:2（cat=reroll，可与商店加价/免费重掷同选） | 经济细税 |
+| cc_interest_down | 低息 | 1 | interest_cap n:-1 | 经济（economy 类槽位） |
+| cc_reward_down | 过关缩水 | 1 | blind_reward {small:2,big:3,boss:4} | 经济（每关 -$1，全期 ≈-$24） |
+| cc_pack_up25 | 包价上浮 | 1 | pack_price_pct 25 | 经济（独立 pack 类，可与 shop 类叠加） |
+| cc_cons_up40 | 货架加价 | 1 | consumable_price_pct 40（$3→$4） | 经济（独立 cons 类） |
+| cc_fd_start | 迷眼 | 1 | start_fd n:1（每关 1 张手牌面朝下，信息税不改计分） | 节奏 |
+| cc_first_play_tax | 首手失手 | 2 | first_play_mult 90（每关首手 ×0.9，丢垃圾手可对冲） | 节奏 |
+| cc_stone5 | 磐石开局 | 3 | start_enh {stone,5}（牌组 5 张变石头，跨关持久） | 牌组构成 |
+| cc_straight_tax | 顺子税 | 2 | hand_type_mult [straight] 85 | 定向税（同花顺归同花税） |
+| cc_full_house_tax | 葫芦税 | 2 | hand_type_mult [full_house] 85 | 定向税 |
+| cc_trips_tax | 三条税 | 2 | hand_type_mult [trips,quads] 85 | 定向税 |
+| cc_hands_down2 | 高压双锁 | 7 | mod hands:-2 | 高档风险（cards 类与 -1 变体互斥） |
+| cc_boss_up30 | Boss 重压 | 6 | boss_scale 30 | 高档风险（boss 类与 +15% 互斥） |
+
+buff 12 条：
+
+| id | 名称 | 花费 | effect / param | 定位 |
+|---|---|---|---|---|
+| cc_start_cons | 开局补给 | 2 | start_consumable {any,1}（塔罗/星球等权，幻灵不进 any 池） | 资源 |
+| cc_pack_half | 首包半价 | 1 | pack_discount_once 50（免费包不消耗；本局一次） | 资源 |
+| cc_reroll_down | 重掷降价 | 2 | reroll_price n:-1 | 资源（shop 类与免费重掷/商店折扣互斥） |
+| cc_shop_down | 商店折扣 | 2 | shop_price_pct -10（词表首见负加价；与商店加价同轴互斥） | 资源 |
+| cc_boss_money | 击破赏金 | 4 | boss_kill_money 3（每 Boss +$3） | 节奏（boss 类与 Boss 加压/重压互斥——防「自加压自领赏」混淆） |
+| cc_ante_money | 里程碑 | 3 | ante_money {every:3,money:5}（每 Boss 关打完 +$5） | 节奏（economy 类槽位） |
+| cc_first_skip_money | 首跳奖金 | 2 | first_skip_money 5 | 节奏（skip 类独占） |
+| cc_first_use_money | 首用奖金 | 2 | first_use_money 5（愚者也算用过） | 节奏（cons 类与货架加价互斥） |
+| cc_type_reward | 专型过关奖 | 3 | hand_type_reward {[pair,two_pair],2}（重复过关 +$2，补最强打击面最弱的 build） | 牌型（handtype 类与博爱互斥） |
+| cc_streak_money | 连击奖金 | 3 | streak_type_money 2（连续两手同型 +$2，跨关也算连续） | 牌型 |
+| cc_uncommon_joker | 稀客小丑 | 7 | start_joker {uncommon,1} | 高档资源（slots 类与路人小丑互斥） |
+| cc_start_steel | 钢铁开局 | 4 | start_enh {steel,2} | 高档资源（deck 轴与磐石互斥） |
+
+**新 effect 词表（14 个，全部数据驱动、旧会话零漂移）**：`reroll_price`（重掷起价 ±$，与 Stake/挑战同一条 max(0,…) 链）｜`pack_price_pct`｜`consumable_price_pct`｜`start_fd`（每关随机 n 张手牌 fd，复用 Boss fd 语义，不改计分）｜`first_play_mult`（每关首手 ×pct，score_bp 分数级乘区，`ccFirstPlayed` 每关重置；score_play 保持只读、标记由 play_hand 写）｜`start_enh`（开局整副牌随机 N 张贴增强，cardMods 持久化，选牌先离池防重复、压回牌尾不动牌组组成）｜`start_consumable`（kind=tarot/planet/spectral/any，any=塔罗+星球等权；`_give_random_kind` 走 `_give_consumable` 同管线，槽满/池空/休眠即停）｜`pack_discount_once`（本局首包 (100-pct)% 折，`ccPackHalfUsed` 去重，免费包 cost=0 不消耗）｜`boss_kill_money`｜`ante_money`（blindIndex 取模）｜`first_skip_money`｜`first_use_money`（愚者复制也算用过）｜`hand_type_reward`（过关牌型 ∈ types → 本关奖励 +$，`_payout` 读 lastHandType，gain 明细加 `ccTypeReward` 键）｜`streak_type_money`（连续两手同型 +$，`ccLastType` 跨关持续）。另有 `shop_price_pct` 支持负值 = 折扣（`cc_shop_price_pct` 去掉 max(0,…) 夹，`discounted_cost` 负 pct 打折且结果夹 ≥$1——现行数据只有 +20%，语义零漂移）。
+
+**会话新增运行时字段（全走 .get 兜底）**：`ccFirstPlayed`（首手标记，每关重置）/ `ccPackHalfUsed` / `ccSkipPaid` / `ccUsePaid` / `ccLastType`。
+
+**任务表逐条交代（含未落地项与理由，全部不静默跳过）**
+
+- debuff：资源类 7 条全落（重掷价/利息/过关奖励/商店/包/货架/消耗品槽）；节奏类落 3（面朝下/首手/石头），**「每关结束弃 1 张手牌」未做**——本引擎每关开始整副牌重洗 + 手牌补满（`_advance_blind` → `_new_deck` → `_deal`），关底弃牌是严格 no-op，等价效果已被「手牌上限 -2」覆盖；牌型类落 3（顺子/葫芦/三条），**「四条税」未做**——四条在 9 流派审计口径里几乎无人打出，是「全流派白送」的极端形状（比定向税更糟），不做；高档风险落 2（出牌 -2 / Boss +30%），**「-2 弃牌 / -2 手牌 / 小丑槽 -2 / 商店 +40%」未做**——全是既有 1 档变体（cards/slots/shop 类槽互斥），只加深菜单不新增机制，后续有需要各是一条 JSON。
+- buff：资源类 4 条全落；节奏类落 4（击破赏金/里程碑/首跳/首用），**「首次击败 Boss +$10」未做**——与击破赏金同槽位（boss 类）且全期收益严格劣于后者，二选一没有信息量；牌型类落 2（专型过关奖/连击），**「指定牌型首次打出 +$」未做**——博爱（hand_type_money）的子集变体，且 handtype 类槽已 3 选 1；高档资源落 2（稀客/钢铁），**「消耗品槽 +2 / 小丑槽 +2」未做**——同上，纯菜单深度，slots 类槽已 6 选 1。
+
+**审计工具升级（CC2 同批）**：组合空间从 1524 涨到 150052，全量×9 流派约 135 万行——`run_audit` 改**流式**（每流派 Top3 堆 + 低风险行全留，检测输入与全量排序口径逐位一致，内存从 ~2GB 降到 ~20MB，`res["rows"]` 只含保留行）；`enumerate_combos` 加 category/axis/点数增量剪枝（18s→5s，结果与逐个 cc_check 逐位一致）；压力/增益权重补 CC2 全部 effect（reroll_price $1→3、pack 1%→0.12、货架 1%→0.15、start_fd 1→4、石头 1→3、钢铁 1→6、开局补给 1→4、首包 1%→0.06、触发型奖金 $1→1.2 面值折算）。**已知口径盲区**：击破赏金/里程碑/连击这类复发性收益按 param 面值折算（不含触发次数），审计系统性低估它们——真实验证靠多 seed Top 表 + 玩家实测，不在单手分口径里。
+
+**审计结论（4 seed：20261118 / 777 / 1234 / 8888）与调价记录**（数字见下方审计快照与结论段；调价过程共 5 处：① 货架加价 30%→40% 并改名 `cc_cons_up40`——$3 货价 ×1.3 整数取整后仍 $3，debuff 完全不生效，40% 才是真实 +$1；② `cc_reroll_up` category shop→reroll——原设计与免费重掷同类互斥，与 desc「可与免费重掷同选」矛盾，分槽后轴冲突仍挡反向对；③ `cc_reward_down` 参数按真实基线 $3/$4/$5 各 -$1 → $2/$3/$4（初版误把小盲当 $4）；④ **首跳奖金 / 首用奖金 cost 1→2（seed 20261118 首轮审计后）**——定向税白拿的 2 点原本能直换两个 $5 一次性奖金（798 行 loose），调价后收口到「免费重掷+首包半价」（342 行），恢复 CC1「白拿 2 点最多到免费重掷档」的接受边界；⑤ 其余词条一次定价到位，未在审计后回调）
+
+**deck_sim 完整局模拟（CC2 同批：`tools/deck_sim.py` 加 `--cc 'd1,d2+b1,b2'`，与 cc_audit 同语法、开局前 cc_check 把关、消耗品池一并挂载；无 `--cc` 路径零漂移）**
+
+对照口径：同 seed0（20261114 起、步长 7919 配对）各 300 局，贪心 bot，mult 0.8：
+
+| 组合 | 合约 Lv | 三章通过率（9/12/15 关） | 到达率（6/9/12） | 单关收入 | 局时长 |
+|---|---|---|---|---|---|
+| 无合约基线 | – | 65.3 / 44.7 / 39.3 | 88.7 / 48.7 / 42.7 | $8.4 | 6.4 min |
+| 磐石开局+重掷税 → 击破赏金 | 4 | 28.3 / 21.3 / 17.7 | 51.0 / 23.0 / 20.0 | $8.6 | 4.1 min |
+| 迷眼+首手失手+磐石开局 → 里程碑 | 6 | 25.7 / 20.7 / 15.7 | 47.3 / 21.0 / 17.7 | $8.8 | 3.9 min |
+| 高压双锁+Boss 重压 → 里程碑+首跳奖金 | 13 | 12.7 / 5.3 / 4.0 | 50.0 / 8.7 / 5.0 | $5.8 | 1.6 min |
+
+结论：CC2 词条在完整局口径下有真实牙齿——Lv4 就把三章通过率砍到基线一半以下，Lv13 近乎劝退但到达率仍 50%（对齐 RW 首通层「深度的价值」）；击破赏金/里程碑的经济补偿在 bot 口径下没有把收入抬高（提前死 = Boss 少 = 赏金少），不存在「合约越凶赚越多」的口子。贪心 bot 不会针对合约调整构筑，人类玩家通过针对选卡可以把曲线拉回一部分，所以上表是「上界损失」不是「预期损失」。
+
+**审计结论（2026-11-18，4 seed 全量：20261118 / 777 / 1234 / 8888，每 seed 144409 组合 × 9 流派 ≈ 8 分钟）**
+
+- **跨 seed 稳定结构**（4 seed 全部一致）：① 非专精流派最优解仍是 CC1 记录的「Boss 加压 + 定向税 → 免费重掷 + 小丑槽+1」家族（Lv.5 净值 21），只是税位从 3 选 1 变 5 选 1（顺子/葫芦/三条税加入同一 handtype 槽），seed 777 下该家族最优成员「Boss 加压+葫芦税」6/9 成统治级（67%）——**比 CC1 记录的 7/9（78%）反而扩散了一档**，不是 CC2 引入的新统治；② 专精流派最优解仍是「偏科税 + 专精」套利（CC1 建议① 待拍板），CC2 的磐石开局/稀客小丑作为高位填充与它同框（偏科税+磐石+Boss 重压+专精+稀客，Lv.11）。
+- **白送点数（free 判定）**：6 条定向税全部命中（偏科/对子/同花 7/9 流派白送，顺子/葫芦/三条 8/9——每条新税恰好 1 个流派真交税，与 CC1 同一设计定位）。CC2 新增的非税 debuff 无一命中 free 判定（迷眼 4/首手 -10% 分数/磐石 15/货架 6/包 3.75/重掷税 6/低息 3/过关缩水 6/双锁 60/Boss 重压 18，压力分均 >1）。
+- **低风险高收益（loose）**：4 seed 逐位一致——342 行 / 45 个不同组合，全部同构：「1 点真税（低息/包价上浮/重掷税，压力 3~6）+ 2 点定向税 → 3 点 buff（多一次弃牌 benefit 12 为最大档）」，Lv.3 净值 9。首跳/首用奖金最初定价 1 点时曾出现「定向税(2) → 首跳+首用 = $10 白拿」的更差形状（798 行），**2026-11-18 调价 1→2 后收口**：现在 2 点白拿最多推进到「免费重掷 + 首包半价（净值 8）」或「多一次弃牌（差 1 点由真税补）」，与 CC1「白拿 2 点最多推进到免费重掷档」的接受口径一致且边界略有外溢（$2），余量可接受、不再回调。
+- **CC2 新 buff 全部缺席 Top/高频**（首跳/首用/里程碑/首包/击破赏金/连击/专型奖/开局补给）：审计单手分口径看不见复发性收益与开局资源（已知盲区，见上），它们的真实价值由 deck_sim 完整局对照与玩家实测补位——模拟显示击破赏金/里程碑不构成「合约越凶赚越多」的口子。
+- **观察名单（不调价，等玩家实测）**：① 稀客小丑（cost 7）：注入随机流的 seed 方差大（4 seed 单手 delta +18%~+265%，flower_pot/seeing_double 这类条件乘区被固定场高估、constellation/throwback 这类成长卡被低估），与 CC1 路人小丑同款问题；若实测过强，先调 7→9。② 首跳奖金（cost 2）：跳关的机会成本（放弃过关奖励 + 节奏）bot 口径低估，人类玩家跳关更克制，实际可能偏贵。③ 里程碑/击破赏金：多 seed 均未进 Top，纯看玩家经济流实测。
+
 ### 8.2.4 道具系统落地（IT1，2026-11-18 开工，§8.2.1 首批 5 条全量实现）
 
 > 实现范围 = 任务拍板表 5 条道具全量 + 账号库存 + 积分商城 + 开局携带 + 局后随机掉落；「开局携带指定小丑 / reroll 刷新卡包」两个 §8.2.1 待拍板想法本批不做（start_joker 词表已铺好管线，指定小丑只差 param.id 语义）。改动文件：`data/rogue_items.json`（新）、`rogue_core.py`（「道具 ITEM」段）、`rogue.py`（路由/校验/库存事务/掉落结算）、`js/rogue.js` + `index.html`（入口卡/商城弹层/徽章/终局掉落行）、`tests/rogue_tests.py`（ITEM 组 10 个测试）、`regress.py`（flows + API_PATHS 补 `/api/rogue/items` 与 `/api/rogue/items/buy`，基线重存 211 条）。

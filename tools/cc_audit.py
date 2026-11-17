@@ -17,15 +17,25 @@
     等分数级效果全部真实生效）。
   * 压力分/增益分：只覆盖**不进计分公式**的资源/经济效果（mod/money_start/
     blind_reward/shop_price_pct/boss_scale/reroll_free/interest_cap/
-    hand_type_money）；进分数的效果（hand_type_mult 税/start_hand_level/
-    start_joker）由分数变化率体现，**不重复折算**。单位是「等价难度点」，
+    hand_type_money；CC2 追加：reroll_price/pack_price_pct/
+    consumable_price_pct/start_fd/start_enh/start_consumable/
+    pack_discount_once/boss_kill_money/ante_money/first_skip_money/
+    first_use_money/hand_type_reward/streak_type_money）；进分数的效果
+    （hand_type_mult 税/first_play_mult/start_hand_level/start_joker）由
+    分数变化率体现，**不重复折算**。单位是「等价难度点」，
     尺度粗对标一次星球升级（+10/+1）≈ 10 点：
       mod.hands ±1 → 30 | mod.discards ±1 → 12 | mod.hand_size ±1 → 8 |
       mod.joker_slots ±1 → 25 | mod.consumable_slots ±1 → 6 |
       money_start 每 $1 → 1.5 | blind_reward 每少 $1 → 2 |
       shop_price_pct 每 1% → 0.4 | boss_scale 每 1% → 0.6 |
       reroll_free 每 1 次 → 5 | interest_cap 每 $1 → 3 |
-      hand_type_money 每 $1 → 1.2
+      hand_type_money 每 $1 → 1.2 | reroll_price 每 $1 → 3 |
+      pack_price_pct 每 1% → 0.12 | consumable_price_pct 每 1% → 0.15 |
+      start_fd 每张 → 4 | start_enh 石头每张 → 3 / 钢铁每张 → 6 |
+      start_consumable 每张 → 4 | pack_discount_once 每 1% → 0.06 |
+      触发型奖金（boss_kill/ante/first_skip/first_use/type_reward/streak）
+      每 $1 → 1.2（按 param 面值折算，不含触发次数——复发性收益被低估，
+      是本工具的已知口径盲区，见 ROGUE-PLAN §8.2.3）
   * 综合净值 = 分数变化率(%) + 增益分 − 压力分。流派 Top3 / 统治级 / 高频
     组合都按它排序；它只是排序启发，勿当强度结论（分数变化率与点数分纲不同，
     混排是有意的「值不值」口径）。
@@ -39,7 +49,9 @@
 用法：
   python tools/cc_audit.py                 # 全量审计（默认人类可读）
   python tools/cc_audit.py --json          # 机器可读结论（stdout）
-  python tools/cc_audit.py --out audit.json # 全组合×全流派矩阵落盘
+  python tools/cc_audit.py --out audit.json # 保留行落盘（CC2 起评估为流式：
+                                            #   低风险全量行 + 每流派 Top3，
+                                            #   不再是全组合矩阵）
   python tools/cc_audit.py --top 5         # 每流派 Top3 改 Top5
   python tools/cc_audit.py --combo cc_shop_up,cc_boss_up+cc_hand_up,cc_specialty
                                            # 单组合查询：'+' 前 debuff 后 buff
@@ -66,11 +78,22 @@ PRESSURE_MOD = {"hands": 30.0, "discards": 12.0, "hand_size": 8.0,
                 "joker_slots": 25.0, "consumable_slots": 6.0}
 PRESSURE_MONEY = 1.5           # money_start 每 $1
 PRESSURE_REWARD = 2.0          # blind_reward 每少 $1
-PRESSURE_SHOP = 0.4            # shop_price_pct 每 1%
+PRESSURE_SHOP = 0.4            # shop_price_pct 每 1%（负值 = 折扣进增益）
 PRESSURE_BOSS = 0.6            # boss_scale 每 1%
+PRESSURE_REROLL_PRICE = 3.0    # reroll_price 每 ±$1（正=压力/负=增益）
+PRESSURE_PACK = 0.12           # pack_price_pct 每 1%
+PRESSURE_CONS_PRICE = 0.15     # consumable_price_pct 每 1%
+PRESSURE_START_FD = 4.0        # start_fd 每张（信息税，分数口径看不见）
+PRESSURE_START_ENH = {"stone": 3.0}   # start_enh 每张（debuff 侧增强）
 BENEFIT_REROLL = 5.0           # reroll_free 每 1 次
 BENEFIT_INTEREST = 3.0         # interest_cap 每 $1
 BENEFIT_LOVE = 1.2             # hand_type_money 每 $1
+BENEFIT_REROLL_PRICE = 3.0     # reroll_price 每 -$1（重掷降价）
+BENEFIT_START_ENH = {"steel": 6.0}    # start_enh 每张（buff 侧增强）
+BENEFIT_START_CONS = 4.0       # start_consumable 每张（≈$3 货价 + 节奏）
+BENEFIT_PACK_HALF = 0.06       # pack_discount_once 每 1%（50% ≈ 省 $2×1.5）
+BENEFIT_CASH = 1.2             # 各类过关/触发型奖金（boss_kill/ante/first_skip/
+                               # first_use/hand_type_reward/streak）每 $1
 
 # ---------- 结论阈值 ----------
 FREE_LOSS = 1.0                # 单条 debuff 流派损失 ≤ 此值 = 该流派「白送」
@@ -167,7 +190,10 @@ def load_jcfg():
 def enumerate_combos(kcfg):
     """按 cc_check 同一规则枚举全部合法组合（不打印非法项）。
     返回 [{"debuffs":[id...], "buffs":[id...]}...]，顺序 = 数据序的子集序
-    （先按 debuff 子集再按 buff 子集），两次调用结果逐位一致。"""
+    （先按 debuff 子集再按 buff 子集），两次调用结果逐位一致。
+    CC2 起组合空间到 14 万级：先用 category/axis/点数做增量剪枝（与 cc_check
+    同规则的快速前筛），幸余候选再过一遍 cc_check 双保险——枚举结果与「逐个
+    cc_check」逐位一致，只是把 O(全笛卡尔积) 次校验压到 O(合法数) 次。"""
     meta = kcfg.get("meta") or {}
     limits = meta.get("limits") or {}
     try:
@@ -181,22 +207,53 @@ def enumerate_combos(kcfg):
     debuffs = [d for d in kcfg.get("debuffs") or [] if d.get("id")]
     buffs = [b for b in kcfg.get("buffs") or [] if b.get("id")]
     out = []
-    for dn in range(1, min(dmax, len(debuffs)) + 1):
-        for dsub in combinations(debuffs, dn):
-            earn = sum(int(d.get("points") or 0) for d in dsub)
-            for bn in range(0, min(bmax, len(buffs)) + 1):
-                for bsub in combinations(buffs, bn):
-                    spec = {"debuffs": [d["id"] for d in dsub],
-                            "buffs": [b["id"] for b in bsub],
-                            "specialty": "pair"}
-                    # 专精类型由流派在评估时各自实例化；这里用合法占位值校验
-                    if RC.cc_check(spec, kcfg):
-                        continue
-                    cost = sum(int(b.get("cost") or 0) for b in bsub)
-                    if cost > earn:
-                        continue            # 点数透支（cc_check 已挡，双保险）
-                    out.append({"debuffs": spec["debuffs"],
-                                "buffs": spec["buffs"]})
+    dsubs = []
+
+    def rec_ds(i, picked, cats):
+        if picked:
+            dsubs.append(list(picked))
+        if len(picked) >= min(dmax, len(debuffs)):
+            return
+        for j in range(i, len(debuffs)):
+            d = debuffs[j]
+            cat = str(d.get("category") or "")
+            if cat and cat in cats:
+                continue                      # 同类限 1：增量剪枝
+            picked.append(d)
+            if cat:
+                cats.add(cat)
+            rec_ds(j + 1, picked, cats)
+            picked.pop()
+            if cat:
+                cats.discard(cat)
+
+    rec_ds(0, [], set())
+    for dsub in dsubs:
+        earn = sum(int(d.get("points") or 0) for d in dsub)
+        daxes = {str(d.get("axis") or "") for d in dsub if d.get("axis")}
+        dcats = {str(d.get("category") or "") for d in dsub
+                 if d.get("category")}
+        dbuffs = [b for b in buffs
+                  if int(b.get("cost") or 0) <= earn
+                  and str(b.get("axis") or "") not in daxes
+                  and str(b.get("category") or "") not in dcats]
+        for bn in range(0, min(bmax, len(dbuffs)) + 1):
+            for bsub in combinations(dbuffs, bn):
+                cost = sum(int(b.get("cost") or 0) for b in bsub)
+                if cost > earn:
+                    continue                  # 点数透支
+                bcats = {str(b.get("category") or "") for b in bsub
+                         if b.get("category")}
+                if len(bcats) < len(bsub):
+                    continue                  # buff 间同类限 1
+                spec = {"debuffs": [d["id"] for d in dsub],
+                        "buffs": [b["id"] for b in bsub],
+                        "specialty": "pair"}
+                # 专精类型由流派在评估时各自实例化；这里用合法占位值校验
+                if RC.cc_check(spec, kcfg):
+                    continue
+                out.append({"debuffs": spec["debuffs"],
+                            "buffs": spec["buffs"]})
     return out
 
 
@@ -263,7 +320,8 @@ def score_fixed_hand(sess, jcfg, arc):
 
 def pressure_benefit(combo, kdefs, sess):
     """(压力分, 增益分, 经济快照 dict)。只覆盖不进计分公式的效果（口径见
-    文件头）；分数级效果（税/专精/注入小丑）由分数变化率体现，不重复折算。"""
+    文件头）；分数级效果（税/首手失手/专精/注入小丑）由分数变化率体现，
+    不重复折算。"""
     pressure = 0.0
     benefit = 0.0
     for key, w in PRESSURE_MOD.items():
@@ -289,20 +347,77 @@ def pressure_benefit(combo, kdefs, sess):
             rewards[key] = val
             pressure += max(0, base - val) * PRESSURE_REWARD
     shop_pct = RC.cc_shop_price_pct(sess)
-    pressure += shop_pct * PRESSURE_SHOP
+    if shop_pct > 0:
+        pressure += shop_pct * PRESSURE_SHOP
+    elif shop_pct < 0:
+        benefit += -shop_pct * PRESSURE_SHOP      # CC2 商店折扣 buff
     boss_pct = RC.cc_sum(sess, "boss_scale", "pct")
     pressure += max(0, boss_pct) * PRESSURE_BOSS
     reroll = RC.cc_sum(sess, "reroll_free", "n")
     benefit += max(0, reroll) * BENEFIT_REROLL
     icap = RC.cc_sum(sess, "interest_cap", "n")
-    benefit += max(0, icap) * BENEFIT_INTEREST
+    if icap > 0:
+        benefit += icap * BENEFIT_INTEREST
+    elif icap < 0:
+        pressure += -icap * BENEFIT_INTEREST      # CC2 低息 debuff
     love = RC.cc_sum(sess, "hand_type_money", "money")
     benefit += max(0, love) * BENEFIT_LOVE
+    # ---- CC2 第二批词条 ----
+    rp = RC.cc_sum(sess, "reroll_price", "n")
+    if rp > 0:
+        pressure += rp * PRESSURE_REROLL_PRICE
+    elif rp < 0:
+        benefit += -rp * BENEFIT_REROLL_PRICE
+    pack_pct = RC.cc_sum(sess, "pack_price_pct", "pct")
+    if pack_pct > 0:
+        pressure += pack_pct * PRESSURE_PACK
+    elif pack_pct < 0:
+        benefit += -pack_pct * PRESSURE_PACK
+    cons_pct = RC.cc_sum(sess, "consumable_price_pct", "pct")
+    if cons_pct > 0:
+        pressure += cons_pct * PRESSURE_CONS_PRICE
+    elif cons_pct < 0:
+        benefit += -cons_pct * PRESSURE_CONS_PRICE
+    fd_n = RC.cc_start_fd_n(sess)
+    pressure += fd_n * PRESSURE_START_FD
+    enh_counts = {}
+    for enh, count in RC.cc_start_enh_specs(sess):
+        enh_counts[enh] = enh_counts.get(enh, 0) + count
+        pressure += count * PRESSURE_START_ENH.get(enh, 0.0)
+        benefit += count * BENEFIT_START_ENH.get(enh, 0.0)
+    cons_specs = RC.cc_start_cons_specs(sess)
+    cons_n = sum(c for _, c in cons_specs)
+    benefit += cons_n * BENEFIT_START_CONS
+    half = RC.cc_pack_half_pct(sess) or 0
+    benefit += half * BENEFIT_PACK_HALF
+    boss_money = RC.cc_sum(sess, "boss_kill_money", "money")
+    benefit += max(0, boss_money) * BENEFIT_CASH
+    ante_money = sum(m for _, m in RC.cc_ante_money_specs(sess))
+    benefit += ante_money * BENEFIT_CASH
+    fs = RC.cc_one_shot_money_sum(sess, "first_skip_money")
+    benefit += fs * BENEFIT_CASH
+    fu = RC.cc_one_shot_money_sum(sess, "first_use_money")
+    benefit += fu * BENEFIT_CASH
+    # type_reward / streak 是「每次触发 +$」的面值——会话级求值带状态门
+    # （ccLastType/过关牌型），审计固定场里永远不触发，这里直接按 param 面
+    # 值折算（与 hand_type_money 同口径：面值 × 1.2，不含触发次数）。
+    tr = sum(max(0, int((d.get("param") or {}).get("money", 0)))
+             for d in RC.cc_defs_of_effect(sess, "hand_type_reward"))
+    benefit += tr * BENEFIT_CASH
+    streak = sum(max(0, int((d.get("param") or {}).get("money", 0)))
+                 for d in RC.cc_defs_of_effect(sess, "streak_type_money"))
+    benefit += streak * BENEFIT_CASH
     econ = {"money": sess["money"], "interest_cap": RC.interest_cap_of(sess),
             "reward_small": rewards["small"], "reward_big": rewards["big"],
             "reward_boss": rewards["boss"], "shop_price_pct": shop_pct,
             "boss_scale_pct": boss_pct, "reroll_free": reroll,
-            "hand_type_money": love}
+            "hand_type_money": love, "reroll_price": rp,
+            "pack_price_pct": pack_pct, "consumable_price_pct": cons_pct,
+            "start_fd": fd_n, "start_enh": enh_counts,
+            "start_consumable": cons_n, "pack_half_pct": half,
+            "boss_kill_money": boss_money, "ante_money": ante_money,
+            "first_skip_money": fs, "first_use_money": fu,
+            "type_reward_money": tr, "streak_money": streak}
     return round(pressure, 2), round(benefit, 2), econ
 
 
@@ -341,7 +456,12 @@ def baseline(arc, jcfg):
     econ = {"money": sess["money"], "interest_cap": RC.interest_cap_of(sess),
             "reward_small": RC.BLIND_REWARD[0], "reward_big": RC.BLIND_REWARD[1],
             "reward_boss": RC.BLIND_REWARD[2], "shop_price_pct": 0,
-            "boss_scale_pct": 0, "reroll_free": 0, "hand_type_money": 0}
+            "boss_scale_pct": 0, "reroll_free": 0, "hand_type_money": 0,
+            "reroll_price": 0, "pack_price_pct": 0, "consumable_price_pct": 0,
+            "start_fd": 0, "start_enh": {}, "start_consumable": 0,
+            "pack_half_pct": 0, "boss_kill_money": 0, "ante_money": 0,
+            "first_skip_money": 0, "first_use_money": 0,
+            "type_reward_money": 0, "streak_money": 0}
     return {"score": sc, "hand_type": htype, "resources": res, "economy": econ}
 
 
@@ -455,8 +575,21 @@ def loose_economy_check(rows):
 
 # ---------- 全量审计 ----------
 
+def _slim_row(row):
+    """评估行瘦身：审计检测只需要标量字段；resources/economy 全 dict 只在
+    --combo 单组合查询里用（那条路径直接调 evaluate_combo，不过这里）。
+    CC2 组合空间 14 万级，全量保留嵌套 dict 会吃 ~2GB 内存，瘦身是硬要求。"""
+    return {k: v for k, v in row.items()
+            if k not in ("resources", "economy", "hand_type")}
+
+
 def run_audit(arcs=None, combos=None, cc_raw=None, jcfg=None):
-    """跑全量评估，返回审计结果 dict（人类输出与 --json 共用同一份）。"""
+    """跑全量评估，返回审计结果 dict（人类输出与 --json 共用同一份）。
+    CC2 组合空间 14 万级：评估改为**流式**——每流派只保留 Top3 堆、低风险
+    （risk ≤ LOW_RISK_MAX）行全留；统治级/高频投票与低风险经济检查的输入与
+    全量排序口径逐位一致（投票只看每流派 Top2/Top3，低风险检查只看低风险行），
+    内存从 O(全矩阵) 降到 O(Top3 + 低风险行)。res["rows"] = 保留的行
+    （低风险 + 各流派 Top3），仅供 --out 落盘复核，不再宣称全矩阵。"""
     cc_raw = cc_raw if cc_raw is not None else load_kcfg()
     jcfg = jcfg if jcfg is not None else load_jcfg()
     arcs = arcs if arcs is not None else ARCHETYPES
@@ -465,11 +598,23 @@ def run_audit(arcs=None, combos=None, cc_raw=None, jcfg=None):
     bases = {}
     for arc in arcs:
         bases[arc["id"]] = baseline(arc, jcfg)
-    rows = []
+    heap = {arc["id"]: [] for arc in arcs}
+    loose_rows = []
     for combo in combos:
+        risk = sum(int((kdefs.get(d) or {}).get("points") or 0)
+                   for d in combo["debuffs"])
         for arc in arcs:
-            rows.append(evaluate_combo(combo, arc, cc_raw, jcfg,
-                                       bases[arc["id"]]))
+            row = evaluate_combo(combo, arc, cc_raw, jcfg, bases[arc["id"]])
+            slim = _slim_row(row)
+            hs = heap[arc["id"]]
+            hs.append(slim)
+            if len(hs) > 3:
+                hs.sort(key=lambda r: (-r["value"], combo_key(r)))
+                del hs[3:]
+            if risk <= LOW_RISK_MAX:
+                loose_rows.append(slim)
+    tops = {arc_id: sorted(rs, key=lambda r: (-r["value"], combo_key(r)))
+            for arc_id, rs in heap.items()}
     # 单条 debuff 边际损失（白送检测）：先求「专精单独」的归因基准
     marginals = {}
     for deb in [d["id"] for d in cc_raw.get("debuffs") or []]:
@@ -483,18 +628,14 @@ def run_audit(arcs=None, combos=None, cc_raw=None, jcfg=None):
                                                 bases[arc["id"]], spec_alone)
         marginals[deb] = per
     free = free_lunch_check(marginals)
-    dom = dominant_check(rows, arcs, top=2)
-    freq = frequent_check(rows, arcs, top_n=3)
-    loose = loose_economy_check(rows)
-    tops = {}
-    for arc in arcs:
-        rs = [r for r in rows if r["archetype"] == arc["id"]]
-        rs.sort(key=lambda r: (-r["value"], combo_key(r)))
-        tops[arc["id"]] = rs[:3]
+    vote_rows = [r for rs in tops.values() for r in rs]
+    dom = dominant_check(vote_rows, arcs, top=2)
+    freq = frequent_check(vote_rows, arcs, top_n=3)
+    loose = loose_economy_check(loose_rows)
     return {"combos_n": len(combos), "arcs_n": len(arcs),
             "tops": tops, "marginals": marginals, "free_lunch": free,
             "dominant": dom, "frequent": freq, "loose": loose,
-            "rows": rows, "bases": bases,
+            "rows": loose_rows + vote_rows, "bases": bases,
             "kdefs": {k: v for k, v in kdefs.items()}}
 
 
@@ -609,13 +750,23 @@ def print_combo_query(combo, cc_raw, jcfg, arcs=None):
         row = evaluate_combo(combo, arc, cc_raw, jcfg, base)
         r, e = row["resources"], row["economy"]
         extra = ("%d手-%d弃-%d牌 小丑%d/消耗%d $%d 利息$%d "
-                 "奖%s/%s/%s 店+%d%%" %
+                 "奖%s/%s/%s 店%+d%% 重掷$%+d" %
                  (r["hands"], r["discards"], r["hand_size"],
                   r["joker_slots"], r["consumable_slots"], e["money"],
                   e["interest_cap"], e["reward_small"], e["reward_big"],
-                  e["reward_boss"], e["shop_price_pct"]))
+                  e["reward_boss"], e["shop_price_pct"], e["reroll_price"]))
         if e["boss_scale_pct"]:
             extra += " Boss+%d%%" % e["boss_scale_pct"]
+        if e["pack_price_pct"]:
+            extra += " 包%+d%%" % e["pack_price_pct"]
+        if e["consumable_price_pct"]:
+            extra += " 货架%+d%%" % e["consumable_price_pct"]
+        if e["start_fd"]:
+            extra += " 面朝下%d" % e["start_fd"]
+        if e["start_enh"]:
+            extra += " enh=%s" % e["start_enh"]
+        if e["start_consumable"]:
+            extra += " 开局消耗品%d" % e["start_consumable"]
         print("  %-10s %9d %9d %+6.1f%% %5.1f %5.1f | %s"
               % (arc["name"], base["score"], row["score"],
                  row["delta_pct"], row["pressure"], row["benefit"], extra))
