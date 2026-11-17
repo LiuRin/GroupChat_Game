@@ -8011,7 +8011,7 @@ def t_cc_file():
            "cc_hand_play_down": 4, "cc_joker_slot_down": 4, "cc_bias_tax": 3,
            "cc_pair_tax": 2, "cc_flush_tax": 2}
     cost = {"cc_free_reroll": 1, "cc_interest_up": 2, "cc_love_all": 2,
-            "cc_discard_up": 3, "cc_hand_up": 3, "cc_random_common": 3,
+            "cc_discard_up": 3, "cc_hand_up": 3, "cc_random_common": 5,
             "cc_consumable_slot": 3, "cc_joker_slot_up": 4, "cc_specialty": 4}
     seen = set()
     for d in KCFG.get("debuffs") or []:
@@ -8172,7 +8172,7 @@ def t_cc_validate():
         {"debuffs": ["cc_boss_up"], "buffs": ["cc_random_common"]},
         K, slot_base=0)))
     rec("随机小丑有槽放行", RC.cc_check(
-        {"debuffs": ["cc_boss_up"], "buffs": ["cc_random_common"]},
+        {"debuffs": ["cc_boss_up", "cc_shop_up"], "buffs": ["cc_random_common"]},
         K, slot_base=4) == "")
     # 结构冲突先于经济报错（玩家先修组合再谈预算）
     rec("同轴冲突优先于点数报错", "同轴冲突" in str(RC.cc_check(

@@ -114,6 +114,7 @@
 | `tools/stock_demo.py` | **游戏股演示数据注入**（本地看效果用，正式盘别跑）：造 72h 假游玩日志（傍晚峰+异动场次）+ 回拨行情桶，下次轮询一次性重放出 K 线/异动/浮盈亏；pid 带 `demo-` 前缀且 score=NULL 不进榜单；`--apply` 跑前自动备份 `_backup/`，`--clean` 清演示记录 | 市场刚开张全是面值 10.00 时看效果；停服务后跑 |
 | `tools/pack.sh` | **本机打包**（Git Bash）：按 DEPLOY 第二节清单生成最小运行包，自动排除 docs/线上数据/日志/缓存/compat；包内清单自检（含违禁项即失败）；产物 + `.md5` 落 `_backup/deploy/`，`--encrypt` 可选 openssl 加密（临时口令只打印一次） | 每次部署前在本机跑，产出交给中转上传 |
 | `tools/deploy.sh` | **服务器侧部署**（bash）：staging 解包 + 目标 python 语法预检 → 备份 `state.json`/`plays.db`（sqlite backup API）+ 代码快照 → 解包安装 → 测试服还原并校验 `gq/auth.py` → 静态文件 md5 确认 → `systemctl restart` → 健康检查（401/303/api-state 200）→ 失败打印回滚指令。**默认只动测试服（8788）；`--prod` 才动正式服且需输入 `PROD` 二次确认** | 服务器上跑：先测试服彩排，再 `--prod`；首次使用前按 DEPLOY 第五/五·附二核对目录、单元、口令 |
+| `tools/cc_audit.py` | **危机合约（CC）组合平衡审计**（2026-11-18）：按 `cc_check` 同规则枚举合法组合（当前 1640）× 9 个代表流派固定场（固定 seed/手牌/小丑/牌型等级），评估单手分变化 + 资源/经济压力增益，输出每流派 Top3 / 高频组合 / 单条 debuff 边际损失（白送点数检测）/ 统治级组合 / 低风险高收益检查；`--combo 'd1,d2+b1,b2'` 单组合查询、`--json` 机器可读、`--out` 全矩阵落盘、`--seed` 稳健性对照。结论与建议调价见 ROGUE-PLAN §8.2.3「平衡审计」 | 调整 `data/rogue_cc.json` 点数/效果前后对比；新增 debuff/buff 后重跑 |
 
 ### 顶层其他
 
