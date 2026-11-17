@@ -1,10 +1,11 @@
 {
   "meta": {
-    "source": "balatrowiki.org Tags 页（2026-11-14 拉取，P7-1 施工依据 docs/ROGUE-PLAN.md P7 段）",
-    "discipline": "引擎零知识：rogue_core 只认 effect 词表（money_boss/shop_free/hand_size/reroll_free/hand_level/money_double/double_tag/money_speed），id/name/desc/icon 是给人看的；数值按 Balatro 原表口径进 param，禁自创",
-    "pool": "跳过小盲/大盲时由 seed 派生抽 1 个：rand(seed,'tag',blindIndex,0) % 池大小，等概率、不做 exhaustion（Balatro 原版标签同款）；双倍标签的额外一个用流序号 1",
-    "version": "P7-1",
-    "date": "2026-11-14"
+    "source": "balatrowiki.org Tags 页（2026-11-17 复核；T2 全量施工依据 docs/ROGUE-PLAN.md）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（money_boss/shop_free/hand_size/reroll_free/hand_level/money_double/double_tag/money_speed/voucher_extra/boss_free_reroll/free_pack/free_joker/free_edition/money_per_played/money_per_unused_discard/topup），id/name/desc/icon 是给人看的；数值按 Balatro 原表口径进 param，禁自创",
+    "pool": "跳过小盲/大盲时由 seed 派生抽 1 个：按 id 排序的可用池（min_ante ≤ 当前 Ante、weight>0）加权抽取，等权时与原等概率口径一致；不做 exhaustion（Balatro 原版标签同款）；双倍标签的额外一个用流序号 1",
+    "deviations": "① 原 v1 的 8 个标签保留原有语义与 Ante1 可用性（零漂移；wiki 里 Orbital 为 Ante2+ 的差异记录在此）；② 优惠券沿用「本店小丑免费」的既有本地化口径，不扩到补充包/消耗品；③ Top-up 生成的普通小丑走本局已拥有池（P7-6 无放回口径）；④ 版本标签（Foil/Holographic/Polychrome/Negative）只作用于下一店基础版本的在售小丑",
+    "version": "T2",
+    "date": "2026-11-17"
   },
   "tags": [
     {
@@ -12,7 +13,9 @@
       "name": "投资",
       "desc": "击败 Boss 后 +$25",
       "effect": "money_boss",
-      "param": { "money": 25 },
+      "param": {
+        "money": 25
+      },
       "icon": "💰"
     },
     {
@@ -28,7 +31,9 @@
       "name": "杂耍",
       "desc": "下一关手牌 +3（整关有效）",
       "effect": "hand_size",
-      "param": { "amount": 3 },
+      "param": {
+        "amount": 3
+      },
       "icon": "🃏"
     },
     {
@@ -44,7 +49,10 @@
       "name": "轨道",
       "desc": "随机牌型升 3 级（+30 筹码 +3 倍率）",
       "effect": "hand_level",
-      "param": { "chips": 30, "mult": 3 },
+      "param": {
+        "chips": 30,
+        "mult": 3
+      },
       "icon": "🪐"
     },
     {
@@ -52,7 +60,9 @@
       "name": "经济",
       "desc": "钱翻倍，上限 $40",
       "effect": "money_double",
-      "param": { "cap": 40 },
+      "param": {
+        "cap": 40
+      },
       "icon": "💵"
     },
     {
@@ -68,8 +78,181 @@
       "name": "速度",
       "desc": "本局每跳过 1 关 +$5（至少 $5）",
       "effect": "money_speed",
-      "param": { "per": 5, "min": 5 },
+      "param": {
+        "per": 5,
+        "min": 5
+      },
       "icon": "»"
+    },
+    {
+      "id": "voucher",
+      "name": "信物",
+      "desc": "下一家店额外多一张信物",
+      "effect": "voucher_extra",
+      "param": {},
+      "icon": "🎫"
+    },
+    {
+      "id": "boss",
+      "name": "Boss",
+      "desc": "免费重骰一次 Boss 盲注（不占本 Ante 重骰次数）",
+      "effect": "boss_free_reroll",
+      "param": {},
+      "icon": "☠"
+    },
+    {
+      "id": "standard",
+      "name": "标准",
+      "desc": "下一家店免费获得一个超级标准包",
+      "effect": "free_pack",
+      "param": {
+        "kind": "card",
+        "mega": true
+      },
+      "icon": "🂠",
+      "min_ante": 2
+    },
+    {
+      "id": "charm",
+      "name": "秘术",
+      "desc": "下一家店免费获得一个超级奥术包",
+      "effect": "free_pack",
+      "param": {
+        "kind": "tarot",
+        "mega": true
+      },
+      "icon": "✴"
+    },
+    {
+      "id": "meteor",
+      "name": "流星",
+      "desc": "下一家店免费获得一个超级天界包",
+      "effect": "free_pack",
+      "param": {
+        "kind": "planet",
+        "mega": true
+      },
+      "icon": "☄",
+      "min_ante": 2
+    },
+    {
+      "id": "buffoon",
+      "name": "小丑",
+      "desc": "下一家店免费获得一个超级小丑包",
+      "effect": "free_pack",
+      "param": {
+        "kind": "joker",
+        "mega": true
+      },
+      "icon": "🤡",
+      "min_ante": 2
+    },
+    {
+      "id": "handy",
+      "name": "熟手",
+      "desc": "本局每打出过 1 手 +$1",
+      "effect": "money_per_played",
+      "param": {
+        "per": 1
+      },
+      "icon": "✋",
+      "min_ante": 2
+    },
+    {
+      "id": "garbage",
+      "name": "废料",
+      "desc": "本局每剩余 1 次弃牌 +$1",
+      "effect": "money_per_unused_discard",
+      "param": {
+        "per": 1
+      },
+      "icon": "🗑",
+      "min_ante": 2
+    },
+    {
+      "id": "ethereal",
+      "name": "幻灵",
+      "desc": "下一家店免费获得一个幻灵包",
+      "effect": "free_pack",
+      "param": {
+        "kind": "spectral",
+        "mega": false
+      },
+      "icon": "👻",
+      "min_ante": 2
+    },
+    {
+      "id": "topup",
+      "name": "补货",
+      "desc": "立即生成最多 2 张普通小丑（需有空槽）",
+      "effect": "topup",
+      "param": {
+        "n": 2,
+        "rarity": "common"
+      },
+      "icon": "➕",
+      "min_ante": 2
+    },
+    {
+      "id": "uncommon",
+      "name": "罕见",
+      "desc": "下一家店有一个免费的罕见小丑",
+      "effect": "free_joker",
+      "param": {
+        "rarity": "uncommon"
+      },
+      "icon": "🔷"
+    },
+    {
+      "id": "rare",
+      "name": "稀有",
+      "desc": "下一家店有一个免费的稀有小丑",
+      "effect": "free_joker",
+      "param": {
+        "rarity": "rare"
+      },
+      "icon": "🔶"
+    },
+    {
+      "id": "foil",
+      "name": "箔光",
+      "desc": "下一家店第一张基础小丑免费并获得箔光版本",
+      "effect": "free_edition",
+      "param": {
+        "ed": "foil"
+      },
+      "icon": "✦"
+    },
+    {
+      "id": "holo",
+      "name": "全息",
+      "desc": "下一家店第一张基础小丑免费并获得全息版本",
+      "effect": "free_edition",
+      "param": {
+        "ed": "holo"
+      },
+      "icon": "✧"
+    },
+    {
+      "id": "poly",
+      "name": "多彩",
+      "desc": "下一家店第一张基础小丑免费并获得多彩版本",
+      "effect": "free_edition",
+      "param": {
+        "ed": "poly"
+      },
+      "icon": "❖"
+    },
+    {
+      "id": "negative",
+      "name": "负片",
+      "desc": "下一家店第一张基础小丑免费并获得负片版本",
+      "effect": "free_edition",
+      "param": {
+        "ed": "negative"
+      },
+      "icon": "◐",
+      "min_ante": 2
     }
   ]
 }

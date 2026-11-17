@@ -60,12 +60,12 @@ GroupChat_Game/
 │   ├─ questions.json        小测 18 题
 │   ├─ personalities.json    8 张「群友特征卡」
 │   ├─ trivia.json           群史认证彩蛋 26 题
-│   ├─ stickers.json         表情包元数据 75 张（含 src 原始文件名，服务端下发前剥除）
+│   ├─ stickers.json         表情包元数据 151 张（含 src 原始文件名，服务端下发前剥除）
 │   ├─ gacha.json            卡池配置（多池 / UP 池，加池 = 改配置零代码）
 │   ├─ spy_words.json        谁是卧底词对 129 组（每次开局重读 = 可热替换）
 │   ├─ draw_words.json       你画我猜词库 200 个（同上）
 │   └─ admins.json           官方公告发送者 pid 白名单（不在静态白名单，不下发）
-├─ stickers/             网页实际用的 webp（75 张，40 号已下架）
+├─ stickers/             网页实际用的 webp（151 张，40 号已下架）
 ├─ vendor/               第三方前端/引擎资产（不改）：alpine-dawn 主题（alpine-dawn.js / dawn-bg.js）、
 │                        echarts.min.js、mahjong/ SVG 牌面、rapfi/ 五子棋 AI 引擎
 │                        （linux 二进制要 glibc 2.34，见 docs/DEPLOY.md 五·补）

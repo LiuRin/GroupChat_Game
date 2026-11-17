@@ -2646,6 +2646,24 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-tagcard:nth-child(2){animation-delay:.08s}
 }
 
+/* ── Voucher 信物（数据驱动 data/rogue_vouchers.json；买了本局永久生效）────
+   徽章沿用标签 badge 的几何，色系换紫罗兰（稀有/卡牌装饰语义，DESIGN §2.1），
+   与琥珀色标签徽章区分开；商店货架卡复用 .rg2-shopcard 白卡。 */
+.rg2-vouchpanel{display:flex;flex-direction:column;gap:2px}
+.rg2-vbadge{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:3px 9px 3px 4px;
+  border-radius:999px;border:1px solid rgba(155,140,250,.42);
+  background:linear-gradient(140deg,rgba(155,140,250,.18),rgba(155,140,250,.05));
+  color:var(--rg2-ink);font-size:11.5px;cursor:pointer;transition:.16s ease;touch-action:manipulation}
+.rg2-vbadge:hover{border-color:#9B8CFA;transform:translateY(-1px)}
+.rg2-vbadge b{font-weight:600;white-space:nowrap}
+.rg2-vicon{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:24px;height:24px;border-radius:50%;font-family:var(--mono);font-size:12px;font-weight:700;
+  background:radial-gradient(circle at 35% 30%,#D9D2FF,#6F5FE0);color:#1B1440}
+.rg2-vouch-shop .rg2-cicon.big{font-size:42px;color:#6F5FE0;margin:2px 0 4px}
+.rg2-vtier{position:absolute;top:8px;left:8px;font-family:var(--mono);font-size:10px;
+  padding:1px 7px;border-radius:999px;background:rgba(111,95,224,.16);
+  border:1px solid rgba(111,95,224,.5);color:#5A4CC9;font-weight:700}
+
 /* ── 中央牌桌 ─────────────────────────────────────────────────────── */
 .rg2-main{display:grid;grid-template-rows:auto minmax(90px,1fr) auto auto;
   gap:var(--rg2-gap);min-width:0;min-height:0}
@@ -2770,6 +2788,20 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-slot:has(.rg2-card.sel){z-index:20}
 .rg2-hand:has(.rg2-card.sel) .rg2-card:not(.sel){filter:brightness(.82)}
 .rg2-card:focus-visible{outline:3px solid var(--rg2-amber);outline-offset:2px}
+/* ── B8 面朝下（The House/Wheel/Fish/Mark + Amber Acorn）：卡背 = 暗桌面色
+      的同族深蓝，中央一枚哑光 ◆，不打光不发光——信息就是「看不见」 ── */
+.rg2-card.rg2-cardback{background:linear-gradient(152deg,#2C3E53 0%,#22344A 62%,#1B2A3D 100%);
+  border-color:#48596E;color:#7E93AC}
+.rg2-card.rg2-cardback::after{content:"◆";position:absolute;inset:0;display:flex;
+  align-items:center;justify-content:center;font-size:calc(var(--rg2-cardw)*.4);opacity:.4}
+.rg2-card.rg2-cardback.sel{border-color:var(--rg2-blue);
+  box-shadow:0 5px 0 #A8AFA4,0 20px 30px rgba(0,0,0,.6),0 0 0 2px var(--rg2-blue)}
+.rg2-joker.rg2-jback{background:linear-gradient(152deg,#2C3E53,#22344A 62%,#1B2A3D);
+  border-color:#48596E;justify-content:center}
+.rg2-jbackface{font-family:var(--mono);font-size:17px;font-weight:700;color:#7E93AC;opacity:.75}
+/* B8 Cerulean Bell：强制选中牌的铃角标（右上，压在花色角上方） */
+.rg2-bellmark{position:absolute;top:3px;right:5px;font-size:11px;line-height:1;z-index:3;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.45))}
 @media(hover:hover){
   .rg2-card:not(.sel):hover{transform:translateY(-12px) scale(1.03);
     box-shadow:0 4px 0 #A8AFA4,0 18px 28px rgba(0,0,0,.58)}
@@ -2844,6 +2876,15 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   font-family:var(--mono);font-size:10px;color:var(--rg2-dim)}
 .rg2-deckbadge i{width:7px;height:7px;border-radius:50%;background:var(--dc,#8B998F)}
 @media(max-width:760px){.rg2-deckbadge{margin:-2px 0 5px;font-size:9px}}
+/* 2026-11-17 挑战牌组：入口/弹层/徽章全部复用 deckpick/deckopt/deckbadge 那套，
+   只补三块——挑战图标方块、挑战锁定牌组/难度入口的禁用态、目标达成章 */
+.rg2-chicon{flex:none;width:36px;height:36px;border-radius:9px;display:flex;
+  align-items:center;justify-content:center;font-size:18px;line-height:1;
+  background:var(--dc,#8B998F);color:#10141C}
+.rg2-deckpick:disabled{cursor:default;opacity:.55}
+.rg2-deckpick:disabled em{color:var(--rg2-dim)}
+.rg2-chwon{margin:-2px 0 7px;font-family:var(--mono);font-size:10px;
+  color:var(--mint);letter-spacing:.04em}
 /* 2026-11-15：肉鸽局外排行榜（复用全站 .lb-row；只换 rg2 暗绿底色与分隔线） */
 .rg2-homemeta{max-width:560px;margin:0 auto}
 .rg2-lb{max-width:560px;margin:24px auto 0;padding-top:18px;border-top:1px solid var(--rg2-line)}
@@ -2947,6 +2988,20 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-shopcard.rg2-ed-holo{border-color:#7FD6C0;box-shadow:0 0 0 1px rgba(127,214,192,.6),0 10px 22px rgba(0,0,0,.16)}
 .rg2-shopcard.rg2-ed-poly{border-color:#C49AE6;box-shadow:0 0 0 1px rgba(196,154,230,.65),0 10px 22px rgba(0,0,0,.16)}
 .rg2-shopcard.rg2-ed-negative{border-color:#8E7BC0;box-shadow:0 0 0 1px rgba(142,123,192,.65),0 10px 22px rgba(0,0,0,.16)}
+/* S1（2026-11-17）赌注难度：选择入口/弹层/局内徽章完全复用牌组选择那套
+   （.rg2-deckpick/.rg2-deckopt/.rg2-deckbadge + --dc 色），只补贴纸标识与
+   易逝失效的卡面态。贴纸色：永恒=紫、易逝=琥珀、租借=蓝。 */
+.rg2-jstk{position:absolute;top:3px;left:3px;padding:1px 4px;border-radius:5px;
+  font-family:var(--mono);font-size:8.5px;font-weight:700;line-height:1.15;
+  color:#4A3608;background:rgba(242,181,68,.85);border:1px solid rgba(31,41,51,.25)}
+.rg2-jstk.off{background:rgba(255,255,255,.4);color:#5B6773}
+.rg2-jslot.rg2-jdead .rg2-joker{filter:grayscale(1) brightness(.72)}
+.rg2-jslot.rg2-jdead .rg2-joker img{opacity:.55}
+.rg2-shopstk{display:inline-block;margin:0 0 3px;padding:1px 7px;border-radius:6px;
+  font-family:var(--mono);font-size:10px;font-weight:700;line-height:1.3;
+  color:#4A3608;background:rgba(242,181,68,.28);border:1px solid rgba(180,128,32,.4)}
+.rg2-tipstk{display:block;margin-top:5px;font-style:normal;font-size:10px;
+  color:var(--rg2-amber)}
 .rg2-price{position:absolute;top:-11px;right:-6px;min-width:38px;padding:4px 7px;border-radius:8px;
   background:#1A2B25;color:var(--rg2-amber);font-family:var(--mono);font-size:12px;font-weight:700;
   border:1px solid rgba(242,181,68,.5)}
@@ -3069,7 +3124,13 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-pack-shop{background:linear-gradient(170deg,#2A2313,#151007);
   border-color:rgba(242,181,68,.45)}
 .rg2-pack-shop .rg2-cicon.big{font-size:42px;margin:2px 0 4px}
+/* PC 尺寸档（Normal/Jumbo/Mega）：徽章常显「N 张 · 选 M」，加大/超级加边框强弱 */
+.rg2-pksize{font-size:11px;font-weight:500;letter-spacing:.02em;color:var(--rg2-amber);
+  border:1px solid rgba(242,181,68,.5);border-radius:20px;padding:2px 10px;white-space:nowrap}
+.rg2-pack-shop.rg2-pack-jumbo{border-color:rgba(242,181,68,.75);box-shadow:0 0 0 1px rgba(242,181,68,.25)}
+.rg2-pack-shop.rg2-pack-mega{border-color:#F2B544;box-shadow:0 0 0 1.5px rgba(242,181,68,.45),0 10px 22px rgba(0,0,0,.2)}
 .rg2-packgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rg2-packgrid.wide{grid-template-columns:repeat(4,minmax(0,1fr))}
 .rg2-packcard{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:190px;
   padding:14px 12px;border-radius:12px;cursor:pointer;text-align:center;color:#EDE6FF;
   border:1px solid rgba(167,139,250,.45);background:linear-gradient(165deg,#2B2142,#141020);
@@ -3078,6 +3139,17 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   border-color:rgba(78,168,240,.5);color:#DCEBFA}
 .rg2-packcard:hover:not(:disabled){transform:translateY(-4px);filter:brightness(1.12)}
 .rg2-packcard:disabled{opacity:.55;cursor:wait}
+/* PC 多选（Mega 选 2）：选中态 = 琥珀描边 + 位置上移 + 徽标反色，不只靠颜色
+   （aria-pressed 同步；reduced-motion 下 transform 被全局关闭仍有描边可辨） */
+.rg2-packcard.sel{border-color:var(--rg2-amber);background:linear-gradient(165deg,#3A2E17,#1B150B);
+  transform:translateY(-6px);box-shadow:0 0 0 1.5px rgba(242,181,68,.6)}
+.rg2-packcard.sel i{background:var(--rg2-amber);color:#151007}
+/* 标准包扑克牌面：白卡落台面（同手牌 .pcard 口径），红花色红字 */
+.rg2-pccard{display:flex;align-items:center;justify-content:center;width:52px;height:72px;
+  border-radius:8px;background:#F4F0E6;color:#1A2432;font-size:20px;line-height:1;
+  box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.rg2-pccard.red{color:#C03A34}
+.rg2-pccard b{font-size:20px}
 .rg2-packcard b{font-size:16px}
 .rg2-packcard span{font-size:12px;line-height:1.6;color:#C9BEE8;flex:1}
 .rg2-packcard i{font-style:normal;font-size:11.5px;color:var(--rg2-amber);
@@ -3205,6 +3277,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-cbtn b{font-size:8.5px}
   .rg2-usebar{font-size:9.5px;padding:4px 6px}
   .rg2-packgrid{gap:6px}
+  .rg2-packgrid.wide{grid-template-columns:repeat(2,minmax(0,1fr))}
   .rg2-packcard{min-height:110px;padding:7px;gap:4px}
   .rg2-packcard .rg2-cicon.big{font-size:26px}
   .rg2-packcard b{font-size:11.5px}
@@ -3616,10 +3689,11 @@ body.rg2-live #view-rogue{animation:none}
 .rg2-modal{--rg2-amber:#F2B544;--rg2-dim:#93AC9F;--rg2-ink:#F3F7F2;
   --rg2-mint:#62D6A8;--rg2-line:rgba(190,222,205,.13)}
 
-/* ① 稀有度：三档局部令牌（只给卡牌装饰用，不表达成功/失败） */
+/* ① 稀有度：四档局部令牌（只给卡牌装饰用，不表达成功/失败） */
 .rg2-r-c{--rg2-rar:#9CAEC2;--rg2-rarbg:rgba(156,174,194,.16)}
 .rg2-r-u{--rg2-rar:#46D6B0;--rg2-rarbg:rgba(70,214,176,.16)}
 .rg2-r-r{--rg2-rar:#9B8CFA;--rg2-rarbg:rgba(155,140,250,.20)}
+.rg2-r-l{--rg2-rar:#F2B544;--rg2-rarbg:rgba(242,181,68,.22)}
 
 /* 槽内小丑：顶部细色条 + 左上角单字档位 + 右下成长现值 */
 .rg2-jslot>.rg2-joker::before{content:'';position:absolute;left:9px;right:9px;top:0;height:3px;
@@ -3659,7 +3733,8 @@ body.rg2-live #view-rogue{animation:none}
   font-size:10px;font-weight:700;line-height:1.2;color:#101C18;
   background:var(--rg2-rar,#9CAEC2);border:1px solid rgba(0,0,0,.22);
   box-shadow:0 2px 6px rgba(0,0,0,.32)}
-.rg2-shopcard.rg2-r-c::before,.rg2-shopcard.rg2-r-u::before,.rg2-shopcard.rg2-r-r::before{
+.rg2-shopcard.rg2-r-c::before,.rg2-shopcard.rg2-r-u::before,.rg2-shopcard.rg2-r-r::before,
+.rg2-shopcard.rg2-r-l::before{
   content:'';position:absolute;left:12px;right:12px;top:0;height:3px;border-radius:0 0 4px 4px;
   background:var(--rg2-rar);pointer-events:none}
 /* 长描述不再串行溢出：固定 3 行、名称单行省略、按钮始终贴底 */
@@ -3683,6 +3758,7 @@ body.rg2-live #view-rogue{animation:none}
 .rg2-dexchip.on{color:#0E1A16;background:var(--rg2-amber);border-color:var(--rg2-amber);font-weight:700}
 .rg2-dexchip.rg2-r-u.on{background:#46D6B0;border-color:#46D6B0}
 .rg2-dexchip.rg2-r-r.on{background:#9B8CFA;border-color:#9B8CFA;color:#170F2C}
+.rg2-dexchip.rg2-r-l.on{background:#F2B544;border-color:#F2B544;color:#170F2C}
 .rg2-dexchip.rg2-r-c.on{background:#9CAEC2;border-color:#9CAEC2}
 .rg2-dexcell{position:relative;border-left:3px solid var(--rg2-rar,#9CAEC2)}
 .rg2-dexrar{position:absolute;top:6px;right:7px;padding:1px 5px;border-radius:5px;
@@ -4481,7 +4557,7 @@ body.ui-lock{overflow:hidden}
       </button>
       <button class="module" data-go="gacha" style="--accent:var(--rose)">
         <span class="module-no">GACHA</span><span class="module-title">表情包抽卡</span>
-        <span class="module-desc">48 张，抽到就发</span><span class="module-arrow">→</span>
+        <span class="module-desc">群友表情包，抽到就发</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="hb" style="--accent:var(--red)">
         <span class="module-no">HONGBAO</span><span class="module-title">官方红包</span>

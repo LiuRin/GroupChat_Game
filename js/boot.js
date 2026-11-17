@@ -883,7 +883,7 @@ function setPool(p){
   /* 抽卡页数字同源（DESIGN §11）：分布 / 总数 / 概率都从当前池配置现算。
      locks = 该池**显式锁定**的稀有度→张数（后端 gacha.showcase 下发）；没锁的稀有度按
      pick_card 的口径回落全图鉴。所以「本池 N 张」= Σ(锁定数 || 全图鉴该稀有度张数)，
-     不再一律按全图鉴 104 张说——否则 UP 池会和上方「SSR 必出本弹 N 张」自相矛盾。 */
+     不再一律按全图鉴总张数说——否则 UP 池会和上方「SSR 必出本弹 N 张」自相矛盾。 */
   var tot=$('gcTotal'), rules=$('gcRules');
   if(tot) tot.textContent='群里常用的 '+S.STICKERS.length+' 张';
   if(rules){

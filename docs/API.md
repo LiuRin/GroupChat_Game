@@ -145,7 +145,7 @@
 | liar | `gq/games/liar.py` | create join start play challenge | 2–4 人；room_game=True；view+tick；规格样例见下 |
 | lianli | `gq/games/lianli.py` | create join start click | 2–4 人轮流消除计分；room_game=True；state_fn；段位 |
 | gomokuai | `gq/games/gomokuai.py` | new move resign | 单人 vs AI（引擎封装 `gq/games/gomoku_ai.py` = rapfi）；room_game=False 不占房号；押注局仅 D3-5（D4 ×5 / D5 ×25，押金托管） |
-| rogue | `gq/games/rogue.py` | new state play discard skip shop use open_pack reorder dex concede decks | 商店 `next` 与兼容别名 `cashout` 进入无尽层时一次性记三章 +25 名义积分；终局统一按收益曲线实际发放 |
+| rogue | `gq/games/rogue.py` | new state play discard skip shop use open_pack reorder dex concede decks stakes packs | 商店 `next` 与兼容别名 `cashout` 进入无尽层时一次性记三章 +25 名义积分；终局统一按收益曲线实际发放 |
 | stocks2 | `gq/games/stocks2.py` | order cancel favorite | 独立 10 万模拟现金与 T+1；每笔委托按累计成交额计佣，分片只收差额；首次行情/开户落盘 |
 | breakout | `gq/games/breakout.py` | new end | 计数和分数服务端重算；前端 `secs` 为整局用时，掉命再次发球不重置 |
 | stocks | `gq/games/stocks.py` | trade | **游戏股**：股价=游玩热度驱动（每小时收盘、信号=去重真实玩家数）；`side = buy/sell/short/cover` 积分直连、盈利过全站收益曲线、做空全额保证金涨破 2×p0 惰性爆仓；池子白名单 `data/stocks.json`，GET state 匿名可看盘，轮询即推进 |
@@ -155,6 +155,19 @@
 第二炒股旧部分成交委托的历史交割流水不全时，撤回余量并退冻结资金/股数。客户端直接 `cancel` 触发该迁移时，本次请求返回成功并保存；对已经持久化为“已撤”的委托重复撤单仍返回 400，不重复退款或解冻。
 
 肉鸽 `state.hand[]` 新增稳定的物理牌标识 `cid`，原有 `r/s/enh/seal/ed` 含义不变；`play/discard/use` 仍按当前手牌下标提交，客户端不需要生成或回传 cid。改点、改色、复制与销毁的持久化及旧会话兼容见 `DATA.md`。
+
+肉鸽 Voucher 信物（V1，2026-11-16）：**无新路由**——购买复用 `shop` 的 `buy` 动作（`arg=<voucherId>`，`shop.voucher` 为本店在售位，买了进 `state.vouchers` 本局永久生效、不可卖）；`state` 增量 `vouchers`/`consCap`，`shop` 增量 `voucher`/`rerollBase`，全场商品价格由服务端按清仓/清算折扣折算，前端不复算。effect 词表与休眠卡规则见 `rogue_core.py`「Voucher」段与 `docs/ROGUE-PLAN.md` V1。
+
+肉鸽赌注难度（S1，2026-11-17）：`POST /api/rogue/new` 增 `stake` 参数（缺省 `white`，未知 id 400；开局选定本局不可换），`POST /api/rogue/stakes`（公开只读，同 `decks` 口径）回八档 `{stakes:[{id,num,name,desc,effect,param,color}]}` 按 num 升序；`state` 增量 `stake`（当前档展开，旧会话兜底白档），`jokers[]` 增量 `stk`（永恒/易逝/租借贴纸）与 `pr`（易逝倒计时），商店货架卡带 `stk`、租借贴纸买入价由服务端钉 $1。累积式与全部引擎挂点见 `rogue_core.py`「Stake 赌注难度」段与 `docs/ROGUE-PLAN.md` S1。
+补充包完整化（PC，2026-11-17）：商店 2 个补充包位（引擎 `pack_slots_of` = 2 + Voucher `pack_slots` 引擎位），`shop` 对象增量 `packs` 数组（各包位 `{key,slot,name,desc,kind,icon,cost,size,choose}`，未购前内容不下发；`pack` 保留为第一个在售包位的旧形状镜像）与 `pendingPackChoose`。买包复用 `POST /api/rogue/shop {action:"buy_pack", arg:<包位下标>}`（回包带 `pack` 内容展开 + `packChoose`）；开包 `POST /api/rogue/open_pack {token, arg}`，arg = 单下标（选 1，旧口径）或下标数组（Mega 选 2，去重 ≤choose）或 `skip:true`；内容按 kind 落位（消耗品进槽 / 小丑进小丑槽 / 扑克牌经 `extraCards` 加入牌组），拿的张数 < choose 也计一次 `packsSkipped`（wiki Red Card 口径）。新增 `POST /api/rogue/packs`（公开只读，同 decks/stakes 口径）回 15 包全表。包定义/权重/首包规则见 `data/rogue_packs.json` 与 `docs/ROGUE-PLAN.md` PC。
+
+肉鸽牌组全量 / 标签全量（D2/T2，2026-11-17）：**无新路由**。`POST /api/rogue/decks` 仍回 16 行（normal + Balatro 15 套），`state.deck` 除原 `{id,name,desc,effect,param,color}` 外按需带 `start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_hand_money/round_end_discard_money/plasma/shop_spectral/blind_scale`（前端只用 `param`/展示字段与 desc）。标签仍走 `POST /api/rogue/skip` 返回 `{tags:[...]}`，`state.tags` 形状不变（id/name/desc/effect/icon）；`shop` 增量 `voucher2`（信物标签的第二张在售 Voucher，购买同复用 `buy`）与免费包位 `packs[].free:true`、免费小丑 `jokers[].cost=0`（按 `shopFreeIds`）。数据/词表/偏离见 `docs/ROGUE-PLAN.md` D2b/T2。
+
+肉鸽幻灵全量（S2，2026-11-17）：**无新路由**。`data/rogue_consumables.json` 的幻灵扩到 19 行（Balatro 18 + 本站静音键），`POST /api/rogue/use` 继续用同一 `{token,uid,cards?}` 入口，新增 effect（`random_enhanced/apply_edition/rank_random/joker_negative/copy_joker_wipe/joker_edition_wipe/create_joker`）全部服务端权威；`state.consumables[]` 形状不变（仍带 `effect/param` 机器读集与 `sellV`，幻灵卖价 $2），`lastConsumable` 仍只记塔罗/星球。Spectral 包内容按 `weight` 加权（The Soul/Black Hole 0.3%）；The Soul 在无传奇小丑池时休眠（`requires.joker_rarity=legendary`，不进商店/包/起始注入）——**J2 落地 5 张传奇后自动点亮**，Jokerless 等 0 小丑槽挑战仍不点亮。数据/词表/偏离见 `docs/ROGUE-PLAN.md` S2。
+
+肉鸽挑战全量（C1/C2，2026-11-17）：`POST /api/rogue/challenges`（公开只读）回 **21 行**，行序 = `data/rogue_challenges.json` 文件行序（wiki 20 个 + 本站 long_night）；每行 `{id,name,desc,icon,color,deck,stake,start,rules,goal}`。`POST /api/rogue/new {deck?,stake?,challenge?}` 不变（未知挑战 400）。`state.challenge` 为选中挑战快照，`rules` 可含 C2 新键（`no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_div/hand_size_money_step/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`）；`state.chWon` 仍为纯派生目标达成。数据/词表/偏离见 `docs/ROGUE-PLAN.md` C1/C2。
+
+肉鸽稀有度权重 / 小丑全量落地（J1/J2，2026-11-17）：**无新路由、无回包形状变更**。商店 2 小丑位、Buffoon 小丑包、Riff-Raff/Top-up 造卡、免费小丑标签的抽取改为服务端 seed 派生的两级权重（稀有度档 `meta.rarityWeights` 70/25/5/0 → 档内卡级 `weight`）；The Soul 指定传奇不受全局 0 限制。会话新增 `rarityW` 快照（旧会话缺字段 = 默认权重），不改变任何现有接口字段。**同一批 J2 数据落地**：`data/rogue_jokers.json` 84→**150** 张（61/64/20/5），`POST /api/rogue/dex` 的 `all` 由 84 条变 150 条（每行形状仍是 `{id,sticker,name,desc,rarity}`）；`/api/stickers` 的 `list` 由 104 条变 151 条（卡池4 106-152）；旧 84 张效果与数值零变化。权重口径/66 卡映射/贴纸分配/偏离见 `docs/ROGUE-PLAN.md` J1/J2。
 
 ### 行为要点（散在源码里的跨请求契约）
 
