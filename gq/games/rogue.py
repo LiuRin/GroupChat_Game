@@ -12,11 +12,15 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   settled    bool  终局结算已做过（幂等护栏；重启后靠 state.json 里的标记续存）
 
 路由（注册表分发，app.py 仅 REG_ONLY_POSTS 加一行门禁）：
-  POST /api/rogue/new {deck?,stake?} → {token, state}       开新局（deck 缺省 normal，
-                                                            stake 缺省 white）
+  POST /api/rogue/new {deck?,stake?,challenge?,cc?} → {token, state}
+                                                            开新局（deck 缺省 normal，
+                                                            stake 缺省 white；cc =
+                                                            危机合约选择，见 CC 段）
   POST /api/rogue/decks           → {decks:[...]}           开局页牌组列表（公开只读）
   POST /api/rogue/stakes          → {stakes:[...]}          开局页赌注难度列表（公开只读，S1）
   POST /api/rogue/packs           → {packs:[...]}           补充包一览（公开只读，PC）
+  POST /api/rogue/cc              → {debuffs:[...], buffs:[...]}
+                                                            危机合约列表（公开只读，CC）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
@@ -232,6 +236,21 @@ C2 挑战 20 全量（2026-11-17；wiki 20 + 本站 long_night = 21 行）：
   joker_lock_ante / ban_bosses / ban_tags / ban_packs / ban_consumables）全部在
   rogue_core 「Challenge 挑战牌组」段归一化并有挂点。依赖未实现小丑/机制的
   挑战保留在表内，缺项写 note（不写坏引用）；补卡后只改 JSON。
+
+CC 危机合约（2026-11-17，用户拍板设计落地；ROGUE-PLAN §8.2.2）：
+  data/rogue_cc.json 的 debuffs[]（11 条）+ buffs[]（9 条）数据驱动（点数经济与
+  冲突规则见文件 meta；引擎只认 kind/effect/param，词表全文见 rogue_core
+  「危机合约 CC」段）。开局 POST /api/rogue/new {cc:{debuffs,buffs,specialty}}：
+  组合合法性由引擎 cc_check 统一 400（未知 id / 超 3 debuff 超 2 buff / 点数透支 /
+  同 axis 反向 / 同 category 重复 / requires_buff 依赖（偏科税 → 专精）/ 专精
+  牌型不在基础 8 型 / start_joker 无空槽 / 挑战局禁选）；new_session(kcfg=_KCFG,
+  cc=…) 定格 ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty 进会话，本局不可换。
+  风险等级 risk = sum(debuff.points) =「合约 Lv.X」。剩余合约点不返还、不换钱，
+  state.cc.left 只做展示。新路由 POST /api/rogue/cc（公开只读，同 decks/stakes
+  口径）。state 增量：cc（{risk,debuffs,buffs,specialty,left}，没打合约/旧会话
+  = None）——局内左栏「合约 Lv.X」徽章与终局行「危机合约」读它。终局战报与
+  log_play extra 带合约标记（cc_risk/cc_specialty）。旧会话零迁移：无 cc* 字段
+  = 全部合约挂点原样、state.cc = None。
 
 B8 Boss / Ante 终局结构（2026-11-17，ROGUE-PLAN §8.1 缺口 #5 落地）：
   data/rogue_bosses.json 扩到 Balatro 全量 28 个（23 普通 + 5 终局 showdown）；
@@ -510,6 +529,23 @@ def _load_chcfg():
 _CHCFG = _load_chcfg()
 
 
+def _load_kcfg():
+    """读 data/rogue_cc.json（CC 危机合约，{meta, debuffs:[...], buffs:[...]},）
+    → 原始整包（引擎 cc_defs 负责归一，meta.limits 提供数量上限）。与 _load_*
+    同纪律：import 期读一次，坏文件回落 None（无合约可选，开局页没有 CC 入口
+    数据，普通开局不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_cc.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        return raw if isinstance(raw, dict) else None
+    except (ValueError, OSError):
+        return None
+
+
+_KCFG = _load_kcfg()
+
+
 def _seed():
     """本局主种子：blake2b(SECRET + uuid) 派生 int——玩家不可预测（§0 防伪架构：
     牌堆 seed 在服务端，SECRET 掺过，前端纯渲染）。"""
@@ -732,6 +768,47 @@ def _pack_item_pub(s, item):
     return None
 
 
+def _cc_item_pub(s, cid):
+    """一条合约条目的下发展开（CC）：{id,name,desc,icon,kind,axis,category,
+    points|cost}。name/desc 优先会话快照（开局定格，旧局文案不随文件改）。"""
+    d = (s.get("ccDefs") or {}).get(cid) or {}
+    out = {"id": cid,
+           "name": d.get("name") or cid,
+           "desc": d.get("desc") or "",
+           "icon": d.get("icon") or "",
+           "kind": d.get("kind") or "",
+           "axis": d.get("axis") or "",
+           "category": d.get("category") or ""}
+    if d.get("kind") == "debuff":
+        out["points"] = int(d.get("points") or 0)
+    elif d.get("kind") == "buff":
+        out["cost"] = int(d.get("cost") or 0)
+    return out
+
+
+def _cc_pub(s):
+    """当前合约快照（CC）：{risk, debuffs, buffs, specialty, left}。没打合约 /
+    旧会话 = None（前端不渲染徽章与终局行）。risk = 「合约 Lv.X」的 X（风险
+    等级 = sum(debuff.points)）；left = 剩余合约点（不返还、不换钱，只展示）。"""
+    deb = [str(x) for x in (s.get("ccDebuffs") or [])]
+    buf = [str(x) for x in (s.get("ccBuffs") or [])]
+    if not deb and not buf:
+        return None
+    defs = s.get("ccDefs") or {}
+    spend = 0
+    for x in buf:
+        try:
+            spend += int((defs.get(x) or {}).get("cost") or 0)
+        except (TypeError, ValueError):
+            pass
+    risk = int(s.get("ccRisk") or 0)
+    return {"risk": risk,
+            "debuffs": [_cc_item_pub(s, x) for x in deb],
+            "buffs": [_cc_item_pub(s, x) for x in buf],
+            "specialty": str(s.get("ccSpecialty") or ""),
+            "left": max(0, risk - spend)}
+
+
 def public_state(s):
     """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
     + P7-2 三字段（boss/blindTypes/canSkip）。
@@ -774,6 +851,9 @@ def public_state(s):
         # cleared3 / depth 读 depth / hand_score 读 maxHand；前端徽章与终局行用）
         "challenge": rogue_core.challenge_info(s),
         "chWon": rogue_core.challenge_goal_done(s),
+        # CC 危机合约快照（没打合约/旧会话 = None）：risk =「合约 Lv.X」的 X，
+        # debuffs/buffs 为选中条目展开，left = 剩余合约点（只展示不结算）
+        "cc": _cc_pub(s),
         "ante": s["ante"],
         "endless": bool(s["endless"]),
         "blindNo": s["blindNo"],
@@ -888,16 +968,22 @@ def _settle_over(data, s):
         if s.get("cleared3"):
             st_max(rec, "rogue_clear3", 1)
         check_ach(data, pid, rec)          # rg_ 三枚：掀桌 / 不下班 / 爆分
-        # 战报包 try/except（7aa6585 教训）：播报出错不许连累结算
+        # 战报包 try/except（7aa6585 教训）：播报出错不许连累结算。
+        # CC：合约局在战报里标记「合约 Lv.X」（X = 风险等级 = ccRisk）。
         try:
-            add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层".format(name, depth), pid)
+            ccsfx = ("（合约 Lv.%d）" % rogue_core.cc_risk(s)
+                     if rogue_core.cc_selected(s) else "")
+            add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层{}".format(
+                name, depth, ccsfx), pid)
         except Exception:
             pass
     log_play("rogue", pid, name, "over", depth,
              extra={"ante": s.get("ante", 1), "endless": bool(s.get("endless")),
                     "depth": depth, "earned": int(s.get("earned", 0)),
                     "clear3": bool(s.get("cleared3") or s.get("endless")),
-                    "max_hand": int(s.get("maxHand") or 0)})
+                    "max_hand": int(s.get("maxHand") or 0),
+                    "cc_risk": rogue_core.cc_risk(s) if rogue_core.cc_selected(s) else 0,
+                    "cc_specialty": str(s.get("ccSpecialty") or "")})
     return gain
 
 
@@ -947,6 +1033,23 @@ def rogue_challenges(h, payload):
     return
 
 
+def rogue_cc(h, payload):
+    """危机合约列表（公开只读，CC）：{debuffs:[...], buffs:[...]}，按数据文件
+    行序（dict 保序）。行内字段 id/name/desc/icon/axis/category/points|cost/
+    effect/param/kind 原样下发（points 是 debuff 给的合约点、cost 是 buff 花
+    的合约点；kind = 来源列标注，前端弹层按它分流；数量上限与冲突规则在
+    meta.limits/数据文件 conflicts 注释里，前端据此做选择约束，服务端开局
+    仍以 cc_check 权威校验）。数据文件缺失回空列表。"""
+    kcfg = _KCFG or {}
+    h._json({"debuffs": [dict(d, kind="debuff")
+                          for d in (kcfg.get("debuffs") or [])
+                          if isinstance(d, dict) and d.get("id")],
+             "buffs": [dict(d, kind="buff")
+                       for d in (kcfg.get("buffs") or [])
+                       if isinstance(d, dict) and d.get("id")]})
+    return
+
+
 def rogue_new(h, payload):
     """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
     P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
@@ -956,7 +1059,11 @@ def rogue_new(h, payload):
     定格进会话（stakeDefs/stakeId），本局不可换（Balatro 同款）。
     C1：{challenge} 选挑战开局——未知 id 400，缺省 = 普通开局；挑战定义里的
     deck/stake 覆盖玩家的开局选择（数据指定才覆盖），起始构筑与规则修饰由
-    引擎 new_session(chcfg=…, challenge=…) 统一注入。"""
+    引擎 new_session(chcfg=…, challenge=…) 统一注入。
+    CC：{cc:{debuffs,buffs,specialty}} 选危机合约开局——组合合法性由引擎
+    cc_check 统一校验（未知 id / 超数量 / 点数透支 / 同轴反向 / 同类重复 /
+    偏科税依赖专精 / 专精牌型非法 / 随机小丑无槽），违规 400；挑战局禁选 CC。
+    缺省 / 空选择 = 没打合约（零漂移）。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
     ch = str(payload.get("challenge") or "")
@@ -971,6 +1078,32 @@ def rogue_new(h, payload):
     if stake != "white" and stake not in _SCFG:
         h._json({"error": "未知赌注难度"}, 400)
         return
+    cc = payload.get("cc")
+    if cc is not None and not isinstance(cc, dict):
+        h._json({"error": "合约参数不合法"}, 400)
+        return
+    if isinstance(cc, dict) and (cc.get("debuffs") or cc.get("buffs")):
+        # 空槽基座 = MAX_JOKERS + 牌组修正 + CC mod（与引擎 _can_add_joker 同一
+        # 表达式；挑战局禁选 CC 在 cc_check 内一并拦）。坏牌组已在上面 400。
+        dpar = (_DCFG.get(deck) or {}).get("param") or {}
+        try:
+            dmod = int(dpar.get("joker_slots") or 0)
+        except (TypeError, ValueError):
+            dmod = 0
+        ccmod = 0
+        kdefs = rogue_core.cc_defs(_KCFG)
+        for x in (cc.get("debuffs") or []) + (cc.get("buffs") or []):
+            d = kdefs.get(str(x or "")) or {}
+            if d.get("effect") == "mod":
+                try:
+                    ccmod += int((d.get("param") or {}).get("joker_slots", 0))
+                except (TypeError, ValueError):
+                    pass
+        slot_base = rogue_core.MAX_JOKERS + dmod + ccmod
+        err = rogue_core.cc_check(cc, _KCFG or {}, challenge=ch, slot_base=slot_base)
+        if err:
+            h._json({"error": err}, 400)
+            return
     with LOCK:
         data = load_state()
         owned = _owned_stickers(data, pid)
@@ -989,7 +1122,8 @@ def rogue_new(h, payload):
                                    dcfg=_DCFG, deck=deck, vcfg=_VCFG,
                                    scfg=_SCFG, stake=stake, pcfg=_PCFG,
                                    chcfg=_CHCFG, challenge=ch,
-                                   rcfg=_JCFG_META.get("rarityWeights"))
+                                   rcfg=_JCFG_META.get("rarityWeights"),
+                                   kcfg=_KCFG, cc=cc)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -1451,7 +1585,7 @@ _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "skip": rogue_skip, "reorder": rogue_reorder, "shop": rogue_shop, "dex": rogue_dex,
            "reroll_boss": rogue_reroll_boss,
            "decks": rogue_decks, "stakes": rogue_stakes, "packs": rogue_packs,
-           "challenges": rogue_challenges,
+           "challenges": rogue_challenges, "cc": rogue_cc,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)

@@ -37,6 +37,11 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
               存本地（''=普通开局），只在开局时提交。挑战自带牌组/赌注时开局页
               锁定对应入口（服务端权威覆盖，前端只提示）。 */
            challenges:null, challengesLoading:false, challengeSel:'',
+           /* 危机合约（CC，2026-11-17）：cc=服务端列表缓存（{debuffs,buffs}）；
+              ccSel=已确认选择 {debuffs:[],buffs:[],specialty}（存本地，开局时
+              整包提交）；ccTmp=弹层内的工作副本（确认才落 ccSel，关闭即弃）。
+              挑战选中时 CC 入口锁定；服务端 cc_check 权威校验，前端只做预检。 */
+           cc:null, ccLoading:false, ccSel:{debuffs:[],buffs:[],specialty:''}, ccTmp:null,
            /* 排行榜：depth=最深抵达 / hand=单次最高伤害；缓存两榜避免首屏重拉 */
            lbTab:'depth', lbCache:{depth:null,hand:null}, hlRow:null,
            /* P6-5 dex 首屏：boot 尚未拿到通行证时重试几次，避免个人战绩缺席 */
@@ -47,6 +52,13 @@ function rgFxClear(){ RG_FX.t.forEach(clearTimeout); RG_FX.t=[]; RG_FX.gen++; }
 try{ RG.deckSel=localStorage.getItem('gq-rogue-deck')||'normal'; }catch(e){}
 try{ RG.stakeSel=localStorage.getItem('gq-rogue-stake')||'white'; }catch(e){}
 try{ RG.challengeSel=localStorage.getItem('gq-rogue-challenge')||''; }catch(e){}
+try{
+  var rgccSel=JSON.parse(localStorage.getItem('gq-rogue-cc')||'null');
+  if(rgccSel&&typeof rgccSel==='object')
+    RG.ccSel={debuffs:(Array.isArray(rgccSel.debuffs)?rgccSel.debuffs:[]).slice(),
+              buffs:(Array.isArray(rgccSel.buffs)?rgccSel.buffs:[]).slice(),
+              specialty:String(rgccSel.specialty||'')};
+}catch(e){}
 function rgFxAt(fn,ms){ RG_FX.t.push(setTimeout(fn,ms)); }
 function rgReduce(){
   return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -1183,6 +1195,7 @@ function rgPaint(){
     +rgDeckBadge(st.deck)
     +rgStakeBadge(st.stake)
     +rgChallengeBadge(st.challenge)
+    +rgCCBadge(st.cc)
     +((st.challenge&&st.chWon)?'<div class="rg2-chwon" role="status">✓ 挑战目标已达成</div>':'')
     +(bfx?(function(){ var bk=rgBossKind(bfx);
       return '<div class="rg2-bossfx'+(st.boss.muted?' muted':'')+'" role="note"><i class="rg2-bosskind" aria-hidden="true">'
@@ -1500,6 +1513,9 @@ function rgPaintOver(){
     +(st.challenge&&st.challenge.name
       ?('<div><small>挑战</small><b>'+esc(st.challenge.name)
         +(st.chWon?' · 目标达成':'')+'</b></div>'):'')
+    +(st.cc&&((st.cc.debuffs||[]).length||(st.cc.buffs||[]).length)
+      ?('<div><small>危机合约</small><b>合约 Lv.'+Number(st.cc.risk||0)
+        +' · 剩 '+Number(st.cc.left||0)+' 点</b></div>'):'')
     +'<div><small>最深抵达</small><b>第 '+(Number(st.depth)||1)+' 层</b></div>'
     +'<div><small>本局累计</small><b>+'+rgBig(st.earned||0)+' 分</b></div>'
     +'<div><small>最高一手</small><b>'+rgBig(st.maxHand||0)+' 分</b></div>'
@@ -1802,6 +1818,186 @@ function rgPaintChallenges(){
     +'<div class="rg2-deckgrid">'+cells+'</div>');
 }
 
+/* ---------- 危机合约（CC，2026-11-17）：开局前选 debuff 挣「合约点」，再花点
+   选 buff。入口卡/徽章/终局行复用 deckpick/deckbadge 那套类名；弹层是两列
+   （左 debuff 右 buff）+ 点数预算条 + 专精牌型 chips。数量/同轴/同类冲突在
+   点选时就地拦下（有明确文案），预算/依赖/专精在「完成」时统一检查；服务端
+   cc_check 仍是权威（违规 400，前端只是预检）。挑战选中时入口锁定。 ---------- */
+function rgCCDef(id){
+  var cc=RG.cc||{debuffs:[],buffs:[]};
+  var rows=(cc.debuffs||[]).concat(cc.buffs||[]);
+  for(var i=0;i<rows.length;i++) if(String(rows[i].id)===String(id)) return rows[i];
+  return null;
+}
+function rgLoadCC(){
+  if(RG.cc){
+    /* 列表在手：清掉本地选择里的未知 id（数据文件变动后的脏选择） */
+    var s=RG.ccSel, keep=function(id){ return !!rgCCDef(id); };
+    s.debuffs=(s.debuffs||[]).filter(keep);
+    s.buffs=(s.buffs||[]).filter(keep);
+    if(s.specialty&&!rgCCDef('cc_specialty')) s.specialty='';
+    if(RG.modal==='cc') rgPaintCC();
+    return;
+  }
+  if(RG.ccLoading) return;
+  RG.ccLoading=true;
+  rgPost('cc',{},function(err,d){
+    RG.ccLoading=false;
+    RG.cc=(!err&&d&&(d.debuffs||d.buffs))?d:{debuffs:[],buffs:[]};
+    rgLoadCC();                                /* 走上面的清洗 + 弹层重绘 */
+  });
+}
+function rgCCCount(sel,kind){
+  var n=0;
+  (kind==='debuff'?(sel.debuffs||[]):(sel.buffs||[])).forEach(function(id){
+    var d=rgCCDef(id);
+    if(d&&d.kind===kind) n+=Number(kind==='debuff'?d.points:d.cost)||0;
+  });
+  return n;
+}
+/* 入口卡摘要：debuff/buff 条数 + 点数收支 + 专精牌型 */
+function rgCCSummary(sel){
+  if(!sel) return '';
+  var nd=(sel.debuffs||[]).length, nb=(sel.buffs||[]).length;
+  if(!nd&&!nb) return '';
+  var bits=[];
+  if(nd) bits.push('debuff '+nd+' 条 · +'+rgCCCount(sel,'debuff')+' 点');
+  if(nb) bits.push('buff '+nb+' 条 · -'+rgCCCount(sel,'buff')+' 点');
+  if(sel.specialty) bits.push('专精 '+(TYPE_CN[sel.specialty]||sel.specialty));
+  return bits.join(' · ');
+}
+/* 开局页入口卡（挑战选中时锁定：挑战局禁选危机合约，服务端也拦） */
+function rgCCPickHtml(locked){
+  var sel=RG.ccSel||{};
+  var has=((sel.debuffs||[]).length||(sel.buffs||[]).length)>0;
+  if(!has){
+    return '<button type="button" class="rg2-deckpick" data-rgact="ccpick" aria-haspopup="dialog"'
+      +(locked?' disabled title="挑战局不能选危机合约"':'')
+      +' style="--dc:#F0736F">'
+      +'<span class="rg2-deckdot" aria-hidden="true"></span>'
+      +'<span class="rg2-deckpicktxt"><small>危机合约</small><b>不选合约</b></span>'
+      +'<em>普通开局；选 debuff 挣合约点，再花点买 buff</em>'
+      +(locked?'<i aria-hidden="true">挑战局禁用</i>':'<i aria-hidden="true">选择 ›</i>')+'</button>';
+  }
+  return '<button type="button" class="rg2-deckpick" data-rgact="ccpick" aria-haspopup="dialog"'
+    +(locked?' disabled title="挑战局不能选危机合约；先取消挑战再改合约"':'')
+    +' style="--dc:#F0736F">'
+    +'<span class="rg2-deckdot" aria-hidden="true"></span>'
+    +'<span class="rg2-deckpicktxt"><small>危机合约</small><b>合约 Lv.'
+    +(rgCCCount(sel,'debuff')||0)+'</b></span>'
+    +'<em title="'+esc(rgCCSummary(sel))+'">'+esc(rgCCSummary(sel)||'已选合约')+'</em>'
+    +(locked?'<i aria-hidden="true">挑战局禁用</i>':'<i aria-hidden="true">更换 ›</i>')+'</button>';
+}
+/* 局内左栏「合约 Lv.X」徽章（title 带全部条目与剩余点数） */
+function rgCCBadge(cc){
+  if(!cc) return '';
+  var items=(cc.debuffs||[]).concat(cc.buffs||[]);
+  if(!items.length) return '';
+  var tip=items.map(function(x){
+    return (x.icon?x.icon+' ':'')+(x.name||x.id)
+      +(x.kind==='debuff'?(Number(x.points)>0?'（+'+x.points+' 点）':'')
+        :(Number(x.cost)>0?'（-'+x.cost+' 点）':''));
+  }).join(' · ');
+  return '<div class="rg2-deckbadge rg2-ccbadge" style="--dc:#F0736F" title="'
+    +esc('危机合约 · 剩 '+Number(cc.left||0)+' 点 · '+tip)+'">'
+    +'<i aria-hidden="true"></i><span>合约 Lv.'+Number(cc.risk||0)+'</span></div>';
+}
+/* 完成前的硬伤检查（可修的组合问题不拦点选，只拦确认；数量/同轴/同类在
+   点选时就地拦下，不会走到这里） */
+function rgCCProblem(sel){
+  if(!sel) return '';
+  var earn=rgCCCount(sel,'debuff'), spend=rgCCCount(sel,'buff');
+  if(spend>earn) return '合约点不够：还差 '+(spend-earn)+' 点，再加一条 debuff 或取消一条 buff';
+  var items=(sel.debuffs||[]).concat(sel.buffs||[]);
+  for(var i=0;i<items.length;i++){
+    var d=rgCCDef(items[i]);
+    var req=d&&d.param&&d.param.requires_buff;
+    if(req&&!((sel.buffs||[]).indexOf(req)>=0)){
+      var r=rgCCDef(req);
+      return '「'+(d.name||items[i])+'」需要同时选择「'+(r?r.name:req)+'」';
+    }
+  }
+  if((sel.buffs||[]).indexOf('cc_specialty')>=0&&!sel.specialty)
+    return '专精还需要在下面选一种基础牌型';
+  return '';
+}
+function rgCCToggle(id){
+  if(!RG.ccTmp) return;
+  var d=rgCCDef(id);
+  if(!d) return;
+  var sel=RG.ccTmp;
+  var list=d.kind==='debuff'?sel.debuffs:sel.buffs;
+  var i=(list||[]).indexOf(id);
+  if(i>=0){                                  /* 取消选择（连带清专精） */
+    list.splice(i,1);
+    if(id==='cc_specialty') sel.specialty='';
+    rgPaintCC();
+    return;
+  }
+  if(d.kind==='debuff'&&sel.debuffs.length>=3){ rgMsg('危机合约最多选 3 条 debuff',true); return; }
+  if(d.kind==='buff'&&sel.buffs.length>=2){ rgMsg('危机合约最多选 2 条 buff',true); return; }
+  var all=sel.debuffs.concat(sel.buffs);
+  for(var k=0;k<all.length;k++){
+    var o=rgCCDef(all[k]);
+    if(!o) continue;
+    if(o.axis&&d.axis&&o.axis===d.axis&&(o.kind!==d.kind)){
+      rgMsg('「'+o.name+'」与「'+d.name+'」同在 '+o.axis+' 轴，不能同选',true); return;
+    }
+    if(o.category&&d.category&&o.category===d.category){
+      rgMsg('「'+o.name+'」与「'+d.name+'」同为 '+d.category+' 类，只选一条',true); return;
+    }
+  }
+  list.push(id);
+  rgPaintCC();
+}
+/* CC 选择弹层：顶部预算条 + 左 debuff 右 buff 两列 + 专精 chips + 完成按钮。
+   点选即改 RG.ccTmp（工作副本），「完成」才落 RG.ccSel；关闭弹层即弃。 */
+function rgPaintCC(){
+  var host=$('rgModalHost'); if(!host) return;
+  var cc=RG.cc||{debuffs:[],buffs:[]};
+  var sel=RG.ccTmp||RG.ccSel;
+  var earn=rgCCCount(sel,'debuff'), spend=rgCCCount(sel,'buff');
+  var prob=rgCCProblem(sel);
+  function cell(d){
+    var on=((d.kind==='debuff'?sel.debuffs:sel.buffs)||[]).indexOf(d.id)>=0;
+    var pt=d.kind==='debuff'?('+ '+d.points+' 点'):('- '+d.cost+' 点');
+    return '<button type="button" class="rg2-deckopt'+(on?' sel':'')+'"'
+      +' data-rgcc="'+esc(d.id)+'" aria-pressed="'+on+'"'
+      +' style="--dc:'+(d.kind==='debuff'?'#F0736F':'#46D6B0')+'">'
+      +'<b>'+esc((d.icon?d.icon+' ':'')+d.name)+'<i class="rg2-ccpts">'+esc(pt)+'</i></b>'
+      +'<span>'+esc(d.desc||'')+'</span>'
+      +'<em>'+(on?'已选择':'选择')+'</em></button>';
+  }
+  function col(rows,label){
+    return '<div class="rg2-cccol"><small>'+esc(label)+'</small>'
+      +(rows.map(cell).join('')||'<p class="hint">暂无可选</p>')+'</div>';
+  }
+  var sp='';
+  if((sel.buffs||[]).indexOf('cc_specialty')>=0){
+    var types=['pair','two_pair','trips','straight','flush','full_house','quads','straight_flush'];
+    sp='<div class="rg2-ccsp"><small>专精牌型 · 开局该牌型 +1 级</small>'
+      +types.map(function(t){
+        var on=sel.specialty===t;
+        return '<button type="button" class="rg2-ccspchip'+(on?' sel':'')+'"'
+          +' data-rgccsp="'+t+'" aria-pressed="'+on+'">'+esc(TYPE_CN[t]||t)+'</button>';
+      }).join('')+'</div>';
+  }
+  host.innerHTML=rgModalShell('选择危机合约',
+    '<div class="rg2-deckintro">左边 debuff 给你合约点（也是风险等级），右边 buff 花合约点；剩余点数不返还、不换钱，只在徽章上展示。开局后本局不能更换。</div>'
+    +'<div class="rg2-ccbudget" role="status">'
+    +'<span>风险等级 <b>Lv.'+earn+'</b></span>'
+    +'<span>已用 <b>'+spend+'</b> / '+earn+' 点</span>'
+    +'<span>剩余 <b>'+Math.max(0,earn-spend)+'</b> 点</span></div>'
+    +'<div class="rg2-ccgrid">'
+    +col(cc.debuffs||[],'DEBUFF · 每条给合约点')
+    +col(cc.buffs||[],'BUFF · 每条花合约点')
+    +'</div>'+sp
+    +(prob?('<div class="rg2-ccwarn" role="alert">'+esc(prob)+'</div>'):'')
+    +'<div class="rg2-homebtns" style="margin-top:12px">'
+    +'<button type="button" class="btn primary" data-rgact="ccdone"'
+    +(prob?(' disabled title="'+esc(prob)+'"'):'')+'>完成，回到开局页</button></div>');
+}
+
 /* 开局页（B.3.6）：标题 + 一句话玩法 + 折叠规则 + 开局按钮 */
 /* P7-6 开局页门槛提示：均来自 dex 回包 me（owned/need/gate/poolN），
    不新增接口；不足 40 张时给「去图鉴抽卡」入口（data-go=gacha 全局接管）。 */
@@ -1834,6 +2030,7 @@ function rgPaintHome(){
     +'<div class="rg2-start">'+rgChallengePickHtml()
     +rgDeckPickHtml(!!(chd&&chd.deck))
     +rgStakePickHtml(!!(chd&&chd.stake))
+    +rgCCPickHtml(!!chd)
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="btn" data-rgact="dex">收藏图鉴</button></div></div>'
     +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
@@ -1887,6 +2084,7 @@ function rgPaintHome(){
   rgLoadDecks();
   rgLoadStakes();
   rgLoadChallenges();
+  rgLoadCC();
 }
 
 /* 肉鸽排行榜：最深抵达 + 单次最高伤害（2026-11-15 用户拍板）。
@@ -2071,6 +2269,7 @@ function rgShowHome(){
   rgClear(); RG.token=null; RG.st=null; RG.shop=null; RG.sel=[];
   RG.played=null; RG.anim=false; RG.modal=null; RG.typeOpen=null;
   RG.useMode=null; RG.pack=null; RG.packSel=[]; RG.packChoose=1; RG.packName=''; RG.consUid=null;
+  RG.ccTmp=null;                             /* CC 工作副本随局清空（ccSel 保留） */
   RG.lbCache={depth:null,hand:null};
   rgPrefetchDex(true);
   rgPaintHome();
@@ -2109,6 +2308,7 @@ function rgPaintModal(){
   else if(RG.modal==='decks') rgPaintDecks();
   else if(RG.modal==='stakes') rgPaintStakes();
   else if(RG.modal==='challenges') rgPaintChallenges();
+  else if(RG.modal==='cc') rgPaintCC();
   else if(RG.modal==='cons') rgPaintCons();
   else if(RG.modal==='hl') rgPaintHl();
   /* P6.9：数据回包重绘会保留卡片内部 scrollTop，导致「点开就看不到顶部」。
@@ -2971,8 +3171,13 @@ function rgNew(){
   RG.pending=true; rgFxClear();
   rgMsg('');
   rgPaintHome();
+  /* 危机合约：确认过的选择整包提交（空选择不传 cc 字段 = 普通开局零漂移） */
+  var ccs=RG.ccSel||{}, cc=null;
+  if((ccs.debuffs||[]).length||(ccs.buffs||[]).length)
+    cc={debuffs:(ccs.debuffs||[]).slice(),buffs:(ccs.buffs||[]).slice(),
+        specialty:ccs.specialty||''};
   rgPost('new',{deck:RG.deckSel||'normal',stake:RG.stakeSel||'white',
-                challenge:RG.challengeSel||''},function(err,d){
+                challenge:RG.challengeSel||'',cc:cc},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
     RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.cashing=false;
@@ -3524,9 +3729,10 @@ document.addEventListener('click',function(e){
     if(e.target.closest('.rg-modal-card')){
       /* 卡内点击：具体控件（关闭/牌型行/使用/补充包）交给下方 handler，
          空白处无操作——否则任何卡内点击都会先命中这里把弹层关掉 */
-      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdextab],[data-rgdeck],[data-rgch],[data-rgstake]')) return;
+      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdextab],[data-rgdeck],[data-rgch],[data-rgstake],[data-rgcc],[data-rgccsp]')) return;
     } else {
       if(RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }   /* 关掉也保留待选包 */
+      RG.ccTmp=null;                           /* CC 弹层：未确认的选择即弃 */
       RG.modal=null; rgPaintModal(); return;
     }
   }
@@ -3694,6 +3900,18 @@ document.addEventListener('click',function(e){
     if(RG.st) rgPaint(); else rgPaintHome();
     return;
   }
+  /* 危机合约弹层：点卡 toggle（工作副本 RG.ccTmp），专精 chips 单选 */
+  var ccx=e.target.closest('[data-rgcc]');
+  if(ccx&&!RG.pending&&!RG.anim){
+    rgCCToggle(ccx.getAttribute('data-rgcc')||'');
+    return;
+  }
+  var csx=e.target.closest('[data-rgccsp]');
+  if(csx&&RG.ccTmp&&!RG.pending&&!RG.anim){
+    RG.ccTmp.specialty=csx.getAttribute('data-rgccsp')||'';
+    rgPaintCC();
+    return;
+  }
   var b=e.target.closest('[data-rgact]');
   if(!b||b.disabled||RG.pending||RG.anim) return;
   var act=b.getAttribute('data-rgact');
@@ -3719,6 +3937,29 @@ document.addEventListener('click',function(e){
   if(act==='deckpick'){ RG.modal='decks'; rgLoadDecks(); rgPaintModal(); return; }
   if(act==='stakepick'){ RG.modal='stakes'; rgLoadStakes(); rgPaintModal(); return; }
   if(act==='challengepick'){ RG.modal='challenges'; rgLoadChallenges(); rgPaintModal(); return; }
+  if(act==='ccpick'){
+    if(RG.challengeSel){ rgMsg('挑战局不能选危机合约',true); return; }
+    RG.modal='cc';
+    RG.ccTmp={debuffs:(RG.ccSel.debuffs||[]).slice(),buffs:(RG.ccSel.buffs||[]).slice(),
+              specialty:RG.ccSel.specialty||''};
+    rgLoadCC();                                /* 列表在手时 rgPaintCC 由它触发 */
+    if(RG.cc) rgPaintCC();
+    return;
+  }
+  if(act==='ccdone'){
+    var sel=RG.ccTmp;
+    if(sel){
+      var prob=rgCCProblem(sel);
+      if(prob){ rgMsg(prob,true); return; }
+      RG.ccSel={debuffs:(sel.debuffs||[]).slice(),buffs:(sel.buffs||[]).slice(),
+                specialty:sel.specialty||''};
+      try{ localStorage.setItem('gq-rogue-cc',JSON.stringify(RG.ccSel)); }catch(e2){}
+    }
+    RG.ccTmp=null; RG.modal=null;
+    rgPaintModal();
+    if(RG.st) rgPaint(); else rgPaintHome();
+    return;
+  }
   if(act==='copyhl'){ rgCopyHl(); return; }
   if(act!=='skip'&&RG.skipConfirm) rgSkipReset();
   if(act==='skip') rgSkip();
@@ -3730,7 +3971,7 @@ document.addEventListener('click',function(e){
   else if(act==='concede') rgConcede();
   else if(act==='types'||act==='deckmx') rgOpenModal(act);   /* P6-2/P6-4 弹层 */
   else if(act==='dex') rgOpenDex();                          /* P6-3 收藏图鉴 */
-  else if(act==='closemodal'){ RG.pack=null; RG.packSel=[]; RG.modal=null; rgPaintModal(); }
+  else if(act==='closemodal'){ RG.pack=null; RG.packSel=[]; RG.ccTmp=null; RG.modal=null; rgPaintModal(); }
   else if(act==='sort'){
     RG.sort=RG.sort==='rank'?'suit':'rank';     /* 纯前端排序，不影响服务端（B.2） */
     rgPaint();
@@ -3745,7 +3986,7 @@ document.addEventListener('keydown',function(e){
   if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if(e.key==='Escape'&&RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }
   if(e.key==='Escape'&&RG.useMode){ rgUseCancel(); return; }
-  if(e.key==='Escape'&&RG.modal){ RG.modal=null; rgPaintModal(); return; }
+  if(e.key==='Escape'&&RG.modal){ RG.ccTmp=null; RG.modal=null; rgPaintModal(); return; }
   if(RG.modal||!RG.st||RG.st.phase!=='blind') return;
   var k=e.key;
   if(k>='1'&&k<='8'){

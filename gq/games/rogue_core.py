@@ -345,6 +345,27 @@ Stake 赌注难度（S1，2026-11-17，数据驱动；定义在 data/rogue_stake
   与自毁双豁免、rental 买入钉 $1 + 关底每张 -$3、perishable 倒计时归零后
   _joker_perished 在全部小丑评估点挡效果（仍占槽/可卖可毁/负片扩容照旧）。
 
+危机合约 CC（2026-11-17，数据驱动；定义在 data/rogue_cc.json，服务端开局整包
+传入 new_session(kcfg=…, cc={debuffs,buffs,specialty})——引擎对具体条目零知识，
+只认 kind 与 effect 词表；全文见「危机合约 CC」实现段注释）：
+  ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty  开局定格快照 + 选择 + 风险等级
+                （「合约 Lv.X」的 X = ccRisk = sum(debuff.points)；旧会话无这些
+                字段 = 没打合约，全部挂点原样零漂移）
+  ccRerollFree  reroll_free buff 的剩余免费重掷次数（重掷时扣减，不推高价）
+  ccLovePaid    博爱已发钱的牌型（hand_type_money 去重）
+  求值（统一入口）：cc_sum(sess, effect, key) 加算家族（mod/money_start/
+  interest_cap/shop_price_pct）、cc_flag/cc_defs_of_effect（开关与逐条读参）、
+  cc_blind_reward（过关奖励绝对覆盖，晚于 Stake/挑战）、cc_hand_taxes（牌型税，
+  score_play 分数级乘区）、cc_check（服务端 400 唯一口径：未知 id/超数量/透支/
+  同轴反向/同类重复/requires_buff 依赖/专精牌型/start_joker 槽位/挑战局禁选）。
+  挂点：effective_hands/hand_size/discards/joker_slots/_can_add_joker/
+  effective_consumable_slots（mod 加算，与牌组/赌注/挑战/Voucher 同一条链）；
+  new_session 起始金（money_start）与 _cc_start_inject（专精 +levels 级 →
+  start_joker 随机小丑）；interest_cap_of（interest_cap 加算，晚于 min 覆盖）；
+  discounted_cost（shop_price_pct 加价）；stake_blind_req（boss_scale，仅
+  blindNo==2）；_payout（blind_reward 覆盖）；score_play（hand_type_mult 牌型税）；
+  play_hand（hand_type_money 博爱首打给钱）；shop_action reroll（reroll_free）。
+
 jokers schema（定稿词表，超纲字段忽略）：
   id/sticker/cost/name/desc/note           元信息（引擎只用 id/cost）
   trigger  static|hand_contains|card_scored|held_card|round_end|scaler
@@ -762,12 +783,12 @@ def discounted_cost(sess, cost):
     Sale / Liquidation 打 (100-pct)% 折（整数向下取整、最低 $1；wiki 口径：
     折扣「描述没写但同样作用于 Voucher 本身」）。作用于小丑/消耗品/补充包/
     Voucher 自身；卖价方向走 sell_value_for（不吃加价）。无赌注无折扣 = 原价，
-    旧会话零漂移。"""
+    旧会话零漂移。CC 的 shop_price_pct（商店加价合约）与 Stake 加算后同乘一次。"""
     cost = max(0, int(cost or 0))
     # C2 Inflation：每次购买后永久涨价的累计额（priceStep，只有花钱买商品
     # 才涨；重掷不涨——wiki 原文）。先加价，再吃百分比折扣/加价。
     cost += max(0, int(sess.get("priceStep") or 0))
-    pct = stake_price_pct(sess)
+    pct = stake_price_pct(sess) + cc_sum(sess, "shop_price_pct", "pct")
     if pct > 0 and cost > 0:
         cost = cost * (100 + pct) // 100
     dpct = _discount_pct(sess)
@@ -793,8 +814,8 @@ def interest_cap_of(sess):
     """每关利息上限：Seed Money $10 / Money Tree $20（取持有最大）；Stake 的
     interest_cap 是绝对覆盖，与 Voucher 取 min（赌注压过信物，Balatro 同款——
     高难度下没有「买信物找回利息」的口子）；挑战 rules.interest_cap 同语义再
-    取一次 min（The Omelette 类「无利息」挑战用）。无赌注无挑战 = 旧口径逐位
-    一致。"""
+    取一次 min（The Omelette 类「无利息」挑战用）；CC interest_cap 是加算 buff
+    （晚于覆盖层生效）。无赌注无挑战无合约 = 旧口径逐位一致。"""
     cap = max(INTEREST_CAP, voucher_best(sess, "interest_cap", "cap", 0))
     s = stake_interest_cap(sess)
     if s is not None:
@@ -802,7 +823,8 @@ def interest_cap_of(sess):
     c = challenge_interest_cap(sess)
     if c is not None:
         cap = min(cap, c)
-    return cap
+    cap += cc_sum(sess, "interest_cap", "n")
+    return max(0, cap)
 
 
 def reroll_base_cost(sess):
@@ -848,9 +870,11 @@ def pack_slots_of(sess):
 
 def effective_consumable_slots(sess):
     """消耗品槽：基础 2 + 牌组修正（星云 -1）+ Crystal Ball 加算（容量修正
-    单一口径：购买/开包/造卡全部走这里，前端只读 state.consCap 显示）。"""
+    单一口径：购买/开包/造卡全部走这里，前端只读 state.consCap 显示）
+    + CC mod（「多一格」合约 +1）。"""
     return max(1, MAX_CONSUMABLES + deck_param(sess, "consumable_slots")
-               + voucher_sum(sess, "mod", "consumable_slots"))
+               + voucher_sum(sess, "mod", "consumable_slots")
+               + cc_sum(sess, "mod", "consumable_slots"))
 
 
 def _kind_weight(sess, kind):
@@ -1154,11 +1178,16 @@ def stake_blind_scale(sess, ante):
 def stake_blind_req(sess, ante, blind_no, boss_x=None):
     """本关目标分（Stake 全量口径）：blind_req 基础曲线 → 阶梯乘比逐档相乘
     （全整数 //，与旧口径在空阶梯时逐位一致）。Boss 词条 hp_mult 语义不变。
-    D2：等离子牌组 blind_scale（wiki X2 基础盲注）在此统一相乘。"""
+    D2：等离子牌组 blind_scale（wiki X2 基础盲注）在此统一相乘。CC 的
+    boss_scale（Boss 加压合约）只对 Boss 关（blind_no==2）再乘 (100+pct)/100。"""
     req = blind_req(ante, blind_no, boss_x)
     for num, den in stake_blind_scale(sess, ante):
         req = req * num // den
-    return req * max(1, deck_int(sess, "blind_scale", 1))
+    req = req * max(1, deck_int(sess, "blind_scale", 1))
+    bpct = cc_sum(sess, "boss_scale", "pct")
+    if bpct and blind_no == 2:
+        req = req * (100 + bpct) // 100
+    return req
 
 
 def stake_price_pct(sess):
@@ -1528,6 +1557,356 @@ def _ch_start_inject(sess, jcfg):
         sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
     for cid in (start.get("consumables") or []):
         _give_consumable(sess, cid)
+
+# ---------- 危机合约 CC（2026-11-17，数据驱动；定义在 data/rogue_cc.json，服务端
+# 开局整包传入 new_session(kcfg=…, cc={debuffs,buffs,specialty})——引擎对具体
+# 条目零知识，只认 kind 与 effect 词表） ----------
+#
+# CC = 开局前的独立配置层：选 debuff 挣「合约点」，再花合约点买 buff；与牌组/
+# 赌注/挑战/Voucher 并列，不消耗库存、不改它们的既有语义。挑战局禁选（服务端
+# 400）。没打合约 = 会话无 ccDebuffs/ccBuffs 字段（或为空）= 全部挂点原样 = 零漂移。
+#
+# 会话字段：
+#   ccDefs        {id: 条目快照}  开局定格全量快照（debuff+buff 合一，求值与展示同源）
+#   ccDebuffs     [id...]         选中的 debuff（开局选定，本局不可换）
+#   ccBuffs       [id...]         选中的 buff
+#   ccRisk        int             风险等级 = sum(debuff.points) =「合约 Lv.X」
+#   ccSpecialty   str             专精牌型（cc_specialty 的玩家选择；仅基础 8 型）
+#   ccRerollFree  int             剩余免费重掷次数（reroll_free；重掷时扣减）
+#   ccLovePaid    [type...]       博爱已发过钱的牌型（hand_type_money 去重）
+#
+# effect 词表（引擎全部认得的具体语义就这些；词表外 effect 的条目照常入选、
+# 挂点全部忽略——数据先行，补词表即亮）：
+#   mod                 param={hands?/discards?/hand_size?/joker_slots?/
+#                         consumable_slots?:n}  数值修正（加算，可为负；与牌组/
+#                         赌注/挑战/Voucher 同一条加算链）
+#   money_start         param={n}    开局现金加算（可负）
+#   blind_reward        param={small?/big?/boss?:n}  过关奖励绝对覆盖（晚于
+#                         Stake 阶梯与挑战 rules 生效——CC 是玩家自选的最后层）
+#   shop_price_pct      param={pct}  商店购入价加价 %（与 Stake 加算后同乘一次；
+#                         先加价后吃 Voucher 折扣；卖价不吃）
+#   boss_scale          param={pct}  Boss 关（blindNo==2）目标分 ×(100+pct)/100
+#   hand_type_mult      param={types?:[...], mode?:"not_specialty", pct}
+#                         命中牌型的本手得分 ×pct/100（分数级乘区；mode=
+#                         not_specialty = 牌型 ≠ ccSpecialty 时命中）
+#   reroll_free         param={n}    本局免费重掷 n 次（不推高重掷价）
+#   interest_cap        param={n}    每关利息上限加算（晚于 Stake/挑战 min 覆盖）
+#   hand_type_money     param={money} 本局每种牌型首次打出 +$（ccLovePaid 去重）
+#   start_joker         param={rarity, count}  开局从本局池随机注入小丑
+#                         （槽满/池空即停，不报错；与 Riff-Raff 同一管线）
+#   start_hand_level    param={levels}  开局给 ccSpecialty 牌型 +levels 级
+#                         （步长走 _planet_step，与商店升级同源）
+#
+# 校验（服务端 400 的唯一口径在 cc_check；引擎 new_session 对坏选择静默兜底）：
+#   未知 id / debuff-buff kind 混用 / 超数量（meta.limits，缺省 3 debuff + 2 buff）/
+#   点数透支（sum(cost) > sum(points)）/ 同 axis 反向互斥 / 同 category 重复 /
+#   param.requires_buff 依赖缺失（偏科税 → 专精）/ 专精未选合法牌型 /
+#   start_joker 无空槽（slot_base ≤ 0）/ 挑战局禁选。
+
+CC_DEBUFF_MAX = 3            # 一局最多 3 条 debuff（meta.limits 可覆盖）
+CC_BUFF_MAX = 2              # 一局最多 2 条 buff
+CC_SPECIALTY_TYPES = ("pair", "two_pair", "trips", "straight", "flush",
+                      "full_house", "quads", "straight_flush")
+
+
+def cc_defs(kcfg):
+    """data/rogue_cc.json 的原始整包 {meta, debuffs:[...], buffs:[...]} → 会话
+    快照 {id: def}。坏行忽略（无 id/effect、点数坏值或 ≤0 = 条目无意义直接丢）；
+    kind 由来源列表决定。快照只留引擎/校验/展示所需字段。"""
+    out = {}
+    if not isinstance(kcfg, dict):
+        return out
+    for kind, key in (("debuff", "debuffs"), ("buff", "buffs")):
+        rows = kcfg.get(key) or []
+        if isinstance(rows, dict):
+            rows = list(rows.values())
+        for d in rows:
+            if not (isinstance(d, dict) and d.get("id") and d.get("effect")):
+                continue
+            try:
+                n = int(d.get("points") if kind == "debuff" else d.get("cost"))
+            except (TypeError, ValueError):
+                continue
+            if n <= 0:
+                continue
+            out[str(d["id"])] = {
+                "id": str(d["id"]),
+                "kind": kind,
+                "name": str(d.get("name") or d["id"]),
+                "desc": str(d.get("desc") or ""),
+                "icon": str(d.get("icon") or ("▼" if kind == "debuff" else "▲")),
+                "axis": str(d.get("axis") or ""),
+                "category": str(d.get("category") or ""),
+                "points": n if kind == "debuff" else 0,
+                "cost": n if kind == "buff" else 0,
+                "effect": str(d["effect"]),
+                "param": dict(d.get("param") or {}),
+            }
+    return out
+
+
+def _ccdefs(sess):
+    d = sess.get("ccDefs")
+    return d if isinstance(d, dict) else {}
+
+
+def _cc_ids(sess, key):
+    """选中的合约 id 列表（key = "ccDebuffs"/"ccBuffs"）；旧会话无字段 = 空。"""
+    v = sess.get(key)
+    return [str(x) for x in v] if isinstance(v, list) else []
+
+
+def cc_selected(sess):
+    """本局是否打了合约（有任一选中条目）。旧会话恒 False（零漂移）。"""
+    return bool(_cc_ids(sess, "ccDebuffs") or _cc_ids(sess, "ccBuffs"))
+
+
+def cc_risk(sess):
+    """风险等级 = sum(debuff.points)（「合约 Lv.X」的 X）；开局定格快照优先，
+    旧会话现算兜底。"""
+    if sess.get("ccRisk") is not None:
+        try:
+            return int(sess["ccRisk"])
+        except (TypeError, ValueError):
+            pass
+    n = 0
+    for cid in _cc_ids(sess, "ccDebuffs"):
+        try:
+            n += int((_ccdefs(sess).get(cid) or {}).get("points") or 0)
+        except (TypeError, ValueError):
+            pass
+    return n
+
+
+def cc_specialty(sess):
+    """专精牌型（基础 8 型之一；没选/非法 = ""）。"""
+    v = str(sess.get("ccSpecialty") or "")
+    return v if v in CC_SPECIALTY_TYPES else ""
+
+
+def cc_sum(sess, effect, key):
+    """统一求值入口（加算家族）：选中的 CC 条目（debuff+buff）param[key] 求和。
+    没打合约/旧会话 = 0（零漂移）；effect 不在引擎词表时本函数自然不命中。"""
+    n = 0
+    for cid in _cc_ids(sess, "ccDebuffs") + _cc_ids(sess, "ccBuffs"):
+        d = _ccdefs(sess).get(cid) or {}
+        if d.get("effect") != effect:
+            continue
+        try:
+            n += int((d.get("param") or {}).get(key, 0))
+        except (TypeError, ValueError):
+            pass
+    return n
+
+
+def cc_defs_of_effect(sess, effect):
+    """选中且 effect 命中的条目定义列表（debuff+buff 合一，按选中序）。"""
+    out = []
+    for cid in _cc_ids(sess, "ccDebuffs") + _cc_ids(sess, "ccBuffs"):
+        d = _ccdefs(sess).get(cid) or {}
+        if d.get("effect") == effect:
+            out.append(d)
+    return out
+
+
+def cc_flag(sess, effect):
+    """开关家族：是否有选中的条目带该 effect（布尔）。"""
+    return bool(cc_defs_of_effect(sess, effect))
+
+
+def cc_blind_reward(sess, blind_no):
+    """CC 过关奖励绝对覆盖（blind_reward {small/big/boss}，晚于 Stake/挑战生效
+    ——CC 是玩家自选的最后覆盖层）；None = 不干预。多张命中后者生效。"""
+    key = _STAKE_BLIND_KEYS[blind_no] if 0 <= blind_no < len(_STAKE_BLIND_KEYS) else None
+    if not key:
+        return None
+    val = None
+    for d in cc_defs_of_effect(sess, "blind_reward"):
+        p = d.get("param") or {}
+        if key in p:
+            try:
+                val = max(0, int(p[key]))
+            except (TypeError, ValueError):
+                val = 0
+    return val
+
+
+def cc_shop_price_pct(sess):
+    """商店购入价加价 %（与 Stake 加算后同乘一次；见 discounted_cost）。"""
+    return max(0, cc_sum(sess, "shop_price_pct", "pct"))
+
+
+def cc_hand_taxes(sess, htype):
+    """命中本手牌型的 CC 税 [(条目 id, pct)...]（pct=90 → ×0.9）。mode=
+    not_specialty 时牌型 ≠ 专精才命中（没选专精 = 全部牌型命中，引擎兜底口径，
+    服务端 400 挡住这种组合）；param.types 给了列表则牌型须在列表内。pct 落在
+    (0,100) 开区间才生效（=100 无税，越界 = 坏行忽略）。"""
+    out = []
+    spec = cc_specialty(sess)
+    for d in cc_defs_of_effect(sess, "hand_type_mult"):
+        p = d.get("param") or {}
+        try:
+            pct = int(p.get("pct", 100))
+        except (TypeError, ValueError):
+            continue
+        if not 0 < pct < 100:
+            continue
+        if str(p.get("mode") or "") == "not_specialty":
+            if spec and htype == spec:
+                continue
+        else:
+            types = p.get("types")
+            if isinstance(types, (list, tuple)):
+                if htype not in [str(x) for x in types]:
+                    continue
+        out.append((d["id"], pct))
+    return out
+
+
+def cc_first_type_money(sess, htype):
+    """博爱：本局该牌型首次打出 +$（ccLovePaid 去重，重复打出返回 0）。
+    返回本次该加的钱（调用方直接进 money）。"""
+    money = 0
+    for d in cc_defs_of_effect(sess, "hand_type_money"):
+        try:
+            money += max(0, int((d.get("param") or {}).get("money", 0)))
+        except (TypeError, ValueError):
+            pass
+    if not money:
+        return 0
+    paid = sess.setdefault("ccLovePaid", [])
+    if htype in paid:
+        return 0
+    paid.append(htype)
+    return money
+
+
+def cc_start_spec(sess):
+    """开局注入小丑的规格 [(rarity, count)...]（start_joker 词表；坏行忽略）。"""
+    out = []
+    for d in cc_defs_of_effect(sess, "start_joker"):
+        p = d.get("param") or {}
+        try:
+            n = max(1, int(p.get("count", 1)))
+        except (TypeError, ValueError):
+            n = 1
+        out.append((str(p.get("rarity") or "common"), n))
+    return out
+
+
+def cc_hand_level_spec(sess):
+    """专精开局升级 (牌型, levels)；没选专精 / 牌型非法 / levels 全坏 = ("", 0)。"""
+    spec = cc_specialty(sess)
+    if not spec:
+        return "", 0
+    levels = 0
+    for d in cc_defs_of_effect(sess, "start_hand_level"):
+        try:
+            levels += max(1, int((d.get("param") or {}).get("levels", 1)))
+        except (TypeError, ValueError):
+            pass
+    return (spec, levels) if levels else ("", 0)
+
+
+def _cc_start_inject(sess, jcfg):
+    """CC 起始注入（new_session 首关发牌前调用，顺序固定）：专精牌型升级 →
+    随机小丑注入（_give_random_joker 同一管线：本局池内、稀有度档加权、槽满
+    即停）。没打合约直接返回；坏参数静默忽略（服务端已 400 校验，引擎不白配）。"""
+    if not cc_selected(sess):
+        return
+    lv_t, lv_n = cc_hand_level_spec(sess)
+    if lv_t and lv_n > 0:
+        chips, mult = _planet_step(sess, lv_t)
+        _gain_hand_level(sess, lv_t, chips, mult, lv_n)
+    for rarity, count in cc_start_spec(sess):
+        for _ in range(count):
+            if not _give_random_joker(sess, jcfg, rarity=rarity):
+                break                      # 槽满/池空即停，不硬塞
+
+
+def cc_check(spec, kcfg, challenge="", slot_base=None):
+    """开局合约选择校验（rogue_new 的 400 唯一口径；引擎 new_session 不再报错）。
+    返回 "" = 合法；否则是给人看的错误文案。
+    spec = {debuffs:[id...], buffs:[id...], specialty:str}；kcfg = data/rogue_cc.json
+    原始整包（meta.limits 提供数量上限，缺省 CC_DEBUFF_MAX/CC_BUFF_MAX）；
+    challenge 非空 = 本局选了挑战（挑战局禁选 CC）；slot_base = 放随机小丑的
+    空槽基座（MAX_JOKERS + 牌组修正 + CC mod，服务端算好传入；None = 不检查）。"""
+    if not isinstance(spec, dict):
+        if spec in (None, "", [], {}):
+            return ""
+        return "合约参数不合法"
+    deb = spec.get("debuffs") or []
+    buf = spec.get("buffs") or []
+    if not isinstance(deb, (list, tuple)) or not isinstance(buf, (list, tuple)):
+        return "合约参数不合法"
+    if not deb and not buf:
+        return ""
+    if str(challenge or ""):
+        return "挑战局不能选危机合约"
+    kdefs = cc_defs(kcfg)
+    meta = kcfg.get("meta") if isinstance(kcfg, dict) else None
+    limits = meta.get("limits") if isinstance(meta, dict) else None
+    limits = limits if isinstance(limits, dict) else {}
+    try:
+        dmax = max(1, int(limits.get("debuffs") or CC_DEBUFF_MAX))
+    except (TypeError, ValueError):
+        dmax = CC_DEBUFF_MAX
+    try:
+        bmax = max(1, int(limits.get("buffs") or CC_BUFF_MAX))
+    except (TypeError, ValueError):
+        bmax = CC_BUFF_MAX
+    dsel, bsel = [], []
+    for x in deb:
+        d = kdefs.get(str(x or "")) or {}
+        if d.get("kind") != "debuff":
+            return "未知合约：%s" % (str(x or "") or "?")
+        if d not in dsel:
+            dsel.append(d)
+    for x in buf:
+        d = kdefs.get(str(x or "")) or {}
+        if d.get("kind") != "buff":
+            return "未知合约：%s" % (str(x or "") or "?")
+        if d not in bsel:
+            bsel.append(d)
+    if len(dsel) > dmax:
+        return "危机合约最多选 %d 条 debuff" % dmax
+    if len(bsel) > bmax:
+        return "危机合约最多选 %d 条 buff" % bmax
+    # 结构冲突先报（同轴/同类/依赖/专精/槽位），点数经济最后报——玩家先修组合
+    # 再谈预算，错误信息更有指向性。
+    for d in dsel:
+        for b in bsel:
+            if d.get("axis") and d.get("axis") == b.get("axis"):
+                return "同轴冲突：「%s」与「%s」不能同选（%s 轴）" % (
+                    d.get("name"), b.get("name"), d.get("axis"))
+    catmap = {}
+    for d in dsel + bsel:
+        cat = str(d.get("category") or "")
+        if not cat:
+            continue
+        if cat in catmap:
+            return "同类冲突：「%s」与「%s」同为 %s 类，只选一条" % (
+                catmap[cat], d.get("name"), cat)
+        catmap[cat] = d.get("name")
+    bset = {b.get("id") for b in bsel}
+    for d in dsel + bsel:
+        req = str((d.get("param") or {}).get("requires_buff") or "")
+        if req and req not in bset:
+            return "「%s」需要同时选择「%s」" % (
+                d.get("name"), (kdefs.get(req) or {}).get("name") or req)
+    if any(b.get("effect") == "start_hand_level" for b in bsel):
+        if str(spec.get("specialty") or "") not in CC_SPECIALTY_TYPES:
+            return "专精需要先选一种基础牌型（对子/两对/三条/顺子/同花/葫芦/四条/同花顺）"
+    if slot_base is not None and slot_base <= 0 \
+            and (any(d.get("effect") == "start_joker" for d in dsel)
+                 or any(b.get("effect") == "start_joker" for b in bsel)):
+        return "小丑槽已经放不下随机小丑了"
+    earn = sum(int(d.get("points") or 0) for d in dsel)
+    spend = sum(int(b.get("cost") or 0) for b in bsel)
+    if spend > earn:
+        return "合约点不够：buff 要 %d 点，debuff 只有 %d 点" % (spend, earn)
+    return ""
+
 
 # PC 补充包完整化（2026-11-17）：包定义数据驱动（data/rogue_packs.json，15 包 =
 # 5 类 × 3 尺寸）。引擎只认字段词表，对具体包名零知识——挂点全文见
@@ -3243,8 +3622,9 @@ def _hands_mod(sess, jcfg):
 
 def effective_hands(sess, jcfg):
     """本关出牌手数 = 基础 4 + 牌组修正 + mod.hands + Voucher（Grabber 家族）
-    + Stake 加算 + 挑战 rules 加算；The Needle 的 param.hands 整体替换基础值后
-    再叠加牌组/小丑/Voucher/赌注/挑战修正，夹到 ≥1（0 手无法开局，取保底 1）。"""
+    + Stake 加算 + 挑战 rules 加算 + CC mod（「少一次出牌」-1）；The Needle 的
+    param.hands 整体替换基础值后再叠加牌组/小丑/Voucher/赌注/挑战/CC 修正，
+    夹到 ≥1（0 手无法开局，取保底 1）。"""
     px = _boss_fx(sess).get("param") or {}
     try:
         base = int(px.get("hands") or HANDS_PER_BLIND)
@@ -3252,12 +3632,13 @@ def effective_hands(sess, jcfg):
         base = HANDS_PER_BLIND
     return max(1, base + deck_param(sess, "hands") + _hands_mod(sess, jcfg)
                + voucher_sum(sess, "mod", "hands") + stake_sum(sess, "hands")
-               + challenge_sum(sess, "hands"))
+               + challenge_sum(sess, "hands")
+               + cc_sum(sess, "mod", "hands"))
 
 
 def effective_hand_size(sess, jcfg):
     """手牌上限 = 基础 8（挑战可覆写 hand_size_base）+ 牌组 + 手牌加成标签
-    + Voucher/Stake/挑战加算 + 小丑 mod + 幻灵永久修正（Ouija/Ectoplasm）
+    + Voucher/Stake/挑战/CC 加算 + 小丑 mod + 幻灵永久修正（Ouija/Ectoplasm）
     + Luxury Tax 的「每 $5 -1 手牌」（hand_size_money_div/step）。"""
     base = BASE_HAND_SIZE
     crules = challenge_rules(sess)
@@ -3273,6 +3654,7 @@ def effective_hand_size(sess, jcfg):
          + voucher_sum(sess, "mod", "hand_size")
          + stake_sum(sess, "hand_size")
          + challenge_sum(sess, "hand_size")
+         + cc_sum(sess, "mod", "hand_size")
          + sum(
              (d.get("mod") or {}).get("hand_size", 0)
              for _, d, jk in _eff_defs(sess, jcfg)
@@ -3301,6 +3683,7 @@ def effective_discards(sess, jcfg):
             + voucher_sum(sess, "mod", "discards")
             + stake_sum(sess, "discards")
             + challenge_sum(sess, "discards")
+            + cc_sum(sess, "mod", "discards")
             + sum(
                 (jcfg.get(j["id"], {}).get("mod") or {}).get("discards", 0)
                 for j in sess["jokers"] if not _joker_perished(sess, j)))
@@ -3308,15 +3691,17 @@ def effective_discards(sess, jcfg):
 
 def effective_joker_slots(sess):
     """P7-4 负片：有效小丑槽 = 5 + 牌组修正 + Voucher（反物质）+ Stake 加算
-    + 挑战 rules 加算 + 负片小丑数量。负片自身不占槽（len 含它、capacity 也
-    +1，等价于它白占一格容量）；易逝失效的负片扩容照旧（wiki：debuff 只关
-    效果，Negative 例外）。C2：joker_lock_ante 触发后槽位锁 0。"""
+    + 挑战 rules 加算 + CC mod（「尺寸紧凑」-1 /「小丑槽 +1」）+ 负片小丑数量。
+    负片自身不占槽（len 含它、capacity 也 +1，等价于它白占一格容量）；易逝
+    失效的负片扩容照旧（wiki：debuff 只关效果，Negative 例外）。C2：
+    joker_lock_ante 触发后槽位锁 0。"""
     if sess.get("jokerLocked"):
         return 0
     return (MAX_JOKERS + deck_param(sess, "joker_slots")
             + voucher_sum(sess, "mod", "joker_slots")
             + stake_sum(sess, "joker_slots")
             + challenge_sum(sess, "joker_slots")
+            + cc_sum(sess, "mod", "joker_slots")
             + sum(1 for j in sess.get("jokers") or []
                   if j.get("ed") == "negative"))
 
@@ -3327,16 +3712,17 @@ def _negative_count(sess):
 
 def _can_add_joker(sess, ed=""):
     """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。
-    牌组可改基础槽数（黑 +1 / 彩绘 -1）；Voucher（反物质）、Stake 与挑战
-    rules 加算同源叠加——与 effective_joker_slots 共用同一个 base 表达式
-    （D1 门票纪律；挑战起始注入也走这里校验容量）。C2：jokerLocked 后
+    牌组可改基础槽数（黑 +1 / 彩绘 -1）；Voucher（反物质）、Stake、挑战 rules
+    与 CC mod 加算同源叠加——与 effective_joker_slots 共用同一个 base 表达式
+    （D1 门票纪律；挑战/CC 起始注入也走这里校验容量）。C2：jokerLocked 后
     任何小丑都收不进来（Typecast/Jokerless 的 0 槽口径）。"""
     if sess.get("jokerLocked"):
         return False
     base = (MAX_JOKERS + deck_param(sess, "joker_slots")
             + voucher_sum(sess, "mod", "joker_slots")
             + stake_sum(sess, "joker_slots")
-            + challenge_sum(sess, "joker_slots"))
+            + challenge_sum(sess, "joker_slots")
+            + cc_sum(sess, "mod", "joker_slots"))
     if base <= 0:
         return False               # C2 Jokerless：0 槽连负片也收不进来
     occupied = len(sess.get("jokers") or []) - _negative_count(sess)
@@ -3476,7 +3862,7 @@ def _deck_start_inject(sess, jcfg):
 def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
                 ecfg=None, pool=None, dcfg=None, deck=None, vcfg=None,
                 scfg=None, stake=None, pcfg=None, chcfg=None, challenge=None,
-                rcfg=None):
+                rcfg=None, kcfg=None, cc=None):
     """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌（牌组可修正）。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
     {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
@@ -3505,8 +3891,33 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     规则修饰见「Challenge 挑战牌组」段词表。
     rcfg = J1 稀有度权重配置（data/rogue_jokers.json 的 meta.rarityWeights）；
     缺省/坏值 = 引擎默认 70/25/5/0（传奇 0 = 不可随机出）。开局定格进
-    sess.rarityW，旧会话无该字段按同一默认兜底。"""
+    sess.rarityW，旧会话无该字段按同一默认兜底。
+    kcfg/cc = 危机合约（CC，2026-11-17，可选）：kcfg=data/rogue_cc.json 原始
+    整包 {meta,debuffs,buffs}，cc={debuffs:[...], buffs:[...], specialty:str}
+    玩家选择（组合合法性由服务端 cc_check 400 校验，引擎对未知 id / kind 混用 /
+    非法专精静默兜底）；开局定格 ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty 进
+    会话，本局不可换。没传 cc = 没打合约，全部挂点原样（旧会话零漂移）。词表
+    与挂点全文见「危机合约 CC」段注释。"""
     jcfg = jcfg or {}
+    # CC 危机合约：先定格（未知 id / kind 混用 / 非法专精静默兜底——服务端已做
+    # cc_check 400 校验，引擎不再报错；空选择 = 没打合约零漂移）
+    kdefs = cc_defs(kcfg)
+    cc_debuffs, cc_buffs, cc_spec = [], [], ""
+    if isinstance(cc, dict):
+        for x in (cc.get("debuffs") or []):
+            x = str(x or "")
+            if x in kdefs and kdefs[x].get("kind") == "debuff" and x not in cc_debuffs:
+                cc_debuffs.append(x)
+        for x in (cc.get("buffs") or []):
+            x = str(x or "")
+            if x in kdefs and kdefs[x].get("kind") == "buff" and x not in cc_buffs:
+                cc_buffs.append(x)
+        cc_spec = str(cc.get("specialty") or "")
+    if not any((kdefs.get(x) or {}).get("effect") == "start_hand_level"
+               for x in cc_buffs):
+        cc_spec = ""                    # 专精等级必须配 cc_specialty buff
+    elif cc_spec not in CC_SPECIALTY_TYPES:
+        cc_spec = ""                    # 牌型不在基础 8 型 = 没有专精
     # C1 挑战：先定格（牌组/赌注可能被挑战数据覆盖；未知 id = 普通开局兜底，
     # 服务端已做 400 校验，引擎不再报错）
     chdefs = challenge_defs(chcfg)
@@ -3575,6 +3986,18 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         # C1 挑战牌组（开局定格全量快照 + 选中 id；旧会话无这两个字段 = 普通开局）
         "chDefs": chdefs,
         "challengeId": ch_id,
+        # CC 危机合约（开局定格；旧会话无这些字段 = 没打合约，全部挂点原样）。
+        # ccRerollFree = reroll_free buff 的剩余次数（重掷时扣减）；
+        # ccLovePaid = 博爱已发钱的牌型（去重）。
+        "ccDefs": kdefs,
+        "ccDebuffs": cc_debuffs,
+        "ccBuffs": cc_buffs,
+        "ccRisk": sum(int(kdefs[x].get("points") or 0) for x in cc_debuffs),
+        "ccSpecialty": cc_spec,
+        "ccRerollFree": sum(int((kdefs[x].get("param") or {}).get("n", 0))
+                            for x in cc_buffs
+                            if kdefs[x].get("effect") == "reroll_free"),
+        "ccLovePaid": [],
         # J1 稀有度权重（开局定格快照；旧会话无该字段 = DEFAULT_RARITY_WEIGHTS）
         "rarityW": rarity_weights(rcfg),
         "phase": "blind",
@@ -3705,15 +4128,19 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     # C1 挑战起始注入（信物/小丑/消耗品）：必须在首关 effective_* 之前——
     # 信物 mod（抓手类 +1 手）与起始小丑 mod（Juggler 手牌 +1）都吃同一条加算链
     # D2：牌组起始物先于挑战注入（挑战可继续叠加；槽位/持有判定同源）
+    # CC：起始注入最后（专精开局升级 → 随机小丑占正常槽位，走 _can_add_joker 同一口径）
     _deck_start_inject(sess, jcfg)
     _ch_start_inject(sess, jcfg)
+    _cc_start_inject(sess, jcfg)
     # 牌组修正要在首关发牌前生效（红/蓝/黑的手数/弃牌、彩绘的手牌上限）；
     # S1 赌注修正同批生效（蓝 -1 弃牌 / money_start / 目标分乘比）；
-    # C1 挑战 rules 加算（money_start/hands/...）同一条链
+    # C1 挑战 rules 加算（money_start/hands/...）同一条链；CC 同链
+    #（「手头紧」money_start -4 → 开局 $0）
     sess["hands"] = effective_hands(sess, jcfg)
     sess["discards"] = effective_discards(sess, jcfg)
     sess["money"] += stake_sum(sess, "money_start") \
-        + challenge_sum(sess, "money_start")
+        + challenge_sum(sess, "money_start") \
+        + cc_sum(sess, "money_start", "n")
     sess["blindReq"] = stake_blind_req(sess, 1, 0)
     sess["deck"] = _new_deck(sess, 1)
     _deal(sess, jcfg)
@@ -4595,6 +5022,12 @@ def score_play(sess, jcfg, played, played_hand_idx):
                 held_cards, skip_uid=_crimson_uid(sess))
     _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br,
                skip_uid=_crimson_uid(sess))
+    # CC 牌型税（偏科税/对子税/同花税）：命中牌型的本手得分 ×pct%（分数级
+    # 乘区，全整数；逐条相乘——category 限制下当前最多 1 条）。breakdown 带
+    # kind="cc" 事件，前端计分流水按 ×0.9/×0.85 展示。
+    for tid, tpct in cc_hand_taxes(sess, htype):
+        _apply_xmult(st, tpct)
+        _emit(br, st, "cc", tid, xmult=tpct / 100.0)
     # Observatory（Voucher）：消耗品槽里的星球卡给对应牌型每手 ×xmult（逐张
     # 结算，多张同牌型星球可叠；分数级乘区累积进 score_bp，全整数）。
     x = voucher_x(sess, "planet_held_xmult", "xmult", 0.0)
@@ -4749,6 +5182,10 @@ def play_hand(sess, jcfg, cards):
 
     # 出牌后的成长与目标（不影响本手得分，影响下一手与钱）
     _after_play(sess, jcfg, played, scoring, htype)
+    # CC 博爱：本局每种牌型首次打出 +$（ccLovePaid 去重；与本手得分无关）
+    lm = cc_first_type_money(sess, htype)
+    if lm:
+        sess["money"] += lm
     j2_destroyed = _play_once_hooks(sess, jcfg, played,
                                     len(blind_types) == 1)
     if eff == "tooth":                       # The Tooth：每打出 1 张牌 -$1（夹 0）
@@ -5677,17 +6114,22 @@ def shop_view(sess, jcfg):
 
 def _payout(sess, jcfg=None):
     """本关入账明细：过关奖励（S1：blind_reward 可被赌注覆盖——红档小盲 0；
-    C1：挑战 blind_reward 晚于赌注生效——挑战压过赌注）+ 剩余出牌每手 $1 +
-    利息（每 $5 得 $1、上限 $5；Seed Money/Money Tree 抬到 $10/$20；Stake 与
-    挑战的 interest_cap 绝对覆盖时逐层取 min）。
+    C1：挑战 blind_reward 晚于赌注生效——挑战压过赌注；CC 的 blind_reward
+    晚于挑战生效——玩家自选的最后覆盖层，「小盲无奖励」合约在此生效）+
+    剩余出牌每手 $1 + 利息（每 $5 得 $1、上限 $5；Seed Money/Money Tree 抬到
+    $10/$20；Stake 与挑战的 interest_cap 绝对覆盖时逐层取 min，CC interest_cap
+    是加算 buff 最后叠加）。
     利息按结账当时手上的钱计（含 round_end 小丑刚进的钱与已扣的租借费，
     与 Balatro 同序）。B8：终局 Boss 的过关奖励 $8（数据 param.reward），
-    覆盖层级 = 词条 param → Stake 阶梯 → 挑战 rules。"""
+    覆盖层级 = 词条 param → Stake 阶梯 → 挑战 rules → CC。"""
     base = stake_blind_reward(sess, sess["blindNo"],
                               base=blind_reward_of(sess, sess["blindNo"]))
     chb = challenge_blind_reward(sess, sess["blindNo"])
     if chb is not None:
         base = chb                   # 挑战规则包覆盖赌注档（晚生效者赢）
+    ccb = cc_blind_reward(sess, sess["blindNo"])
+    if ccb is not None:
+        base = ccb                   # CC 覆盖最后生效（小盲无奖励 = 0）
     hands_pay = 0 if challenge_flag(sess, "no_hand_money") else sess["hands"]
     if deck_flag(sess, "no_interest"):
         # D2 绿牌组（wiki）：没有利息；每剩 1 手 +$2、每剩 1 次弃牌 +$1。
@@ -6046,7 +6488,9 @@ def shop_action(sess, jcfg, action, arg=None):
     elif action == "reroll":
         if challenge_flag(sess, "no_reroll"):
             raise ValueError("挑战规则禁止重掷")     # C1：no_reroll
-        if sess["freeRerolls"] > 0:
+        if int(sess.get("ccRerollFree") or 0) > 0:
+            sess["ccRerollFree"] -= 1          # CC 免费重掷：免费，不推高价
+        elif sess["freeRerolls"] > 0:
             sess["freeRerolls"] -= 1          # Chaos the Clown：免费，不推高价
         else:
             if not _can_pay(sess, jcfg, sess["rerollCost"]):

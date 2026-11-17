@@ -145,7 +145,7 @@
 | liar | `gq/games/liar.py` | create join start play challenge | 2–4 人；room_game=True；view+tick；规格样例见下 |
 | lianli | `gq/games/lianli.py` | create join start click | 2–4 人轮流消除计分；room_game=True；state_fn；段位 |
 | gomokuai | `gq/games/gomokuai.py` | new move resign | 单人 vs AI（引擎封装 `gq/games/gomoku_ai.py` = rapfi）；room_game=False 不占房号；押注局仅 D3-5（D4 ×5 / D5 ×25，押金托管） |
-| rogue | `gq/games/rogue.py` | new state play discard skip shop use open_pack reorder dex concede decks stakes packs | 商店 `next` 与兼容别名 `cashout` 进入无尽层时一次性记三章 +25 名义积分；终局统一按收益曲线实际发放 |
+| rogue | `gq/games/rogue.py` | new state play discard skip shop use open_pack reorder dex concede decks stakes packs challenges cc | 商店 `next` 与兼容别名 `cashout` 进入无尽层时一次性记三章 +25 名义积分；终局统一按收益曲线实际发放 |
 | stocks2 | `gq/games/stocks2.py` | order cancel favorite | 独立 10 万模拟现金与 T+1；每笔委托按累计成交额计佣，分片只收差额；首次行情/开户落盘 |
 | farm | `gq/games/farm.py` | plant harvest steal redeem | 异步农场；GET state 提供地块、邻居、记录、榜单与签名请求令牌，写操作带令牌及地块版本；本金和实际收益分开结算 |
 | breakout | `gq/games/breakout.py` | new end | 计数和分数服务端重算；前端 `secs` 为整局用时，掉命再次发球不重置 |
@@ -171,6 +171,8 @@
 肉鸽挑战全量（C1/C2，2026-11-17）：`POST /api/rogue/challenges`（公开只读）回 **21 行**，行序 = `data/rogue_challenges.json` 文件行序（wiki 20 个 + 本站 long_night）；每行 `{id,name,desc,icon,color,deck,stake,start,rules,goal}`。`POST /api/rogue/new {deck?,stake?,challenge?}` 不变（未知挑战 400）。`state.challenge` 为选中挑战快照，`rules` 可含 C2 新键（`no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_div/hand_size_money_step/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`）；`state.chWon` 仍为纯派生目标达成。数据/词表/偏离见 `docs/ROGUE-PLAN.md` C1/C2。
 
 肉鸽图鉴效果百科（2026-11-17）：`POST /api/rogue/dex` 回包新增 `catalog`（**无新路由**）：`consumables` 50 条（塔罗22/星球9/幻灵19）、`enhancements` 8、`editions` 4、`seals` 4、`vouchers` 32、`tags` 24；每行 `{id,name,desc,icon}`，信物另带 `cost/tier`。小丑仍走 `all/dex` 的收藏记账；其余为纯展示百科，不做跨局解锁。前端图鉴弹层新增「小丑 / 消耗品 / 牌面强化 / 信物 / 标签」五个 tab。
+
+肉鸽危机合约（CC，2026-11-17）：`POST /api/rogue/cc`（公开只读，同 decks/stakes 口径）回 `{debuffs:[11 行], buffs:[9 行]}`，行内 `{id,name,desc,icon,axis,category,points|cost,effect,param,kind}`（kind=来源列标注，前端弹层按它分流）。`POST /api/rogue/new` 增 `cc` 参数：`{debuffs:[...], buffs:[...], specialty:str}`（缺省/null = 不打合约，零漂移）；组合合法性由引擎 `cc_check` 统一 400——未知 id / 超 3 debuff 超 2 buff / 点数透支 / 同 axis 反向 / 同 category 重复 / `requires_buff` 依赖（偏科税→专精）/ 专精牌型不在基础 8 型 / start_joker 无空槽 / **挑战局禁选 CC**。`state` 增量 `cc`（`{risk, debuffs, buffs, specialty, left}`，没打合约/旧会话 = None）：risk =「合约 Lv.X」的 X = sum(debuff.points)；left = 剩余合约点（不返还、不换钱，只展示）。终局战报带「（合约 Lv.X）」后缀，`log_play` extra 增 `cc_risk`/`cc_specialty`。effect 词表与全部引擎挂点见 `rogue_core.py`「危机合约 CC」段与 `docs/ROGUE-PLAN.md` §8.2.3。
 
 肉鸽稀有度权重 / 小丑全量落地（J1/J2，2026-11-17）：**无新路由、无回包形状变更**。商店 2 小丑位、Buffoon 小丑包、Riff-Raff/Top-up 造卡、免费小丑标签的抽取改为服务端 seed 派生的两级权重（稀有度档 `meta.rarityWeights` 70/25/5/0 → 档内卡级 `weight`）；The Soul 指定传奇不受全局 0 限制。会话新增 `rarityW` 快照（旧会话缺字段 = 默认权重），不改变任何现有接口字段。**同一批 J2 数据落地**：`data/rogue_jokers.json` 84→**150** 张（61/64/20/5），`POST /api/rogue/dex` 的 `all` 由 84 条变 150 条（每行形状仍是 `{id,sticker,name,desc,rarity}`）；`/api/stickers` 的 `list` 由 104 条变 151 条（卡池4 106-152）；旧 84 张效果与数值零变化。权重口径/66 卡映射/贴纸分配/偏离见 `docs/ROGUE-PLAN.md` J1/J2。
 
