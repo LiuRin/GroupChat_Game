@@ -1756,7 +1756,7 @@
   "h": 648,
   "animated": false,
   "bytes": 50684,
-  "rarity": "SSR",
+  "rarity": "N",
   "type": "maker"
  },
  {
@@ -1772,7 +1772,7 @@
   "h": 648,
   "animated": false,
   "bytes": 49486,
-  "rarity": "SSR",
+  "rarity": "N",
   "type": "skeptic"
  },
  {
@@ -1932,7 +1932,7 @@
   "h": 648,
   "animated": false,
   "bytes": 28808,
-  "rarity": "SSR",
+  "rarity": "N",
   "type": "night"
  },
  {
@@ -1980,7 +1980,7 @@
   "h": 648,
   "animated": false,
   "bytes": 27462,
-  "rarity": "SSR",
+  "rarity": "N",
   "type": "muse"
  },
  {
@@ -2028,7 +2028,7 @@
   "h": 648,
   "animated": false,
   "bytes": 109026,
-  "rarity": "SSR",
+  "rarity": "SR",
   "type": "night"
  },
  {
@@ -2044,7 +2044,7 @@
   "h": 648,
   "animated": false,
   "bytes": 147618,
-  "rarity": "SSR",
+  "rarity": "SR",
   "type": "muse"
  },
  {
@@ -2060,7 +2060,7 @@
   "h": 648,
   "animated": false,
   "bytes": 106142,
-  "rarity": "SSR",
+  "rarity": "SR",
   "type": "night"
  },
  {
@@ -2156,7 +2156,7 @@
   "h": 648,
   "animated": false,
   "bytes": 47356,
-  "rarity": "SSR",
+  "rarity": "SR",
   "type": "night"
  },
  {
@@ -2172,7 +2172,7 @@
   "h": 648,
   "animated": false,
   "bytes": 45354,
-  "rarity": "SSR",
+  "rarity": "SR",
   "type": "night"
  },
  {
@@ -2220,7 +2220,7 @@
   "h": 648,
   "animated": false,
   "bytes": 67724,
-  "rarity": "SSR",
+  "rarity": "N",
   "type": "echo"
  },
  {

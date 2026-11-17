@@ -566,12 +566,12 @@
     "111": {
      "desc": "long",
      "name": "狐狸按掉Boss",
-     "tier": "SSR"
+     "tier": "N"
     },
     "112": {
      "desc": "long",
      "name": "一家四口",
-     "tier": "SSR"
+     "tier": "N"
     },
     "113": {
      "desc": "long",
@@ -626,7 +626,7 @@
     "122": {
      "desc": "long",
      "name": "持证开车",
-     "tier": "SSR"
+     "tier": "N"
     },
     "123": {
      "desc": "long",
@@ -641,7 +641,7 @@
     "125": {
      "desc": "含顺子 ×3 倍率——帽子一戴，按顺序排队",
      "name": "排队戴帽",
-     "tier": "SSR"
+     "tier": "N"
     },
     "126": {
      "desc": "long",
@@ -656,12 +656,12 @@
     "128": {
      "desc": "long",
      "name": "弃J上路",
-     "tier": "SSR"
+     "tier": "SR"
     },
     "129": {
      "desc": "long",
      "name": "王后天天加班",
-     "tier": "SSR"
+     "tier": "SR"
     },
     "13": {
      "desc": "long",
@@ -671,7 +671,7 @@
     "130": {
      "desc": "long",
      "name": "弃到天亮",
-     "tier": "SSR"
+     "tier": "SR"
     },
     "131": {
      "desc": "long",
@@ -701,12 +701,12 @@
     "136": {
      "desc": "long",
      "name": "古老花色",
-     "tier": "SSR"
+     "tier": "SR"
     },
     "137": {
      "desc": "long",
      "name": "天台队友加成",
-     "tier": "SSR"
+     "tier": "SR"
     },
     "138": {
      "desc": "long",
@@ -726,7 +726,7 @@
     "140": {
      "desc": "long",
      "name": "烧船升级",
-     "tier": "SSR"
+     "tier": "N"
     },
     "141": {
      "desc": "long",
