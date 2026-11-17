@@ -134,6 +134,8 @@ fi
 # ---- 4) 解包安装（先备份后解包，顺序不能反） ----
 log "解包安装 → $DIR"
 mkdir -p "$DIR"
+# 维护开关由服务器在线管理，部署包不能覆盖正在生效的开关
+rm -f "$STAGE/data/flags.json"
 cp -a "$STAGE"/. "$DIR"/
 rm -rf "$STAGE"
 
@@ -197,18 +199,20 @@ if [ "$HEALTH_OK" != 1 ]; then
     cat <<EOF
 
 ------ 回滚指令（人工确认后执行；本脚本不会自动回滚） ------
-  # 1) 停服
+  # 1) 如农场已开放，先执行 ops.py maint farm on --hard，再停服
   systemctl stop $UNIT
-  # 2) 回滚运行时数据（用本次备份：$BK）
-  rm -f $DIR/plays.db-wal $DIR/plays.db-shm
-  [ -f $BK/state.json ] && cp -a $BK/state.json $DIR/state.json
-  [ -f $BK/plays.db ] && cp -a $BK/plays.db $DIR/plays.db
-  # 3) 回滚代码（部署前快照）
-  tar xzf $BK/code-before.tgz -C $DIR
-  # 4) 权限 + 起服
+  # 2) 备份并核对当前 state.json 和 plays.db；不要直接恢复部署前快照
+  #    快照之后可能有新交易，恢复旧账本会丢失这些交易
+  # 3) 若回滚到没有农场的版本，使用当前版本 ops.py farm-refund 返还本金
+  #    核对全部地块本金已处理，再进行代码回滚
+  # 4) 对比当前文件与 $BK/code-before.tgz：旧包覆盖不会删除新模块
+  #    若旧包不含 gq/games/farm.py 或 farm_core.py，确认本金处理后移除对应残留
+  #    另核对其他新增模块，再恢复代码；保留 data/flags.json
+  tar xzf $BK/code-before.tgz --exclude=data/flags.json -C $DIR
+  # 5) 检查残留模块及农场接口，确认账本和维护状态后再起服
   chown -R www-data:www-data $DIR
   systemctl start $UNIT
-  # 5) 复查：journalctl -u $UNIT -f ；curl http://127.0.0.1:$PORT/ 应为 401
+  # 6) 复查：journalctl -u $UNIT -f；核对接口及维护开关
 ------------------------------------------------------------
 EOF
     exit 1

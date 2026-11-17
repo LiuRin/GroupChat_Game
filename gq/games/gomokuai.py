@@ -30,6 +30,7 @@ import uuid
 from urllib.parse import parse_qs, urlparse
 
 from gq.auth import pass_id
+from gq.economy import record as economy_record
 from gq.playlog import log_play
 from gq.points import (add_report, check_ach, grant_daily, pass_display,
                        pass_record, st_inc)
@@ -87,12 +88,19 @@ def gka_ensure(s):
     return s
 
 
-def _sweep(sessions):
-    """惰性回收过期会话（只在 new/state 里扫）。押注局押金在创建时已扣，过期=认输，
-    押金自然沉没，这里只删会话。"""
+def _discard(data, sessions, key):
+    s = sessions.pop(key)
+    if s.get('status') == 'playing' and s.get('bet'):
+        economy_record(data, 'gomokuai', Released=s['bet'], Recovered=s['bet'])
+
+
+def _sweep(data, sessions):
+    """惰性回收过期会话，未结算押金计为回收。"""
     now = time.time()
-    for k in [k for k, s in sessions.items() if now - s.get("activity", 0) > GKA_TTL]:
-        del sessions[k]
+    expired = [k for k, s in sessions.items() if now - s.get("activity", 0) > GKA_TTL]
+    for key in expired:
+        _discard(data, sessions, key)
+    return bool(expired)
 
 
 def _cfg(diff):
@@ -169,6 +177,9 @@ def _settle(data, s, outcome):
             elif outcome == "draw":
                 rec["pts"] = rec.get("pts", 0) + bet   # 平局退押金
             # lose：押金沉没（创建时已扣，这里无需动作）
+            economy_record(data, 'gomokuai', Released=bet,
+                           Issued=bet * _win_mult(s, cfg) if outcome == 'win' else 0,
+                           Recovered=bet if outcome == 'lose' else 0)
         # 难度奖励：win 全额 / draw 减半 / lose 辛苦分——全走次数墙+曲线
         nominal = (cfg["pts"] * boost if outcome == "win"
                    else max(1, int(cfg["pts"] * DRAW_RATE)) if outcome == "draw"
@@ -268,6 +279,7 @@ def _void_game(data, s):
     if pid and registered_pass(data, pid):
         rec = pass_record(data, pid)
         rec["pts"] = rec.get("pts", 0) + comp                  # 故障补偿（直接进，不走曲线）
+        economy_record(data, 'gomokuai', Issued=comp, Released=bet)
         if bet:
             rec["pts"] = rec.get("pts", 0) + bet               # 押金退还
             rec["gkaiBetN"] = max(0, rec.get("gkaiBetN", 1) - 1)  # 次数也退还（故障不是玩家的错）
@@ -399,14 +411,14 @@ def gomokuai_new(h, payload):
     with LOCK:
         data = load_state()
         sessions = _sessions(data)
-        _sweep(sessions)
-        while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的
-            oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
-            del sessions[oldest]
         err = _check_bet(data, pid, diff, bet)
         if err:
             h._json({"error": err}, 400)
             return
+        _sweep(data, sessions)
+        while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的
+            oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
+            _discard(data, sessions, oldest)
         if pid:
             # 2026-11-13 实况 bug：手机端 S.PASS.name 未就绪时前端发兜底名「无名氏」，
             # 这里原样写进档案 → 覆盖注册真名 → 战报/成就播报全变「无名氏」
@@ -432,6 +444,7 @@ def gomokuai_new(h, payload):
         if bet:
             rec = pass_record(data, pid)
             rec["pts"] = rec.get("pts", 0) - bet   # 托管
+            economy_record(data, 'gomokuai', Frozen=bet)
             rec["gkaiBetN"] = rec.get("gkaiBetN", 0) + 1
         sessions[s["token"]] = s
         if s["turn"] == _ai_color(s):   # 玩家执白：AI 执黑先走
@@ -510,7 +523,8 @@ def gomokuai_state(h):
     with LOCK:
         data = load_state()
         sessions = _sessions(data)
-        _sweep(sessions)
+        if _sweep(data, sessions):
+            save_state(data)
         s = sessions.get(token)
         if s is None:
             h._json({"error": "这一局不存在，或已经过期"}, 404)

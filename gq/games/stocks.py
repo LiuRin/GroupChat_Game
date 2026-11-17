@@ -45,6 +45,7 @@ import traceback
 from urllib.parse import parse_qs, urlparse
 
 from gq.auth import pass_id
+from gq.economy import record as economy_record
 from gq.playlog import log_play, plays_hourly_event, plays_hourly_pid_rows, plays_hourly_pids
 from gq.points import (add_report, check_ach, curve_award, honor_of, nameplate_of,
                        pass_display, pass_record, st_inc, st_max)
@@ -205,6 +206,7 @@ def _wipe_shorts(data, sid, price):
         sh = (port.get("shorts") or {}).get(sid)
         if sh and price >= 2 * sh["p0"]:
             port.get("shorts", {}).pop(sid, None)
+            economy_record(data, 'stocks', Released=sh['m'], Recovered=sh['m'])
             add_report(data, "%s 的「%s」空单被强平：涨破开仓价 2 倍，保证金归零" % (pass_display(data, pid), _name(sid)))
 
 
@@ -352,6 +354,7 @@ def _settle_long(data, port, rec, price, n, fee, sid_basis):
     pnl = round(proceeds - basis, 2)
     give = curve_award(rec, pnl) if pnl > 0 else pnl
     rec["pts"] = round(rec.get("pts", 0) + basis + give, 2)
+    economy_record(data, 'stocks', Released=basis, Issued=max(give, 0), Recovered=max(-give, 0))
     port["realized"] = round(port.get("realized", 0) + pnl, 2)
     return pnl
 
@@ -366,6 +369,8 @@ def _settle_short(data, port, rec, sh, n_c, price, fee):
     pnl = round(n_c * (sh["p0"] - price) - fee, 2)
     payout = (m_c + curve_award(rec, pnl)) if pnl > 0 else max(0.0, m_c + pnl)
     rec["pts"] = round(rec.get("pts", 0) + payout, 2)
+    economy_record(data, 'stocks', Released=m_c, Issued=max(0, payout - m_c),
+                   Recovered=max(0, m_c - payout))
     sh["n"] = round(sh["n"] - n_c, 6)
     sh["m"] = round(sh["m"] - m_c, 2)
     port["realized"] = round(port.get("realized", 0) + pnl, 2)
@@ -477,6 +482,7 @@ def stocks_trade(h, payload):
                 h._json({"error": "积分不够：需 {}，现有 {}".format(cost, round(rec.get("pts", 0), 2))}, 400)
                 return
             rec["pts"] = round(rec.get("pts", 0) - cost, 2)
+            economy_record(data, 'stocks', Frozen=cost)
             old = port["shares"].get(sid, 0)
             avg = port["cost"].get(sid, 0.0)
             # 买入佣金摊进成本（与真实口径一致）
@@ -507,6 +513,7 @@ def stocks_trade(h, payload):
                     margin, fee, round(rec.get("pts", 0), 2))}, 400)
                 return
             rec["pts"] = round(rec.get("pts", 0) - margin - fee, 2)
+            economy_record(data, 'stocks', Frozen=margin, Recovered=fee)
             sh = port["shorts"].get(sid) or {"n": 0, "m": 0.0, "p0": price}
             if sh["n"] > 0:   # 加仓摊平开仓价（同做多均价口径）
                 sh["p0"] = round((sh["p0"] * sh["n"] + price * n) / (sh["n"] + n), 3)
@@ -528,6 +535,7 @@ def stocks_trade(h, payload):
                 fee_paid = 0.0
                 # 理论上 tick 已先强平；兜底同口径：保证金归零，仓位清掉，不收佣金
                 port["shorts"].pop(sid, None)
+                economy_record(data, 'stocks', Released=sh['m'], Recovered=sh['m'])
                 add_report(data, "%s 的「%s」空单被强平：涨破开仓价 2 倍，保证金归零" % (pass_display(data, pid), _name(sid)))
             else:
                 pnl = _settle_short(data, port, rec, sh, n_c, price, fee)

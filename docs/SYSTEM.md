@@ -6,7 +6,7 @@
 
 ```
 app.py            HTTP 路由骨架 + 系统端点（auth/board/gacha/大厅…）+ 老游戏路由（B 批迁出）
-gq/*.py           系统层（七个模块，游戏只准 import 这层；gacha 只被 app.py 用，
+gq/*.py           系统层（游戏只准 import 白名单中的系统模块；gacha 只被 app.py 用，
                   不在 validate 的游戏 import 白名单里）
 gq/games/*.py     游戏层（一个游戏一个文件，import 即自注册）
 ```
@@ -15,7 +15,8 @@ gq/games/*.py     游戏层（一个游戏一个文件，import 即自注册）
 |---|---|
 | `gq/auth.py` | 通行证：`pass_id(payload)` 取 pid、`sign`、门禁 `gate_*` |
 | `gq/store.py` | 存储：`LOCK` / `load_state` / `save_state` / `normalize` / 静态数据缓存 |
-| `gq/points.py` | 经济与档案：`grant_daily` `grant_solo` `pass_record` `st_inc/st_max/st_min` `check_ach` `add_report` `pass_display`；**`transfer` 积分转移原语**（炸金花前置，抽水/护栏在玩法层）；**外观槽位 `APPEARANCE_SLOTS` + `set_appearance`**（I-02） |
+| `gq/points.py` | 经济与档案：`grant_daily` `grant_solo` `pass_record` `st_inc/st_max/st_min` `check_ach` `add_report` `pass_display`；`curve_award(rec, nominal, day=None)` 默认用服务端日期，模拟器可注入业务日；**`transfer` 积分转移原语**（炸金花前置，抽水/护栏在玩法层）；**外观槽位 `APPEARANCE_SLOTS` + `set_appearance`**（I-02） |
+| `gq/economy.py` | `record(data, source, day=None, **values)`：按日聚合实际发分、回收、退款与本金冻结释放；调用方在修改余额的同一次状态保存中记账，守恒转账不计铸分或回收 |
 | `gq/playlog.py` | 对局流水 `log_play`（plays.db） |
 | `gq/rooms.py` | 连接 + 房间：`PRESENCE` 心跳、`game_rooms`/`alloc_code`/`live_shared_room`/`clean_game_rooms`、断线宽限 `resume_player`/`settle_shared_room`、房主移交 `last_active_token`、**牌桌路由壳 `shared_room_shell`** |
 | `gq/registry.py` | 注册表：`register()` + `GAMES` + `ROOM_GAMES`（房号分配 / room/leave / 大厅的名单源） |
@@ -23,7 +24,7 @@ gq/games/*.py     游戏层（一个游戏一个文件，import 即自注册）
 
 ## 游戏接入协议（注册表）
 
-新游戏 = `gq/games/` 下落一个 py 文件，模块底部一次 `register()`，**app.py 零编辑**（app.py 用 pkgutil 扫描 gq.games 包，import 即注册）。
+注册表路由接入：在 `gq/games/` 下落游戏模块，模块底部一次 `register()`，`app.py` 用 pkgutil 扫描并 import 后自动注册；如果新游戏需要中央注册门禁、榜单等系统能力，仍须修改对应系统端点。
 
 ```python
 from gq.registry import register
@@ -39,7 +40,7 @@ register("uno", routes=_routes, view=uno_view, tick=uno_tick, room_game=True, ma
 - `register(name, routes, view=None, tick=None, room_game=False, playing_ttl=None, state_fn=None, tier_fn=None, max_players=None, bot_fill=False)`（照 `gq/registry.py` 实抄；`routes` 是位置参数、无默认值——只有 view/state_fn 的模块也得显式传 `None`；重复 register 同名会整条覆盖 `GAMES[name]` 而 `ROOM_GAMES` 只追加，改名两处都要顾）
 - `routes`：`{action: fn(h, payload)}`，自动挂到 `POST /api/{name}/{action}`（app.py 末尾兜底查表分发）
 - `view` + `tick` 双全时，`GET /api/{name}/state` 自动获得通用处理器：进房鉴权 → 惰性 tick（轮询即心跳，不建后台线程）→ 断线结算 → 返回 `{"state": view(...)}`
-- 无房间 / 无回合的异步游戏（如农场）：只填 `routes`，`view/tick` 留空，state 自理
+- 无房间 / 无回合的异步游戏（农场）：使用 `routes` 和 `state_fn` 自定义 GET state，`view/tick` 留空；不加入 `ROOM_GAMES`
 - `state_fn(h)`：**自定义 GET state**（gomoku/duel/spy/draw 各有结算/清理逻辑，不走 view+tick 通用形态）
 - `tier_fn`：段位函数随游戏声明（`tiers_view` / 榜单查表聚合），points.py 不再堆中央表
 - `room_game=True`：进 `ROOM_GAMES`，房号分配、`/api/room/leave`、大厅自动覆盖

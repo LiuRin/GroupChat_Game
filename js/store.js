@@ -53,6 +53,6 @@ export const S = {
    * VIEWS 是 showView 的白名单，新增视图必须同时有 `#view-<id>` 并加进这里；
    * RATES 只是「稀有度 → 概率权重」的展示用表（合计 1），真实概率与保底在服务端。 */
   LANES:['main'],
-  VIEWS:['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','mj','lianli','stocks','stocks2','liar','rogue','breakout','profile'],
+  VIEWS:['home','quiz','reaction','gacha','board','gomoku','spy','draw','duel','chimp','num','seq','mines','hb','ddz','mj','lianli','stocks','stocks2','liar','rogue','breakout','farm','profile'],
   RATES:[['SSR',.05],['SR',.18],['R',.32],['N',.45]],
 };

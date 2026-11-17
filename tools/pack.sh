@@ -45,7 +45,7 @@ EXCLUDE=(
     --exclude='__pycache__' --exclude='*.pyc' --exclude='*.log'
     --exclude='docs' --exclude='*.md'
     --exclude='_backup' --exclude='.tmp' --exclude='.workbuddy' --exclude='.git'
-    --exclude='state.json' --exclude='plays.db*' --exclude='access.log*'
+    --exclude='state.json' --exclude='plays.db*' --exclude='access.log*' --exclude='data/flags.json'
     --exclude='资料'
     --exclude='vendor/rapfi/compat' --exclude='vendor/rapfi/run-rapfi.sh'
 )
@@ -57,7 +57,7 @@ log "开始打包：$ROOT"
 tar czf "$PKG" -C "$ROOT" "${EXCLUDE[@]}" -- "${INCLUDE[@]}"
 
 # ---- 自检：包里绝不允许出现的东西（半包/带私货当场失败，别等服务器上发现）----
-if tar tzf "$PKG" | grep -E '(^|/)(state\.json|plays\.db[^/]*|access\.log[^/]*)$|(^|/)docs/|(^|/)__pycache__/|\.md$'; then
+if tar tzf "$PKG" | grep -E '(^|/)(state\.json|plays\.db[^/]*|access\.log[^/]*)$|(^|/)data/flags\.json$|(^|/)docs/|(^|/)__pycache__/|\.md$'; then
     log "ERROR：包里出现了不该带的东西（线上数据 / 文档 / 缓存），见上面 grep 命中"
     exit 1
 fi

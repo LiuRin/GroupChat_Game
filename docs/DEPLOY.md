@@ -34,7 +34,7 @@ python -m py_compile app.py validate.py && python validate.py
 
 ```bash
 # 本机 Git Bash，项目根执行
-tar czf gq.tgz app.py ops.py index.html validate.py regress.py regress_baseline.json \
+tar czf gq.tgz --exclude='data/flags.json' app.py ops.py index.html validate.py regress.py regress_baseline.json \
   gq/ mahjong/ js/ data/ stickers/ vendor/ tests/ tools/
 ```
 
@@ -71,13 +71,15 @@ md5sum gq.tgz        # 与本机一致再往下走，不一致重传，别带着
 
 ```bash
 mkdir -p /opt/group_quiz
-tar xzf /opt/gq.tgz -C /opt/group_quiz
+tar xzf /opt/gq.tgz --exclude='data/flags.json' -C /opt/group_quiz
 cd /opt/group_quiz && /opt/miniconda3/bin/python -m py_compile app.py && /opt/miniconda3/bin/python validate.py
 # 先前台试跑，确认能起（python3 不行，见第二节末尾）
 HOST=0.0.0.0 PORT=8787 /opt/miniconda3/bin/python app.py
 ```
 
 浏览器开 `http://<SERVER_IP>:8787/?k=<新口令>` 确认能进（此时需先完成第四节防火墙放行）。
+
+`data/flags.json` 是服务器运行时维护开关，不随部署包覆盖；手工解包也必须排除它。回滚先停服并备份当前账本，核对农场冻结本金并退款，再对照旧包移除新增模块；不能直接把部署前账本覆盖当前账本。
 
 **覆盖式部署的两个坑**（都真实踩过）：
 
@@ -192,7 +194,7 @@ GQ_RAPFI_BIN=/opt/group_quiz/vendor/rapfi/run-rapfi.sh \
 
    ```bash
    cp -a /opt/group_quiz_test/gq/auth.py /tmp/auth.test.bak
-   tar xzf /opt/gq.tgz -C /opt/group_quiz_test
+   tar xzf /opt/gq.tgz --exclude='data/flags.json' -C /opt/group_quiz_test
    cp -f /tmp/auth.test.bak /opt/group_quiz_test/gq/auth.py
    md5sum /opt/group_quiz_test/gq/auth.py      # 必须仍是 7fe0b0e
    ```

@@ -33,6 +33,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gq.auth import (ACCESS_CODE, AUTH_FAILS, AUTH_LOCK, AUTH_MAX_FAILS, GATE_SIG,
                      PBKDF2_ITERS, REG_CAP, SECRET, gate_cookie_ok, gate_note_fail,
                      gate_note_ok, gate_throttled, hash_pw, pass_id, sign, valid_uid)
+from gq.economy import record as economy_record
 from gq.games import memory as mem
 from gq.games import mines as mn
 from gq.games import breakout as bk
@@ -227,6 +228,7 @@ REG_ONLY_POSTS = frozenset((
     "/api/reaction", "/api/mines/new", "/api/gomokuai/new",
     "/api/chimp/start", "/api/num/start", "/api/seq/start",
     "/api/rogue/new", "/api/breakout/new",
+    "/api/farm/plant", "/api/farm/harvest", "/api/farm/steal", "/api/farm/redeem",
 ))
 NEED_REGISTER_BODY = {"error": "注册后才能开始，注册后会自动回到这里",
                       "needRegister": True}
@@ -951,6 +953,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/leaderboard":
             qs = parse_qs(urlparse(self.path).query)
             board = qs.get("board", ["gomoku"])[0]
+            if board == "farm":
+                from gq.games.farm import _board as farm_board
+                farm_pid = pass_id({"pass": qs.get("pass", [""])[0], "sig": qs.get("sig", [""])[0]})
+                with LOCK:
+                    farm_data = load_state()
+                    rows, mine = farm_board(farm_data, farm_pid if registered_pass(farm_data, farm_pid) else None)
+                self._json({"Rows": rows, "MyRank": mine})
+                return
             lspan = qs.get("span", ["all"])[0]        # 拍板口 11：span=week = 本周最快副榜
             mdiff = qs.get("diff", ["inter"])[0]      # 扫雷三难度独立榜；breakout-dev 复用同字段（easy/normal/hard）
             if mdiff not in ("beg", "inter", "exp", "easy", "normal", "hard"):
@@ -1128,6 +1138,13 @@ class Handler(BaseHTTPRequestHandler):
         # data/*.json 热加载：与 do_GET 同口径，过 gate 才刷（未认证 POST 已在上面回 401）
         refresh_master()
         scan_count_ok()
+
+        # 农场硬维护先于注册门禁，所有写请求统一返回维护状态
+        if path in ("/api/farm/plant", "/api/farm/harvest", "/api/farm/steal", "/api/farm/redeem"):
+            farm_maint = _maint_check("farm", action=path.rsplit("/", 1)[-1])
+            if farm_maint:
+                self._json(farm_maint, 503)
+                return
 
         # R1（2026-11-08）：匿名通行证只读——进对局/抽卡/抢红包统一在这里拒（唯一门禁）。
         if not _reg_gate(self, path, payload):
@@ -1574,6 +1591,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     welcomed[ip] = tday
                     rec["pts"] += 180  # 迎新礼包：正好够一发十连
+                    economy_record(data, 'welcome', Issued=180)
                     add_report(data, "新面孔 {} 报道进站，领了 180 迎新积分".format(name), new_pass)
                 save_state(data)
             self._json({"pass": new_pass, "sig": sign(new_pass), "name": name, "id": uid})
@@ -1798,6 +1816,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"error": "积分不够，先去下棋或测反应"}, 400)
                     return
                 rec["pts"] -= cost
+                economy_record(data, 'gacha', Recovered=cost)
                 rarities = [gacha.pick_rarity(_pool_ent) for _ in range(n)]
                 if n == 10 and not any(r in ("SR", "SSR") for r in rarities):
                     rarities[9] = "SR"  # pity: ten-pull guarantees SR or better
@@ -1819,6 +1838,7 @@ class Handler(BaseHTTPRequestHandler):
                     if cid in owned:
                         refund = gacha.refund_for(_pool_ent, rar)
                         rec["pts"] += refund
+                        economy_record(data, 'gacha', Refunded=refund)
                         cards.append({"id": cid, "rarity": rar, "dupe": True, "refund": refund})
                     else:
                         owned.add(cid)
