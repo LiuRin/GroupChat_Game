@@ -337,6 +337,21 @@ def _load_jcfg():
 _JCFG = _load_jcfg()
 
 
+def _load_jmeta():
+    """读 data/rogue_jokers.json 的 meta（J1 稀有度权重等）；坏文件回落 {}。"""
+    path = os.path.join(ROOT, "data", "rogue_jokers.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        meta = raw.get("meta") if isinstance(raw, dict) else None
+        return meta if isinstance(meta, dict) else {}
+    except (ValueError, OSError, KeyError):
+        return {}
+
+
+_JCFG_META = _load_jmeta()
+
+
 def _load_bcfg():
     """读 data/rogue_bosses.json（P7-2 Boss 词条，{meta, bosses:[...]}）→ {id: def}。
     与 _load_jcfg 同纪律：import 期读一次，坏文件回落空表（引擎无池 = 无 Boss，
@@ -738,7 +753,7 @@ def public_state(s):
         if jd:
             out["eff"] = _eff_of(jd)
             # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）
-            out["sellV"] = rogue_core.sell_value_for(s, jd)
+            out["sellV"] = rogue_core.sell_value_for(s, jd, jk)
         if jk.get("ed"):
             out["ed"] = jk["ed"]              # P7-4 版本（前端描边/标签）
         if jk.get("stk"):
@@ -766,6 +781,8 @@ def public_state(s):
         "blindReq": s["blindReq"],
         "roundScore": s["roundScore"],
         "money": s["money"],
+        # J2 Credit Card：允许买到 -n（0 = 不许负债；前端据此不禁用买入）
+        "debtFloor": rogue_core._debt_floor(s, _JCFG),
         "hands": s["hands"],
         "discards": s["discards"],
         "hand": _hand_pub(s),
@@ -968,7 +985,8 @@ def rogue_new(h, payload):
                                    pool=_joker_pool_for(owned),
                                    dcfg=_DCFG, deck=deck, vcfg=_VCFG,
                                    scfg=_SCFG, stake=stake, pcfg=_PCFG,
-                                   chcfg=_CHCFG, challenge=ch)
+                                   chcfg=_CHCFG, challenge=ch,
+                                   rcfg=_JCFG_META.get("rarityWeights"))
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0

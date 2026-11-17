@@ -265,7 +265,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `rogue_jokers.json` | 84 张小丑（id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…） |
+| `rogue_jokers.json` | 84 张小丑（id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…）。**J1（2026-11-17）**：`meta.rarityWeights` 抽取权重（默认 `{common:70,uncommon:25,rare:5,legendary:0}`；0=不可随机出，传奇只从 The Soul 指定生成），每张可选 `weight`（卡级权重，缺省 1）。**J2**：新增可选字段 `xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult/strip_enh/convert_played/card_growth/play_once/retrigger.expire_hands/discard_hook/blind_start/death_save/allow_dupes/free_planets/debt_limit/boss_mute/copy/shop_exit_negative/on_sell/round_end_make/round_end_money/boss_kill_money/jokers_sell_value/mod_decay`；词表与 66 卡映射见 `docs/ROGUE-PLAN.md` J1/J2，旧数据缺字段零影响 |
 | `rogue_bosses.json` | 28 个 Boss 词条 = 23 普通 + 5 终局（B8，Balatro 全量；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
 | `rogue_tags.json` | 24 个标签（T2：Balatro 全量；effect 词表 + `min_ante`/`weight` 抽取字段，见 `rogue_core.py`「标签」段） |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
