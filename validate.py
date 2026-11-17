@@ -133,7 +133,7 @@ for lane in LANES:
 import ast
 
 _GAMES_DIR = os.path.join(ROOT, "gq", "games")
-_SYSTEM_OK = {"gq.auth", "gq.store", "gq.points", "gq.playlog", "gq.rooms",
+_SYSTEM_OK = {"gq.auth", "gq.store", "gq.points", "gq.economy", "gq.playlog", "gq.rooms",
               "gq.registry", "gq.games"}
 _stdlib = getattr(sys, "stdlib_module_names", ())
 
@@ -170,6 +170,17 @@ if _hygiene_errors:
     errors.extend(_hygiene_errors)
 print("架构卫生:", "OK" if not _hygiene_errors else "FAIL",
       "（gq/games/* 只 import 系统层白名单 / stdlib / mahjong）")
+
+# ---------- 农场经济配置 ----------
+from gq.games.farm_core import validate_config as validate_economy_config
+
+try:
+    with open(os.path.join(ROOT, "data", "economy.json"), encoding="utf-8") as f:
+        economy_errors = validate_economy_config(json.load(f))
+except (OSError, ValueError) as e:
+    economy_errors = ["经济配置读取失败：%s" % e]
+errors.extend(economy_errors)
+print("农场配置:", "OK" if not economy_errors else "FAIL")
 
 if errors:
     print("\n校验未通过：")

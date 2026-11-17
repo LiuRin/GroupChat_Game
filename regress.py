@@ -68,7 +68,7 @@ API_PATHS = [
     "/api/rogue/new", "/api/rogue/state", "/api/rogue/play", "/api/rogue/discard",
     "/api/rogue/skip", "/api/rogue/shop", "/api/rogue/use", "/api/rogue/open_pack",
     "/api/rogue/reorder", "/api/rogue/dex", "/api/rogue/concede", "/api/rogue/decks",
-    "/api/draw/word",
+    "/api/farm/state", "/api/draw/word",
 ]
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "ddz", "mj", "rx", "pts", "luck",
                       "luck&side=chou",

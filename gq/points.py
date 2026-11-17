@@ -13,6 +13,7 @@ import re
 import time
 
 from gq.store import STICKER_IDS, registered_pass, today
+from gq.economy import record as economy_record
 
 
 # 外观槽位（I-02/I-04 批次 C）：按 slot 建模，**别写死成单个 avatar 字段**——
@@ -222,22 +223,22 @@ CURVE_BANDS = ((150, 1.0), (300, 0.8), (500, 0.6), (750, 0.4))
 CURVE_TAIL = 1            # 顶档（750）之上：每次结算固定发这么多
 
 
-def _curve_reset(rec):
-    """跨天把当日名义累计清零；earn_day/earn_nominal 是曲线私有字段，与档案的 day 独立。"""
-    day = today()
+def _curve_reset(rec, day=None):
+    """跨天把当日名义累计清零；模拟器可传业务日。"""
+    day = today() if day is None else day
     if rec.get("earn_day") != day:
         rec["earn_day"] = day
         rec["earn_nominal"] = 0
     return rec
 
 
-def curve_award(rec, nominal):
+def curve_award(rec, nominal, day=None):
     """名义 pts → 实际到账（分段边际求和）。就地推进 earn_day/earn_nominal，
     调用方负责 `rec["pts"] += 返回值`。pts<=0 不发、也不推进累计。"""
     nominal = int(nominal)
     if nominal <= 0:
         return 0
-    _curve_reset(rec)
+    _curve_reset(rec, day)
     base = rec.get("earn_nominal", 0)
     cur, left, give, tail = base, nominal, 0.0, False
     # 分段边际：每段只对「还没用掉的名义额度」按该段费率计价，不是整笔套最高档
@@ -272,6 +273,7 @@ def grant_repeat(data, pid, nominal, over=False, out=None, by_curve=True):
     rec = pass_record(data, pid)
     give = _settle(rec, nominal, over, by_curve)
     rec["pts"] += give
+    economy_record(data, 'rewards', Issued=give)
     if over and out is not None:
         out["hardship"] = True
     return give
@@ -315,6 +317,8 @@ def grant_solo(data, pid, pts, out=None):
 RXR_TIERS = ((200, "脊髓反射"), (250, "满分档"), (300, "正常人类"), (400, "反射弧偏长"), (10 ** 9, "还在加载"))
 
 ACH_DEFS = [
+    ("farm_first", "初次收获", "第一次收获农作物"),
+    ("farm_thief", "田间访客", "累计成功偷菜 10 次"),
     ("gk_first", "落子无悔", "赢下第一局五子棋"),
     ("gk_ten", "棋盘钉子户", "五子棋生涯 10 胜"),
     ("gk_thirty", "老登棋圣", "五子棋生涯 30 胜"),
@@ -535,6 +539,8 @@ def check_ach(data, pid, rec):
     # 这张表与 ACH_DEFS 按 key 一一对应：新增成就两处都要加，只加 ACH_DEFS 的话
     # conds.get(key) 是 None，永远解不开也不会报错
     conds = {
+        "farm_first": st.get("farm_h", 0) >= 1,
+        "farm_thief": st.get("farm_steals", 0) >= 10,
         "gk_first": st.get("gk_w", 0) >= 1,
         "gk_ten": st.get("gk_w", 0) >= 10,
         "gk_thirty": st.get("gk_w", 0) >= 30,

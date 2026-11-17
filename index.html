@@ -1166,6 +1166,8 @@ body.hb-quiet #hbAlert{display:none!important}
      单人组补至 6 张，新卡（单人第 6 位）色相 ≈160°（青绿带尾部）；联机末张
      179.5 + 8×18.947 ≈ 331.1，+18.947° ≈ 350 绕回首张，闭合保持；19 色互异。
      nth-child 梯子覆盖到第 9 格已够（最大组仍是联机 9 张），无需延长。
+   2026-11-17 农场入口：日常 5、单人 8、联机 9，共 22 张；步长 360°/22 ≈ 16.363636°，
+     三组起点按 DOM 顺序接续为 350 / 71.81818 / 202.727268，末张渐变回到首张。
    范围例外登记：P7「颜色不得仅为显得丰富而加入」面向工作台；此处是娱乐站
    的封面 / 入口导航，属指南「个性放在封面、插画、品牌图形」允许的位置。
    状态色、告警色与其它页面一律未动；这里的颜色不承担任何语义。
@@ -1173,7 +1175,7 @@ body.hb-quiet #hbAlert{display:none!important}
         取消末尾注释里的三行 = 回到 v2 三组语义色。                        */
 .mod-grid > .module{
   --i:0;
-  --hue:calc((var(--h0,350) + var(--i) * 18.947) * 1deg);
+  --hue:calc((var(--h0,350) + var(--i) * 16.363636) * 1deg);
   --accent:hsl(var(--hue) 74% 70%)!important;
   --tint:hsl(var(--hue) 74% 70% / .10);
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface)
@@ -1186,11 +1188,11 @@ body.hb-quiet #hbAlert{display:none!important}
 .mod-grid > .module:nth-child(7){--i:6}
 .mod-grid > .module:nth-child(8){--i:7}
 .mod-grid > .module:nth-child(9){--i:8}
-#grp-daily{--h0:350}    /* 350/10/30/50   暖：日常 */
-#grp-solo{--h0:65.8}    /* 65.8/84.7/103.7/122.6/141.6/160.5  青绿：单人 */
-#grp-room{--h0:179.5}   /* 179.5/198.4/217.4/236.3/255.3/274.2/293.2/312.1/331.1  青→蓝紫粉：联机 */
+#grp-daily{--h0:350}          /* 日常 5 张 */
+#grp-solo{--h0:71.81818}     /* 单人 8 张 */
+#grp-room{--h0:202.727268}   /* 联机 9 张 */
 .mod-grid > .module::before{height:3px;opacity:1;
-  background:linear-gradient(90deg,hsl(var(--hue) 74% 70%),hsl(calc(var(--hue) + 18.947deg) 74% 70%))}
+  background:linear-gradient(90deg,hsl(var(--hue) 74% 70%),hsl(calc(var(--hue) + 16.363636deg) 74% 70%))}
 .mod-grid > .module:hover{
   background:radial-gradient(115% 100% at 0% 0%,var(--tint) 0%,transparent 68%),var(--surface2)}
 .mod-grid > .module .module-arrow{color:var(--hint)}
@@ -4422,6 +4424,26 @@ body.ui-lock{overflow:hidden}
 .section-title,.q-text,.rc-name{letter-spacing:0}
 :is(.r-big,.lb-ms,.sk-price,.sk2-price,.rg-score){font-variant-numeric:tabular-nums}
 
+/* 农场：首屏地块与账目 */
+#farmPanel .farm-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#farmPanel .farm-head h2{font-size:24px;margin:0}
+#farmPanel .farm-summary{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);margin:12px 0;font-size:14px}
+#farmPanel .farm-summary b{color:var(--ink);font-family:var(--mono)}
+#farmPanel .farm-tabs,#farmPanel .farm-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+#farmPanel button{min-height:44px}
+#farmPanel .farm-tab[aria-selected=true]{border-color:var(--amber);color:var(--amber);background:var(--surface2)}
+#farmPanel .farm-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+#farmPanel .farm-plot{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--bg2);padding:14px;display:flex;flex-direction:column;gap:8px}
+#farmPanel .farm-plot strong{font-size:18px;overflow-wrap:anywhere}
+#farmPanel .farm-plot p{color:var(--muted);font-size:14px;line-height:1.5;margin:0;flex:1}
+#farmPanel .farm-plot button{width:100%}
+#farmPanel .farm-row{display:flex;align-items:center;gap:12px;justify-content:space-between;border-bottom:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}
+#farmPanel .farm-row>div{min-width:0}
+#farmPanel .farm-note{color:var(--muted);font-size:14px;line-height:1.6}
+#farmPanel .farm-error{color:var(--red);line-height:1.6;margin:8px 0}
+#farmPanel .farm-result{color:var(--mint);line-height:1.6;margin:8px 0}
+#farmPanel .farm-warning{border-left:3px solid var(--amber);padding:8px 12px;background:var(--bg2);line-height:1.6}
+@media(max-width:600px){#farmPanel .farm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#farmPanel .farm-plot{padding:10px}}
 </style>
 </head>
 <body>
@@ -4487,6 +4509,10 @@ body.ui-lock{overflow:hidden}
         <span class="module-no">HONGBAO</span><span class="module-title">官方红包</span>
         <span class="module-desc">人多的时候随机开抢，拼手气</span><span class="module-arrow">→</span>
       </button>
+      <button class="module" data-go="farm">
+        <span class="module-no">FARM</span><span class="module-title">偷菜农场</span>
+        <span class="module-desc">种下萝卜，明天来收</span><span class="module-arrow">→</span>
+      </button>
       <button class="module" data-go="board" style="--accent:var(--violet)">
         <span class="module-no">BOARD</span><span class="module-title">留言板</span>
         <span class="module-desc">按角色分组，可评论</span><span class="module-arrow">→</span>
@@ -4522,11 +4548,11 @@ body.ui-lock{overflow:hidden}
       </button>
 
       <button class="module" data-go="stocks2" style="--accent:var(--rose)">
-        <span class="module-no">20 / STOCK2</span><span class="module-title">屁股</span>
+        <span class="module-no">STOCK2</span><span class="module-title">屁股</span>
         <span class="module-desc">多因子行情 · 撮合交易 · T+1 · 独立模拟点 · 龙虎榜</span><span class="module-arrow">→</span>
 
       <button class="module" data-go="breakout" style="--accent:var(--cyan)">
-        <span class="module-no">21 / BREAKOUT</span><span class="module-title">弹球消砖块</span>
+        <span class="module-no">BREAKOUT</span><span class="module-title">弹球消砖块</span>
         <span class="module-desc">三难度破壁 · 连击加分 · 分数服务端重算 · 独立榜</span><span class="module-arrow">→</span>
       </button>
         </div>
@@ -4584,6 +4610,12 @@ body.ui-lock{overflow:hidden}
       <div id="reportStrip" class="home-feed" style="margin-bottom:22px"></div>
     </aside>
     </div><!-- /home-grid -->
+  </section>
+
+  <!-- FARM -->
+  <section id="view-farm" class="view" hidden>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">农场</span></div>
+    <div class="panel" id="farmPanel"><div class="empty">正在查看农场…</div></div>
   </section>
 
   <!-- QUIZ -->

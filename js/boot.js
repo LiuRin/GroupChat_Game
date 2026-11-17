@@ -19,6 +19,7 @@ import { DDZ, ddzStopPoll, ddzFetch, renderDdz, ddzSave } from './ddz.js';
 import { LIAR, liarStopPoll, liarFetch, renderLiar, liarSave } from './liar.js';
 import { renderRogue } from './rogue.js';
 import { BK, bkStop, renderBreakout } from './breakout.js';
+import { farmStart, farmStop, farmRefresh } from './farm.js';
 import { LL, lianliStopPoll, lianliFetch, renderLianli, lianliSave } from './lianli.js';
 import { SK, stocksStopPoll, stocksFetch, renderStocks } from './stocks.js';
 import { SK2, stocks2StopPoll, stocks2Fetch, renderStocks2 } from './stocks2.js';
@@ -101,6 +102,7 @@ function showView(v){
   if(v!=='gomoku'){ gStopPoll(); gaiStopPoll(); }   // gomoku 视图挂两块面板（PvP+人机），一起停
   if(v!=='spy') spyStopPoll();
   if(v!=='breakout') bkStop();
+  if(v!=='farm') farmStop();
   if(v!=='draw') drwStopPoll();
   if(v!=='duel') dulStopPoll();
   if(v!=='ddz') ddzStopPoll();
@@ -157,6 +159,7 @@ function showView(v){
   else if(v==='liar') renderLiar();
   else if(v==='rogue') renderRogue();
   else if(v==='breakout') renderBreakout();
+  else if(v==='farm') farmStart();
   else if(v==='lianli') renderLianli();
   else if(v==='stocks') renderStocks();
   else if(v==='stocks2') renderStocks2();
@@ -185,6 +188,7 @@ document.addEventListener('visibilitychange', function(){
   else if(S.view==='lianli'&&LL.room) lianliFetch();
   else if(S.view==='stocks') stocksFetch();
   else if(S.view==='stocks2') stocks2Fetch();
+  else if(S.view==='farm') farmRefresh();
   else if(S.view==='mj'&&MJ.room) mjFetch();
 });
 // 全局点击委托：把卡片上的 data-* 翻译成动作，命中即 return。
@@ -1446,7 +1450,7 @@ var RECENT_KEY='gq-recent';
 var VIEW_LABEL={quiz:'群内小测',reaction:'反应速度',gacha:'表情包抽卡',board:'留言板',
   gomoku:'线上五子棋',gomokuai:'五子棋 AI',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',
   chimp:'数字翻牌记忆',num:'验证码记忆',seq:'顺序记忆',mines:'扫雷',hb:'官方红包',
-  ddz:'斗地主',mj:'璃魂麻将',lianli:'连连看',stocks:'游戏股',liar:'骗子酒馆',rogue:'肉鸽牌局'};
+  ddz:'斗地主',mj:'璃魂麻将',lianli:'连连看',stocks:'游戏股',liar:'骗子酒馆',rogue:'肉鸽牌局',farm:'偷菜农场'};
 /* 可恢复房间的游戏白名单：**必须与 /api/rooms 的遍历列表一致**
    （app.py 只遍历 gomoku/spy/draw/duel/ddz/mj/liar）。lianli 虽有房间与房号接口，
    但大厅接口不枚举它 → roomAlive() 永远 false，列进来也只是死分支；要支持得改后端，
