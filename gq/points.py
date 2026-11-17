@@ -89,7 +89,10 @@ def honor_of(data, pid):
     title = _honor_title(h.get("t"))
     if not (color or pre or post or title):
         return None
-    return {"c": color, "pre": pre, "post": post, "t": title}
+    out = {"c": color, "pre": pre, "post": post, "t": title}
+    if tier and not (h.get("c") or h.get("pre") or h.get("post") or title):
+        out["src"] = "nameplate"     # 纯铭牌派生：前端不弹「站主授予」揭幕
+    return out
 
 
 def set_honor(rec, color=None, pre=None, post=None, title=None, clear=False):
