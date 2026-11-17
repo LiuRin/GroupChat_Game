@@ -1665,6 +1665,26 @@
  },
  {
   "m": "GET",
+  "p": "/api/farm/state",
+  "status": 200,
+  "body": {
+   "State": {
+    "Mode": "open",
+    "Registered": "bool",
+    "ServerNow": "num",
+    "Shop": {
+     "Cost": "num",
+     "Emoji": "🥕",
+     "Grow": "num",
+     "Name": "萝卜",
+     "Owner": "num",
+     "Sell": "num"
+    }
+   }
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/draw/word",
   "status": 404,
   "body": {

@@ -10,7 +10,7 @@
 
 ## 一、标准操作流程
 
-**账本写操作（grant / resetpw / recheck / honor）仍必须停服**——服务每请求读-改-写 `state.json`，外部同时改会被覆盖，且服务持有 state 独占锁：
+**账本写操作（grant / resetpw / recheck / honor / farm-refund）仍必须停服**——服务每请求读-改-写 `state.json`，外部同时改会被覆盖，且服务持有 state 独占锁：
 
 ```bash
 systemctl stop group-quiz            # 1. 停服（必须！运行时改 state.json 会被 save_state 覆盖）
@@ -51,6 +51,7 @@ systemctl start group-quiz           # 3. 起服
 | `python3 ops.py maint <game> on [原因] [--hard]` | **维护开关**：把某个注册表游戏标为「维护中」。默认 **entry**（只拦进入/开新局，进行中的局可打完）；`--hard` 整局全拦（紧急止血）。**在线生效，不用停服**（写 `data/flags.json`，服务 ≤1 秒读到） | `python3 ops.py maint mj on "热更窗口"` / `python3 ops.py maint mj on "紧急" --hard` |
 | `python3 ops.py maint <game> off` | 恢复该游戏 | `python3 ops.py maint mj off` |
 | `python3 ops.py maint list` | 看哪些在维护中（带 entry/hard 标注） | |
+| `python3 ops.py farm-refund` | 农场停服退款：持账本独占锁，逐块返还冻结本金并清空地块，重复执行不重复退款 | 先停服并核账，再执行 |
 | `python3 ops.py active` | **只读**：列出还没结束的局/会话（房间 + 肉鸽/人机会话），配合 entry 维护「等这局打完再更新」 | `python3 ops.py active` |
 | `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
 | `python3 ops.py honor <uid\|pid\|名字> [--color X] [--pre X] [--post X] [--title 文本]` | **荣誉标识**（名字颜色 / 前缀符号 / 后缀符号 / 称号，后台专属，用户侧改不了）。**停服后写入，持有独占锁** | `python3 ops.py honor 小凛 --color violet --pre star --title 站主` |

@@ -1,0 +1,11 @@
+{
+  "farm": {
+    "Mode": "open",
+    "Plots": 6,
+    "Crops": {
+      "radish": {"Name": "萝卜", "Emoji": "🥕", "Cost": 80, "Sell": 100, "Grow": 86400, "Owner": 86400}
+    },
+    "Steal": {"Ratio": 0.2, "DailyCount": 10, "DailyPoints": 30},
+    "LogMax": 20
+  }
+}

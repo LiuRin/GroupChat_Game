@@ -9,6 +9,7 @@
   python3 ops.py top [N]                 积分榜前 N（默认 10）
   python3 ops.py scan [N]                扫描者/爆破统计（读 access.log，默认近 15 条）
   python3 ops.py recheck                 补发成就：全通行证重跑 check_ach（新成就上线后用）
+  python3 ops.py farm-refund             停服退款农场全部地块冻结本金
   python3 ops.py plays [天数]            游玩日志统计（读 plays.db，只读，服务运行中随时可看）
   python3 ops.py hands [天数] [--ym]     麻将牌谱（--ym 只看役满级炸裂局）
   python3 ops.py honor <uid|pid|名字> [--color amber|violet|mint|sky|rose]
@@ -38,6 +39,7 @@ except Exception:
 
 import app
 from gq import flags
+from gq.economy import record as economy_record
 from gq.points import HONOR_COLORS, HONOR_SYMBOLS, honor_text, set_honor
 from gq.store import acquire_state_lock, release_state_lock
 
@@ -86,6 +88,7 @@ def cmd_grant(data, args):
         return 1
     before = rec.get("pts", 0)
     rec["pts"] = before + n
+    economy_record(data, 'admin', Issued=max(n, 0), Recovered=max(-n, 0))
     app.save_state(data)
     print("%s（%s）积分 %d -> %d（%+d）" % (rec.get("name") or pid, pid, before, rec["pts"], n))
     return 0
@@ -441,6 +444,38 @@ def cmd_honor(data, args):
     return 0
 
 
+def cmd_farm_refund(data, args):
+    """停服后按地块冻结本金退款，重复执行不会重复退款。"""
+    if args:
+        print("用法：python ops.py farm-refund")
+        return 2
+    from gq.games.farm_core import _add_metrics
+    from gq.store import today
+    import time
+    farm = data.setdefault('farm', {})
+    count = total = 0
+    now = int(time.time())
+    day = today()
+    for pid, plots in farm.get('plots', {}).items():
+        for index, plot in enumerate(plots):
+            if plot['Crop'] is None:
+                continue
+            cost = plot['Cost']
+            data['passes'][pid]['pts'] += cost
+            economy_record(data, 'farm', day, Released=cost)
+            plots[index] = {'Version': plot['Version'] + 1, 'Crop': None}
+            _add_metrics(data, pid, day, RedeemedCost=cost, RedeemCount=1)
+            log = farm.setdefault('logs', {}).setdefault(pid, [])
+            log.append({'Time': now, 'Kind': 'refund', 'Plot': index, 'Cost': cost})
+            del log[:-20]
+            count += 1
+            total += cost
+    if count:
+        app.save_state(data)
+    print('已退款 %d 块地，共 %d 积分' % (count, total))
+    return 0
+
+
 COMMANDS = {
     "show": (cmd_show, 1),
     "grant": (cmd_grant, 2),
@@ -453,6 +488,7 @@ COMMANDS = {
     "hands": (cmd_hands, 0),
     "maint": (cmd_maint, 1),
     "active": (cmd_active, 0),
+    "farm-refund": (cmd_farm_refund, 0),
 }
 
 
@@ -466,7 +502,7 @@ def main(argv):
         print("参数不对，看上面的用法")
         return 2
     cmd = argv[0]
-    writes = (cmd in ("grant", "resetpw", "recheck")
+    writes = (cmd in ("grant", "resetpw", "recheck", "farm-refund")
               or (cmd == "honor" and args[0] not in ("--list", "list")))
     # maint 已在线化（2026-11-16）：读写 data/flags.json，不再写 state、不再抢
     # 独占锁——服务运行中随时可执行（旧铁律「maint 要停服」作废）。
