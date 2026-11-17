@@ -2788,6 +2788,20 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-slot:has(.rg2-card.sel){z-index:20}
 .rg2-hand:has(.rg2-card.sel) .rg2-card:not(.sel){filter:brightness(.82)}
 .rg2-card:focus-visible{outline:3px solid var(--rg2-amber);outline-offset:2px}
+/* ── B8 面朝下（The House/Wheel/Fish/Mark + Amber Acorn）：卡背 = 暗桌面色
+      的同族深蓝，中央一枚哑光 ◆，不打光不发光——信息就是「看不见」 ── */
+.rg2-card.rg2-cardback{background:linear-gradient(152deg,#2C3E53 0%,#22344A 62%,#1B2A3D 100%);
+  border-color:#48596E;color:#7E93AC}
+.rg2-card.rg2-cardback::after{content:"◆";position:absolute;inset:0;display:flex;
+  align-items:center;justify-content:center;font-size:calc(var(--rg2-cardw)*.4);opacity:.4}
+.rg2-card.rg2-cardback.sel{border-color:var(--rg2-blue);
+  box-shadow:0 5px 0 #A8AFA4,0 20px 30px rgba(0,0,0,.6),0 0 0 2px var(--rg2-blue)}
+.rg2-joker.rg2-jback{background:linear-gradient(152deg,#2C3E53,#22344A 62%,#1B2A3D);
+  border-color:#48596E;justify-content:center}
+.rg2-jbackface{font-family:var(--mono);font-size:17px;font-weight:700;color:#7E93AC;opacity:.75}
+/* B8 Cerulean Bell：强制选中牌的铃角标（右上，压在花色角上方） */
+.rg2-bellmark{position:absolute;top:3px;right:5px;font-size:11px;line-height:1;z-index:3;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.45))}
 @media(hover:hover){
   .rg2-card:not(.sel):hover{transform:translateY(-12px) scale(1.03);
     box-shadow:0 4px 0 #A8AFA4,0 18px 28px rgba(0,0,0,.58)}

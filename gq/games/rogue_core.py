@@ -25,9 +25,9 @@ SECRET 由调用方掺进 seed。牌 {r:2..14, s:0..3}（s：0♠摸鱼 1♥加�
   token             str    会话句柄（P2 生成后传入 new_session）
   seed              int    本局主种子（服务端 SECRET 掺过）
   phase             str    "blind" | "shop" | "over"
-  ante              int    1..n；≥4 即无尽层
+  ante              int    1..n；1~8 主局（B8 八章口径），≥9 即无尽层
   blindNo           int    0 小盲注 / 1 大盲注 / 2 Boss 盲注
-  endless           bool   ante>=4 时 True
+  endless           bool   ante>8（Ante 9+）时 True；Ante 8 的 Boss 是终局 Boss
   blindIndex        int    全局盲注序号（1 起）＝seed 派生锚点＝depth 口径
   blindReq          int    本关目标分（血条满值）
   roundScore        int    本关已累计分
@@ -108,15 +108,31 @@ _settle_blind（不结算、不拿过关奖励），抽标签后直接 _advance_
 rand(seed,'tag',blindIndex,0) 等概率取池（无 exhaustion）；双倍的额外标签用
 同一流序号 1。
 
-Boss 词条（P7-2，数据驱动；定义在 data/rogue_bosses.json，服务端开局整包
-传入 new_session(bcfg=…)——引擎对具体词条名零知识，只认 effect 词表）：
-  bossDefs          {id:{name,effect,param}}  词条池快照（开局定格，旧存档无此
-                    字段 = 无 Boss，兼容）；抽取/生效全程只读会话，断线可复现
+Boss 词条（P7-2 起数据驱动；B8（2026-11-17）扩到 Balatro 全量 28 个并引入
+终局结构。定义在 data/rogue_bosses.json，服务端开局整包传入
+new_session(bcfg=…)——引擎对具体词条名零知识，只认 effect 词表）：
+  bossDefs          {id:{name,effect,param,showdown}}  词条池快照（开局定格，
+                    旧存档无此字段 = 无 Boss，兼容）；抽取/生效全程只读会话
   bossSeen          [id...]  本局已出词条（exhaustion 规则：同一词条不重复出现
                     直到池内其他词条都出过，池轮完清空重抽，Balatro 同款）
   boss              str     当前盲注挂的词条 id；小盲/大盲/无池 = ""
   blindTypes        [type...]  本关已打过的牌型（The Eye / The Mouth 判定，
                     每关推进时清零）
+  mostPlayed        str     关初定格的「最常打牌型」（The Ox 判定源；本关出牌
+                    不改变它，Balatro 同款）
+  antePlayed        [cid...] 本 Ante 已打过的物理牌（The Pillar 削弱判定；
+                    进新 Ante 清零）
+  soldAtBlind       int     本关开始时的 jokersSold 基线（Verdant Leaf 解除判定：
+                    本关卖过 1 张小丑 → jokersSold > soldAtBlind → 全削解除）
+  fdSeq/bellSeq     int     每关随机流序号（面朝下抽牌骰 / 铃指认骰，推进清零）
+  fdFirstPending    bool    The House「只翻本关首手」开关（首关发牌后复位）
+
+主局结构（B8）：Ante 1~8 = 主局（每章 3 关共 24 关），Ante 8 的 Boss 关打
+「终局 Boss」（数据 showdown=true 的 5 个：Amber Acorn / Verdant Leaf /
+Violet Vessel / Crimson Heart / Cerulean Bell）；Ante 9 起进无尽层，之后每
+8 个 Ante（16/24/32…）的 Boss 关再出终局 Boss。普通词条与终局词条分池抽取
+（互不串池）；挑战 force_boss 不分池（「每个 Ante 同词条」优先于终局结构，
+已在 bossDefs 且过 min_ante 即生效）。
 
 Boss effect 词表（引擎全部认得的具体语义就这些，同小丑 trigger 纪律）：
   eye      本关每种牌型只许打一次（play 入口拒绝，文案带词条名）
@@ -129,13 +145,37 @@ Boss effect 词表（引擎全部认得的具体语义就这些，同小丑 trig
   manacle  本关手牌上限 -1（effective_hand_size -1）
   tooth    每打出 1 张牌 -$1（夹到 0，不可为负）
   debuff_suit   指定花色的牌被削弱（param.suit 0..3；The Goad ♠0 /
-                 The Head ♥1）。万能牌视为任意花色一并被削弱
+                 The Head ♥1 / The Club ♣2 / The Window ♦3）。万能牌视为
+                 任意花色一并被削弱
   debuff_face   人头牌被削弱（The Plant；param.min_ante=4 最低 Ante 限制）
+  hook     The Hook：每打过一手，随机把手里 2 张弃进弃牌堆（不足 2 弃光），
+           之后按常规补牌；随机由 seed 派生（锚点 blindIndex+playCount）
+  ox       The Ox：打出「最常打牌型」（mostPlayed，关初定格）→ 钱包清零
+           （param.min_ante=6）
+  facedown 面朝下家族（param.fd 规则 + 手牌 fd 标记；面朝下只是看不见，
+           照样能出、照常计分不削弱）：fd="first"（The House 本关首手全翻）/
+           fd="chance"+denom=7（The Wheel 每张抽牌 1/7）/
+           fd="face"（The Mark 人头牌）/ fd="after_play"（The Fish 出牌后
+           补牌全翻）；fd 序锚点 = blindIndex + 每关抽牌序 fdSeq
+  pillar   The Pillar：本 Ante 打过的牌（cid 粒度）全部削弱（进新 Ante 清零）
+  serpent  The Serpent：出牌/弃牌后恒抽 3 张（不再补到手牌上限，手牌可超
+           上限；牌堆空则抽多少算多少）
+  acorn    Amber Acorn（终局）：关初全部小丑翻面朝下并按 seed 洗牌序重排——
+           面朝下只是隐藏身份，效果照常触发；关底翻回
+  leaf     Verdant Leaf（终局）：本关全部牌被削弱，直到本关卖掉 1 张小丑
+           （卖出需盲注阶段可用——shop_action sell 已放宽到 blind）
+  crimson  Crimson Heart（终局）：每手由 seed 禁用一个随机小丑（本手出牌段/
+           小丑段/held 段全跳，每手换一个）
+  bell     Cerulean Bell（终局）：指认 1 张手牌强制选中——出牌必须含它，
+           弃牌必带它（选满 5 张不含铃牌拒绝）；铃牌离手后重新随机指认
   param.hp_mult  血量系数（默认 Boss=2× 已烘进曲线值；The Wall=4、
-                 The Needle=1 整体替换后再乘 BLIND_MULT）
+                 The Needle=1、终局 The Violet Vessel=6 整体替换后再乘
+                 BLIND_MULT）
   param.hands    本关出牌手数（The Needle=1）
-  param.min_ante 词条最早出现的 Ante（The Plant=4；_pick_boss 过滤，
-                 未到 Ante 时该词条不进抽取池）
+  param.min_ante 词条最早出现的 Ante（照 wiki：Ox=6/Serpent=5/Plant=4/
+                 Eye=Tooth=3/House 等=2；_pick_boss 过滤，未到 Ante 不进池）
+  param.reward   本关过关奖励覆盖（终局词条 = 8，wiki：Showdown reward $8；
+                 普通 Boss 缺省 $5；Stake/挑战 blind_reward 覆盖在其后生效）
 
 「削弱」语义（P8 定稿，Balatro 同款）：debuffed 牌在出牌段与 held 段都
 不产生任何数值/触发——不加面值筹码、不触发版本/增强/蜡封/card_scored/
@@ -402,8 +442,19 @@ TYPE_KEYS = ("high_card", "pair", "two_pair", "trips", "straight", "flush",
 # 变成 To Do List / 轨道标签的必做目标；黑店/黑洞/等级表仍覆盖全部 12 型。
 BASE_TYPE_KEYS = TYPE_KEYS[:9]
 
-# 三章真实值：300/450/600、800/1200/1600、2000/3000/4000；无尽层每章基数 ×2.5
-_BASE_BLINDS = ((300, 450, 600), (800, 1200, 1600), (2000, 3000, 4000))
+# B8 主局结构（2026-11-17）：Ante 1~8 = Balatro 真实表逐章照抄（小盲=1× 基数、
+# 大盲=1.5×、Boss=2× 已烘进行值）；Ante 8 的 Boss 关打「终局 Boss」（数据
+# showdown=true 的 5 个）；无尽层 Ante 9 起、之后每 8 个 Ante（16/24/32…）
+# 再来一个终局 Boss。Ante 9+ 基数沿用本站既有 ×2.5/章 增长（锚点从 Ante 8 起；
+# 与原版 Ante 9+ 公式的偏离见 data/rogue_bosses.json meta.deviations——原版
+# 公式 Ante 10 即 56 万、Ante 12 即 3 亿，远超本站卡池的算分天花板，沿用 2.5
+# 才能保住无尽层可玩性与「不下班的人」等深度成就）。
+_BASE_BLINDS = ((300, 450, 600), (800, 1200, 1600), (2000, 3000, 4000),
+                (5000, 7500, 10000), (11000, 16500, 22000),
+                (20000, 30000, 40000), (35000, 52500, 70000),
+                (50000, 75000, 100000))
+MAIN_ANTES = 8                # 主局章数（Ante 8 的 Boss = 终局 Boss）
+SHOWDOWN_EVERY = 8            # 无尽层每 8 个 Ante 一个终局 Boss
 _ENDLESS_RATIO = 2.5
 # P1-4 唯一精调旋钮：乘在 blind_req 全部结果上（三章与无尽层同乘）。
 # 当前 1.0 = 附录 A 真实值口径（tests/rogue_tests.py 黄金值按 1.0 写死）。
@@ -813,6 +864,50 @@ PERISH_ROUNDS = 5            # 易逝倒计时缺省（wiki：Debuffed after 5 R
 _STAKE_BLIND_KEYS = ("small", "big", "boss")
 
 
+def boss_defs(bcfg):
+    """data/rogue_bosses.json 的 {id: def} 整包 → 会话快照 {id: def}（B8 起接手
+    此前内联在 new_session 里的归一化）。坏行忽略（无 id / 无 effect）；
+    快照字段 = name/effect/param/showdown——showdown 是终局 Boss 标记（Ante 8
+    与无尽层每 8 章的 Boss 只从这个子池抽），param 里 min_ante/hp_mult/hands/
+    reward/fd/suit 全部原样保留（引擎按词表读）。"""
+    out = {}
+    for d in (bcfg or {}).values():
+        if not (isinstance(d, dict) and d.get("id") and d.get("effect")):
+            continue
+        out[str(d["id"])] = {
+            "name": str(d.get("name") or d["id"]),
+            "effect": str(d.get("effect")),
+            "param": dict(d.get("param") or {}),
+            "showdown": bool(d.get("showdown")),
+        }
+    return out
+
+
+def _boss_bdef(sess, bid):
+    """词条定义快照（无池/未知 id = {}）。"""
+    d = (sess.get("bossDefs") or {}).get(str(bid or ""))
+    return d if isinstance(d, dict) else {}
+
+
+def _boss_min_ante(d):
+    """词条最早出现 Ante（param.min_ante，坏值 = 0 即不限）。"""
+    try:
+        return int((d.get("param") or {}).get("min_ante", 0) or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0
+
+
+def _boss_ok_for_ante(sess, bid):
+    """词条是否适配当前 Ante 的池位（终局位只认 showdown 池 + min_ante）。
+    旧会话迁移 / bossNext 消费时的合法性校验用。"""
+    d = _boss_bdef(sess, bid)
+    if not d.get("effect"):
+        return False
+    ante = int(sess.get("ante") or 1)
+    return bool(d.get("showdown")) == is_showdown_ante(ante) \
+        and ante >= _boss_min_ante(d)
+
+
 def stake_defs(scfg):
     """data/rogue_stakes.json 的 {id: def} 整包 → 会话快照 {id: def}。
     坏行忽略（同 voucher_defs/tag_defs 纪律）；只收 effect=stake_mods 的档
@@ -887,10 +982,27 @@ def stake_sum(sess, key):
     return n
 
 
-def stake_blind_reward(sess, blind_no):
-    """过关奖励：基础 BLIND_REWARD 再走阶梯覆盖（blind_reward 键 small/big/boss
-    按 blindNo 0/1/2 对应；阶梯序后面给值的档覆盖前面）。红色赌注 small=0。"""
-    val = BLIND_REWARD[blind_no] if 0 <= blind_no < len(BLIND_REWARD) else 0
+def blind_reward_of(sess, blind_no):
+    """本关基础过关奖励（B8）：终局 Boss 数据 param.reward 覆盖常量（wiki：
+    Showdown $8、普通 Boss $5）；静音键下 / 非 Boss 关 / 坏值回落 BLIND_REWARD。
+    Stake/挑战的 blind_reward 覆盖在其后照旧生效（见 _payout）。"""
+    if blind_no == 2:
+        p = _boss_fx(sess).get("param") or {}
+        try:
+            v = int(p.get("reward") or 0)
+        except (TypeError, ValueError):
+            v = 0
+        if v > 0:
+            return v
+    return BLIND_REWARD[blind_no] if 0 <= blind_no < len(BLIND_REWARD) else 0
+
+
+def stake_blind_reward(sess, blind_no, base=None):
+    """过关奖励：基础值（B8 起可由终局 Boss param.reward 给 $8）再走阶梯覆盖
+    （blind_reward 键 small/big/boss 按 blindNo 0/1/2 对应；阶梯序后面给值的
+    档覆盖前面）。红色赌注 small=0。"""
+    val = base if base is not None else (
+        BLIND_REWARD[blind_no] if 0 <= blind_no < len(BLIND_REWARD) else 0)
     key = _STAKE_BLIND_KEYS[blind_no] if 0 <= blind_no < len(_STAKE_BLIND_KEYS) else None
     if not key:
         return val
@@ -1453,19 +1565,26 @@ def chip_value(r):
     return 11
 
 
+def is_showdown_ante(ante):
+    """终局 Boss 位：主局末章（Ante 8）+ 无尽层每 8 章（16/24/32…）。"""
+    return ante >= MAIN_ANTES and ante % SHOWDOWN_EVERY == 0
+
+
 def blind_req(ante, blind_no, boss_x=None):
-    """本关目标分：三章真实值；ante>3 无尽层 = ante3 同位基数 ×2.5^(ante-3)。
+    """本关目标分：主局 Ante 1~8 = Balatro 真实表；Ante 9+ 无尽层 = Ante 8
+    同位基数 ×2.5^(ante-8)（本站既有增长口径，见 _BASE_BLINDS 注）。
     全部结果再乘 BLIND_MULT（P1-4 血量标定旋钮，1.0=真实值）。
     boss_x = Boss 词条血量系数（P7-2）：给定则以本章基础值（小盲=1×）整体
-    替换 Boss 段系数——默认 Boss 是 2×（已烘进曲线值 600/1600/4000…），
-    The Wall=4、The Needle=1；None（小盲/大盲/无词条 Boss）走原曲线。"""
+    替换 Boss 段系数——默认 Boss 是 2×（已烘进曲线值 600/1600/4000/10000…），
+    The Wall=4、The Needle=1、The Violet Vessel=6；None 走原曲线。"""
     if boss_x is None:
-        if ante <= 3:
+        if ante <= MAIN_ANTES:
             return int(_BASE_BLINDS[ante - 1][blind_no] * BLIND_MULT)
-        mult = _ENDLESS_RATIO ** (ante - 3)
-        return int(_BASE_BLINDS[2][blind_no] * mult * BLIND_MULT)
-    base = (_BASE_BLINDS[ante - 1][0] if ante <= 3
-            else _BASE_BLINDS[2][0] * _ENDLESS_RATIO ** (ante - 3))
+        mult = _ENDLESS_RATIO ** (ante - MAIN_ANTES)
+        return int(_BASE_BLINDS[MAIN_ANTES - 1][blind_no] * mult * BLIND_MULT)
+    base = (_BASE_BLINDS[ante - 1][0] if ante <= MAIN_ANTES
+            else _BASE_BLINDS[MAIN_ANTES - 1][0]
+            * _ENDLESS_RATIO ** (ante - MAIN_ANTES))
     return int(base * boss_x * BLIND_MULT)
 
 
@@ -1753,6 +1872,24 @@ def _boss_msg(fx, text):
     return "%s：%s" % (fx.get("name") or "Boss 词条", text)
 
 
+def _play_combos(n, cap=5):
+    """生成 1..cap 张的全部出牌下标组合（升序）。手牌可能被 The Serpent 垫大
+    （恒抽 3 张可超上限），旧的 2^n 掩码全枚举会爆炸——改按组合数枚举，
+    语义不变（每手仍只许出 ≤5 张）。"""
+    for k in range(1, min(cap, n) + 1):
+        idx = list(range(k))
+        while True:
+            yield tuple(idx)
+            i = k - 1
+            while i >= 0 and idx[i] == i + n - k:
+                i -= 1
+            if i < 0:
+                break
+            idx[i] += 1
+            for j in range(i + 1, k):
+                idx[j] = idx[j - 1] + 1
+
+
 def no_legal_play(sess, jcfg):
     """当前手牌是否已无任何合法出牌（只算出牌限制：The Eye/Mouth/Psychic，
     C1 起挑战禁用牌型一并计入——否则「只剩禁用牌型 + 0 弃牌」卡死没提示）。
@@ -1781,10 +1918,8 @@ def no_legal_play(sess, jcfg):
     sm = _smeared(sess, jcfg)
     sc = _shortcut(sess, jcfg)
     n = len(hand)
-    for mask in range(1, 1 << n):
-        if bin(mask).count("1") > 5:
-            continue
-        played = [hand[i] for i in range(n) if (mask >> i) & 1]
+    for combo in _play_combos(n):
+        played = [hand[i] for i in combo]
         if eff == "psychic" and len(played) != 5:
             continue
         htype, _ = hand_type(played, ff, sm, sc)
@@ -1798,9 +1933,21 @@ def no_legal_play(sess, jcfg):
     return True
 
 
+def _leaf_active(sess):
+    """Verdant Leaf 的「全牌削弱」当前是否生效：本关卖掉 1 张小丑即解除
+    （wiki 原文 until 1 Joker sold；soldAtBlind = 本关开始时的 jokersSold
+    基线，_advance_blind/new_session 记录）。静音键下的词条视为不生效。"""
+    fx = _boss_fx(sess)
+    if fx.get("effect") != "leaf":
+        return False
+    return int(sess.get("jokersSold") or 0) <= int(sess.get("soldAtBlind") or 0)
+
+
 def _is_debuffed(sess, c, jcfg=None):
-    """P8 削弱判定（Balatro 语义）：Goad/Head 按花色、Plant 按人头牌。
-    石头牌无点数无花色 = 永不被削；万能牌视为任意花色 → 被任一花色词条削。
+    """P8 削弱判定（Balatro 语义）：Goad/Head/Window/Club 按花色、Plant 按
+    人头牌；B8 增 The Pillar（本 Ante 已打过的牌）与 Verdant Leaf（全牌削弱
+    直到卖 1 张小丑）。石头牌无点数无花色 = 永不被花色/人头词条削（Leaf 全削
+    不豁免——wiki 原文 all cards）；万能牌视为任意花色 → 被任一花色词条削。
     削弱只影响数值/触发，不影响牌型判定（hand_type 不看本函数）。
     P10b：Pareidolia 在场时 The Plant 按「所有人头」削（所有非石头牌）。"""
     fx = _boss_fx(sess)
@@ -1816,6 +1963,12 @@ def _is_debuffed(sess, c, jcfg=None):
         except (TypeError, ValueError):
             return False
         return _is_wild(c) or int(c["s"]) == suit
+    if eff == "leaf":
+        return _leaf_active(sess)
+    if eff == "pillar":
+        # 本 Ante 之前打过的牌全被削（cid 粒度；自然同面牌共享 cid = 本站口径，
+        # 见 data/rogue_bosses.json meta.deviations）
+        return str(c.get("cid") or "") in set(sess.get("antePlayed") or [])
     return False
 
 
@@ -1823,27 +1976,32 @@ def _pick_boss(sess, exclude="", salt="boss"):
     """抽本 ante 的 Boss 词条：seed + blindIndex 派生（不读系统随机）；
     同一词条不重复出现直到池内其他词条都出过（exhaustion，bossSeen 记已出
     列表，池轮完清空重抽）。P8：param.min_ante 限制词条最早出现的 Ante
-    （The Plant=4；未到 Ante 时该词条不进候选，也不进 exhaustion 计数）。
-    无池（bcfg 未传 / 旧会话）返回 ""。
+    （未到 Ante 时该词条不进候选，也不进 exhaustion 计数）。
+    B8（2026-11-17）：普通词条与终局词条（showdown=true）分池——终局位
+    （Ante 8 与无尽层每 8 章）只在终局池里抽，其余 Ante 只在普通池里抽。
+    无池（bcfg 未传 / 旧会话）或该池位为空（旧快照无终局词条）返回 ""。
 
     2026-11-16：exclude = 重骰时排除当前词条（保证换一张，池只剩它时除外）；
-    salt 区分随机流——"bossnext" 是进 Ante 时的预告抽取，"bossrr" 是花钱重骰。"""
+    salt 区分随机流——"bossnext" 是进 Ante 时的预告抽取，"bossrr" 是花钱重骰。
+    C1：force_boss 强制词条（在 bossDefs 且已过 min_ante 即生效，不分池——
+    挑战是整套规则包，「每个 Ante 都出同一条」的承诺优先于终局结构）。"""
     defs = sess.get("bossDefs") or {}
     ante = int(sess.get("ante") or 1)
+    showdown = is_showdown_ante(ante)
     pool = []
     for bid in sorted(defs):
-        try:
-            min_ante = int((defs[bid].get("param") or {}).get("min_ante", 0) or 0)
-        except (TypeError, ValueError, AttributeError):
-            min_ante = 0
-        if ante >= min_ante:
+        d = defs[bid] if isinstance(defs[bid], dict) else {}
+        if bool(d.get("showdown")) != showdown:
+            continue                    # B8：终局/普通分池，互不串池
+        if ante >= _boss_min_ante(d):
             pool.append(bid)
     if not pool:
         return ""
-    # C1 挑战：force_boss 强制每个 Ante 都出同一条词条（id 须在当前池内；
-    # 不进 exhaustion、不消耗随机流——重骰已随之关闭，见 can_reroll_boss）。
+    # C1 挑战：force_boss 强制每个 Ante 都出同一条词条（id 在 bossDefs 即生效，
+    # 不分池也不吃 min_ante——挑战数据自己决定要不要压低出现的 Ante；不进
+    # exhaustion、不消耗随机流——重骰已随之关闭，见 can_reroll_boss）。
     forced = challenge_force_boss(sess)
-    if forced and forced in pool:
+    if forced and forced in defs:
         return forced
     seen = [b for b in (sess.get("bossSeen") or []) if b in pool]
     avail = [b for b in pool if b not in seen]
@@ -2859,12 +3017,7 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         start_extra = int((ddef.get("param") or {}).get("money_start") or 0)
     except (TypeError, ValueError):
         start_extra = 0
-    bdefs = {}
-    for d in (bcfg or {}).values():
-        if isinstance(d, dict) and d.get("id") and d.get("effect"):
-            bdefs[str(d["id"])] = {"name": str(d.get("name") or d["id"]),
-                                   "effect": str(d.get("effect")),
-                                   "param": dict(d.get("param") or {})}
+    bdefs = boss_defs(bcfg)
     # S1 赌注难度：未知/缺省 = 白色档（服务端已做 400 校验，引擎兜底回落）
     sdefs = stake_defs(scfg)
     stake_id = str(stake or "white")
@@ -2938,10 +3091,22 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "makeSeq": 0,
         "depth": 1,
         "over": False,
-        # P7-2 Boss 词条（会话快照；旧客户端/存档不读即忽略）
+        # P7-2 Boss 词条（会话快照；旧客户端/存档不读即忽略）。B8：快照带
+        # showdown 终局标记，Ante 8 与无尽层每 8 章只从 showdown 子池抽。
         "bossDefs": bdefs,
         "bossSeen": [],
         "boss": "",
+        # B8 新增计数（旧会话缺字段全部 .get 兜底）：mostPlayed = Ox 在关初
+        # 定格的「最常打牌型」；antePlayed = The Pillar 本 Ante 已打过的 cid；
+        # soldAtBlind = Verdant Leaf 解除判定的卖小丑基线；fdSeq/bellSeq =
+        # 抽牌面朝下 / 铃指认的每关随机流序号；fdFirstPending = The House
+        # 「只翻本关首手」开关（首关发牌后复位）。
+        "mostPlayed": "",
+        "antePlayed": [],
+        "soldAtBlind": 0,
+        "fdSeq": 0,
+        "bellSeq": 0,
+        "fdFirstPending": False,
         # 2026-11-16 决策权批：bossNext = 本 Ante 的 Boss 预告（进 Ante 即定下，
         # 小盲/大盲关就能看到）；bossMuted = 免疫道具已用（本关词条失效）；
         # bossRerolls = 本 Ante 已花钱重骰次数（换 Ante 清零）。
@@ -2991,32 +3156,105 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     sess["blindReq"] = stake_blind_req(sess, 1, 0)
     sess["deck"] = _new_deck(sess, 1)
     _deal(sess, jcfg)
+    sess["fdFirstPending"] = False
     _blind_start_make(sess, jcfg)        # P10a：Riff-Raff/Cartomancer 开局造卡
     # 2026-11-16 决策权批：进 Ante 1 就把本 Ante 的 Boss 定下来（预告口径），
     # 玩家在小盲/大盲关的商店里就能照着买对策；不在 Boss 关现抽。
     sess["bossNext"] = _pick_boss(sess, salt="bossnext")
+    # B8：开局盲注应用段（Ante 1 无橡果/铃词条，但保持与 _advance_blind 同构）
+    _blind_start_apply(sess, jcfg)
     return sess
 
 
-def _deal(sess, jcfg):
-    """补手牌。P7-3.5：牌堆抽空时把弃牌堆按 seed 洗回（Balatro 同款——
+def _draw_one(sess):
+    """从牌堆抽 1 张（牌堆空时把弃牌堆按 seed 洗回，P7-3.5 同款）；两堆全空
+    返回 None。抽出的牌先剥掉上一轮遗留的 fd/bell 临时标记（弃牌堆里的物理
+    牌原样进堆，重抽必须还原成「明牌、无强制」）。"""
+    if not sess["deck"]:
+        pile = list(sess.get("discardPile") or [])
+        if not pile:
+            return None
+        sess["reshuffleNo"] = sess.get("reshuffleNo", 0) + 1
+        rng = _Rng(sess["seed"], "discard", sess["reshuffleNo"])
+        for i in range(len(pile) - 1, 0, -1):
+            j = rng.draw() % (i + 1)
+            pile[i], pile[j] = pile[j], pile[i]
+        sess["deck"] = pile
+        sess["discardPile"] = []
+    c = _apply_card_mods(sess, sess["deck"].pop(0))
+    c.pop("fd", None)
+    c.pop("bell", None)
+    return c
+
+
+def _fd_rule(sess):
+    """当前盲注的面朝下规则（数据 param.fd：first=首手 / chance=1/N 掷骰 /
+    after_play=出牌后补牌 / face=人头牌）；非 face-down 词条 = None。"""
+    fx = _boss_fx(sess)
+    if fx.get("effect") != "facedown":
+        return None
+    return fx.get("param") or {}
+
+
+def _mark_facedown(sess, c, jcfg, after_play=False):
+    """抽牌时按词条规则打 fd 标记（Balatro：面朝下的牌只是看不见，照样能出、
+    照常计分不削弱）。chance 规则每张掷一次 1/denom（锚点 = blindIndex + 本关
+    抽牌序 fdSeq，_advance_blind 清零）；face 规则认 Pareidolia 全局人头。"""
+    p = _fd_rule(sess)
+    if not p:
+        return
+    kind = str(p.get("fd") or "")
+    if kind == "first":
+        if sess.get("fdFirstPending"):
+            c["fd"] = True              # The House：本关首手全部面朝下
+    elif kind == "chance":
+        try:
+            denom = int(p.get("denom", 7))
+        except (TypeError, ValueError):
+            denom = 7
+        sess["fdSeq"] = int(sess.get("fdSeq") or 0) + 1
+        if denom > 0 and rand(sess["seed"], "fddown", sess["blindIndex"],
+                              sess["fdSeq"]) % denom == 0:
+            c["fd"] = True             # The Wheel：1/7 抽到面朝下
+    elif kind == "face":
+        face_all = _pareidolia(sess, jcfg) if jcfg is not None else False
+        if _is_face(c, face_all):
+            c["fd"] = True             # The Mark：人头牌面朝下
+    elif kind == "after_play":
+        if after_play:
+            c["fd"] = True             # The Fish：出牌后的补牌面朝下
+
+
+def _deal(sess, jcfg, after_play=False):
+    """补手牌到上限。P7-3.5：牌堆抽空时把弃牌堆按 seed 洗回（Balatro 同款——
     出牌/弃牌进弃牌堆，不立刻回堆，抽空才洗回）。洗回序号进 RNG 锚点，
-    同 seed 序列可重放。直接洗回弃牌堆里的物理牌，保留副本身份与独立牌面。"""
+    同 seed 序列可重放。直接洗回弃牌堆里的物理牌，保留副本身份与独立牌面。
+    B8：抽牌统一走 _draw_one（剥临时标记），并按词条规则打 fd 标记
+    （after_play 透传给 The Fish 的「出牌后补牌全翻」）。"""
     ensure_card_ids(sess)
     want = effective_hand_size(sess, jcfg)
     while len(sess["hand"]) < want:
-        if not sess["deck"]:
-            pile = list(sess.get("discardPile") or [])
-            if not pile:
-                break                      # 牌堆与弃牌堆都空：不补
-            sess["reshuffleNo"] = sess.get("reshuffleNo", 0) + 1
-            rng = _Rng(sess["seed"], "discard", sess["reshuffleNo"])
-            for i in range(len(pile) - 1, 0, -1):
-                j = rng.draw() % (i + 1)
-                pile[i], pile[j] = pile[j], pile[i]
-            sess["deck"] = pile
-            sess["discardPile"] = []
-        sess["hand"].append(_apply_card_mods(sess, sess["deck"].pop(0)))
+        c = _draw_one(sess)
+        if c is None:
+            break                      # 牌堆与弃牌堆都空：不补
+        _mark_facedown(sess, c, jcfg, after_play=after_play)
+        sess["hand"].append(c)
+
+
+def _refill(sess, jcfg, after_play=False):
+    """出牌/弃牌后的补牌（B8）：The Serpent 恒抽 3 张（手牌可以超上限，wiki
+    原文 always draw 3 cards；牌堆空则抽多少算多少）；其余词条补到手牌上限。
+    after_play 供 The Fish 判定「出牌后的补牌面朝下」（弃牌补牌不算）。"""
+    if _boss_fx(sess).get("effect") == "serpent":
+        ensure_card_ids(sess)
+        for _ in range(3):
+            c = _draw_one(sess)
+            if c is None:
+                break
+            _mark_facedown(sess, c, jcfg, after_play=after_play)
+            sess["hand"].append(c)
+    else:
+        _deal(sess, jcfg, after_play=after_play)
 
 
 def _push_bottom(sess, cards):
@@ -3176,13 +3414,14 @@ def _static_cond_ok(sess, played, cond, four_fingers=False,
     return contains(played, cond, four_fingers, smeared, shortcut)
 
 
-def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
+def _card_pass(sess, jcfg, played, scoring, st, br, rng_c, skip_uid=None):
     """出牌牌面左→右：每张先加面值筹码（石头牌无面值），再按「版本 → 增强
     → 蜡封 → 小丑槽左→右 card_scored」的同一次触发结算；首张计分牌（retrigger.
     on 定位）与红封复跑都按次数同序复跑（含其 card_scored 小丑，chance 不重掷）。
     P7-4：增强/蜡封/版本都在这张牌的触发序列内，每张牌每次触发独立掷 Lucky。
     P10b：Pareidolia 下人头判定全局放开；Hack（retrigger.on=card_match）按
-    条件逐张复跑；所有概率走 _odds（Oops! All 6s 翻倍）。"""
+    条件逐张复跑；所有概率走 _odds（Oops! All 6s 翻倍）。
+    B8：skip_uid = Crimson Heart 本手禁用的小丑（card_scored / chance 全跳）。"""
     order = sorted(scoring)
     face_all = _pareidolia(sess, jcfg)
     dbl = _double_odds(sess, jcfg)
@@ -3274,6 +3513,8 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
         for slot, jk in enumerate(sess["jokers"]):
             if _joker_perished(sess, jk):
                 continue                  # S1 易逝失效：card_scored 不触发
+            if skip_uid is not None and jk.get("uid") == skip_uid:
+                continue                  # B8 Crimson Heart：本手被禁用
             jdef = jcfg.get(jk["id"], {})
             if jdef.get("trigger") != "card_scored":
                 continue
@@ -3320,6 +3561,8 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
         for slot, jk in enumerate(sess["jokers"]):
             if _joker_perished(sess, jk):
                 continue                  # S1 易逝失效：chance 不掷
+            if skip_uid is not None and jk.get("uid") == skip_uid:
+                continue                  # B8 Crimson Heart：本手被禁用
             ch = jcfg.get(jk["id"], {}).get("chance")
             if ch and ch.get("on", "card_scored") == "card_scored":
                 if ch.get("cond") and not card_match(c, ch["cond"], face_all):
@@ -3335,7 +3578,7 @@ def _card_pass(sess, jcfg, played, scoring, st, br, rng_c):
 
 def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m,
                 four_fingers=False, smeared=False, shortcut=False,
-                held_cards=None):
+                held_cards=None, skip_uid=None):
     """小丑槽左→右：static / hand_contains / scaler / growth 现值 / random /
     xgrowth。无 trigger 的机制位卡（growth-only/xgrowth-only）也在此贡献。
     P7-4：小丑携带的版本（foil/holo/poly）在它自己的槽位先结算，再跑该卡
@@ -3343,11 +3586,14 @@ def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m,
     P9：smeared/shortcut 透传给 contains（Smeared 同花 / Shortcut 跳点顺子）。
     P10a：held_cards = 本手未打出的手牌；hand_contains 卡可带 held_cond 门
     （Superposition：手里留 A）+ make:"tarot" 造塔罗。
-    P10b：Pareidolia 全局人头（static held_suits 门 / held_cond face）。"""
+    P10b：Pareidolia 全局人头（static held_suits 门 / held_cond face）。
+    B8：skip_uid = Crimson Heart 本手禁用的小丑（版本加成一并跳过）。"""
     face_all = _pareidolia(sess, jcfg)
     for slot, jk in enumerate(sess["jokers"]):
         if _joker_perished(sess, jk):
             continue                      # S1 易逝失效：版本加成与全部效果停摆
+        if skip_uid is not None and jk.get("uid") == skip_uid:
+            continue                      # B8 Crimson Heart：本手被禁用
         jdef = jcfg.get(jk["id"], {})
         ed = jk.get("ed") or ""
         if ed:
@@ -3430,12 +3676,15 @@ def _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m,
                     _emit(br, st, "joker", slot, mult=v)
 
 
-def _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br):
+def _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br,
+               skip_uid=None):
     """held 类（每手，红队定稿在 joker 段之后）：先结算钢铁增强（持有牌逐张
     ×1.5 倍率，手牌左→右），再 held_card / held_lowest_mult 按小丑槽左→右。
     P8：削弱牌在 held 段完全不触发（Steel/held_card/held_lowest_mult 都跳过）；
     Mime（retrigger_held）让每个 held 触发额外执行 n 次（多张累加）。
-    （retrigger 归出牌段；chance:on held 归关底。）"""
+    （retrigger 归出牌段；chance:on held 归关底。）
+    B8：skip_uid = Crimson Heart 本手禁用的小丑（held_card/held_lowest_mult 跳）。
+    （Steel 是牌面增强不是小丑，不吃小丑禁用。）"""
     hand = sess["hand"]
     face_all = _pareidolia(sess, jcfg)
     held = [i for i in range(len(hand)) if i not in played_hand_idx]
@@ -3453,6 +3702,8 @@ def _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br):
     for slot, jk in enumerate(sess["jokers"]):
         if _joker_perished(sess, jk):
             continue                      # S1 易逝失效：held 类停摆
+        if skip_uid is not None and jk.get("uid") == skip_uid:
+            continue                      # B8 Crimson Heart：本手被禁用
         jdef = jcfg.get(jk["id"], {})
         if jdef.get("trigger") == "held_card":
             for i in held_live:
@@ -3468,11 +3719,25 @@ def _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br):
                     _emit(br, st, "held", mi, mult=v)
 
 
+def _crimson_uid(sess):
+    """B8 Crimson Heart：本手被禁用的随机小丑 uid（每手由 seed 重掷一个、
+    整手结算期间保持——出牌段/小丑段/held 段都跳过它；关底 round_end 结算
+    不是「一手」，不受影响，本站口径）。无小丑 / 词条不在 / 已静音 = None。"""
+    if _boss_fx(sess).get("effect") != "crimson":
+        return None
+    js = sess.get("jokers") or []
+    if not js:
+        return None
+    return js[rand(sess["seed"], "crimson", sess.get("blindIndex", 1),
+                   sess.get("playCount", 0)) % len(js)].get("uid")
+
+
 def score_play(sess, jcfg, played, played_hand_idx):
     """§5 冻结顺序算一手。返回 (score, breakdown, htype, scoring集合)。全整数。
     played_hand_idx = 出的牌在手牌里的下标集合（held 段判定手中剩余牌用）。
     P8 分数级乘区：st["score_bp"] 从 10000（×1.0）起累积，最终
-    chips × mult × bp // 10000 只取整一次。"""
+    chips × mult × bp // 10000 只取整一次。
+    B8：Crimson Heart 在场时按 _crimson_uid 禁用一个小丑（三段全跳）。"""
     st = {"chips": 0, "mult": 0, "score_bp": 10000}
     br = []
     ff = _four_fingers(sess, jcfg)
@@ -3505,10 +3770,12 @@ def score_play(sess, jcfg, played, played_hand_idx):
     rng_m = _Rng(sess["seed"], "misprint", sess["playCount"])
     held_cards = [c for i, c in enumerate(sess["hand"])
                   if i not in played_hand_idx]
-    _card_pass(sess, jcfg, played, scoring, st, br, rng_c)
+    _card_pass(sess, jcfg, played, scoring, st, br, rng_c,
+               skip_uid=_crimson_uid(sess))
     _joker_pass(sess, jcfg, played, scoring, htype, st, br, rng_m, ff, sm, sc,
-                held_cards)
-    _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br)
+                held_cards, skip_uid=_crimson_uid(sess))
+    _held_pass(sess, jcfg, played, scoring, played_hand_idx, st, br,
+               skip_uid=_crimson_uid(sess))
     # Observatory（Voucher）：消耗品槽里的星球卡给对应牌型每手 ×xmult（逐张
     # 结算，多张同牌型星球可叠；分数级乘区累积进 score_bp，全整数）。
     x = voucher_x(sess, "planet_held_xmult", "xmult", 0.0)
@@ -3564,6 +3831,10 @@ def play_hand(sess, jcfg, cards):
     if eff == "psychic" and len(cards) != 5:      # The Psychic：必须打满 5 张
         raise ValueError(_boss_msg(fx, "必须打满 5 张牌"))
     idxs = _resolve_cards(sess, cards)
+    if eff == "bell":
+        bi = _bell_hand_idx(sess)
+        if bi is not None and bi not in idxs:
+            raise ValueError(_boss_msg(fx, "被强制选中的牌必须一起打出"))
     played_hand_idx = set(idxs)
     played = [sess["hand"][i] for i in idxs]
     htype, _ = hand_type(played, _four_fingers(sess, jcfg),
@@ -3587,6 +3858,10 @@ def play_hand(sess, jcfg, cards):
     sess["blindTouched"] = True              # P7-1：本关已操作，跳过不可用
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     blind_types.append(htype)
+    # B8 The Pillar：本 Ante 打过的牌（cid 粒度）全部记录，进新 Ante 才清零
+    if eff == "pillar":
+        ap = sess.setdefault("antePlayed", [])
+        ap.extend(str(c.get("cid") or "") for c in played)
 
     score, br, htype, scoring = score_play(sess, jcfg, played, played_hand_idx)
     sess["roundScore"] += score
@@ -3596,6 +3871,10 @@ def play_hand(sess, jcfg, cards):
     _after_play(sess, jcfg, played, scoring, htype)
     if eff == "tooth":                       # The Tooth：每打出 1 张牌 -$1（夹 0）
         sess["money"] = max(0, sess["money"] - len(played))
+    if eff == "ox" and htype == sess.get("mostPlayed"):
+        # The Ox：打出「最常打牌型」→ 钱包清零（mostPlayed 在关初定格，本关
+        # 打什么都不改变判定，Balatro 同款；min Ante 6，详见数据文件）
+        sess["money"] = 0
 
     # P7-4 玻璃：计分后 1/4 破碎（只对计分牌掷一次；destroy 参数数据驱动）
     # P10b：概率走 _odds_hit（Oops! All 6s 下 1/4→2/4）
@@ -3621,9 +3900,9 @@ def play_hand(sess, jcfg, cards):
     cleared = sess["roundScore"] >= sess["blindReq"]
     over = False
     if cleared:
-        # 成就「第一次掀桌」：第 3 章 Boss（ante3 / blindNo2）打穿即记；
-        # 进商店后即使玩家不再继续，也算通关三章（终局结算落 st）
-        if sess.get("ante") == 3 and sess.get("blindNo") == 2:
+        # 成就「第一次掀桌」：主局末章 Boss（ante8 / blindNo2，B8 八章口径）
+        # 打穿即记；进商店后即使玩家不再继续，也算打穿主局（终局结算落 st）
+        if sess.get("ante") == MAIN_ANTES and sess.get("blindNo") == 2:
             sess["cleared3"] = True
         sess["phase"] = "shop"
         _settle_blind(sess, jcfg)          # 领钱再开商店（用户拍板 2026-11-14）
@@ -3633,10 +3912,25 @@ def play_hand(sess, jcfg, cards):
         sess["over"] = True
         over = True
     else:
-        _deal(sess, jcfg)
+        if eff == "hook":
+            # The Hook：每打过一手，随机把手里 2 张弃进弃牌堆（不足 2 张弃光；
+            # 之后统一补牌。弃掉的牌不打分、按弃牌堆语义可被洗回）
+            n = min(2, len(sess["hand"]))
+            rng_h = _Rng(sess["seed"], "hook", sess["blindIndex"], sess["playCount"])
+            order_h = list(range(len(sess["hand"])))
+            for i in range(len(order_h) - 1, 0, -1):
+                j = rng_h.draw() % (i + 1)
+                order_h[i], order_h[j] = order_h[j], order_h[i]
+            for i in sorted(order_h[:n], reverse=True):
+                _push_bottom(sess, [sess["hand"].pop(i)])
+        _refill(sess, jcfg, after_play=True)   # B8：Serpent 恒抽 3 / Fish 补牌面朝下
+        _bell_ensure(sess)                     # B8：铃牌被打出后重新指认
     return {"score": score, "handType": htype, "breakdown": br,
             "state": sess, "blindCleared": cleared, "over": over,
-            "played": [dict(c) for c in played]}
+            # B8：打出的牌下发时剥掉 fd/bell 临时标记——面朝下的牌打出即翻面
+            # （Balatro 同款，出牌区显示真实牌面供动画对账）
+            "played": [{k: v for k, v in dict(c).items() if k not in ("fd", "bell")}
+                       for c in played]}
 
 
 def _after_play(sess, jcfg, played, scoring, htype):
@@ -3690,6 +3984,17 @@ def discard_cards(sess, jcfg, cards):
     if sess["discards"] <= 0:
         raise ValueError("没有剩余弃牌次数")
     idxs = _resolve_cards(sess, cards)
+    fx = _boss_fx(sess)
+    if fx.get("effect") == "bell":
+        # B8 The Bell：强制选中的牌一起被弃（Balatro 弃牌弃的是整个选中集，
+        # 铃牌不能取消选中）；选满 5 张又不含铃牌 → 拒绝而不是悄悄弃 6 张
+        b_idx = _bell_hand_idx(sess)
+        if b_idx is not None and b_idx not in idxs:
+            if len(idxs) >= 5:
+                raise ValueError(_boss_msg(fx, "被强制选中的牌也会被弃掉，"
+                                           "一次最多弃 5 张，少选一张"))
+            idxs.append(b_idx)
+        idxs.sort()
     dropped = [sess["hand"][i] for i in idxs]
     sess["blindTouched"] = True              # P7-1：本关已出/弃过牌，跳过不可用
     face_all = _pareidolia(sess, jcfg)
@@ -3724,7 +4029,8 @@ def discard_cards(sess, jcfg, cards):
     for i in sorted(idxs, reverse=True):
         sess["hand"].pop(i)
     _push_bottom(sess, dropped)
-    _deal(sess, jcfg)
+    _refill(sess, jcfg)                      # B8：Serpent 弃后也恒抽 3 张
+    _bell_ensure(sess)                       # B8：铃牌被弃后重新指认
     return sess
 
 
@@ -4090,8 +4396,10 @@ def _payout(sess):
     利息（每 $5 得 $1、上限 $5；Seed Money/Money Tree 抬到 $10/$20；Stake 与
     挑战的 interest_cap 绝对覆盖时逐层取 min）。
     利息按结账当时手上的钱计（含 round_end 小丑刚进的钱与已扣的租借费，
-    与 Balatro 同序）。"""
-    base = stake_blind_reward(sess, sess["blindNo"])
+    与 Balatro 同序）。B8：终局 Boss 的过关奖励 $8（数据 param.reward），
+    覆盖层级 = 词条 param → Stake 阶梯 → 挑战 rules。"""
+    base = stake_blind_reward(sess, sess["blindNo"],
+                              base=blind_reward_of(sess, sess["blindNo"]))
     chb = challenge_blind_reward(sess, sess["blindNo"])
     if chb is not None:
         base = chb                   # 挑战规则包覆盖赌注档（晚生效者赢）
@@ -4143,6 +4451,7 @@ def _settle_blind(sess, jcfg):
     之后加，不参与本关利息计算）。"""
     if sess.get("blindNo") == 2:              # P8：Campfire 乘区成长在 Boss 击败后重置
         sess["jokersSold"] = 0
+    _clear_blind_flags(sess)                  # B8：关底翻回——橡果面朝下小丑/铃
     _round_end(sess, jcfg)
     gain = _payout(sess)
     sess["money"] += gain["total"]
@@ -4165,8 +4474,13 @@ def shop_action(sess, jcfg, action, arg=None):
     牌按各自槽位校验（card 加牌组无槽位限制）。
     2026-11-15：reroll 只换 shopJokers/shopConsumable，**补充包不刷新**
     （Balatro 同款；旧实现重生 pack 导致同一家店无限买幻灵包）。"""
-    if sess["phase"] != "shop":
+    if sess["phase"] != "shop" and action != "sell":
         raise ValueError("当前不在商店阶段")
+    if action == "sell" and sess["phase"] not in ("blind", "shop"):
+        raise ValueError("本局已经结束")
+    # B8：卖小丑放宽到盲注阶段（Balatro 同款，盲注中随时可卖）——Verdant Leaf
+    # 的「全牌削弱直到卖 1 张小丑」必须能在 Boss 关内操作；挑战 no_sell 一并
+    # 管住盲注卖（同一个 sell 分支校验）。其余动作仍只在商店阶段。
     pack_bought = None
     if action == "buy":
         if arg in sess["shopJokers"]:
@@ -4733,22 +5047,135 @@ def _round_end(sess, jcfg):
             sess["money"] = max(0, sess["money"] - RENTAL_FEE)
 
 
+# ---------- B8 盲注开局应用（终局 Boss / 铃 / 橡果 / Ox 口径） ----------
+
+def _most_played(sess):
+    """开局时点的「最常打牌型」（The Ox 判定源）：全牌局 handTypeCounts 里
+    count≥1 的最大者；并列取 TYPE_KEYS 序第一个（本站口径，Balatro 用 Lua
+    pairs 序不可复现，取固定序保证同局面可重放）。没打过任何牌 = ""。"""
+    counts = sess.get("handTypeCounts") or {}
+    best, best_n = "", 0
+    for t in TYPE_KEYS:
+        try:
+            n = int(counts.get(t, 0) or 0)
+        except (TypeError, ValueError):
+            n = 0
+        if n > best_n:
+            best, best_n = t, n
+    return best
+
+
+def _clear_blind_flags(sess):
+    """上一关遗留的临时标记清理：小丑 fd（橡果面朝下，关底翻回）、小丑/手牌
+    bell（铃强制选中只活一关）。过关进店 / 跳关推进 / 新关开局都调用。"""
+    for jk in (sess.get("jokers") or []):
+        if isinstance(jk, dict):
+            jk.pop("fd", None)
+    for c in (sess.get("hand") or []):
+        if isinstance(c, dict):
+            c.pop("fd", None)
+            c.pop("bell", None)
+
+
+def _blind_start_apply(sess, jcfg):
+    """新盲注开局的应用段（_advance_blind / new_session 在发牌后调用）：
+    - Amber Acorn（showdown）：全部小丑翻面朝下并按 seed 洗牌序重排——面朝下
+      只是隐藏身份，效果照常触发（wiki：靠触发动画辨认；卖价下发 $?）。
+    - Cerulean Bell（showdown）：随机指定 1 张手牌为强制选中（bell 标记）。
+    只清小丑 fd（上一关橡果遗留）；手牌 fd/bell 无需清——推进时手牌整体重建。
+    都只在 Boss 关生效；旧会话缺字段全走 .get 兜底。"""
+    for jk in (sess.get("jokers") or []):
+        if isinstance(jk, dict):
+            jk.pop("fd", None)
+    fx = _boss_fx(sess)
+    eff = fx.get("effect")
+    if eff == "acorn":
+        js = sess.get("jokers") or []
+        if len(js) > 1:
+            rng = _Rng(sess["seed"], "acorn", sess.get("blindIndex", 1))
+            for i in range(len(js) - 1, 0, -1):
+                j = rng.draw() % (i + 1)
+                js[i], js[j] = js[j], js[i]
+        for jk in js:
+            if isinstance(jk, dict):
+                jk["fd"] = True
+    if eff == "bell":
+        _bell_ensure(sess)
+
+
+def _bell_ensure(sess):
+    """保证「铃关手牌里恰有一张 bell 标记牌」（被打出/弃掉后重新指认）。
+    指认 = seed 派生随机（bellSeq 每关从 1 起，每指认一次 +1，同局面可重放）。"""
+    if _boss_fx(sess).get("effect") != "bell":
+        return
+    hand = sess.get("hand") or []
+    if any(isinstance(c, dict) and c.get("bell") for c in hand):
+        return
+    if not hand:
+        return
+    sess["bellSeq"] = int(sess.get("bellSeq") or 0) + 1
+    i = rand(sess["seed"], "bell", sess.get("blindIndex", 1),
+             sess["bellSeq"]) % len(hand)
+    hand[i]["bell"] = True
+
+
+def _bell_hand_idx(sess):
+    """当前铃标记牌的手牌下标（无 = None）。"""
+    for i, c in enumerate(sess.get("hand") or []):
+        if isinstance(c, dict) and c.get("bell"):
+            return i
+    return None
+
+
+def migrate_boss_ante(s, bcfg=None):
+    """旧会话结构迁移（B8，rogue.py _sessions 每次载入调用）：
+    ① bossDefs 快照缺终局标记（B8 前开的局）→ 用现行数据文件重定格（同
+       vdefs 兜底口径；boss/bossSeen/bossNext 都是 id，刷新安全）；
+    ② bossNext 与当前 Ante 的池位不符（旧结构抽的普通词条撞上新终局位）→
+       清空，让推进/消费时按现行分池重抽；
+    ③ 新会话计数器字段兜底（mostPlayed/antePlayed/soldAtBlind 等）。
+    返回 s 便于链式调用。"""
+    if not isinstance(s, dict):
+        return s
+    if bcfg and isinstance(s.get("bossDefs"), dict) and s["bossDefs"]:
+        if not any(isinstance(d, dict) and d.get("showdown")
+                   for d in s["bossDefs"].values()):
+            s["bossDefs"] = boss_defs(bcfg)
+    nxt = str(s.get("bossNext") or "")
+    if nxt and s.get("blindNo") != 2 and not _boss_ok_for_ante(s, nxt):
+        s["bossNext"] = ""
+    s.setdefault("mostPlayed", "")
+    s.setdefault("antePlayed", [])
+    s.setdefault("soldAtBlind", 0)
+    s.setdefault("fdSeq", 0)
+    s.setdefault("bellSeq", 0)
+    s.setdefault("fdFirstPending", False)
+    return s
+
+
 def _advance_blind(sess, jcfg):
-    """兑现后推进：盲注序号 +1；blindIndex 10 起自动进无尽层（基数 ×2.5）。
-    Boss 关（blindNo==2）在此时抽词条（P7-2）：词条只挂 Boss 关，小盲/大盲
-    无词条；param.hp_mult / param.hands 在开盲注瞬间生效。"""
+    """兑现后推进：盲注序号 +1；B8 主局结构 = Ante 1~8（每章 3 关共 24 关），
+    Ante 9 起进无尽层（基数 ×2.5/章，锚点 Ante 8）；Ante 8 与此后每 8 章的
+    Boss 关抽「终局 Boss」（showdown 池）。
+    Boss 关（blindNo==2）在此时消费预告词条（P7-2）：词条只挂 Boss 关，
+    小盲/大盲无词条；param.hp_mult / param.hands 在开盲注瞬间生效。"""
     sess["blindIndex"] += 1
     bi = sess["blindIndex"]
     sess["ante"] = (bi - 1) // 3 + 1
     sess["blindNo"] = (bi - 1) % 3
-    sess["endless"] = sess["ante"] >= 4
+    sess["endless"] = sess["ante"] > MAIN_ANTES
     # 2026-11-16 决策权批：进 Ante（小盲）时抽本 Ante 的 Boss 预告；进 Boss 关时
     # 消费这条预告（不再现抽），重骰次数按 Ante 清零，免疫标记也按关重置。
+    # B8：预告/消费都必须适配当前池位（终局位只出终局词条）——旧会话遗留的
+    # bossNext 不匹配时按现行分池重抽。
     if sess["blindNo"] == 0:
         sess["bossNext"] = _pick_boss(sess, salt="bossnext")
         sess["bossRerolls"] = 0
     if sess["blindNo"] == 2:
-        sess["boss"] = sess.get("bossNext") or _pick_boss(sess)
+        nxt = str(sess.get("bossNext") or "")
+        if not nxt or not _boss_ok_for_ante(sess, nxt):
+            nxt = _pick_boss(sess)      # 旧会话遗留 / 池位不符：按现行分池重抽
+        sess["boss"] = nxt
         sess["bossNext"] = ""
         sess["bossMuted"] = False
     else:
@@ -4762,6 +5189,16 @@ def _advance_blind(sess, jcfg):
     sess["maxDiscardFaces"] = 0
     sess["blindTypes"] = []
     sess["blindTouched"] = False             # P7-1：新关重新可用跳过
+    # B8 每关重置的计数：Ox 的「最常打牌型」在关初定格（本关出牌不改判定，
+    # Balatro 同款）；The Fish/Wheel 的抽牌骰、Bell 的指认骰按关归零；
+    # Verdant Leaf 的卖小丑基线（本关卖过 1 张即解除全削）；The Pillar 的
+    # 「本 Ante 已打过的牌」只在进新 Ante（blindNo==0）时清空。
+    sess["mostPlayed"] = _most_played(sess)
+    sess["soldAtBlind"] = int(sess.get("jokersSold") or 0)
+    sess["fdSeq"] = 0
+    sess["bellSeq"] = 0
+    if sess["blindNo"] == 0:
+        sess["antePlayed"] = []
     # P7-1 杂耍标签：进入下一关时消费，整关有效（handBonus 只活这一关）
     sess["handBonus"] = 0
     tid, _ = _consume_tag_effect(sess, "hand_size")
@@ -4778,7 +5215,10 @@ def _advance_blind(sess, jcfg):
     sess["reshuffleNo"] = 0
     sess["hand"] = []
     sess["lastHandType"] = ""         # 蓝封只认本关最终牌型
+    sess["fdFirstPending"] = True           # B8：The House 只翻本关首手
     _deal(sess, jcfg)
+    sess["fdFirstPending"] = False
+    _blind_start_apply(sess, jcfg)          # B8：橡果翻洗 / 铃指认（发牌后）
     sess["depth"] = max(sess["depth"], bi)
     sess["phase"] = "blind"
 

@@ -236,6 +236,18 @@
 - 本地化偏离（数据文件 meta.deviations 同步）：① 挑战局积分/成就照常（原版挑战局不给解锁；本站单人积分不区分模式）；② 解锁链（打赢上一个解锁下一个）不做，全部直接可选（同 Stake 口径）；③ wiki 表里依赖未实现机制的挑战（Mad World 翻牌面 / Rich get Richer 筹码上限 / The Omelette Egg 卖价系 / Inflation 涨价等）暂不进表，机制落地后只补 JSON；④ 起始金统一走 rules.money_start 加算，不设覆盖键；⑤ blast_off 的 Burglar 未实现，禁令先挂账休眠（过滤零影响），补卡即生效。
 - 验收：`tests/rogue_tests.py` C1 组 9 个测试函数（数据表四样例/词表/引用真实性 + 归一化坏行丢弃 + 起始注入/槽位夹紧/坏 id 忽略/起始金同链 + 规则挂点全家桶（禁牌型/死局提示/禁小丑/禁信物/强制 Boss/禁跳卖掷/奖励覆盖/利息 min/重掷加算/mod 同链）+ 与牌组/Voucher/Stake/补充包同源不冲突 + 目标三型纯派生 + 旧会话兼容 + 路由/门槛/覆盖/列表 + 前端静态检查）。四门禁全绿（validate / rogue 1672 / scenario 141 / regress 204 零漂移）。
 
+### B8 Boss / Ante 终局结构（2026-11-17 立项施工；§8.1 缺口 #5 落地）
+
+- 目标：Boss / Ante 结构补到 Balatro 完整口径——**后续新增或调整 Boss 只改 `data/rogue_bosses.json`，不改引擎逻辑**（同 V1/S1/PC/C1 纪律）。
+- 数据：`data/rogue_bosses.json` 的 `bosses[]` 扩到 Balatro 全量 28 个（23 普通 + 5 终局，balatrowiki.org Boss_Blinds/Blinds 2026-11-17 原表）。字段在 `id/name/desc/effect/param` 外新增 `showdown`（终局标记）；param 增 `min_ante`（照 wiki：Ox=6/Serpent=5/Plant=4/Eye=Tooth=3/House 等=2）与 `reward`（终局 $8，wiki Showdown reward）。
+- 主局结构（引擎 `rogue_core.py`）：**Ante 1~8 = 主局**（每章 3 关共 24 关，`_BASE_BLINDS` 扩成 8 章真实表 ×0.8）；**Ante 8 的 Boss 关打终局 Boss**；**无尽层 Ante 9 起**（endless = ante>8），之后每 8 个 Ante（16/24/32…）再出终局 Boss；终局位与普通位分池抽取（`_pick_boss` 按 `is_showdown_ante` 过滤 + 各自 exhaustion）。挑战 `force_boss` 不分池（已在 bossDefs 即生效——「每个 Ante 同词条」的数据承诺优先于终局结构）。
+- 新 effect 词表（引擎全认得，普通 Boss 缺的机制补齐）：`hook`（每手随机弃 2 张）/ `ox`（打出关初定格的 mostPlayed → 钱包清零）/ `facedown` 家族（param.fd = first/chance+denom/face/after_play → House/Wheel/Mark/Fish，面朝下只藏牌面、照样能出照常计分）/ `pillar`（本 Ante 打过的牌全削，cid 粒度）/ `serpent`（出牌/弃牌后恒抽 3 张，手牌可超上限）/ `acorn`（终局：小丑全翻面朝下 + 洗牌序，效果照常）/ `leaf`（终局：全牌削弱直到本关卖 1 张小丑，shop sell 放宽到盲注阶段）/ `crimson`（终局：每手 seed 禁用 1 个随机小丑）/ `bell`（终局：强制选中 1 张手牌，出牌必带弃牌必带，离手重指）；花色削弱补齐 The Club ♣ / The Window ♦。终局奖励 $8 走 `blind_reward_of`（param.reward → Stake 阶梯 → 挑战 rules 三层覆盖）。
+- state/路由增量：boss/bossNext 带 `showdown`（前端终局徽章）；hand 的 fd 卡只发 `{fd:true}`（藏点数/花色/角标/cid）、jokers 的 fd 槽只发 `{uid,fd}`（卖/移动按 uid，效果照常服务端触发）；bell 标记随手牌下发。无新路由。
+- UI：fd 手牌/小丑渲染卡背（`rg2-cardback`/`rg2-jback`）；Cerulean Bell 强制牌自动并入选中集且不可取消（`rg2-bellmark` 角标）；Verdant Leaf 盲注中出「卖」钮（解除削弱的唯一操作）；终局 Boss 徽章「☠ 终局 Boss」+ 预告带「终局 ·」前缀；开局页/规则文案「三章」→「八章（Ante 8 终局 Boss）」；mock 曲线同步 8 章。
+- 本地化偏离（数据文件 meta.deviations 同步）：① Ante 9+ 基数沿用本站 ×2.5/章（锚点 Ante 8），不抄原版 Ante 9+ 公式（原版 Ante 12 即 3 亿，远超本站算分天花板，破坏无尽可玩性与深度成就）；② The Pillar 按 cid 粒度（自然同面牌共享 cid，打过一张同面全削）；③ Crimson Heart 禁用只作用于每手的三段结算，关底 round_end 不受影响；④ The Ox 的 mostPlayed 关初定格、并列取 TYPE_KEYS 固定序；⑤ Amber Acorn 面朝下小丑关底翻回；⑥ 挑战 force_boss 在终局位也让强制词条生效。
+- 旧会话兼容（`migrate_boss_ante`，rogue.py `_sessions` 每次载入调用）：旧 bossDefs 快照缺终局标记 → 用现行文件重定格（同 vdefs 兜底口径）；bossNext 撞上新终局位 → 清空重抽；ante/blindIndex 公式自洽无字段迁移；cleared3 与三章通关奖励的历史入账保持，新局在 Ante 8 Boss 击破时记主局通关（R14 的 +25 触发点由 endless 翻转自然迁移到 Ante 8→9）。
+- 验收：`tests/rogue_tests.py` B8 组 15 个测试函数（八章全表黄金值 / 分池与 min_ante / hook·ox·house·wheel·fish·mark·window·club·pillar·serpent·acorn·leaf·vessel·crimson·bell 逐机制 / Ante 8 真实推进与重骰 / 无尽循环 8/16/24 / 与挑战·Stake·Voucher·商店·静音键·跳关不冲突 / 旧会话迁移 / 28 词条词表覆盖）+ 既有 endless/stake/R14/成就黄金值同批同步。四门禁全绿（validate / rogue 1833 / scenario 141 / regress 204 零漂移）+ G7 194/194。
+
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
 理由：P7 已补齐塔罗/星球/幻灵/增强/蜡封/补充包等机制，v1 排除的 10 张 Common 里 6~7 张现在可实现；Uncommon/Rare 也可批量补。当前 68 张小丑 / 104 贴纸，36 张闲置（P10a/P10b 两批落地后 **84 张小丑**，闲置 20 张）。
