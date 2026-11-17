@@ -24,11 +24,18 @@ systemctl start group-quiz           # 3. 起服
 > **维护开关（maint）例外：2026-11-17 起在线生效、不用停服。** 开关本体在 `data/flags.json`，服务每请求按 mtime 读（≤1 秒生效），`ops.py maint` 直接原子写该文件，不再碰 state、不再抢独占锁：
 > ```bash
 > cd /opt/group_quiz
-> /opt/miniconda3/bin/python ops.py maint mj on "修 bug 中，预计 10 分钟"   # 服务运行中直接执行
+> /opt/miniconda3/bin/python ops.py maint mj on "修 bug 中，预计 10 分钟"   # 服务运行中直接执行（默认 entry）
 > /opt/miniconda3/bin/python ops.py maint mj off                            # 恢复
 > ```
-> 白名单从注册表自动派生（`GAMES ∪ ROOM_GAMES`），新游戏注册即可维护，不用再手改清单。拦截面 = 注册表游戏的 GET `/api/{game}/state` 与 POST 动作（`app.py` 的 `_maint_check`）；单人玩法（gomokuai/mines/chimp/num/seq/stocks/rogue）/留言板/榜不受影响。
-> 迁移：旧 `state.maintenance` 里的 on 项会在服务启动时自动搬进 `flags.json` 并清空 state 侧记录，不需要手工处理。
+>
+> **两档语义**：
+> - `on` 默认 **entry**（计划更新用）：只拦「进入 / 开新局」（`new/create/join/start/again/rematch`），**放行进行中局的轮询与操作**；
+> - `on --hard`（紧急止血用）：整局全拦，连进行中的轮询/动作一起 503。
+>
+> **排干式更新（推荐流程）**：开 `entry` → `python3 ops.py active` 看还有哪些局没结束 → 等它们打完 → 传包 + `systemctl restart`（0.5 秒）→ `maint off`。这样玩家不会被半局卡住，旧局也不会跑在新代码上。
+>
+> 白名单从注册表自动派生（`GAMES ∪ ROOM_GAMES`），新游戏注册即可维护。拦截面 = 注册表游戏的 GET `/api/{game}/state` 与 POST 动作（`app.py` 的 `_maint_check`）；单人玩法（gomokuai/mines/chimp/num/seq/stocks/rogue）/留言板/榜不受影响。
+> 迁移：旧 `state.maintenance` 里的 on 项会在服务启动时自动搬进 `flags.json` 并清空 state 侧记录，不需要手工处理；旧条目没有 mode，按 hard 处理。
 
 > **`honor --live` 已停用**：读回荣誉只证明该字段存在，无法发现工具把服务刚写入的积分等其它字段覆盖成旧值。停服后去掉 `--live` 再执行；旧参数会明确拒绝，退出码 2。荣誉内容与查询方式保持原有规则。
 
@@ -40,9 +47,10 @@ systemctl start group-quiz           # 3. 起服
 | `python3 ops.py grant <uid\|pid\|名字> <±分>` | 发积分 / 扣积分 | `python3 ops.py grant xiaolin +100` |
 | `python3 ops.py resetpw <uid> <新密码>` | 重置登录密码（同 PBKDF2 方案，≥6 位） | `python3 ops.py resetpw xiaolin newpw123` |
 | `python3 ops.py top [N]` | 积分榜前 N | `python3 ops.py top 20` |
-| `python3 ops.py maint <game> on [原因]` | **维护开关**：把某个注册表游戏标为「维护中」，API 全部 503，返回里的 `error` 就是原因。**在线生效，不用停服**（写 `data/flags.json`，服务 ≤1 秒读到；每次请求实时读盘） | `python3 ops.py maint mj on "修 bug 中，预计 10 分钟"` |
+| `python3 ops.py maint <game> on [原因] [--hard]` | **维护开关**：把某个注册表游戏标为「维护中」。默认 **entry**（只拦进入/开新局，进行中的局可打完）；`--hard` 整局全拦（紧急止血）。**在线生效，不用停服**（写 `data/flags.json`，服务 ≤1 秒读到） | `python3 ops.py maint mj on "热更窗口"` / `python3 ops.py maint mj on "紧急" --hard` |
 | `python3 ops.py maint <game> off` | 恢复该游戏 | `python3 ops.py maint mj off` |
-| `python3 ops.py maint list` | 看哪些在维护中 | |
+| `python3 ops.py maint list` | 看哪些在维护中（带 entry/hard 标注） | |
+| `python3 ops.py active` | **只读**：列出还没结束的局/会话（房间 + 肉鸽/人机会话），配合 entry 维护「等这局打完再更新」 | `python3 ops.py active` |
 | `python3 ops.py scan [N]` | 扫描者/爆破统计：谁在扫、试了什么口令、什么 UA（**只读 access.log，服务运行中随时看，不用停服**） | `python3 ops.py scan 20` |
 | `python3 ops.py honor <uid\|pid\|名字> [--color X] [--pre X] [--post X] [--title 文本]` | **荣誉标识**（名字颜色 / 前缀符号 / 后缀符号 / 称号，后台专属，用户侧改不了）。**停服后写入，持有独占锁** | `python3 ops.py honor 小凛 --color violet --pre star --title 站主` |
 | `python3 ops.py honor <key> --clear` | 摘掉荣誉标识（可只清某一项：`--color ""` 这类空串；什么都不带给清空全部） | `python3 ops.py honor 小凛 --clear` |

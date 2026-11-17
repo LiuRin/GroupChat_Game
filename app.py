@@ -42,22 +42,49 @@ from gq import gacha, flags, playlog
 from gq.registry import GAMES, ROOM_GAMES
 
 
-def _maint_check(game):
+# 「进入游戏 / 开新局」的动作名：entry 模式只拦这些，放行进行中局。
+# 各游戏路由都落在这套命名约定里（new/create/join/start/again/rematch）；
+# 新游戏若用新动词，加进这里即可（tests/flags_tests.py D 段锁住 entry 语义）。
+ENTRY_ACTIONS = frozenset({
+    "new", "create", "join", "start", "start_again", "again", "rematch", "autojoin", "quick",
+})
+
+
+def _maint_entry(game):
+    """维护条目 {mode, reason}：flags 优先，state.maintenance 兜底（半迁移状态）。
+
+    state 里的旧条目没有 mode，按 hard（安全默认）——启动迁移后正常不会走到这里。
+    """
+    ent = flags.maint_entry(game)
+    if ent:
+        return ent
+    mt = load_state().get("maintenance", {}).get(game)
+    if mt and mt.get("on"):
+        return {"mode": "hard", "reason": str(mt.get("reason") or "维护中，稍后再来")}
+    return None
+
+
+def _maint_check(game, action=None, state=False):
     """Maintenance gate: returns 503 body dict or None. Toggle via ops.py maint
     （2026-11-16 在线化：写 data/flags.json，≤1 秒生效，不再停服）。
 
-    flags 优先，state.maintenance 兜底：启动时已把旧 state 里 on 的项迁进 flags
-    并清空 state.maintenance；兜底只防「迁移写 flags 成功、清 state 失败」这类
-    半迁移状态，让旧数据在下次启动重迁移前仍然生效。
+    两档语义：
+      - hard：整局全拦（紧急止血，旧行为）；
+      - entry：只拦「进入 / 开新局」（action 命中 ENTRY_ACTIONS），放行进行中局的
+        GET state 轮询与局内动作——计划更新时先开 entry，等现有局打完再重启，
+        重启后旧局数据照常在盘上，玩家刷新即可继续。
+    `state=True` 表示 GET /api/{game}/state 轮询（entry 下放行）。
     """
     if game not in GAMES:
         return None
-    if flags.is_maint(game):
-        return {"error": flags.reason(game), "maintenance": True}
-    mt = load_state().get("maintenance", {}).get(game)
-    if mt and mt.get("on"):
-        return {"error": mt.get("reason") or "维护中，稍后再来", "maintenance": True}
-    return None
+    ent = _maint_entry(game)
+    if not ent:
+        return None
+    if ent["mode"] == "entry":
+        # 局内轮询、局内动作都放行；只有「进入口」动作被拦
+        if state or (action is not None and action not in ENTRY_ACTIONS):
+            return None
+    return {"error": ent["reason"], "maintenance": True}
 
 
 def write_flags_file(maint, features=None):
@@ -894,7 +921,7 @@ class Handler(BaseHTTPRequestHandler):
         # 或 view+tick 通用形态（ddz/mj 及牌桌壳游戏）。惰性 tick：轮询即心跳。
         _sp = path.split("/")
         if len(_sp) == 4 and _sp[1] == "api" and _sp[3] == "state":
-            _mt = _maint_check(_sp[2])
+            _mt = _maint_check(_sp[2], state=True)
             if _mt:
                 self._json(_mt, 503)
                 return
@@ -1964,7 +1991,7 @@ class Handler(BaseHTTPRequestHandler):
             ent = GAMES.get(parts[0]) if len(parts) == 2 else None
             fn = ent["routes"].get(parts[1]) if ent else None
             if fn:
-                _mt = _maint_check(parts[0])
+                _mt = _maint_check(parts[0], action=parts[1])
                 if _mt:
                     self._json(_mt, 503)
                     return
