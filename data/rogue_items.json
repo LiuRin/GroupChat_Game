@@ -1,0 +1,69 @@
+{
+  "meta": {
+    "source": "道具系统（IT1）2026-11-18 任务拍板：一次性消耗品道具，积分商城购买 + 局后随机掉落 + 开局最多携带 1 个（docs/ROGUE-PLAN.md §8.2.1）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表与 param 键（见本文件 vocab）；id/name/desc/icon/rarity/price/droppable 是展示与校验字段。后续新增/调整道具只改本文件——引擎已实现的 effect 直接生效，新 effect 补引擎词表即亮",
+    "vocab": "已实现 effect：mod（param 键 discards/hand_size，加算，与牌组/赌注/挑战/CC 同一条加算链）｜sell_bonus（param.money 本局第一次卖小丑额外 +$）｜reroll_free（param.n 本局商店免费重掷次数，不推高价；与 CC 的 cc_free_reroll 各自独立计数，不共享运行时状态）｜start_joker（param {rarity,count} 开局从本局池随机注入小丑）",
+    "economy": "积分购买走现有积分账本语义（passes.pid.pts 直接扣 + economyLedger 'rogue_items' Recovered 记账），不允许负积分；库存存 passes.pid.rogue_items = {item_id: count}，每种上限 9（meta.cap）；不可交易、不可赠送",
+    "drop": "局后掉落由服务端在本局 seed 上派生判定（不读系统随机）：手牌耗尽自然终局 15%、打穿主局（cleared3，Ante 8 Boss 击破后的局）35%；认输（concede）与弃局（会话 TTL 过期不结算）不掉落。掉落池 = droppable:true 的道具；rarity 字段本批只留档不参与权重（高风险提高稀有度权重留后续批次）",
+    "cap": 9,
+    "version": "IT1",
+    "date": "2026-11-18"
+  },
+  "items": [
+    {
+      "id": "item_recycle_bag",
+      "name": "回收购物袋",
+      "desc": "本局第一次卖小丑时，额外多拿 $8（卖价照常结算，额外部分只发一次）",
+      "icon": "♻",
+      "rarity": "common",
+      "price": 100,
+      "effect": "sell_bonus",
+      "param": { "money": 8 },
+      "droppable": true
+    },
+    {
+      "id": "item_extra_discard",
+      "name": "备用计划",
+      "desc": "本局每次弃牌机会 +1（基础 3 → 4，每关重算）",
+      "icon": "📋",
+      "rarity": "common",
+      "price": 80,
+      "effect": "mod",
+      "param": { "discards": 1 },
+      "droppable": true
+    },
+    {
+      "id": "item_free_reroll",
+      "name": "免费重掷券",
+      "desc": "本局第一次商店重掷免费（不推高重掷价；与危机合约的免费重掷各自独立计数）",
+      "icon": "🎟",
+      "rarity": "common",
+      "price": 100,
+      "effect": "reroll_free",
+      "param": { "n": 1 },
+      "droppable": true
+    },
+    {
+      "id": "item_random_common",
+      "name": "路人小丑",
+      "desc": "开局随机获得 1 张 Common 小丑（从本局小丑池抽，占正常槽位；槽满/池空则浪费）",
+      "icon": "🃏",
+      "rarity": "uncommon",
+      "price": 150,
+      "effect": "start_joker",
+      "param": { "rarity": "common", "count": 1 },
+      "droppable": true
+    },
+    {
+      "id": "item_hand_size",
+      "name": "手牌夹",
+      "desc": "本局手牌上限 +1（基础 8 → 9，只影响携带的这一局）",
+      "icon": "🗂",
+      "rarity": "uncommon",
+      "price": 180,
+      "effect": "mod",
+      "param": { "hand_size": 1 },
+      "droppable": false
+    }
+  ]
+}

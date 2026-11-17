@@ -1673,6 +1673,22 @@
  },
  {
   "m": "GET",
+  "p": "/api/rogue/items",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/items/buy",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/farm/state",
   "status": 200,
   "body": {
@@ -2657,6 +2673,40 @@
     },
     "len": 11
    }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/items",
+  "status": 200,
+  "body": {
+   "items": {
+    "list": {
+     "desc": "long",
+     "droppable": "bool",
+     "effect": "sell_bonus",
+     "icon": "♻",
+     "id": "item_recycle_bag",
+     "kind": "item",
+     "name": "回收购物袋",
+     "param": {
+      "money": "num"
+     },
+     "price": "num",
+     "rarity": "common"
+    },
+    "len": 5
+   },
+   "owned": {},
+   "pts": "num"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/items/buy",
+  "status": 400,
+  "body": {
+   "error": "未知道具"
   }
  },
  {

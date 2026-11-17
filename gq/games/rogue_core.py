@@ -1908,6 +1908,170 @@ def cc_check(spec, kcfg, challenge="", slot_base=None):
     return ""
 
 
+# ---------- 道具 ITEM（2026-11-18，数据驱动；定义在 data/rogue_items.json，服务端
+# 开局整包传入 new_session(icfg=…, item=<id>)——引擎对具体条目零知识，只认
+# effect 词表与 param 键） ----------
+#
+# ITEM = 账号层的「一次性消耗品」：积分商城买（/api/rogue/items/buy）、局后随机
+# 掉落、开局前最多携带 1 个（服务端 rogue_new 校验库存并在开局成功时扣减）；
+# 与牌组/赌注/挑战/CC 并列，不碰计分公式、不加倍率，只影响节奏/资源。
+# 挑战局禁带道具（服务端 400）。没带道具 = 会话无 itemId 字段（或为空）=
+# 全部挂点原样 = 零漂移。
+#
+# 与 CC 的边界：cc_free_reroll 与 item_free_reroll 是**两套独立实现**，各有
+# 自己的会话计数（ccRerollFree / itemRerollFree），不共享运行时状态——同时
+# 携带也各自消耗（重掷一次只吃一个计数，先后顺序见 shop_action reroll）。
+#
+# 会话字段：
+#   itemId        str             携带的道具 id（"" = 没带；开局定格，本局不可换）
+#   itemDefs      {id: 条目快照}  开局定格全量快照（求值与展示同源）
+#   itemRerollFree int            剩余免费重掷次数（reroll_free；重掷时扣减）
+#   itemSellPaid  bool            回收购物袋的首卖加成是否已发（sell_bonus 去重）
+#
+# effect 词表（引擎全部认得的具体语义就这些；词表外 effect 的条目照常入选、
+# 挂点全部忽略——数据先行，补词表即亮）：
+#   mod                 param={discards?/hand_size?:n}  数值修正（加算，与牌组/
+#                         赌注/挑战/CC 同一条加算链；joker_slots 等其余 mod 键
+#                         留给后续道具，引擎读取侧同函数自然支持）
+#   sell_bonus          param={money}  本局第一次卖小丑额外 +$（itemSellPaid 去重）
+#   reroll_free         param={n}      本局商店免费重掷 n 次（不推高价）
+#   start_joker         param={rarity, count}  开局从本局池随机注入小丑
+#                         （槽满/池空即停，不报错；与 CC start_joker 同一管线）
+#
+# 求值统一入口（规格拍板口径）：
+#   item_flag(sess, effect)  开关家族：携带道具的 effect == effect（布尔）
+#   item_sum(sess, key)      数值家族：携带道具 param[key] 求和（int 兜底 0）
+#   ——开局最多带 1 个，sum 即单值；代码按多带形状写，后续放开槽位零改动。
+#
+# 掉落（终局结算 rogue.py _settle_over 调 item_drop_pick）：普通打完一局（手牌
+# 耗尽自然终局）15%、打穿主局（cleared3）35%；认输/弃局不掉落。判定用本局
+# seed 派生（seed 派生随机，不读系统随机），掉落池 = droppable 条目等权抽取；
+# rarity 字段本批只留档（高风险提高稀有度权重留后续批次）。
+
+ITEM_DROP_RATE_PCT = 15          # 普通打完一局（手牌耗尽自然终局）掉落概率 %
+ITEM_DROP_RATE_CLEAR_PCT = 35    # 打穿主局（cleared3）掉落概率 %
+
+
+def item_defs(icfg):
+    """data/rogue_items.json 的原始整包 {meta, items:[...]} → 会话快照 {id: def}。
+    坏行忽略（无 id/effect）；快照只留引擎/校验/展示所需字段。"""
+    out = {}
+    if not isinstance(icfg, dict):
+        return out
+    rows = icfg.get("items") or []
+    if isinstance(rows, dict):
+        rows = list(rows.values())
+    for d in rows:
+        if not (isinstance(d, dict) and d.get("id") and d.get("effect")):
+            continue
+        out[str(d["id"])] = {
+            "id": str(d["id"]),
+            "name": str(d.get("name") or d["id"]),
+            "desc": str(d.get("desc") or ""),
+            "icon": str(d.get("icon") or "✦"),
+            "rarity": str(d.get("rarity") or "common"),
+            "price": max(0, _int_or(d.get("price"), 0)),
+            "effect": str(d["effect"]),
+            "param": dict(d.get("param") or {}),
+            "droppable": bool(d.get("droppable")),
+        }
+    return out
+
+
+def _int_or(v, default=0):
+    """宽松取整（坏值回落 default；item_defs/param 读取共用）。"""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _itemdefs(sess):
+    d = sess.get("itemDefs")
+    return d if isinstance(d, dict) else {}
+
+
+def item_selected(sess):
+    """本局是否带了道具（itemId 非空且在快照内）。旧会话恒 False（零漂移）。"""
+    return bool(str(sess.get("itemId") or "") in _itemdefs(sess))
+
+
+def _item_carried(sess):
+    """携带道具的快照定义；没带/旧会话 = None。"""
+    return _itemdefs(sess).get(str(sess.get("itemId") or "")) or None
+
+
+def item_flag(sess, effect):
+    """开关家族：携带道具的 effect == effect（布尔；没带/旧会话 = False）。"""
+    d = _item_carried(sess)
+    return bool(d) and d.get("effect") == effect
+
+
+def item_sum(sess, key):
+    """数值家族：携带道具 param[key] 求和（int 兜底 0；开局最多 1 个 = 单值，
+    代码按多带形状写，后续放开携带槽位零改动）。"""
+    n = 0
+    d = _item_carried(sess)
+    if d:
+        n += max(0, _int_or((d.get("param") or {}).get(key), 0))
+    return n
+
+
+def item_reroll_spec(sess):
+    """本局免费重掷次数（reroll_free 词表；坏值兜 0）。"""
+    if not item_flag(sess, "reroll_free"):
+        return 0
+    return max(0, _int_or((_item_carried(sess).get("param") or {}).get("n"), 0))
+
+
+def item_start_spec(sess):
+    """开局注入小丑的规格 (rarity, count)（start_joker 词表；没带 = ("", 0)）。"""
+    if not item_flag(sess, "start_joker"):
+        return "", 0
+    p = _item_carried(sess).get("param") or {}
+    try:
+        n = max(1, int(p.get("count", 1)))
+    except (TypeError, ValueError):
+        n = 1
+    return str(p.get("rarity") or "common"), n
+
+
+def item_sell_bonus(sess):
+    """回收购物袋：本局第一次卖小丑额外 +$（sell_bonus 词表 param.money；
+    去重由调用方写 itemSellPaid 标记——jokersSold 会被 Campfire 在 Boss 关清零，
+    不能当「第一次」的判据）。"""
+    if not item_flag(sess, "sell_bonus") or sess.get("itemSellPaid"):
+        return 0
+    return max(0, _int_or((_item_carried(sess).get("param") or {}).get("money"), 0))
+
+
+def _item_start_inject(sess, jcfg):
+    """道具起始注入（new_session 首关发牌前调用，排在 CC 注入之后）：
+    start_joker 词表 → _give_random_joker 同一管线（本局池内、稀有度档加权、
+    槽满即停）。没带道具直接返回；坏参数静默忽略（服务端已校验）。"""
+    rarity, count = item_start_spec(sess)
+    for _ in range(count):
+        if not _give_random_joker(sess, jcfg, rarity=rarity):
+            break                      # 槽满/池空即停，不硬塞
+
+
+def item_drop_pick(sess, defs):
+    """终局掉落判定（服务端在 _settle_over 里调用；确定性：seed 派生，同一局
+    重算结果一致，不读系统随机）。defs = item_defs 快照或原始整包（内部归一）。
+    返回掉落道具 id（"" = 不掉）。掉落率：cleared3（打穿主局）35%、其余 15%；
+    掉落池 = droppable 条目按 id 序等权抽取（rarity 权重留后续批次）。"""
+    table = defs if (isinstance(defs, dict) and defs
+                     and all(isinstance(v, dict) for v in defs.values())) \
+        else item_defs(defs)
+    ids = sorted(i for i, d in table.items() if d.get("droppable"))
+    if not ids or not sess.get("seed"):
+        return ""
+    rate = ITEM_DROP_RATE_CLEAR_PCT if sess.get("cleared3") else ITEM_DROP_RATE_PCT
+    if rand(sess["seed"], "itemdrop", 0) % 100 >= rate:
+        return ""
+    return ids[rand(sess["seed"], "itemdrop_pick", 0) % len(ids)]
+
+
 # PC 补充包完整化（2026-11-17）：包定义数据驱动（data/rogue_packs.json，15 包 =
 # 5 类 × 3 尺寸）。引擎只认字段词表，对具体包名零知识——挂点全文见
 # 「Pack 补充包」实现段注释。旧会话/引擎单测（没传 pcfg）回落这套内建三包
@@ -3638,7 +3802,7 @@ def effective_hands(sess, jcfg):
 
 def effective_hand_size(sess, jcfg):
     """手牌上限 = 基础 8（挑战可覆写 hand_size_base）+ 牌组 + 手牌加成标签
-    + Voucher/Stake/挑战/CC 加算 + 小丑 mod + 幻灵永久修正（Ouija/Ectoplasm）
+    + Voucher/Stake/挑战/CC/道具 加算 + 小丑 mod + 幻灵永久修正（Ouija/Ectoplasm）
     + Luxury Tax 的「每 $5 -1 手牌」（hand_size_money_div/step）。"""
     base = BASE_HAND_SIZE
     crules = challenge_rules(sess)
@@ -3655,6 +3819,7 @@ def effective_hand_size(sess, jcfg):
          + stake_sum(sess, "hand_size")
          + challenge_sum(sess, "hand_size")
          + cc_sum(sess, "mod", "hand_size")
+         + item_sum(sess, "hand_size")
          + sum(
              (d.get("mod") or {}).get("hand_size", 0)
              for _, d, jk in _eff_defs(sess, jcfg)
@@ -3684,6 +3849,7 @@ def effective_discards(sess, jcfg):
             + stake_sum(sess, "discards")
             + challenge_sum(sess, "discards")
             + cc_sum(sess, "mod", "discards")
+            + item_sum(sess, "discards")
             + sum(
                 (jcfg.get(j["id"], {}).get("mod") or {}).get("discards", 0)
                 for j in sess["jokers"] if not _joker_perished(sess, j)))
@@ -3862,7 +4028,7 @@ def _deck_start_inject(sess, jcfg):
 def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
                 ecfg=None, pool=None, dcfg=None, deck=None, vcfg=None,
                 scfg=None, stake=None, pcfg=None, chcfg=None, challenge=None,
-                rcfg=None, kcfg=None, cc=None):
+                rcfg=None, kcfg=None, cc=None, icfg=None, item=None):
     """开新局：ante1 小盲注起步，起始 $4，4 手 3 弃 8 手牌（牌组可修正）。
     bcfg = data/rogue_bosses.json 的 {id: def} 整包（P7-2，可选）：开局定格
     {name,effect,param} 快照进会话（旧存档无此字段 = 无 Boss，兼容）。
@@ -3897,7 +4063,12 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     玩家选择（组合合法性由服务端 cc_check 400 校验，引擎对未知 id / kind 混用 /
     非法专精静默兜底）；开局定格 ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty 进
     会话，本局不可换。没传 cc = 没打合约，全部挂点原样（旧会话零漂移）。词表
-    与挂点全文见「危机合约 CC」段注释。"""
+    与挂点全文见「危机合约 CC」段注释。
+    icfg/item = 道具（ITEM，2026-11-18，可选）：icfg=data/rogue_items.json 原始
+    整包 {meta,items:[...]}，item=携带的道具 id（开局最多 1 个；库存扣减由
+    服务端在开局成功时做，引擎只定格）。开局定格 itemDefs/itemId/itemRerollFree
+    进会话，本局不可换。没传 item = 没带道具，全部挂点原样（旧会话零漂移）。
+    词表与挂点全文见「道具 ITEM」段注释。"""
     jcfg = jcfg or {}
     # CC 危机合约：先定格（未知 id / kind 混用 / 非法专精静默兜底——服务端已做
     # cc_check 400 校验，引擎不再报错；空选择 = 没打合约零漂移）
@@ -3974,6 +4145,11 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
             isinstance(sdefs.get(stake_id), dict)
             and sdefs[stake_id].get("effect") == "stake_mods"):
         stake_id = "white"
+    # ITEM 道具快照（未知 id 兜底 = 没带；服务端已校验库存与挑战禁带）
+    idefs = item_defs(icfg)
+    item_id = str(item or "")
+    if item_id and item_id not in idefs:
+        item_id = ""
     sess = {
         "v": 1,
         "token": token,
@@ -3998,6 +4174,11 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
                             for x in cc_buffs
                             if kdefs[x].get("effect") == "reroll_free"),
         "ccLovePaid": [],
+        # ITEM 道具（开局定格；旧会话无这些字段 = 没带道具，全部挂点原样）。
+        # itemRerollFree = reroll_free 道具的剩余免费重掷次数（重掷时扣减，
+        # 与 ccRerollFree 各自独立）；itemSellPaid = 回收购物袋首卖加成已发。
+        "itemDefs": idefs,
+        "itemId": item_id,
         # J1 稀有度权重（开局定格快照；旧会话无该字段 = DEFAULT_RARITY_WEIGHTS）
         "rarityW": rarity_weights(rcfg),
         "phase": "blind",
@@ -4046,6 +4227,11 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "shopStickers": {},
         "rerollCost": REROLL_BASE,
         "freeRerolls": 0,
+        # ITEM：免费重掷券剩余次数（reroll_free；与 ccRerollFree 独立计数）+
+        # 回收购物袋首卖加成已发标记（sell_bonus 去重）
+        "itemRerollFree": max(0, _int_or(((idefs.get(item_id) or {}).get("param") or {}).get("n"), 0))
+                          if item_id and (idefs.get(item_id) or {}).get("effect") == "reroll_free" else 0,
+        "itemSellPaid": False,
         # P8 会话累计计数（Flash Card / Glass Joker / Campfire 成长；跨关持久）
         "rerolls": 0,
         "glassBroken": 0,
@@ -4128,10 +4314,12 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
     # C1 挑战起始注入（信物/小丑/消耗品）：必须在首关 effective_* 之前——
     # 信物 mod（抓手类 +1 手）与起始小丑 mod（Juggler 手牌 +1）都吃同一条加算链
     # D2：牌组起始物先于挑战注入（挑战可继续叠加；槽位/持有判定同源）
-    # CC：起始注入最后（专精开局升级 → 随机小丑占正常槽位，走 _can_add_joker 同一口径）
+    # CC：起始注入（专精开局升级 → 随机小丑占正常槽位，走 _can_add_joker 同一口径）
+    # ITEM：道具起始注入最后（路人小丑占正常槽位，同一管线；服务端已拦挑战局带道具）
     _deck_start_inject(sess, jcfg)
     _ch_start_inject(sess, jcfg)
     _cc_start_inject(sess, jcfg)
+    _item_start_inject(sess, jcfg)
     # 牌组修正要在首关发牌前生效（红/蓝/黑的手数/弃牌、彩绘的手牌上限）；
     # S1 赌注修正同批生效（蓝 -1 弃牌 / money_start / 目标分乘比）；
     # C1 挑战 rules 加算（money_start/hands/...）同一条链；CC 同链
@@ -6488,7 +6676,10 @@ def shop_action(sess, jcfg, action, arg=None):
     elif action == "reroll":
         if challenge_flag(sess, "no_reroll"):
             raise ValueError("挑战规则禁止重掷")     # C1：no_reroll
-        if int(sess.get("ccRerollFree") or 0) > 0:
+        if int(sess.get("itemRerollFree") or 0) > 0:
+            sess["itemRerollFree"] -= 1        # 道具免费重掷券：免费，不推高价
+            # （道具与 CC 的免费重掷各自独立计数，不共享运行时状态）
+        elif int(sess.get("ccRerollFree") or 0) > 0:
             sess["ccRerollFree"] -= 1          # CC 免费重掷：免费，不推高价
         elif sess["freeRerolls"] > 0:
             sess["freeRerolls"] -= 1          # Chaos the Clown：免费，不推高价
@@ -6514,7 +6705,13 @@ def shop_action(sess, jcfg, action, arg=None):
         if "eternal" in (slot.get("stk") or []):
             raise ValueError("永恒贴纸的小丑不能卖出")   # S1 Black 档
         # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）
-        sess["money"] += sell_value_for(sess, jcfg.get(slot["id"], {}), slot)
+        # 道具回收购物袋：本局第一次卖小丑额外 +$（itemSellPaid 去重；
+        # jokersSold 会被 Campfire 在 Boss 关清零，不能当「第一次」判据）
+        gain = sell_value_for(sess, jcfg.get(slot["id"], {}), slot)
+        bonus = item_sell_bonus(sess)
+        if bonus:
+            sess["itemSellPaid"] = True
+        sess["money"] += gain + bonus
         sess["jokers"].remove(slot)
         _on_sell_joker(sess, jcfg, slot)
         sess["jokersSold"] = int(sess.get("jokersSold") or 0) + 1   # P8 Campfire

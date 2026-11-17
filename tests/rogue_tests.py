@@ -252,6 +252,29 @@ CC_EFFECT_VOCAB = {"mod", "money_start", "blind_reward", "shop_price_pct",
                    "interest_cap", "hand_type_money", "start_joker",
                    "start_hand_level"}
 
+
+def _load_items():
+    """道具原始整包（data/rogue_items.json，{meta, items}）；坏文件回落 None
+    （道具组全部 skip，其余不受影响）。"""
+    p = os.path.join(ROOT, "data", "rogue_items.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (ValueError, OSError):
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+FILE_IT = _load_items()
+ICFG = FILE_IT if FILE_IT else {}
+# ITEM 首批条目 id（行序锁死，与任务表一一对应）
+ITEM_IDS = ["item_recycle_bag", "item_extra_discard", "item_free_reroll",
+            "item_random_common", "item_hand_size"]
+# effect 词表（与 rogue_core「道具 ITEM」段注释一致）
+ITEM_EFFECT_VOCAB = {"mod", "sell_bonus", "reroll_free", "start_joker"}
+
 # S1 贴纸掷骰种子：扫描 seed 使 _shop_stickers 在 (shopNo=1, 槽0) 命中指定贴纸。
 # 掷骰锚点 = rand(seed,'stk',shopNo,槽位,贴纸序)（STICKER_ORDER：eternal=0 /
 # perishable=1 / rental=2；率 0 的贴纸不消耗锚点，所以各档只掷自己那类）。
@@ -8647,6 +8670,574 @@ def t_cc_ui():
         and ".rg2-ccspchip" in html and ".rg2-ccwarn" in html)
 
 
+# ==================== ITEM 道具系统（2026-11-18） ====================
+
+def mk_it(item, hand=None, jokers=(), seed=12345, jcfg=None, icfg=None,
+          kcfg=None, cc=None, dcfg=None, deck=None, **over):
+    """带道具的受控会话（ITEM 组）：new_session(icfg=…, item=…) 真开局
+    （快照/起始注入/全部挂点生效），再按 mk_cc 口径接管手牌/牌堆/槽位。
+    over 默认补 blindReq=10**9 隔离。cc/kcfg 可同时传（道具与 CC 独立计数用）。"""
+    s = RC.new_session(seed, "t", jcfg if jcfg is not None else CFG,
+                       bcfg=None, ccfg=None, ecfg=None, pool=None,
+                       dcfg=dcfg, deck=deck, vcfg=None, scfg=None, stake=None,
+                       pcfg=None, tcfg=None, kcfg=kcfg, cc=cc,
+                       icfg=icfg if icfg is not None else ICFG, item=item)
+    s["hand"] = [dict(c) for c in (hand if hand is not None else [C(7, 0)])]
+    s["deck"] = []
+    js = []
+    for n, j in enumerate(jokers, 1):
+        if isinstance(j, str):
+            g_n = len((jcfg or CFG).get(j, {}).get("growth") or [])
+            js.append({"uid": n, "id": j, "g": [0] * g_n})
+        else:
+            d = dict(j)
+            d.setdefault("uid", n)
+            js.append(d)
+    s["jokers"] = js
+    s["jokerSeq"] = len(js) + 1
+    over.setdefault("blindReq", 10 ** 9)
+    for k, v in over.items():
+        s[k] = v
+    for n, c in enumerate(s.get("extraCards") or [], 1):
+        c["cid"] = "x:%d" % n
+    return s
+
+
+def _need_it():
+    if not ICFG or not ICFG.get("items"):
+        skip("道具系统组", "data/rogue_items.json 尚未产出")
+        return True
+    return False
+
+
+# 任务拍板表（价格/掉落/稀有度逐条锁死）
+ITEM_SPEC = {
+    "item_recycle_bag":   {"price": 100, "droppable": True,  "rarity": "common",
+                           "effect": "sell_bonus",  "param": {"money": 8}},
+    "item_extra_discard": {"price": 80,  "droppable": True,  "rarity": "common",
+                           "effect": "mod",         "param": {"discards": 1}},
+    "item_free_reroll":   {"price": 100, "droppable": True,  "rarity": "common",
+                           "effect": "reroll_free", "param": {"n": 1}},
+    "item_random_common": {"price": 150, "droppable": True,  "rarity": "uncommon",
+                           "effect": "start_joker", "param": {"rarity": "common",
+                                                              "count": 1}},
+    "item_hand_size":     {"price": 180, "droppable": False, "rarity": "uncommon",
+                           "effect": "mod",         "param": {"hand_size": 1}},
+}
+
+
+def t_item_file():
+    """数据表（data/rogue_items.json）：5 行行序锁死、展示字段齐、effect 全在
+    引擎词表内、价格/掉落/稀有度与任务拍板表逐条一致、meta.cap=9 与引擎常量
+    互证、id 不与 CC 条目撞。"""
+    if _need_it():
+        return
+    rec("item 文件可读", True)
+    eq([d.get("id") for d in ICFG.get("items") or []], ITEM_IDS,
+       "items 5 行 ID 与顺序")
+    seen = set()
+    for d in ICFG.get("items") or []:
+        iid = d.get("id")
+        spec = ITEM_SPEC.get(iid) or {}
+        rec("item/%s 展示字段齐（name/desc/icon/rarity）" % iid,
+            bool(d.get("name")) and bool(d.get("desc")) and bool(d.get("icon"))
+            and d.get("rarity") in ("common", "uncommon"))
+        rec("item/%s price 是正整数且与拍板表一致" % iid,
+            isinstance(d.get("price"), int) and d["price"] > 0
+            and spec.get("price") == d["price"], repr(d.get("price")))
+        rec("item/%s effect 在引擎词表内" % iid,
+            d.get("effect") in ITEM_EFFECT_VOCAB, repr(d.get("effect")))
+        rec("item/%s effect/param 与拍板表一致" % iid,
+            d.get("effect") == spec.get("effect")
+            and dict(d.get("param") or {}) == dict(spec.get("param") or {}),
+            repr((d.get("effect"), d.get("param"))))
+        rec("item/%s droppable 与拍板表一致" % iid,
+            bool(d.get("droppable")) == spec.get("droppable"))
+        rec("item/%s id 不重复" % iid, iid not in seen)
+        seen.add(iid)
+    # meta.cap = 9 = 引擎侧 ITEM_CAP（rogue.py 唯一权威口径）
+    cap = (ICFG.get("meta") or {}).get("cap")
+    eq(cap, 9, "item meta.cap = 9")
+    eq(RG.ITEM_CAP, 9, "rogue.ITEM_CAP = 9（与 meta.cap 一致）")
+    rec("item id 与 CC 条目不撞",
+        not (set(ITEM_IDS) & (set(CC_DEBUFF_IDS) | set(CC_BUFF_IDS))))
+
+
+def t_item_parse():
+    """item_defs 归一化：坏行忽略（无 id/effect、非 dict）；快照字段齐。
+    旧会话（无 item* 字段）item_flag/item_sum/item_selected/item_reroll_spec/
+    item_start_spec/item_sell_bonus/item_drop_pick 全部中性（零漂移兜底）。"""
+    if _need_it():
+        return
+    cfg = {
+        "items": [
+            {"id": "ok", "name": "好的", "desc": "", "icon": "✦",
+             "rarity": "common", "price": 100, "effect": "mod",
+             "param": {"discards": 1}, "droppable": True},
+            {"id": "bad", "name": "无效果", "price": 1},
+            {"id": "badp", "name": "坏价格", "effect": "mod", "param": {},
+             "price": "x"},
+            "not-a-dict",
+        ],
+    }
+    defs = RC.item_defs(cfg)
+    eq(sorted(defs), ["badp", "ok"], "item_defs 坏行忽略（无 effect 的删）")
+    eq(defs["ok"]["price"], 100, "item_defs price 原样")
+    eq(defs["badp"]["price"], 0, "item_defs 坏价格兜 0")
+    eq(defs["ok"]["droppable"], True, "item_defs droppable 布尔化")
+    # 旧会话零漂移
+    s = mk([C(7, 0), C(7, 1)])
+    eq(RC.item_selected(s), False, "旧会话 item_selected False")
+    eq(RC.item_flag(s, "mod"), False, "旧会话 item_flag False")
+    eq(RC.item_sum(s, "discards"), 0, "旧会话 item_sum 0")
+    eq(RC.item_reroll_spec(s), 0, "旧会话 item_reroll_spec 0")
+    eq(RC.item_start_spec(s), ("", 0), "旧会话 item_start_spec 空")
+    eq(RC.item_sell_bonus(s), 0, "旧会话 item_sell_bonus 0")
+    eq(RC.item_drop_pick(s, defs), "", "旧会话无 seed 不掉落")
+    # 求值入口口径：flag=effect 命中、sum=param 键求和
+    s2 = mk_it("item_extra_discard", jcfg=CFG)
+    eq(RC.item_selected(s2), True, "带道具会话 item_selected True")
+    eq(s2["itemId"], "item_extra_discard", "快照 itemId 开局定格")
+    eq(RC.item_flag(s2, "mod"), True, "item_flag 命中 mod")
+    eq(RC.item_flag(s2, "reroll_free"), False, "item_flag 未命中 effect")
+    eq(RC.item_sum(s2, "discards"), 1, "item_sum discards")
+    eq(RC.item_sum(s2, "hand_size"), 0, "item_sum 未带键 = 0")
+
+
+def t_item_mods():
+    """备用计划 +1 弃牌 / 手牌夹 +1 手牌：走与牌组/赌注/挑战/CC 同一条加算链，
+    开局首关即生效（起手 9 张 / 每关 4 弃）。"""
+    if _need_it():
+        return
+    s = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_extra_discard")
+    eq(s["discards"], 4, "备用计划：开局 4 弃")
+    eq(RC.effective_discards(s, CFG), 4, "备用计划：effective_discards 4")
+    s2 = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_hand_size")
+    eq(RC.effective_hand_size(s2, CFG), 9, "手牌夹：手牌上限 9")
+    eq(len(s2["hand"]), 9, "手牌夹：开局起手 9 张")
+    # 无道具对照（同 seed）：零漂移
+    s3 = RC.new_session(12345, "t", CFG)
+    eq(s3["discards"], 3, "无道具开局 3 弃（对照）")
+    eq(len(s3["hand"]), 8, "无道具起手 8 张（对照）")
+    # 与 CC 同链叠加（手牌夹 + CC 手牌+1 = +2）
+    if KCFG and KCFG.get("buffs"):
+        s4 = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_hand_size",
+                            kcfg=KCFG,
+                            cc={"debuffs": [], "buffs": ["cc_hand_up"],
+                                "specialty": ""})
+        eq(RC.effective_hand_size(s4, CFG), 10, "手牌夹 + CC 手牌+1 = 10（同链加算）")
+
+
+def t_item_reroll_free():
+    """免费重掷券：本局第一次商店重掷免费且不推高价；第二次照常付费。
+    与 CC 免费重掷各自独立计数（不共享运行时状态）：同时持有可各免一次。"""
+    if _need_it():
+        return
+    s = mk_it("item_free_reroll", hand=[C(7, 0)])
+    force_shop(s, CFG)
+    s["money"] = 50
+    eq(s["itemRerollFree"], 1, "开局定格免费次数 1")
+    RC.shop_action(s, CFG, "reroll")
+    eq(s["money"], 50, "第一次重掷免费（不扣钱）")
+    eq(s["rerollCost"], RC.REROLL_BASE, "免费重掷不推高重掷价")
+    eq(s["itemRerollFree"], 0, "免费次数扣减")
+    RC.shop_action(s, CFG, "reroll")
+    eq(s["money"], 50 - RC.REROLL_BASE, "第二次重掷照常付费 $5")
+    eq(s["rerollCost"], RC.REROLL_BASE + RC.REROLL_STEP, "付费重掷照常 +$1")
+    # 与 CC 独立：同时持有各免一次（先吃道具、再吃 CC，第三次才付费）
+    if KCFG and KCFG.get("buffs"):
+        s2 = mk_it("item_free_reroll", hand=[C(7, 0)], kcfg=KCFG,
+                   cc={"debuffs": [], "buffs": ["cc_free_reroll"],
+                       "specialty": ""})
+        force_shop(s2, CFG)
+        s2["money"] = 50
+        eq(s2["itemRerollFree"], 1, "道具免费次数独立定格")
+        eq(s2["ccRerollFree"], 1, "CC 免费次数独立定格")
+        RC.shop_action(s2, CFG, "reroll")
+        eq((s2["itemRerollFree"], s2["ccRerollFree"], s2["money"]),
+           (0, 1, 50), "第 1 次重掷吃道具券（CC 不动）")
+        RC.shop_action(s2, CFG, "reroll")
+        eq((s2["itemRerollFree"], s2["ccRerollFree"], s2["money"]),
+           (0, 0, 50), "第 2 次重掷吃 CC 券（道具不动）")
+        RC.shop_action(s2, CFG, "reroll")
+        eq(s2["money"], 50 - RC.REROLL_BASE, "第 3 次重掷才付费")
+
+
+def t_item_recycle_bag():
+    """回收购物袋：本局第一次卖小丑额外 +$8（卖价照常）；第二次不再发。
+    jokersSold 被 Campfire 在 Boss 关清零不影响去重（itemSellPaid 独立标记）。"""
+    if _need_it():
+        return
+    s = mk_it("item_recycle_bag", hand=[C(7, 0)],
+              jokers=[{"uid": 1, "id": "rg_jolly"}, {"uid": 2, "id": "rg_sly"}])
+    force_shop(s, CFG)
+    s["money"] = 10
+    jk1 = s["jokers"][0]
+    v1 = RC.sell_value_for(s, CFG.get(jk1["id"], {}), jk1)
+    RC.shop_action(s, CFG, "sell", jk1["uid"])
+    eq(s["money"], 10 + v1 + 8, "第一次卖小丑额外 +$8")
+    eq(s["itemSellPaid"], True, "首卖加成已发标记")
+    jk2 = s["jokers"][0]
+    v2 = RC.sell_value_for(s, CFG.get(jk2["id"], {}), jk2)
+    RC.shop_action(s, CFG, "sell", jk2["uid"])
+    eq(s["money"], 10 + v1 + 8 + v2, "第二次卖小丑只拿卖价（不加 $8）")
+    # Campfire 口径：Boss 关把 jokersSold 清零，也不重发（itemSellPaid 独立去重）
+    s["jokersSold"] = 0
+    s["jokers"] = [{"uid": 3, "id": "rg_jolly"}]
+    v3 = RC.sell_value_for(s, CFG.get("rg_jolly", {}), s["jokers"][0])
+    RC.shop_action(s, CFG, "sell", 3)
+    eq(s["money"], 10 + v1 + 8 + v2 + v3, "jokersSold 清零后仍不重发首卖加成")
+    # 无道具对照：卖小丑只拿卖价
+    s2 = mk(hand=[C(7, 0)], jokers=[{"uid": 1, "id": "rg_jolly"}])
+    force_shop(s2, CFG)
+    s2["money"] = 10
+    v0 = RC.sell_value_for(s2, CFG.get("rg_jolly", {}), s2["jokers"][0])
+    RC.shop_action(s2, CFG, "sell", 1)
+    eq(s2["money"], 10 + v0, "无道具卖小丑只拿卖价（零漂移对照）")
+
+
+def t_item_random_common():
+    """路人小丑：开局随机注入 1 张 Common 小丑（占正常槽位、走本局池同一管线；
+    槽满/池空即停不报错）。"""
+    if _need_it():
+        return
+    s = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_random_common")
+    eq(len(s["jokers"]), 1, "路人小丑：开局 1 张小丑")
+    eq(RC._rarity_of(CFG.get(s["jokers"][0]["id"], {})), "common",
+       "注入的是 Common 档")
+    # 池空：不注入不报错
+    s2 = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_random_common",
+                        pool=[])
+    eq(s2["jokers"], [], "池空开局不注入")
+    # 槽满：不硬塞（引擎 _item_start_inject 走 _can_add_joker 同一口径）
+    s3 = RC.new_session(12345, "t", CFG)
+    s3["itemId"] = "item_random_common"
+    s3["itemDefs"] = RC.item_defs(ICFG)
+    for n in range(RC.MAX_JOKERS):
+        s3["jokers"].append({"uid": n + 1, "id": "rg_jolly", "g": [0] * 0})
+        s3["jokerSeq"] = n + 2
+    RC._item_start_inject(s3, CFG)
+    eq(len(s3["jokers"]), RC.MAX_JOKERS, "槽满不注入")
+
+
+def t_item_route():
+    """路由层：/api/rogue/items 列表（匿名 403）、/api/rogue/items/buy 全家族
+    （成功 / 积分不足 / 未知道具 / 库存满，扣分与库存同事务）、/api/rogue/new
+    带 item（携带成功消耗库存 / 库存不够 400 / 挑战局禁带 400 / 缺省零漂移）。"""
+    if _need_it():
+        return
+    # 列表（匿名 403 + 正常 200）
+    h0 = _FakeHandler()
+    RG.rogue_items(h0, {})
+    eq(h0.code, 403, "items 匿名 403")
+    _write_gate_state("itr1", _sticker_ids()[:40])
+    with LOCK:
+        data = load_state()
+        data["passes"]["itr1"]["pts"] = 500
+        save_state(data)
+    h = _FakeHandler()
+    RG.rogue_items(h, {"pass": "itr1", "sig": sign("itr1")})
+    eq(h.code, 200, "route /api/rogue/items 200")
+    eq([x.get("id") for x in h.body.get("items") or []], ITEM_IDS,
+       "route 列表按文件行序")
+    rec("route 列表行带展示字段（name/price/rarity/droppable/kind）",
+        all(x.get("name") and isinstance(x.get("price"), int)
+            and x.get("rarity") in ("common", "uncommon")
+            and isinstance(x.get("droppable"), bool) and x.get("kind") == "item"
+            for x in h.body.get("items") or []))
+    eq(h.body.get("owned"), {}, "route owned 初始空")
+    eq(h.body.get("pts"), 500, "route pts 下发")
+    # 购买成功：扣分 + 库存 +1 同事务（economyLedger 同步记账）
+    hb = _FakeHandler()
+    RG.rogue_items_buy(hb, {"pass": "itr1", "sig": sign("itr1"),
+                            "id": "item_extra_discard"})
+    eq(hb.code, 200, "buy 成功 200")
+    eq((hb.body or {}).get("owned"), {"item_extra_discard": 1}, "buy 库存 +1")
+    eq((hb.body or {}).get("pts"), 420, "buy 扣分 500-80=420")
+    eq((hb.body or {}).get("count"), 1, "buy count 回包")
+    from gq.store import today
+    led = load_state().get("economyLedger", {}).get("Days", {}).get(today(), {})
+    eq(led.get("rogue_items", {}).get("Recovered"), 80,
+       "economyLedger rogue_items Recovered=80")
+    # 积分不足 / 未知道具 / 库存满
+    def buy_err(iid, pts=None):
+        if pts is not None:
+            with LOCK:
+                d2 = load_state()
+                d2["passes"]["itr1"]["pts"] = pts
+                save_state(d2)
+        hx = _FakeHandler()
+        RG.rogue_items_buy(hx, {"pass": "itr1", "sig": sign("itr1"), "id": iid})
+        return hx.code, str((hx.body or {}).get("error"))
+    code, msg = buy_err("item_hand_size", pts=10)
+    eq(code, 400, "积分不足 400")
+    rec("积分不足文案带价格", "积分不够" in msg and "180" in msg, msg)
+    code, msg = buy_err("item_nope")
+    eq(code, 400, "未知道具 400")
+    rec("未知道具文案", "未知道具" in msg, msg)
+    with LOCK:
+        d3 = load_state()
+        d3["passes"]["itr1"]["pts"] = 5000
+        d3["passes"]["itr1"]["rogue_items"] = {"item_hand_size": 9}
+        save_state(d3)
+    code, msg = buy_err("item_hand_size")
+    eq(code, 400, "库存满 400")
+    rec("库存满文案带上限", "库存已满" in msg and "9" in msg, msg)
+    rec("库存满不扣分", load_state()["passes"]["itr1"]["pts"] == 5000)
+    # 开局携带：成功消耗库存（2→1→0→400）
+    with LOCK:
+        d4 = load_state()
+        d4["passes"]["itr1"]["pts"] = 500
+        d4["passes"]["itr1"]["rogue_items"] = {"item_free_reroll": 2}
+        save_state(d4)
+    h4 = _FakeHandler()
+    RG.rogue_new(h4, {"pass": "itr1", "sig": sign("itr1"),
+                      "item": "item_free_reroll"})
+    eq(h4.code, 200, "携带开局 200")
+    st = (h4.body or {}).get("state") or {}
+    eq((st.get("item") or {}).get("id"), "item_free_reroll", "state.item 下发")
+    rec("state.item 带展示字段",
+        bool((st.get("item") or {}).get("name"))
+        and bool((st.get("item") or {}).get("icon")))
+    eq(st.get("drop"), None, "state.drop 初始 None")
+    eq(load_state()["passes"]["itr1"]["rogue_items"], {"item_free_reroll": 1},
+       "开局成功库存 -1（2→1）")
+    h5 = _FakeHandler()
+    RG.rogue_new(h5, {"pass": "itr1", "sig": sign("itr1"),
+                      "item": "item_free_reroll"})
+    eq(h5.code, 200, "携带开局 200（1→0）")
+    eq(load_state()["passes"]["itr1"]["rogue_items"], {"item_free_reroll": 0},
+       "开局成功库存 -1（1→0）")
+    h6 = _FakeHandler()
+    RG.rogue_new(h6, {"pass": "itr1", "sig": sign("itr1"),
+                      "item": "item_free_reroll"})
+    eq(h6.code, 400, "库存不够 400")
+    rec("库存不够文案", "库存不够" in str((h6.body or {}).get("error")),
+        repr(h6.body))
+    # 挑战局禁带 / 未知道具开局
+    h7 = _FakeHandler()
+    RG.rogue_new(h7, {"pass": "itr1", "sig": sign("itr1"),
+                      "challenge": "cruelty", "item": "item_free_reroll"})
+    eq(h7.code, 400, "挑战局带道具 400")
+    rec("挑战局文案", "挑战局不能携带道具" in str((h7.body or {}).get("error")),
+        repr(h7.body))
+    h8 = _FakeHandler()
+    RG.rogue_new(h8, {"pass": "itr1", "sig": sign("itr1"), "item": "item_nope"})
+    eq(h8.code, 400, "开局未知道具 400")
+    # 缺省开局零漂移
+    h9 = _FakeHandler()
+    RG.rogue_new(h9, {"pass": "itr1", "sig": sign("itr1")})
+    st9 = (h9.body or {}).get("state") or {}
+    eq(h9.code, 200, "缺省开局 200")
+    eq(st9.get("item"), None, "缺省开局 state.item None")
+    eq(st9.get("drop"), None, "缺省开局 state.drop None")
+
+
+def t_item_drop():
+    """掉落：确定性（seed 派生、同局重算一致）、掉落池只含 droppable、
+    主局掉率高于普通局、终局结算写入库存 + 战报「掉落：xxx」+ log extra、
+    认输不掉落、库存满不掉、弃局（不结算）不掉。"""
+    if _need_it():
+        return
+    defs = RC.item_defs(ICFG)
+    droppable = {i for i, d in defs.items() if d.get("droppable")}
+    # 确定性
+    sd = 424242
+    eq(RC.item_drop_pick({"seed": sd}, defs),
+       RC.item_drop_pick({"seed": sd}, defs), "同 seed 重算一致（确定性）")
+    eq(RC.item_drop_pick({"seed": sd, "cleared3": True}, defs),
+       RC.item_drop_pick({"seed": sd, "cleared3": True}, defs),
+       "cleared3 同 seed 重算一致")
+    # 掉落池只含 droppable（手牌夹不掉）；无 seed / 空池不掉
+    got = {RC.item_drop_pick({"seed": x}, defs) for x in range(1, 4001)}
+    rec("掉落池 = droppable 集合（手牌夹不掉）",
+        got - {""} and (got - {""}) <= droppable, repr(got - {""}))
+    eq(RC.item_drop_pick({"seed": sd}, {}), "", "空池不掉")
+    # 主局掉率更高：存在「普通不掉、打穿掉」的 seed，且 4000 seed 统计掉率
+    # 明显高于 15% 档（派生 35% 档）
+    sd2 = _scan_seed(lambda x: not RC.item_drop_pick({"seed": x}, defs)
+                     and RC.item_drop_pick({"seed": x, "cleared3": True}, defs))
+    rec("存在普通不掉 / 打穿掉的 seed（sd=%d）" % sd2, True)
+    plain = sum(1 for x in range(1, 4001) if RC.item_drop_pick({"seed": x}, defs))
+    clear = sum(1 for x in range(1, 4001)
+                if RC.item_drop_pick({"seed": x, "cleared3": True}, defs))
+    rec("打穿主局掉率显著更高（%d/4000 vs %d/4000）" % (clear, plain),
+        clear > plain and plain > 400 and clear > plain * 1.8,
+        "plain=%.1f%% clear=%.1f%%" % (plain / 40.0, clear / 40.0))
+    # 终局结算（play over 路径）：掉落写库存 + 战报 + log extra
+    playlog_path = os.environ.get("GQ_PLAYLOG") or ""
+    drop_sd = _scan_seed(lambda x: RC.item_drop_pick({"seed": x}, defs)
+                         == "item_recycle_bag")
+    _write_gate_state("itd1", _sticker_ids()[:40])
+    h1 = _call_new("itd1")
+    tok1 = (h1.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s = RG._sessions(data).get(tok1)
+        s["seed"] = drop_sd
+        s["phase"] = "over"
+        s["over"] = True
+        RG._settle_over(data, s)
+        save_state(data)
+    data = load_state()
+    eq((data["passes"]["itd1"].get("rogue_items") or {})
+       .get("item_recycle_bag"), 1, "终局掉落写入账号库存")
+    rec("战报带「掉落：回收购物袋」",
+        any(r.get("pid") == "itd1" and "掉落：回收购物袋" in str(r.get("txt") or "")
+            for r in data.get("reports", [])),
+        repr([r.get("txt") for r in data.get("reports", [])
+              if r.get("pid") == "itd1"]))
+    rec("log_play extra drop=item_recycle_bag",
+        _plays_row_has(playlog_path, "itd1", "drop", "item_recycle_bag"))
+    # 终局回包形状：public_state.drop 下发（断线恢复可重画掉落行）
+    with LOCK:
+        data = load_state()
+        st = RG.public_state(RG._sessions(data).get(tok1))
+    eq((st.get("drop") or {}).get("name"), "回收购物袋",
+       "public_state.drop 终局掉落行下发")
+    eq((st.get("item")), None, "public_state.item 没带道具 = None")
+    # 幂等：重复结算不再掉（settled 护栏）
+    n_before = (load_state()["passes"]["itd1"].get("rogue_items") or {}) \
+        .get("item_recycle_bag")
+    with LOCK:
+        data = load_state()
+        s = RG._sessions(data).get(tok1)
+        RG._settle_over(data, s)
+        save_state(data)
+    eq((load_state()["passes"]["itd1"].get("rogue_items") or {})
+       .get("item_recycle_bag"), n_before, "重复结算不掉（幂等护栏）")
+    # 认输不掉落：同一个必掉 seed，conceded=True 无库存无 drop 标记
+    _write_gate_state("itd2", _sticker_ids()[:40])
+    h2 = _call_new("itd2")
+    tok2 = (h2.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s2 = RG._sessions(data).get(tok2)
+        s2["seed"] = drop_sd
+        s2["phase"] = "over"
+        s2["over"] = True
+        RG._settle_over(data, s2, conceded=True)
+        save_state(data)
+    eq(load_state()["passes"]["itd2"].get("rogue_items"), None,
+       "认输不掉落（库存不动）")
+    rec("log_play 认输局 drop 为空",
+        _plays_row_has(playlog_path, "itd2", "drop", ""))
+    # 主局掉率更高（走真实结算路径）：普通局必不掉的 seed，cleared3 后必掉
+    _write_gate_state("itd3", _sticker_ids()[:40])
+    h3 = _call_new("itd3")
+    tok3 = (h3.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s3 = RG._sessions(data).get(tok3)
+        s3["seed"] = sd2                     # 普通不掉 / cleared3 掉
+        s3["phase"] = "over"
+        s3["over"] = True
+        RG._settle_over(data, s3)            # 未打穿 → 不掉
+        save_state(data)
+    eq(load_state()["passes"]["itd3"].get("rogue_items"), None,
+       "同 seed 未打穿主局不掉")
+    with LOCK:
+        data = load_state()
+        s3 = RG._sessions(data).get(tok3)
+        s3["settled"] = False                # 重开结算（仅测试推演 cleared3 分支）
+        s3["cleared3"] = True
+        RG._settle_over(data, s3)
+        save_state(data)
+    rec("打穿主局后结算掉落（35% 档）",
+        any(n for n in (load_state()["passes"]["itd3"].get("rogue_items")
+                        or {}).values()),
+        repr(load_state()["passes"]["itd3"].get("rogue_items")))
+    # 库存满不掉：9 个同类道具占满后结算不超上限
+    drop_sd2 = _scan_seed(lambda x: RC.item_drop_pick({"seed": x}, defs)
+                          == "item_extra_discard")
+    _write_gate_state("itd4", _sticker_ids()[:40])
+    h4 = _call_new("itd4")
+    tok4 = (h4.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        d4 = data["passes"]["itd4"]
+        d4["rogue_items"] = {"item_extra_discard": 9}
+        s4 = RG._sessions(data).get(tok4)
+        s4["seed"] = drop_sd2
+        s4["phase"] = "over"
+        s4["over"] = True
+        RG._settle_over(data, s4)
+        save_state(data)
+    eq(load_state()["passes"]["itd4"].get("rogue_items"),
+       {"item_extra_discard": 9}, "库存满不掉（不超上限）")
+    # 路由级：play 打到自然终局，回包 state 直接带 drop（2026-11-18 实测修复：
+    # 终局回包 state 若是结算前快照会漏掉落行，前端终局屏拿不到）
+    _write_gate_state("itd5", _sticker_ids()[:40])
+    h5 = _call_new("itd5")
+    tok5 = (h5.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s5 = RG._sessions(data).get(tok5)
+        s5["seed"] = drop_sd                   # 普通局必掉 seed
+        s5["blindReq"] = 10 ** 12              # 打不穿：4 手用完即终局
+        save_state(data)
+    last = None
+    for _ in range(4):
+        last = _FakeHandler()
+        RG.rogue_play(last, {"token": tok5, "cards": [0, 1, 2, 3, 4]})
+        if (last.body or {}).get("over"):
+            break
+    eq(last.code, 200, "play 打到终局 200")
+    drop_pub = ((last.body or {}).get("state") or {}).get("drop") or {}
+    eq(drop_pub.get("name"), "回收购物袋",
+       "终局 play 回包 state.drop 下发（结算后重算）")
+    rec("终局回包 top-level over=true",
+        bool((last.body or {}).get("over")))
+
+
+def t_item_compat():
+    """旧会话零漂移：无 item* 字段的会话全部挂点原样；带道具会话与同 seed
+    无道具会话只差挂点。"""
+    if _need_it():
+        return
+    s = mk([C(7, 0)])
+    eq(RC.effective_discards(s, CFG), 3, "旧会话弃牌 3（零漂移）")
+    eq(RC.effective_hand_size(s, CFG), 8, "旧会话手牌 8（零漂移）")
+    eq(RC.item_sell_bonus(s), 0, "旧会话卖小丑无加成")
+    s2 = RC.new_session(12345, "t", CFG)   # 引擎单测口径（不传 icfg）
+    eq(s2.get("itemId"), "", "引擎单测开局 itemId 空")
+    eq(s2["discards"], 3, "引擎单测开局弃牌 3")
+    eq(RC.item_reroll_spec(s2), 0, "引擎单测无免费重掷")
+    s2["itemRerollFree"] = 0               # 与 shop_action 读法一致兜底
+    force_shop(s2, CFG)
+    s2["money"] = 50
+    RC.shop_action(s2, CFG, "reroll")
+    eq(s2["money"], 50 - RC.REROLL_BASE, "旧会话重掷照常付费")
+
+
+def t_item_ui():
+    """前端最小入口的静态检查（同 t_cc_ui 纪律）：开局页入口/商城弹层/购买
+    loading/局内徽章/终局掉落行/new 提交带 item/挑战锁定/CSS。"""
+    if _need_it():
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 开局页道具入口（pick + 商城弹层 + 列表加载）",
+        'data-rgact="itempick"' in src and "rgPaintItems(" in src
+        and "rgLoadItems(" in src and "rgItemPickHtml(!!chd)" in src)
+    rec("ui 商城弹层（购买/携带/取消携带/库存上限）",
+        'data-rgact="itembuy"' in src and 'data-rgact="itemtake"' in src
+        and "取消携带" in src and "RG_ITEM_CAP" in src)
+    rec("ui 购买 loading/禁用态（itemBusy 防连点重复扣分）",
+        "itemBusy" in src and "购买中…" in src)
+    rec("ui 局内徽章 + 终局掉落行",
+        "rgItemBadge(st.item)" in src and "st.drop" in src and "掉落" in src)
+    rec("ui new 提交带 item（挑战选中不传）",
+        "item:(RG.challengeSel?'':(RG.itemSel||''))" in src)
+    rec("ui 携带选择存本地（gq-rogue-item）", "gq-rogue-item" in src)
+    rec("ui 挑战选中锁定道具入口", "挑战局禁用" in src
+        and "挑战局不能携带道具" in src)
+    rec("ui mock 商城离线可用", "MOCK_ITEMS" in src and "items/buy" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("css 道具商城样式",
+        ".rg2-itemgrid" in html and ".rg2-itemcard" in html
+        and ".rg2-itemops" in html and ".rg2-itemrar" in html)
+
+
 def t_engine_purity():
     src = open(RC.__file__, encoding="utf-8").read()
     imports = [l.strip() for l in src.splitlines()
@@ -10721,6 +11312,17 @@ def main():
     t_cc_over_marks()
     t_cc_compat()
     t_cc_ui()
+    # ITEM 道具系统（2026-11-18）
+    t_item_file()
+    t_item_parse()
+    t_item_mods()
+    t_item_reroll_free()
+    t_item_recycle_bag()
+    t_item_random_common()
+    t_item_route()
+    t_item_drop()
+    t_item_compat()
+    t_item_ui()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
     print("\n==== rogue_tests: PASS %d / FAIL %d / total %d ====" % (

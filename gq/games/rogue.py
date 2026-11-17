@@ -21,6 +21,11 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
   POST /api/rogue/packs           → {packs:[...]}           补充包一览（公开只读，PC）
   POST /api/rogue/cc              → {debuffs:[...], buffs:[...]}
                                                             危机合约列表（公开只读，CC）
+  POST /api/rogue/items           → {items:[...], owned:{id:count}, pts}
+                                                            道具商城列表（ITEM，按通行证身份；匿名 403）
+  POST /api/rogue/items/buy       → {id, owned, pts, count}
+                                                            道具购买（扣积分+库存+1 同事务；积分不足/
+                                                            未知 id/库存满 400）
   POST /api/rogue/play           → {score, handType, breakdown, state, blindCleared?, over?, gain?}
   POST /api/rogue/discard        → {state}
   POST /api/rogue/skip           → {state, gained?, skipped?}   跳过小盲/大盲换标签（P7-1）
@@ -242,7 +247,7 @@ CC 危机合约（2026-11-17，用户拍板设计落地；ROGUE-PLAN §8.2.2）�
   冲突规则见文件 meta；引擎只认 kind/effect/param，词表全文见 rogue_core
   「危机合约 CC」段）。开局 POST /api/rogue/new {cc:{debuffs,buffs,specialty}}：
   组合合法性由引擎 cc_check 统一 400（未知 id / 超 3 debuff 超 2 buff / 点数透支 /
-  同 axis 反向 / 同 category 重复 / requires_buff 依赖（偏科税 → 专精）/ 专精
+  同轴反向 / 同类重复 / requires_buff 依赖（偏科税 → 专精）/ 专精
   牌型不在基础 8 型 / start_joker 无空槽 / 挑战局禁选）；new_session(kcfg=_KCFG,
   cc=…) 定格 ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty 进会话，本局不可换。
   风险等级 risk = sum(debuff.points) =「合约 Lv.X」。剩余合约点不返还、不换钱，
@@ -251,6 +256,25 @@ CC 危机合约（2026-11-17，用户拍板设计落地；ROGUE-PLAN §8.2.2）�
   = None）——局内左栏「合约 Lv.X」徽章与终局行「危机合约」读它。终局战报与
   log_play extra 带合约标记（cc_risk/cc_specialty）。旧会话零迁移：无 cc* 字段
   = 全部合约挂点原样、state.cc = None。
+
+IT 道具系统（2026-11-18，ROGUE-PLAN §8.2.1 首批 5 条落地）：
+  data/rogue_items.json 的 items[]（5 条：回收购物袋/备用计划/免费重掷券/
+  路人小丑/手牌夹）数据驱动；引擎只认 effect/param，词表全文见 rogue_core
+  「道具 ITEM」段（mod/sell_bonus/reroll_free/start_joker；与 CC 的免费重掷
+  各自独立计数，不共享运行时状态）。账号库存 passes[pid]["rogue_items"] =
+  {item_id: count}，每种上限 ITEM_CAP=9（meta.cap）；不可交易不可赠送。
+  **POST /api/rogue/items**（按通行证身份，匿名 403）：商城列表 {items, owned,
+  pts}；**POST /api/rogue/items/buy {id}**：扣积分（现有积分账本语义，pts 直接
+  扣 + economyLedger 'rogue_items' Recovered）+ 库存 +1，同一 LOCK+save_state
+  事务；积分不足 / 未知 id / 库存满 400。开局 POST /api/rogue/new {item:<id>}：
+  单次最多携带 1 个，未知 id / 挑战局带道具 / 库存 0 一律 400；开局成功时库存
+  -1（同一事务）并把效果定格进会话（new_session icfg=_ICFG, item=…）。
+  state 增量：item（携带道具展开，没带/旧会话 = None）、drop（终局掉落展开，
+  没掉 = None）。掉落：终局结算 _settle_over 服务端在本局 seed 上派生判定——
+  打穿主局（cleared3）35% / 普通打完一局（手牌耗尽自然终局）15%；认输
+  （conceded=True）与弃局（TTL 不结算）不掉；掉落写库存（满则跳过）+ 战报
+  带「掉落：xxx」+ log_play extra 增 item/drop。旧会话零迁移：无 itemId 字段
+  = 全部道具挂点原样、state.item/state.drop = None。
 
 B8 Boss / Ante 终局结构（2026-11-17，ROGUE-PLAN §8.1 缺口 #5 落地）：
   data/rogue_bosses.json 扩到 Balatro 全量 28 个（23 普通 + 5 终局 showdown）；
@@ -291,6 +315,7 @@ import uuid
 from urllib.parse import parse_qs, urlparse
 
 from gq.auth import SECRET, pass_id
+from gq.economy import record as economy_record
 from gq.playlog import log_play
 from gq.points import (add_report, check_ach, grant_solo, pass_display,
                        pass_record, st_max)
@@ -544,6 +569,56 @@ def _load_kcfg():
 
 
 _KCFG = _load_kcfg()
+
+
+def _load_icfg():
+    """读 data/rogue_items.json（ITEM 道具，{meta, items:[...]})→ 原始整包
+    （引擎 item_defs 负责归一）。与 _load_kcfg 同纪律：import 期读一次，坏文件
+    回落 None（无道具可选，商城/开局页没有道具入口数据，普通开局不受影响）。"""
+    path = os.path.join(ROOT, "data", "rogue_items.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        return raw if isinstance(raw, dict) else None
+    except (ValueError, OSError):
+        return None
+
+
+_ICFG = _load_icfg()
+
+# 道具库存上限（每种；meta.cap 可覆盖——引擎不管账，这里是唯一权威口径）
+try:
+    ITEM_CAP = max(1, int((_ICFG or {}).get("meta", {}).get("cap") or 9))
+except (TypeError, ValueError, AttributeError):
+    ITEM_CAP = 9
+
+
+def _item_inventory(rec):
+    """通行证的道具库存（{item_id: count}）；脏形状兜成空表（老记录无该字段
+    = 没买过任何道具，兼容）。调用方持 LOCK。"""
+    inv = rec.get("rogue_items")
+    return inv if isinstance(inv, dict) else {}
+
+
+def _items_owned_map(rec):
+    """下发形状：只含现行数据表里存在的 id（历史遗留 id 不出门），int 化。"""
+    out = {}
+    for iid in _itemdefs_ids():
+        n = _item_inventory(rec).get(iid)
+        try:
+            n = int(n or 0)
+        except (TypeError, ValueError):
+            n = 0
+        if n > 0:
+            out[iid] = min(n, ITEM_CAP)
+    return out
+
+
+def _itemdefs_ids():
+    """现行道具表 id 列表（文件行序）。"""
+    rows = (_ICFG or {}).get("items") or []
+    return [str(d.get("id")) for d in rows
+            if isinstance(d, dict) and d.get("id")]
 
 
 def _seed():
@@ -809,6 +884,29 @@ def _cc_pub(s):
             "left": max(0, risk - spend)}
 
 
+def _item_pub(s, iid=None):
+    """一条道具的下发展开（ITEM）：{id,name,desc,icon,rarity}。
+    iid 缺省下发当前携带道具（state.item；没带/旧会话 = None）；传 id 时下发
+    指定条目（state.drop 终局掉落用）。name/desc 优先会话快照（开局定格，
+    旧局文案不随文件改），快照没有的 id 回落现行 _ICFG（掉落判定晚于快照也可能
+    命中现行表条目）。effect/param 不下发——道具效果全部服务端权威，前端只需展示。"""
+    cid = str(iid if iid is not None else s.get("itemId") or "")
+    if not cid:
+        return None
+    d = (s.get("itemDefs") or {}).get(cid) or {}
+    if not d:
+        rows = (_ICFG or {}).get("items") or []
+        d = next((x for x in rows if isinstance(x, dict)
+                  and str(x.get("id")) == cid), {})
+    if not d:
+        return None
+    return {"id": cid,
+            "name": d.get("name") or cid,
+            "desc": d.get("desc") or "",
+            "icon": d.get("icon") or "✦",
+            "rarity": d.get("rarity") or "common"}
+
+
 def public_state(s):
     """session → B.1 冻结读集 + P6 三字段（handTypeCounts/curTarget/deckMx）
     + P7-2 三字段（boss/blindTypes/canSkip）。
@@ -854,6 +952,10 @@ def public_state(s):
         # CC 危机合约快照（没打合约/旧会话 = None）：risk =「合约 Lv.X」的 X，
         # debuffs/buffs 为选中条目展开，left = 剩余合约点（只展示不结算）
         "cc": _cc_pub(s),
+        # ITEM 携带道具（没带/旧会话 = None）：局内左栏徽章与终局行读它
+        "item": _item_pub(s),
+        # ITEM 终局掉落（本局没掉/还没结算 = None）：终局屏「掉落」行读它
+        "drop": _item_pub(s, s.get("dropId")) if s.get("dropId") else None,
         "ante": s["ante"],
         "endless": bool(s["endless"]),
         "blindNo": s["blindNo"],
@@ -946,9 +1048,11 @@ def _shop_obj(s):
 
 # ---------- 终局结算（LOCK 内调用；settled 幂等） ----------
 
-def _settle_over(data, s):
+def _settle_over(data, s, conceded=False):
     """手牌耗尽终局：一次性结算。返回 grant_solo 实际到账（回包 gain 用）。
-    匿名（理论上被门禁挡住，防御式兜底）记 log 不发分。"""
+    conceded=True = 认输路径（rogue_concede）：不参与道具掉落（掉落只认自然
+    终局；弃局 = 会话 TTL 过期不结算，天然不掉）。匿名（理论上被门禁挡住，
+    防御式兜底）记 log 不发分不掉落。"""
     if s.get("settled"):
         return 0
     s["settled"] = True
@@ -956,6 +1060,7 @@ def _settle_over(data, s):
     name = pass_display(data, pid) if pid else None
     depth = int(s.get("depth", 1))
     gain = 0
+    drop_id = ""
     if pid and registered_pass(data, pid):
         rec = pass_record(data, pid)
         gain = grant_solo(data, pid, int(s.get("earned", 0)))
@@ -967,14 +1072,37 @@ def _settle_over(data, s):
         st_max(rec, "rogue_max_hand", mx_hand)
         if s.get("cleared3"):
             st_max(rec, "rogue_clear3", 1)
+        # ITEM 掉落（2026-11-18）：打穿主局（cleared3）35% / 普通打完一局 15%，
+        # 服务端在本局 seed 上派生判定（确定性，不读系统随机）；掉落写账号库存
+        # （passes.pid.rogue_items），与本局结算同一 LOCK+save_state 事务。
+        # 库存已满（ITEM_CAP）不掉（防御：道具上限是购买口径，满库少拿一次不补发）。
+        if not conceded:
+            drop_id = rogue_core.item_drop_pick(s, _ICFG or {})
+            if drop_id:
+                inv = _item_inventory(rec)
+                try:
+                    cur = int(inv.get(drop_id) or 0)
+                except (TypeError, ValueError):
+                    cur = 0
+                if cur >= ITEM_CAP:
+                    drop_id = ""
+                else:
+                    inv[drop_id] = cur + 1
+                    rec["rogue_items"] = inv   # 老记录没有该字段时写回（_item_inventory 可能返回新表）
+                    s["dropId"] = drop_id
         check_ach(data, pid, rec)          # rg_ 三枚：掀桌 / 不下班 / 爆分
         # 战报包 try/except（7aa6585 教训）：播报出错不许连累结算。
         # CC：合约局在战报里标记「合约 Lv.X」（X = 风险等级 = ccRisk）。
+        # ITEM：掉落局在战报里带「掉落：xxx」。
         try:
             ccsfx = ("（合约 Lv.%d）" % rogue_core.cc_risk(s)
                      if rogue_core.cc_selected(s) else "")
-            add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层{}".format(
-                name, depth, ccsfx), pid)
+            dropsfx = ""
+            if drop_id:
+                dpub = _item_pub(s, drop_id) or {}
+                dropsfx = "，掉落：{}".format(dpub.get("name") or drop_id)
+            add_report(data, "{} 肉鸽牌局终局，最深打到第 {} 层{}{}".format(
+                name, depth, ccsfx, dropsfx), pid)
         except Exception:
             pass
     log_play("rogue", pid, name, "over", depth,
@@ -983,7 +1111,9 @@ def _settle_over(data, s):
                     "clear3": bool(s.get("cleared3") or s.get("endless")),
                     "max_hand": int(s.get("maxHand") or 0),
                     "cc_risk": rogue_core.cc_risk(s) if rogue_core.cc_selected(s) else 0,
-                    "cc_specialty": str(s.get("ccSpecialty") or "")})
+                    "cc_specialty": str(s.get("ccSpecialty") or ""),
+                    "item": str(s.get("itemId") or ""),
+                    "drop": drop_id})
     return gain
 
 
@@ -1050,6 +1180,76 @@ def rogue_cc(h, payload):
     return
 
 
+def rogue_items(h, payload):
+    """道具商城列表（ITEM，2026-11-18）：{items:[...], owned:{id:count}, pts}。
+    items = data/rogue_items.json 全表（id/name/desc/icon/rarity/price/droppable，
+    effect/param 不下发——效果全部服务端权威，前端只展示）；owned = 该通行证
+    的道具库存（只含现行表内 id）；pts = 当前积分（商城按钮的够不够预判用）。
+    按通行证身份记账，匿名 403（同 dex 口径）；只读不落盘（不碰 pass_record，
+    不建档）；LOCK 内读账本保证与购买/结算看到同一份。"""
+    pid = pass_id(payload)
+    if not pid:
+        h._json({"error": "道具商城要通行证身份，先注册或登录再看"}, 403)
+        return
+    with LOCK:
+        data = load_state()
+        rec = (data.get("passes") or {}).get(pid) or {}
+        h._json({"items": [dict(d, kind="item")
+                           for d in (_ICFG or {}).get("items") or []
+                           if isinstance(d, dict) and d.get("id")],
+                 "owned": _items_owned_map(rec),
+                 "pts": int(rec.get("pts") or 0)})
+    return
+
+
+def rogue_items_buy(h, payload):
+    """道具购买（ITEM）：{id} → 扣积分、库存 +1，同一 LOCK+save_state 事务
+    （不会出现扣分成功但库存没加）。积分不足 / 未知 id / 库存满（每种上限
+    ITEM_CAP，meta.cap）一律 400；匿名 403。扣分走现有积分账本语义（pts 直接
+    扣 + economyLedger 'rogue_items' Recovered 记账），不允许负积分。回包
+    {id, owned, pts, count} 给前端即时刷新，不重拉商城。"""
+    pid = pass_id(payload)
+    if not pid:
+        h._json({"error": "道具商城要通行证身份，先注册或登录再买"}, 403)
+        return
+    iid = str(payload.get("id") or "")
+    d = next((x for x in (_ICFG or {}).get("items") or []
+              if isinstance(x, dict) and str(x.get("id")) == iid), None)
+    if not d:
+        h._json({"error": "未知道具"}, 400)
+        return
+    try:
+        price = max(0, int(d.get("price") or 0))
+    except (TypeError, ValueError):
+        price = 0
+    dname = str(d.get("name") or iid)
+    with LOCK:
+        data = load_state()
+        rec = pass_record(data, pid)
+        pts = int(rec.get("pts") or 0)
+        inv = _item_inventory(rec)
+        try:
+            cur = int(inv.get(iid) or 0)
+        except (TypeError, ValueError):
+            cur = 0
+        if cur >= ITEM_CAP:
+            h._json({"error": "「%s」库存已满（每种最多 %d 个）"
+                     % (dname, ITEM_CAP)}, 400)
+            return
+        if pts < price:
+            h._json({"error": "积分不够：买「%s」要 %d 分，你还有 %d 分"
+                     % (dname, price, pts)}, 400)
+            return
+        rec["pts"] = pts - price
+        economy_record(data, "rogue_items", Recovered=price)   # price=0 自动跳过
+        inv[iid] = cur + 1
+        rec["rogue_items"] = inv
+        save_state(data)
+    h._json({"id": iid, "count": cur + 1,
+             "owned": _items_owned_map(rec), "pts": int(rec.get("pts") or 0)})
+    return
+
+
 def rogue_new(h, payload):
     """开新局。匿名 403 needRegister 由 app.py REG_ONLY_POSTS 门禁统一拒（R1 唯一口径）。
     P7-6：已拥有表情包 <ROGUE_MIN_OWNED 时 403（文案带还差几张）；放行后按
@@ -1063,12 +1263,23 @@ def rogue_new(h, payload):
     CC：{cc:{debuffs,buffs,specialty}} 选危机合约开局——组合合法性由引擎
     cc_check 统一校验（未知 id / 超数量 / 点数透支 / 同轴反向 / 同类重复 /
     偏科税依赖专精 / 专精牌型非法 / 随机小丑无槽），违规 400；挑战局禁选 CC。
-    缺省 / 空选择 = 没打合约（零漂移）。"""
+    缺省 / 空选择 = 没打合约（零漂移）。
+    ITEM：{item:<道具 id>} 携带道具开局——单次最多 1 个；未知 id / 挑战局带道具 /
+    库存为 0 一律 400；开局成功（过门槛、会话建立）时库存 -1（同一 LOCK+
+    save_state 事务，与开局要么都成要么都不成）；道具效果由引擎 new_session
+    (icfg=…, item=…) 定格进会话。缺省 = 不带道具（零漂移）。"""
     pid = pass_id(payload)
     token = uuid.uuid4().hex
     ch = str(payload.get("challenge") or "")
     if ch and ch not in _CHCFG:
         h._json({"error": "未知挑战"}, 400)
+        return
+    item = str(payload.get("item") or "")
+    if item and item not in _itemdefs_ids():
+        h._json({"error": "未知道具"}, 400)
+        return
+    if item and ch:
+        h._json({"error": "挑战局不能携带道具"}, 400)
         return
     deck = str(payload.get("deck") or "normal")
     if deck != "normal" and deck not in _DCFG:
@@ -1116,6 +1327,22 @@ def rogue_new(h, payload):
         while len(sessions) >= MAX_SESSIONS:      # 淘汰最久没动的（gomokuai 同款）
             oldest = min(sessions, key=lambda k: sessions[k].get("activity", 0))
             del sessions[oldest]
+        # ITEM：开局成功才消耗库存（校验 + 扣减 + 建会话同一 LOCK 块，
+        # save_state 一次落盘——不会出现会话开了但库存没扣，或反过来）。
+        if item:
+            rec = pass_record(data, pid)
+            inv = _item_inventory(rec)
+            try:
+                have = int(inv.get(item) or 0)
+            except (TypeError, ValueError):
+                have = 0
+            if have <= 0:
+                h._json({"error": "「%s」库存不够，先去道具商城买"
+                         % (rogue_core.item_defs(_ICFG).get(item, {})
+                            .get("name") or item)}, 400)
+                return
+            inv[item] = have - 1
+            rec["rogue_items"] = inv
         s = rogue_core.new_session(_seed(), token=token, jcfg=_JCFG, bcfg=_BCFG,
                                    tcfg=_TCFG, ccfg=_CCFG, ecfg=_ECFG,
                                    pool=_joker_pool_for(owned),
@@ -1123,7 +1350,8 @@ def rogue_new(h, payload):
                                    scfg=_SCFG, stake=stake, pcfg=_PCFG,
                                    chcfg=_CHCFG, challenge=ch,
                                    rcfg=_JCFG_META.get("rarityWeights"),
-                                   kcfg=_KCFG, cc=cc)
+                                   kcfg=_KCFG, cc=cc,
+                                   icfg=_ICFG, item=item)
         s["pid"] = pid
         s["activity"] = time.time()
         s["earned"] = 0
@@ -1213,6 +1441,9 @@ def rogue_play(h, payload):
         if res["over"]:
             out["over"] = True
             out["gain"] = _settle_over(data, s)   # 终局：实际到账覆盖 gain
+            # 终局重算 state：掉落（dropId）在结算里才写进会话，终局回包必须带上
+            # 「掉落：xxx」（ITEM，2026-11-18；非终局路径 state 仍是结算前快照不变）
+            out["state"] = public_state(s)
         save_state(data)
     h._json(out)
     return
@@ -1235,7 +1466,7 @@ def rogue_concede(h, payload):
             return
         s["phase"] = "over"
         s["over"] = True
-        gain = _settle_over(data, s)
+        gain = _settle_over(data, s, conceded=True)   # 认输不参与道具掉落
         out = {"state": public_state(s), "over": True, "gain": gain}
         save_state(data)
     h._json(out)
@@ -1586,6 +1817,7 @@ _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "reroll_boss": rogue_reroll_boss,
            "decks": rogue_decks, "stakes": rogue_stakes, "packs": rogue_packs,
            "challenges": rogue_challenges, "cc": rogue_cc,
+           "items": rogue_items, "items/buy": rogue_items_buy,
            "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
 
 register("rogue", routes=_routes, state_fn=rogue_state)

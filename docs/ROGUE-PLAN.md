@@ -625,6 +625,26 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 
 状态：**CC1 已落地**（2026-11-17）；后续新增/调整 debuff 与 buff 只改 `data/rogue_cc.json`（新 effect 需先补引擎词表）。
 
+### 8.2.4 道具系统落地（IT1，2026-11-18 开工，§8.2.1 首批 5 条全量实现）
+
+> 实现范围 = 任务拍板表 5 条道具全量 + 账号库存 + 积分商城 + 开局携带 + 局后随机掉落；「开局携带指定小丑 / reroll 刷新卡包」两个 §8.2.1 待拍板想法本批不做（start_joker 词表已铺好管线，指定小丑只差 param.id 语义）。改动文件：`data/rogue_items.json`（新）、`rogue_core.py`（「道具 ITEM」段）、`rogue.py`（路由/校验/库存事务/掉落结算）、`js/rogue.js` + `index.html`（入口卡/商城弹层/徽章/终局掉落行）、`tests/rogue_tests.py`（ITEM 组 10 个测试）、`regress.py`（flows + API_PATHS 补 `/api/rogue/items` 与 `/api/rogue/items/buy`，基线重存 211 条）。
+
+**数据（data/rogue_items.json，5 条）**：回收购物袋 $100 可掉（sell_bonus，首卖 +$8）/ 备用计划 $80 可掉（mod discards +1）/ 免费重掷券 $100 可掉（reroll_free，首次重掷免费）/ 路人小丑 $150 可掉（start_joker，开局随机 Common ×1）/ 手牌夹 $180 仅商城（mod hand_size +1）。每条字段 `id/name/desc/icon/rarity/price/effect/param/droppable`；`meta.cap=9`（每种库存上限）、`meta.drop`（掉落口径）。rarity 字段本批只留档不参与权重（高风险模式提高稀有度权重留后续批次）。引擎对条目零知识，只认 effect 词表与 param 键。
+
+**effect 词表（引擎「道具 ITEM」段全文）**：`mod`（discards/hand_size，加算，与牌组/赌注/挑战/CC 同一条加算链）｜`sell_bonus`（param.money，本局第一次卖小丑额外 +$，`itemSellPaid` 独立去重——jokersSold 会被 Campfire 在 Boss 关清零，不能当「第一次」判据）｜`reroll_free`（param.n，本局商店免费重掷 n 次、不推高价，与 CC 的 cc_free_reroll **各自独立计数、不共享运行时状态**）｜`start_joker`（param {rarity,count}，开局随机注入，走 `_give_random_joker` 与 CC/Riff-Raff 同一管线，槽满/池空即停）。求值统一入口：`item_flag(sess, effect)`（开关）/ `item_sum(sess, key)`（携带道具 param[key] 求和；开局最多带 1 个 = 单值，代码按多带形状写，后续放开槽位零改动）。
+
+**账号库存与事务**：`passes[pid]["rogue_items"] = {item_id: count}`，每种上限 9（`rogue.ITEM_CAP`，唯一权威口径）；不可交易、不可赠送。购买 `POST /api/rogue/items/buy`：扣积分（现有积分账本语义：pts 直接扣 + `economyLedger 'rogue_items' Recovered` 记账，不允许负积分）与库存 +1 在同一 `LOCK + save_state` 事务；积分不足 / 未知 id / 库存满一律 400。开局携带 `POST /api/rogue/new {item}`：单次最多 1 个；未知 id / 挑战局带道具 / 库存为 0 一律 400；**开局成功才扣库存**（校验 + 扣减 + 建会话同一 LOCK 块、一次 save_state，不存在会话开了库存没扣的中间态）。
+
+**掉落（服务端判定，seed 派生不读系统随机）**：终局结算 `_settle_over` 里 `item_drop_pick(sess, defs)`——打穿主局（cleared3，Ante 8 Boss 击破后的局）35%、普通打完一局（手牌耗尽自然终局）15%；**认输（concede 路径，`conceded=True`）与弃局（会话 TTL 过期不结算）不掉落**。掉落池 = `droppable:true` 条目按 id 序等权；库存满（≥9）不掉（防御，不补发）。掉落写账号库存（与结算同事务）+ 终局回包 `state.drop` / `play` 回包 `drop` + 战报带「掉落：xxx」+ `log_play` extra 增 `item/drop`。掉落与是否携带道具无关（没带也能掉）。
+
+**会话/state**：快照 `itemDefs/itemId`（+ 派生 `itemRerollFree/itemSellPaid`）；`state.item` = 携带道具展开（`{id,name,desc,icon,rarity}`，没带/旧会话 = None）、`state.drop` = 终局掉落展开（没掉 = None）。旧会话零迁移：无 itemId 字段 = 全部道具挂点原样、state.item/state.drop = None。**不直接改计分公式，不加伤害倍率**——5 个挂点全部落在弃牌数/手牌数/重掷价/卖钱/起始注入这类节奏资源位。
+
+**前端**：开局页第五张入口卡（`data-rgact="itempick"`，显示未携带/已携带 + 道具名，挑战选中时 disabled「挑战局禁用」）；道具商城弹层 = 顶部积分/携带状态条 + 道具卡列表（icon/名称/稀有度 tag/价格/效果/库存 N/9/可掉落标注）+ 每卡「购买」「携带 / 取消携带」；购买按钮带禁用原因（积分差多少/库存已满）与请求中 loading 禁用态（`itemBusy` 防连点重复扣分），成功 toast + 就地刷新；携带写 `localStorage gq-rogue-item`，回开局页入口卡更新；局内左栏「道具」徽章（title 带效果说明）；终局屏加「携带道具」与「掉落」两行。开局页道具数据随弹层懒加载（rgLoadItems），未开商城不发请求之外的额外开销。
+
+**验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（2944 PASS，ITEM 组 10 测试覆盖数据表合法性/词表/坏行归一/旧会话求值中性/+1 弃牌/+1 手牌与 CC 同链/免费重掷与 CC 独立计数/首卖 +$8 与 jokersSold 清零不重发/随机 Common 注入与槽满池空/路由 400 全家族与库存事务/掉落确定性与掉落池/主局掉率统计/结算落账与战报 log/认输不掉/库存满不掉/幂等/旧会话零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（211 条全对；新增 GET/POST `/api/rogue/items` 与 `/api/rogue/items/buy` 进基线，已 `--save --force` 重存）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。浏览器隔离实例（GQ_STATE/GQ_PLAYLOG 指临时文件）人工过一遍：购买道具 → 携带开局（入口卡更新 + 局内徽章）→ 库存 -1 → 局内效果生效（弃牌 4 / 手牌 9）→ 自然终局结算掉落行与战报 → 挑战选中道具入口锁定。
+
+状态：**IT1 已落地**（2026-11-18）；后续新增/调整道具只改 `data/rogue_items.json`（新 effect 需先补引擎词表）；稀有度权重分层与「指定小丑进局 / reroll 刷新卡包」留后续拍板。
+
 ### 8.3 实施顺序建议（若用户拍板做完整版）
 
 1. Voucher + 商店 Voucher 位（基础系统）
