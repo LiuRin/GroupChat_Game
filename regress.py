@@ -36,7 +36,8 @@ BASELINE = os.path.join(ROOT, "regress_baseline.json")
 TIMEOUT = 8.0
 
 COPY_FILES = ["app.py", "index.html", "data/rogue_jokers.json", "data/rogue_vouchers.json",
-              "data/rogue_stakes.json", "data/rogue_packs.json", "data/rogue_challenges.json"]
+              "data/rogue_stakes.json", "data/rogue_packs.json", "data/rogue_challenges.json",
+              "data/rogue_cc.json"]
 COPY_DIRS = ["data", "stickers", "vendor", "gq", "mahjong", "js"]
 
 # 与代码同步的接口清单（GET/POST 都会对每个路径各打一发，打错方法的落
@@ -69,6 +70,7 @@ API_PATHS = [
     "/api/rogue/new", "/api/rogue/state", "/api/rogue/play", "/api/rogue/discard",
     "/api/rogue/skip", "/api/rogue/shop", "/api/rogue/use", "/api/rogue/open_pack",
     "/api/rogue/reorder", "/api/rogue/dex", "/api/rogue/concede", "/api/rogue/decks",
+    "/api/rogue/cc",
     "/api/farm/state", "/api/draw/word",
 ]
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "ddz", "mj", "rx", "pts", "luck",
@@ -361,6 +363,7 @@ def run_suite():
         ("/api/rogue/dex", {}),
         ("/api/rogue/concede", {"token": "x"}),
         ("/api/rogue/decks", {}),
+        ("/api/rogue/cc", {}),
     ]
     for p, extra in flows:
         st, raw = request(opener, "POST", p, payload(extra))

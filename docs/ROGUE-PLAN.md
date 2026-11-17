@@ -601,6 +601,30 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 
 状态：**仅记录设计，未开工、未排期**；等用户拍板点数经济与限制后按独立批次施工。
 
+### 8.2.3 危机合约（CC）落地（CC1，2026-11-17 开工，§8.2.2 拍板设计全量实现）
+
+> 实现范围 = §8.2.2 的首批 debuff/buff 全表 + 点数经济 + 交互规则；「配套难度奖励层」仍留后续批次。改动文件：`data/rogue_cc.json`（新）、`rogue_core.py`（「危机合约 CC」段）、`rogue.py`（路由/校验/state）、`js/rogue.js` + `index.html`（入口卡/弹层/徽章/终局行）、`tests/rogue_tests.py`（CC 组 19 个测试）、`regress.py`（flows + API_PATHS 补 `/api/rogue/cc`，基线重存）。
+
+**数据（data/rogue_cc.json，20 条）**
+
+- debuffs 11 行（任务拍板表逐条）：小盲无奖励 +1（blind_reward small=0）/ 手头紧 +1（money_start -4，开局 $0）/ 少一次弃牌 +2 / 牌少两张 +2 / 商店加价 +2（购入价 +20%）/ Boss 加压 +3（Boss 目标分 +15%）/ 少一次出牌 +4 / 尺寸紧凑 +4（小丑槽 -1）/ 偏科税 +3（非专精牌型 ×0.9，`param.requires_buff=cc_specialty`）/ 对子税 +2（pair/two_pair ×0.85）/ 同花税 +2（flush/straight_flush ×0.85）。
+- buffs 9 行：免费重掷 1（本局第一次商店重掷免费，不推高价）/ 利息上限+2 花 2 / 博爱 2（每种牌型首次打出 +$3）/ 多一次弃牌 3 / 手牌+1 3 / 路人小丑 3（开局从本局池随机注入 1 张 Common）/ 多一格 3（消耗品槽 +1）/ 小丑槽+1 4 / 专精 4（选一种基础牌型开局 +1 级）。
+- 每条字段 `id/name/desc/icon/axis/category/points|cost/effect/param`；`meta.limits` = {debuffs:3, buffs:2}。引擎对具体条目零知识，只认 kind 与 effect 词表（数据先行，补词表即亮）。
+
+**effect 词表（引擎「危机合约 CC」段全文）**：`mod`（hands/discards/hand_size/joker_slots/consumable_slots，加算链）｜`money_start`｜`blind_reward`（过关奖励绝对覆盖，晚于 Stake 阶梯与挑战 rules）｜`shop_price_pct`（与 Stake 加算后同乘一次，先加价后折扣）｜`boss_scale`（仅 blindNo==2）｜`hand_type_mult`（types / mode=not_specialty，score_play 分数级乘区，breakdown kind="cc"）｜`reroll_free`｜`interest_cap`（加算，晚于 Stake/挑战 min 覆盖）｜`hand_type_money`｜`start_joker`｜`start_hand_level`。
+
+**挂点（全部走既有加算/覆盖链，与牌组/赌注/挑战/Voucher 兼容）**：`effective_hands/hand_size/discards/joker_slots/_can_add_joker/effective_consumable_slots`（mod）；`new_session` 起始金（money_start）+ `_cc_start_inject`（专精升档走 `_planet_step` 与商店升级同源 → `start_joker` 走 `_give_random_joker` 同管线、槽满即停）；`interest_cap_of`；`discounted_cost`；`stake_blind_req`（boss_scale）；`_payout`（blind_reward）；`score_play`（hand_type_mult 税）；`play_hand`（博爱首打给钱）；`shop_action reroll`（免费重掷先于 Chaos the Clown 消耗）。
+
+**限制/校验（服务端 `cc_check` 是 400 唯一口径，前端只是预检）**：一局最多 3 debuff + 2 buff；`sum(debuff.points) >= sum(buff.cost)`（透支 400；剩余点数不返还不换钱，只展示）；同 `axis` 的 debuff/buff 不能同选（反向互斥防左右手互倒）；同 `category` 全程最多 1 条；`param.requires_buff` 依赖缺失 400（偏科税→专精）；专精牌型必须 ∈ 基础 8 型（pair/two_pair/trips/straight/flush/full_house/quads/straight_flush，**不含高牌**）；start_joker 无空槽（slot_base = MAX_JOKERS + 牌组修正 + CC mod ≤ 0）400；**挑战局禁选 CC**（400 + UI 锁定）。本批数据里同轴对同时同类别（如 -1/+1 弃牌都是 cards 类），category 规则与 axis 规则互为冗余防线。
+
+**会话/state**：快照 `ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty`（+ 派生 `ccRerollFree/ccLovePaid`）；求值入口 `cc_sum(sess, effect, key)` / `cc_flag` / `cc_risk` / `cc_specialty` / `cc_hand_taxes` / `cc_blind_reward`；`state.cc = {risk, debuffs, buffs, specialty, left}`（没打合约/旧会话 = None）。终局战报带「（合约 Lv.X）」后缀（X = risk），`log_play` extra 增 `cc_risk/cc_specialty`；「1e14/1e20/1e24 纯净成就只认无合约局」属 §8.2.2 配套奖励层，本批未动成就语义（现有 rg_ 三成就不判 CC）。
+
+**前端**：开局页第四张入口卡（`data-rgact="ccpick"`，选中显示「合约 Lv.X」+摘要，挑战选中时 disabled「挑战局禁用」）；CC 弹层 = 顶部预算条（风险等级/已用/剩余）+ 左 debuff 右 buff 两列（≤520px 单列）+ 专精 8 型 chips + 完成（不可行组合时禁用并带原因文案）；点选时拦截数量/同轴/同类（rgMsg），预算/依赖/专精在完成时统一检查（可修组合不拦点选）；选择存 `localStorage gq-rogue-cc`（确认才落盘，关弹层即弃）；局内左栏「合约 Lv.X」徽章（title 带全部条目与剩余点）；终局屏加「危机合约」行。
+
+**验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（2799 PASS，CC 组 19 测试覆盖数据表合法性/点数经济/数量上限/同轴/同类/挑战禁选/偏科税依赖/专精开局+1 级/博爱首打给钱/随机 Common 注入/免费重掷/商店加价/Boss 加压/小盲无奖励/手头紧/mods/利息/路由 400 全家族/终局标记/旧会话零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（207 条全对；新增 GET/POST `/api/rogue/cc` 进基线，已 `--save --force` 重存）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。浏览器隔离实例（GQ_STATE/GQ_PLAYLOG 指临时文件）人工过一遍：选合约（3 debuff + 2 buff + 专精对子）→ 开局徽章 Lv.9 / 手数 3 / 对子 L2 → 认输终局行「危机合约 合约 Lv.9 · 剩 3 点」→ 战报带（合约 Lv.9）→ 挑战锁 CC / 同轴与数量点击拦截 / 专精未选时完成禁用。
+
+状态：**CC1 已落地**（2026-11-17）；后续新增/调整 debuff 与 buff 只改 `data/rogue_cc.json`（新 effect 需先补引擎词表）。
+
 ### 8.3 实施顺序建议（若用户拍板做完整版）
 
 1. Voucher + 商店 Voucher 位（基础系统）
