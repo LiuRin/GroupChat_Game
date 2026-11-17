@@ -152,10 +152,19 @@ def _apply_questions(new):
     if not isinstance(new, list) or not new or not all(isinstance(q, dict) for q in new):
         _refresh_log("questions.json 不是非空题目 list，拒绝刷新（保持旧题库）")
         return
-    missing = {q.get("id") for q in QUESTIONS_DATA} - {q.get("id") for q in new}
+    old_ids = [str(q.get("id")) for q in QUESTIONS_DATA]
+    new_ids = [str(q.get("id")) for q in new]
+    missing = set(old_ids) - set(new_ids)
     if missing:
         _refresh_log("questions.json 缺旧题 %s，拒绝刷新（小测按题号对答案，删改会错位），"
                      "要删题请重启进程" % sorted(missing))
+        return
+    # 顺序契约：旧题必须仍是新题库的**前缀**（只许尾部追加）。
+    # 中途插入/重排虽然 id 齐全，但会打乱小测 zip(QUESTIONS_DATA, answers) 的序号对位，
+    # 必须和删题一样拒绝——这是「契约注释写了、代码也要拦」的补强。
+    if new_ids[:len(old_ids)] != old_ids:
+        _refresh_log("questions.json 旧题顺序变了（只允许尾部追加，插入或重排会让小测答案错位），"
+                     "拒绝刷新；要重排请重启进程")
         return
     QUESTIONS_DATA[:] = new
 

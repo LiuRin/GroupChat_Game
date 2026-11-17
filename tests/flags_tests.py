@@ -153,8 +153,11 @@ def ops_maint(*args, flags_path, state_path):
     """真实 ops.py 子进程：服务运行中在线改 flags（不停服）。"""
     env = dict(os.environ, GQ_FLAGS_PATH=flags_path, GQ_STATE=state_path,
                GQ_PLAYLOG=os.path.join(TMP, "ops.db"), PYTHONIOENCODING="utf-8")
+    # 中文 Windows 下 text=True 会按 GBK 解码子进程的 UTF-8 输出（ops 打印中文），
+    # 必须显式指定 encoding，否则 B4/B9/B14 会因 UnicodeDecodeError 假失败。
     p = subprocess.run([sys.executable, "ops.py", "maint"] + list(args),
-                       cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+                       cwd=ROOT, env=env, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=60)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
