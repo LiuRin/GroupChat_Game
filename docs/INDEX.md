@@ -18,8 +18,8 @@
 | 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（系统端点显式分支）；**全部游戏路由**走注册表分发，在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
 | 设计/修改界面、交互、视觉或文案；新增页面、游戏、功能 | [DESIGN.md](DESIGN.md)（全站 UI / 交互设计指南，**开工前必读**；含新功能设计与验收清单） |
-| 管理员发积分 / 重置密码 / 查数据 | `ops.py`（停服 → 跑命令 → 起服），手册见 [OPS.md](OPS.md) |
-| **某游戏出 bug 临时下线** | 停服 → `ops.py maint <game> on [原因]` → 起服，该游戏 API 返回 503；恢复同样停服后 off 再起服；能拦哪些游戏见 [OPS.md](OPS.md) 维护开关节 |
+| 管理员发积分 / 重置密码 / 查数据 | 账本写操作仍要「停服 → `ops.py` → 起服」；维护开关已在线化，手册见 [OPS.md](OPS.md) |
+| **某游戏临时下线 / 计划更新** | 运行中直接 `ops.py maint <game> on [原因]`（默认 entry：只拦进入/开新局，进行中的局可打完；紧急止血加 `--hard` 全拦）；恢复 `ops.py maint <game> off`。排干流程与边界见 [OPS.md](OPS.md)「维护开关与排干式发布」 |
 | **月底出一份用户活动统计**（总局数/人均/玩法分布/活跃榜/每日曲线） | `python tools/monthly_report.py --top 30 --csv _backup/report-202612`，口径与坑见 [OPS.md](OPS.md) 第六节 |
 | 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
 | 查某个字段什么含义 | `docs/DATA.md` |
@@ -41,7 +41,7 @@
 | 启动缓存 | 文件头 | `VALID_CARDS` `QUESTIONS_DATA` `STICKER_DATA` 等只在进程启动读一次——**改任何 `data/*.json` 必须重启**（例外：`spy_words.json` / `draw_words.json` 每次开局重读） |
 | 门禁与防爆破 | `scan_note` `scan_count_ok` `too_soon` | access.log JSONL（5MB 单代轮转）、口令爆破计数、操作频控 |
 | 注册 / 接入流 | `_needs_registration` `_token_pid` `_reg_gate` `_join_seats` | 昵称注册闸、令牌↔pass 绑定、座位接入 |
-| 维护开关 | `_maint_check` | maint on 的游戏 API 立刻 503，见 [OPS.md](OPS.md) |
+| 维护开关 | `_maint_check` | 两档：entry 只拦进入/开新局（进行中局可打完）、hard 整局全拦；见 [OPS.md](OPS.md) |
 | 小测判卷与通行证结算 | `grade_quiz` `quiz_done_accounting` `pass_boot_accounting` | 服务端权威判卷、过关结算 |
 | 榜单 / 战报 / 公告 | `ranked` `board_view` `public_feed` `notice_list` `plays_stats` `social_stats` `admin_pids` | 排行视图、全站战报、官方公告（管理员白名单 `data/admins.json`） |
 | 段位 | `_game_tier` `tiers_view` | 各游戏段位统一出口（阈值本体在 `gq/points.py`） |
@@ -164,7 +164,7 @@
 | `docs/DESIGN.md` | **全站 UI / 交互设计指南**：视觉令牌、字体、颜色职责、导航、按钮、Toast、弹窗、响应式、无障碍、新功能状态与验收清单 | **所有设计和新增功能开工前必读**；改 UI/交互/文案时 |
 | `docs/DEPLOY.md` | 部署清单：怎么打包（文档不上服务器）、怎么传、怎么起、怎么冒烟、备份恢复 | 换服务器/改部署方式时 |
 | `docs/SERVER.md` | **机器档案**：实例规格与到期、两台实例对照（8787/8788）、`/opt` 目录布局、端口矩阵、依赖、容量增长、排障入口、换机 checklist | 换机 / 改端口目录 / 加依赖时 |
-| `docs/OPS.md` | 管理手册（发积分/重置密码/备份） | 管理流程变化时 |
+| `docs/OPS.md` | 管理手册（发积分/重置密码/备份/**维护开关与排干式发布**） | 管理流程变化时 |
 | `docs/GOMOKU-AI.md` | 五子棋 AI 引擎档案：rapfi 文件清单、piskvork 协议坑、退化行为 | 改引擎 / 调协议 / 部署引擎时 |
 | `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**P0–P11 已并入 main（e2813ff）** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
 | `docs/FARM-PLAN.md` | **偷菜农场**（全站第一个异步玩法）设计稿与施工清单：6 块地 / 买 80 收 100 / 24h 惰性结算 / 偷菜护栏、接口契约、`tools/econ_sim.py` 先行纪律。**未开工**（2026-11-15 设计稿，等 ISSUES §四 排期） | 施工/改规格时（先把 ⚖ 项拍完） |
