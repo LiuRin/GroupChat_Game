@@ -49,9 +49,10 @@ ACH_TIERS = {
 # 安全口径：颜色与符号都是**令牌白名单**，服务端只下发字典内的字符（前端仍会 esc，
 # 双保险）；符号用单字符 glyph 而非 emoji——跨端宽度稳定，不会把座位名撑开。
 # 数据库形状：passes[pid]["honor"] = {"c":"violet","pre":"star","post":"crown","t":"内测老兵"}
-HONOR_COLORS = ("amber", "violet", "mint", "sky", "rose")
+HONOR_COLORS = ("amber", "violet", "mint", "sky", "rose",
+                "bronze", "silver", "gold", "rainbow")
 HONOR_SYMBOLS = {
-    "star": "✦", "spark": "✧", "crown": "♛", "fire": "⚡", "flask": "⚗",
+    "star": "✦", "spark": "✧", "glow": "✨", "crown": "♛", "fire": "⚡", "flask": "⚗",
     "heart": "♥", "leaf": "❀", "note": "♪", "gear": "⚙", "flag": "⚑",
 }
 HONOR_TITLE_MAX = 8
@@ -64,8 +65,10 @@ def _honor_title(raw):
 
 
 def honor_of(data, pid):
-    """读取荣誉标识 → {"c","pre","post","t"}；没有或全非法返回 None。
+    """读取名字装饰 → {"c","pre","post","t"}；没有或全非法返回 None。
 
+    2026-11-17：佩戴铭牌（nameplate 槽）也参与名字装饰——按 ACH_TIERS 的档位
+    给颜色 + 前缀 ✨；后台 honor 同项优先（显式授予的 c/pre 覆盖铭牌默认值）。
     只读、只回显白名单内的值（非法 token 直接丢弃，不猜）；pre/post 下发的是
     HONOR_SYMBOLS 里的字符本身，前端拿到后仍需 esc。
     """
@@ -73,10 +76,15 @@ def honor_of(data, pid):
         return None
     rec = (data.get("passes") or {}).get(pid)
     h = rec.get("honor") if isinstance(rec, dict) else None
-    if not isinstance(h, dict):
-        return None
-    color = h.get("c") if h.get("c") in HONOR_COLORS else ""
+    h = h if isinstance(h, dict) else {}
+    tier = ""
+    if isinstance(rec, dict):
+        worn = (rec.get("cosmetics") or {}).get("nameplate")
+        tier = ACH_TIERS.get(str(worn or "")) or ""
+    color = h.get("c") if h.get("c") in HONOR_COLORS else (tier or "")
     pre = HONOR_SYMBOLS.get(str(h.get("pre") or ""), "")
+    if not pre and tier:
+        pre = HONOR_SYMBOLS["glow"]      # 铭牌默认前缀：✨
     post = HONOR_SYMBOLS.get(str(h.get("post") or ""), "")
     title = _honor_title(h.get("t"))
     if not (color or pre or post or title):

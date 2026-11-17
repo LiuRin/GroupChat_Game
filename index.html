@@ -1035,8 +1035,15 @@ body.hb-quiet #hbAlert{display:none!important}
 .nmc-mint{color:var(--mint)}
 .nmc-sky{color:var(--sky)}
 .nmc-rose{color:var(--rose)}
+/* 铭牌档位色（2026-11-17）：佩戴铭牌 → 名字按档位变色 + ✨ 前缀；彩虹用渐变字。 */
+.nmc-bronze{color:#d9a06b}
+.nmc-silver{color:#dbe6f2}
+.nmc-gold{color:var(--amber)}
+.nmc-rainbow{background:linear-gradient(90deg,#ff8a8a,#f2b544,#62d6a8,#7c8bf0,#e06c9f);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
 .nm-sym{font-style:normal;font-size:.92em;line-height:1;margin:0 2px;opacity:.95}
-.seat-nm.nmc-amber,.seat-nm.nmc-violet,.seat-nm.nmc-mint,.seat-nm.nmc-sky,.seat-nm.nmc-rose{font-weight:500}
+.seat-nm.nmc-amber,.seat-nm.nmc-violet,.seat-nm.nmc-mint,.seat-nm.nmc-sky,.seat-nm.nmc-rose,
+.seat-nm.nmc-bronze,.seat-nm.nmc-silver,.seat-nm.nmc-gold,.seat-nm.nmc-rainbow{font-weight:500}
 /* ---- 数字翻牌记忆：PC 限宽 + 右侧榜单双栏，数字按格子自适应（2026-11-05） ---- */
 /* 原来 1fr 撑满 1200px 面板 → 每格 160px、9 行 1480px，PC 变成漫长竖滚 */
 .mem-grid{width:min(100%,var(--mem-max,420px));gap:4px;margin:12px auto}
