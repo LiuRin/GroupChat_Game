@@ -40,6 +40,7 @@
 - `extraCards` 保存复制牌及其独立 `cid`；`cardMods[cid]` 保存该张牌的改点、改色、强化与销毁。新局创建即写 `cardIds=True`，每个新制销毁项只标记一个身份（`removed=True, removed_n=1`）
 - 旧局没有 `cardIds`，旧 `cardMods` 按可变牌面共享，不能把 `removed/removed_n` 直接展开成物理销毁。迁移依据完整的 `hand/deck/discardPile` 存续牌分配独立身份，未分配的基础牌或复制牌身份才标记永久销毁，最后写 `cardIds=True`
 - 迁移保留存续牌数量与当前牌面，避免“改点后销毁，再复制同面牌”耗尽身份池；后续 JSON 往返、洗回与跨盲注重建不复活已销毁牌。旧版未记录的改牌原始来源不能精确还原
+- D2 牌堆构成改造（2026-11-17）：`base_cards(session)` 是基础牌唯一来源——normal 52 张 r:s；abandoned 40 张（去 J/Q/K）；checkered 52 张（26♠+26♥，同面两副本，cid=`bN`）；erratic 52 张（点数/花色由 `seed` 派生，cid=`bN`）。`deck_total`/`ensure_card_ids`/`_new_deck` 全部走它，销毁按 cid 逐张扣（同面副本不连坐）
 
 ### 第二炒股委托兼容（2026-11-16）
 
@@ -265,11 +266,11 @@
 | 文件 | 内容 |
 |---|---|
 | `rogue_jokers.json` | 84 张小丑（id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…） |
-| `rogue_bosses.json` | 13 个 Boss 词条 |
-| `rogue_tags.json` | 8 种跳关标签 |
+| `rogue_bosses.json` | 28 个 Boss 词条 = 23 普通 + 5 终局（B8，Balatro 全量；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
+| `rogue_tags.json` | 24 个标签（T2：Balatro 全量；effect 词表 + `min_ante`/`weight` 抽取字段，见 `rogue_core.py`「标签」段） |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
 | `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 4 |
-| `rogue_decks.json` | 开局牌组 6 套（普通/红/黄/蓝/黑/彩绘；effect=deck_stats） |
+| `rogue_decks.json` | 开局牌组 16 行 = normal + Balatro 15 套（D2；`param` 数值键 + `start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_*_money/plasma/shop_spectral/blind_scale` 可选字段，见 `docs/ROGUE-PLAN.md` D2b） |
 | `rogue_vouchers.json` | Voucher 信物 32 张（16 对基础+升级；effect 词表见 `rogue_core.py`「Voucher」段，休眠卡不上架） |
 | `rogue_stakes.json` | 赌注难度 8 档（White..Gold 累积式：选第 N 档 = num≤N 全部修饰符生效；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段；会话增量 `stakeDefs/stakeId/shopStickers`，slot 增量 `stk/pr`） |
 | `rogue_packs.json` | 补充包 15 包 = 5 类 × 3 尺寸（cost/size/choose/kind/weight/family/icon/first_run；字段词表见 `rogue_core.py`「Pack 补充包」段；会话增量 `pdefs/shopPacks`，shop 增量 `packs/pendingPackChoose`） |

@@ -81,10 +81,22 @@ def _load_tags():
 
 FILE_T = _load_tags()
 TCFG = FILE_T if FILE_T else {}
-TAG_EFFECTS = {"investment": "money_boss", "coupon": "shop_free",
-               "juggler": "hand_size", "d6": "reroll_free",
-               "orbital": "hand_level", "economy": "money_double",
-               "double": "double_tag", "speed": "money_speed"}
+TAG_EFFECTS = {
+    # P7-1 原 8 个（效果语义保持零漂移）
+    "investment": "money_boss", "coupon": "shop_free",
+    "juggler": "hand_size", "d6": "reroll_free",
+    "orbital": "hand_level", "economy": "money_double",
+    "double": "double_tag", "speed": "money_speed",
+    # T2 补齐 Balatro 全量 24 个
+    "voucher": "voucher_extra", "boss": "boss_free_reroll",
+    "standard": "free_pack", "charm": "free_pack",
+    "meteor": "free_pack", "buffoon": "free_pack",
+    "handy": "money_per_played", "garbage": "money_per_unused_discard",
+    "ethereal": "free_pack", "topup": "topup",
+    "uncommon": "free_joker", "rare": "free_joker",
+    "foil": "free_edition", "holo": "free_edition",
+    "poly": "free_edition", "negative": "free_edition",
+}
 
 
 def _load_consumables():
@@ -343,11 +355,9 @@ def mk_cons(hand, ids=("mercury",), jokers=(), seed=12345, jcfg=CFG,
     return s
 
 
-def tag_seed(tid, blind_index=1, salt=0):
-    """扫一个 seed：rand(seed,'tag',blind_index,salt) % 池大小 恰好抽到 tid。"""
-    pool = sorted(TCFG)
-    want = pool.index(tid)
-    return _scan_seed(lambda sd: RC.rand(sd, "tag", blind_index, salt) % len(pool) == want)
+def tag_seed(tid, blind_index=1, salt=0, ante=1):
+    """扫一个 seed：draw_tag 在当前 Ante 可用池恰好抽到 tid。"""
+    return _scan_seed(lambda sd: RC.draw_tag(sd, ante, blind_index, TCFG, salt) == tid)
 
 
 def _need_tags(tag):
@@ -1652,14 +1662,15 @@ def t_tag_d6():
 
 
 def t_tag_orbital():
-    """轨道：立即随机牌型升 3 级（+30 筹码 +3 倍率），seed 派生确定性。"""
+    """轨道：立即随机牌型升 3 级（+30 筹码 +3 倍率），seed 派生确定性。
+    T2：wiki 为 Ante2+ 标签，测试在 Ante2 的小盲（blindIndex=4）抽取。"""
     if _need_tags("tag/orbital"):
         return
-    pool = sorted(TCFG)
-    want_pool, want_type = pool.index("orbital"), RC.TYPE_KEYS.index("pair")
-    sd = _scan_seed(lambda x: RC.rand(x, "tag", 1, 0) % len(pool) == want_pool
-                    and RC.rand(x, "tag_level", 1, 0) % 9 == want_type)
+    want_type = RC.TYPE_KEYS.index("pair")
+    sd = _scan_seed(lambda x: RC.draw_tag(x, 2, 4, TCFG, 0) == "orbital"
+                    and RC.rand(x, "tag_level", 4, 0) % 9 == want_type)
     a = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    a["ante"], a["blindNo"], a["blindIndex"] = 2, 0, 4
     before = {t: dict(v) for t, v in a["handLevels"].items()}
     RC.skip_blind(a, CFG)
     eq(a["handLevels"]["pair"], {"chips": 40, "mult": 5},
@@ -1669,6 +1680,7 @@ def t_tag_orbital():
                     for t in before if t != "pair")
     rec("orbital 其他牌型不受影响", unchanged)
     b = RC.new_session(sd, "t", CFG, tcfg=TCFG)
+    b["ante"], b["blindNo"], b["blindIndex"] = 2, 0, 4
     RC.skip_blind(b, CFG)
     eq(a["handLevels"], b["handLevels"], "orbital 同 seed 同牌型确定性")
 
@@ -1696,11 +1708,10 @@ def t_tag_double():
     """双倍：标记下一次获得标签时额外再抽一个；复制用流序号 1。"""
     if _need_tags("tag/double"):
         return
-    pool = sorted(TCFG)
     sd = _scan_seed(
-        lambda x: pool[RC.rand(x, "tag", 1, 0) % len(pool)] == "double"
-        and pool[RC.rand(x, "tag", 2, 0) % len(pool)] != "double"
-        and pool[RC.rand(x, "tag", 2, 1) % len(pool)] != "double")
+        lambda x: RC.draw_tag(x, 1, 1, TCFG, 0) == "double"
+        and RC.draw_tag(x, 1, 2, TCFG, 0) != "double"
+        and RC.draw_tag(x, 1, 2, TCFG, 1) != "double")
     s = RC.new_session(sd, "t", CFG, tcfg=TCFG)
     r1 = RC.skip_blind(s, CFG)
     eq(r1["tags"], ["double"], "double 跳过获得")
@@ -1708,9 +1719,9 @@ def t_tag_double():
     r2 = RC.skip_blind(s, CFG)
     eq(len(r2["tags"]), 2, "double 下一次获得标签额外再抽 1 个")
     eq(s["doubleTag"], False, "double 用完清除标记")
-    eq(r2["tags"][0], pool[RC.rand(sd, "tag", 2, 0) % len(pool)],
+    eq(r2["tags"][0], RC.draw_tag(sd, 1, 2, TCFG, 0),
        "double 主标签来自流序号 0")
-    eq(r2["tags"][1], pool[RC.rand(sd, "tag", 2, 1) % len(pool)],
+    eq(r2["tags"][1], RC.draw_tag(sd, 1, 2, TCFG, 1),
        "double 额外标签来自流序号 1")
 
     s = RC.new_session(tag_seed("investment"), "t", CFG, tcfg=TCFG)
@@ -1742,22 +1753,527 @@ def t_tag_speed():
     eq(s["money"], 15, "speed 保底 +$5（skipCount=0）")
 
 
+# ================================================================
+# 6.7b D2 牌组 6→15（Balatro 全量；normal + 15 套）
+# ================================================================
+
+def _nd(did, seed=12345, **over):
+    s = RC.new_session(seed, "t", CFG, tcfg=TCFG, ccfg=CCFG, vcfg=VCFG,
+                       pcfg=PCFG, dcfg=DCFG, deck=did)
+    for k, v in over.items():
+        s[k] = v
+    return s
+
+
+def t_deck_d2_data():
+    """D2 数据表：normal + Balatro 15 套全齐、字段词表合法、都有展示色。"""
+    if not FILE_D:
+        rec("D2 decks 配置可用", False, "DCFG 为空")
+        return
+    ids = [d["id"] for d in FILE_D]
+    eq(len(ids), 16, "D2 牌组共 16 行（normal + Balatro 15）")
+    bal = set(ids) - {"normal"}
+    eq(sorted(bal), sorted(["red", "blue", "yellow", "green", "black", "magic",
+                            "nebula", "ghost", "abandoned", "checkered",
+                            "zodiac", "painted", "anaglyph", "plasma",
+                            "erratic"]),
+       "D2 Balatro 15 套 id 全表")
+    allowed = {"id", "name", "desc", "effect", "param", "color",
+               "start_vouchers", "start_consumables", "start_tags",
+               "boss_tag", "build", "no_interest", "round_end_hand_money",
+               "round_end_discard_money", "plasma", "shop_spectral",
+               "blind_scale"}
+    bad = []
+    for d in FILE_D:
+        extra = set(d) - allowed
+        if extra:
+            bad.append("%s 超纲字段 %r" % (d.get("id"), sorted(extra)))
+        if d.get("build") not in (None, "abandoned", "checkered", "erratic"):
+            bad.append("%s build=%r" % (d.get("id"), d.get("build")))
+        for v in d.get("start_vouchers") or []:
+            if v not in VCFG:
+                bad.append("%s 信物坏引用 %s" % (d.get("id"), v))
+        for c in d.get("start_consumables") or []:
+            if c not in CCFG:
+                bad.append("%s 消耗品坏引用 %s" % (d.get("id"), c))
+        for t in d.get("start_tags") or []:
+            if t not in TCFG:
+                bad.append("%s 标签坏引用 %s" % (d.get("id"), t))
+        if d.get("boss_tag") and d["boss_tag"] not in TCFG:
+            bad.append("%s boss_tag 坏引用 %s" % (d.get("id"), d["boss_tag"]))
+    rec("D2 牌组字段/引用全表合法", not bad, "; ".join(bad[:8]))
+
+
+def t_deck_d2_start():
+    """D2 起始物：Magic 水晶球+2 愚者 / Nebula 望远镜-1 槽 / Ghost 幻灵+幻灵货架 /
+    Zodiac 三信物；坏引用静默忽略。"""
+    if not FILE_D:
+        return
+    s = _nd("magic")
+    eq(s["vouchers"], ["crystal_ball"], "D2/magic 起始水晶球信物")
+    eq([c["id"] for c in s["consumables"]], ["the_fool", "the_fool"],
+       "D2/magic 起始 2 张愚者")
+    eq(RC.effective_consumable_slots(s), 3, "D2/magic 水晶球 +1 消耗品槽")
+
+    s = _nd("nebula")
+    eq(s["vouchers"], ["telescope"], "D2/nebula 起始望远镜信物")
+    eq(RC.effective_consumable_slots(s), 1, "D2/nebula 消耗品槽 2→1")
+
+    s = _nd("ghost")
+    eq([c["id"] for c in s["consumables"]], ["sigil"],
+       "D2/ghost 起始 1 张幻灵（印记，Hex 休眠）")
+    pool = RC._shelf_pool(s)
+    rec("D2/ghost 幻灵进入 $3 货架池",
+        all(x in pool for x in ("immolate", "sigil", "cryptid", "mute",
+                                "black_hole")), "n=%d" % len(pool))
+    plain = _nd("normal")
+    eq(len(RC._shelf_pool(plain)), 31, "D2/normal 货架池仍 31（无幻灵）")
+
+    s = _nd("zodiac")
+    eq(s["vouchers"], ["tarot_merchant", "planet_merchant", "overstock"],
+       "D2/zodiac 起始三信物")
+
+    bad = {"id": "syn", "name": "合成", "desc": "", "effect": "deck_stats",
+           "param": {}, "start_vouchers": ["nope"],
+           "start_consumables": ["nope"], "start_tags": ["nope"],
+           "boss_tag": "nope"}
+    s = RC.new_session(12345, "t", CFG, dcfg={"syn": bad}, deck="syn")
+    eq((s["vouchers"], s["consumables"], s["tags"]), ([], [], []),
+       "D2 起始物坏引用静默忽略")
+    s = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="magic")
+    eq((s["vouchers"], s["consumables"]), ([], []),
+       "D2 未传 vcfg/ccfg 时起始物不生成（旧测试零漂移）")
+
+
+def t_deck_d2_build():
+    """D2 牌堆构成：废弃 40 张无人头 / 棋盘 26♠+26♥ / 混沌 seed 派生稳定。"""
+    if not FILE_D:
+        return
+    s = _nd("abandoned")
+    eq(RC.deck_total(s), 40, "D2/abandoned 牌组 40 张")
+    faces = [c for c in s["hand"] + s["deck"] if c["r"] in (11, 12, 13)]
+    eq(faces, [], "D2/abandoned 起手/牌堆无人头牌")
+    eq(RC.cards_removed(s), 0, "D2/abandoned 不污染 removed_n（Erosion 零误算）")
+    RC._advance_blind(s, CFG)
+    eq(RC.deck_total(s), 40, "D2/abandoned 下一关仍 40 张")
+    rec("D2/abandoned 跨关无人头",
+        not any(c["r"] in (11, 12, 13) for c in s["hand"] + s["deck"]))
+
+    s = _nd("checkered")
+    cards = s["hand"] + s["deck"]
+    eq(RC.deck_total(s), 52, "D2/checkered 牌组 52 张")
+    eq((sum(1 for c in cards if c["s"] == 0),
+        sum(1 for c in cards if c["s"] == 1)), (26, 26),
+       "D2/checkered 26 黑桃 + 26 红桃")
+    rec("D2/checkered 无其他花色",
+        all(c["s"] in (0, 1) for c in cards))
+    rank = cards[0]["r"]
+    eq(sum(1 for c in cards if c["r"] == rank), 4,
+       "D2/checkered 同点数 4 张（每种花色 2 副本）")
+    eq(len({c["cid"] for c in cards}), 52, "D2/checkered cid 全唯一")
+    one = next(c for c in cards if c["s"] == 0)
+    same = [c for c in s["deck"] if c["r"] == one["r"] and c["s"] == 0]
+    if same:
+        RC._remove_card_forever(s, same[0])
+        eq(RC.deck_total(s), 51, "D2/checkered 销毁 1 张只扣 1（副本不连坐）")
+        left = [c for c in RC._new_deck(s, 2)
+                if (c["r"], c["s"]) == (one["r"], 0)]
+        rec("D2/checkered 同面另一副本仍在", len(left) == 1, "n=%d" % len(left))
+
+    a = _nd("erratic", seed=777)
+    b = _nd("erratic", seed=777)
+    c = _nd("erratic", seed=778)
+    faces_a = sorted((x["r"], x["s"]) for x in a["hand"] + a["deck"])
+    faces_b = sorted((x["r"], x["s"]) for x in b["hand"] + b["deck"])
+    faces_c = sorted((x["r"], x["s"]) for x in c["hand"] + c["deck"])
+    eq(RC.deck_total(a), 52, "D2/erratic 牌组 52 张")
+    eq(faces_a, faces_b, "D2/erratic 同 seed 牌面完全一致")
+    rec("D2/erratic 异 seed 牌面不同", faces_a != faces_c)
+    eq(len({x["cid"] for x in a["hand"] + a["deck"]}), 52,
+       "D2/erratic 52 个物理 cid 唯一")
+    RC._advance_blind(a, CFG)
+    faces_a2 = sorted((x["r"], x["s"]) for x in a["hand"] + a["deck"])
+    eq(faces_a2, faces_a, "D2/erratic 跨关重洗牌面不变（seed 定格）")
+
+
+def t_deck_d2_economy():
+    """D2 绿牌组：无利息，每关剩手 +$2、剩弃牌 +$1；普通牌组零漂移。"""
+    if not FILE_D:
+        return
+    s = _nd("green", money=10, hands=2, discards=3, blindNo=0)
+    g = RC._payout(s)
+    eq(g, {"base": 3, "hands": 4, "discards": 3, "interest": 0, "total": 10},
+       "D2/green 结账：$3 奖励 + 剩手 $4 + 剩弃牌 $3 + 无利息")
+    s2 = _nd("normal", money=10, hands=2, discards=3, blindNo=0)
+    eq(RC._payout(s2),
+       {"base": 3, "hands": 2, "interest": 2, "total": 7},
+       "D2/normal 结账口径零漂移")
+    s["hands"], s["discards"] = 0, 0
+    eq(RC._payout(s)["total"], 3, "D2/green 0 手 0 弃牌只剩奖励")
+    RC._advance_blind(s, CFG)
+    eq(RC._payout(s)["interest"], 0, "D2/green 下一关仍无利息")
+
+
+def t_deck_d2_plasma():
+    """D2 等离子：筹码/倍率取平均后相乘（黄金值）+ 基础盲注目标 ×2。"""
+    if not FILE_D:
+        return
+    hand = [C(7, 0), C(7, 1), C(3, 2)]
+    out = {}
+    for did in ("normal", "plasma"):
+        s = _nd(did, seed=1)
+        s["hand"] = [dict(x) for x in hand]
+        out[did] = RC.score_play(s, {}, s["hand"][:2], {0, 1})
+    eq(out["normal"][0], 48, "D2/plasma 对照：普通牌组对子 7 得 48")
+    eq(out["plasma"][0], 169, "D2/plasma 对子 7：(24+2)/2=13 → 13×13=169")
+    last = out["plasma"][1][-1]
+    eq((last["kind"], last["ref"], last["after"]["chips"],
+        last["after"]["mult"]),
+       ("deck", "plasma", 13, 13), "D2/plasma breakdown 末条可读")
+    s = _nd("plasma")
+    eq(RC.stake_blind_req(s, 1, 0), 480, "D2/plasma 小盲目标 240→480")
+    eq(RC.stake_blind_req(s, 1, 2), 960, "D2/plasma Boss 目标 480→960")
+    eq(_nd("normal")["blindReq"], 240, "D2/normal 目标分零漂移")
+
+
+def t_deck_d2_compat():
+    """D2 兼容：旧会话/未知 id/挑战覆盖/服务端下发/与赌注同链不冲突。"""
+    if not FILE_D:
+        return
+    old = RC.new_session(12345, "t", CFG)
+    eq((RC.deck_info(old)["id"], RC.deck_total(old),
+        RC.deck_param(old, "hands")), ("normal", 52, 0),
+       "D2/旧会话默认普通牌组 52 张")
+    unk = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="bogus")
+    eq(unk["deckId"], "normal", "D2/未知牌组回落普通")
+    s = _nd("plasma")
+    ps = RG.public_state(s)
+    eq((ps["deck"]["id"], ps["deck"].get("plasma"),
+        ps["deck"].get("blind_scale")), ("plasma", True, 2),
+       "D2/public_state 下发牌组扩展字段")
+    s = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="green",
+                       scfg=SCFG, stake="green")
+    eq((RC.effective_hands(s, CFG), RC._payout(s)["interest"]),
+       (RC.effective_hands(_nd("green"), CFG), 0),
+       "D2/绿牌组与绿赌注同链不冲突")
+    # 挑战 deck 覆盖仍生效（long_night 未指定 deck → 玩家选择保留）
+    ch = CHCFG.get("long_night") or {}
+    s = RC.new_session(12345, "t", CFG, dcfg=DCFG, deck="magic",
+                       chcfg=CHCFG, challenge="long_night")
+    eq(s["deckId"], ch.get("deck") or "magic",
+       "D2/挑战 deck 覆盖规则不变")
+    # 六套旧牌组效果零漂移（抽样红/黑/彩绘）
+    eq((_nd("red")["discards"], _nd("black")["hands"],
+        len(_nd("painted")["hand"])), (4, 3, 10),
+       "D2/旧六套牌组实际效果零漂移")
+    # 前端最小静态检查：15 套动态渲染（不写死六套）+ 新字段摘要 + 第二信物/免费包
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("D2 ui 牌组弹层按服务端列表动态渲染",
+        "var decks=RG.decks||[]" in src and "decks.map(function(d)" in src
+        and "rg2-deckgrid" in src)
+    rec("D2 ui 牌组摘要读 consumable_slots/起始物字段",
+        "consumable_slots" in src and "start_vouchers" in src
+        and "start_consumables" in src)
+    rec("T2 ui 第二信物位与免费包价格",
+        "[sh.voucher, sh.voucher2]" in src and "p.free" in src)
+    rec("D2 ui 绿牌组提现屏按牌组口径展示",
+        "剩余出牌奖励（绿牌组 $2/手）" in src and "剩余弃牌奖励" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("D2 css 牌组格移动端单列不溢出",
+        "@media(max-width:520px){.rg2-deckgrid{grid-template-columns:1fr}" in html)
+    rec("D2 css 牌组选项沿用 deckopt、不撞 deckcard",
+        "rg2-deckopt" in src and ".rg2-deckcard" in html
+        and "rg2-deckopt" in html)
+
+
+# ================================================================
+# 6.7c T2 标签 8→24（Balatro 全量）
+# ================================================================
+
+def _mk_tag_full(tags=(), seed=12345, hand=None, jokers=(), **over):
+    """带完整标签池的受控会话（T2）：与 mk_tag 同口径，但显式传入真实
+    tagDefs/消耗品/信物/补充包池，供新标签挂点测试用。"""
+    s = mk_tag(tags=tags, seed=seed, hand=hand, jokers=jokers, **over)
+    s["cdefs"] = RC.consumable_defs(CCFG)
+    s["vdefs"] = RC.voucher_defs(VCFG)
+    s["pdefs"] = RC.pack_defs(PCFG)
+    return s
+
+
+def t_tag_d2_pool():
+    """T2 抽取池：24 标签、Ante 门槛、权重、确定性、无非法项。"""
+    if _need_tags("tag/pool"):
+        return
+    eq(len(TCFG), 24, "T2 标签表 24 个")
+    s1 = _mk_tag_full(ante=1)
+    p1 = dict(RC.tag_pool(s1))
+    rec("T2 Ante1 池排除 Ante2+ 标签",
+        all(x not in p1 for x in ("standard", "meteor", "buffoon", "handy",
+                                  "garbage", "ethereal", "topup", "negative")),
+        "n=%d" % len(p1))
+    rec("T2 Ante1 池含 Ante1 可用新标签",
+        all(x in p1 for x in ("voucher", "boss", "charm", "uncommon", "rare",
+                              "foil", "holo", "poly")))
+    s2 = _mk_tag_full(ante=2)
+    p2 = dict(RC.tag_pool(s2))
+    eq(len(p2), 24, "T2 Ante2 池全量 24")
+    eq(sorted(p2), sorted(TCFG), "T2 池 id 与数据表一致")
+    rec("T2 池按 id 排序稳定",
+        [x for x, _ in RC.tag_pool(s2)] == sorted(TCFG))
+    eq(RC.draw_tag(999, 2, 1, TCFG, 0), RC.draw_tag(999, 2, 1, TCFG, 0),
+       "T2 draw_tag 同 seed 同结果")
+    # 权重：0 权重永不出现；3 倍权重在 400 个 seed 里明显更多
+    syn = {"a": {"effect": "money_boss", "param": {}, "weight": 1,
+                 "min_ante": 1},
+           "b": {"effect": "money_boss", "param": {}, "weight": 3,
+                 "min_ante": 1},
+           "c": {"effect": "money_boss", "param": {}, "weight": 0,
+                 "min_ante": 1}}
+    got = [RC.draw_tag(x, 1, 1, syn, 0) for x in range(400)]
+    rec("T2 权重 0 永不抽到", "c" not in got, repr(set(got)))
+    rec("T2 权重 3 明显多于 1", got.count("b") > got.count("a") * 2,
+        "a=%d b=%d" % (got.count("a"), got.count("b")))
+    # Ante 门槛：Ante1 池里抽 300 个 seed，绝不出现 Ante2+ 标签
+    banned = {"standard", "meteor", "buffoon", "handy", "garbage", "ethereal",
+              "topup", "negative"}
+    hits = {RC.draw_tag(x, 1, 1, TCFG, 0) for x in range(300)}
+    rec("T2 Ante1 抽取不越池", not (hits & banned), repr(sorted(hits & banned)))
+    # 旧会话无 tagDefs：抽取返回空、跳过明确报错
+    old = mk([C(7, 0)])
+    old["tagDefs"] = {}
+    eq(RC._draw_tag(old), "", "T2 旧会话无标签池抽取为空")
+    msg = raises_ve(RC.skip_blind, old, CFG)
+    rec("T2 旧会话跳过明确报错", msg is not None and "标签池" in msg, str(msg))
+
+
+def t_tag_d2_packs():
+    """T2 免费包标签：Standard/Charm/Meteor/Buffoon 超级包、Ethereal 幻灵包，
+    全部 cost=0 且 $0 可买。"""
+    if _need_tags("tag/packs"):
+        return
+    want = {"standard": ("card", True), "charm": ("tarot", True),
+            "meteor": ("planet", True), "buffoon": ("joker", True),
+            "ethereal": ("spectral", False)}
+    for tid, (kind, mega) in want.items():
+        s = _mk_tag_full(money=0, phase="shop")
+        RC.gain_tag(s, tid, 0, CFG)
+        RC._open_shop(s, CFG)
+        sv = RC.shop_view(s, CFG)
+        frees = [p for p in sv["packs"] if p.get("free")]
+        if not frees:
+            rec("T2/%s 免费包上架" % tid, False, repr(sv["packs"]))
+            continue
+        p = frees[-1]
+        eq((p["kind"], p["cost"], p["choose"] > 1 if mega else p["choose"] == 1),
+           (kind, 0, True), "T2/%s 免费包 kind/cost/尺寸" % tid)
+        slot = [i for i, x in enumerate(RC._shop_pack_slots(s))
+                if x.get("free")][-1]
+        money = s["money"]
+        out = RC.shop_action(s, CFG, "buy_pack", slot)
+        eq((s["money"], len(out.get("pack") or []), s["pendingPackKind"] != ""),
+           (money, p["size"], True), "T2/%s 免费包 $0 可买且内容满额" % tid)
+        RC.open_pack(s, None)             # 清 pending，避免影响下一轮
+    # 第二家店不重复：tagFreePacks 已消费
+    s = _mk_tag_full(money=0, phase="shop")
+    RC.gain_tag(s, "standard", 0, CFG)
+    RC._open_shop(s, CFG)
+    eq(len(s.get("tagFreePacks") or []), 0, "T2 免费包标签一次性消费")
+    RC.shop_action(s, CFG, "next")
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    eq(len([p for p in RC.shop_view(s, CFG)["packs"] if p.get("free")]), 0,
+       "T2 下一家店不再有免费包")
+
+
+def t_tag_d2_jokers():
+    """T2 免费小丑/版本标签：罕见/稀有/箔光/全息/多彩/负片，cost=0 可买。"""
+    if _need_tags("tag/jokers"):
+        return
+    for tid in ("uncommon", "rare"):
+        s = _mk_tag_full(money=0, phase="shop")
+        RC.gain_tag(s, tid, 0, CFG)
+        RC._open_shop(s, CFG)
+        sv = RC.shop_view(s, CFG)
+        free = [j for j in sv["jokers"] if j["cost"] == 0]
+        rec("T2/%s 免费小丑上架" % tid, bool(free), repr(sv["jokers"]))
+        if free:
+            j = free[0]
+            eq(_rarity_probe(j["id"]), tid, "T2/%s 免费小丑稀有度正确" % tid)
+            m0 = s["money"]
+            RC.shop_action(s, CFG, "buy", j["id"])
+            eq((s["money"], [x["id"] for x in s["jokers"]]), (m0, [j["id"]]),
+               "T2/%s $0 买到免费小丑" % tid)
+    for tid, ed in (("foil", "foil"), ("holo", "holo"),
+                    ("poly", "poly"), ("negative", "negative")):
+        s = _mk_tag_full(money=0, phase="shop")
+        RC.gain_tag(s, tid, 0, CFG)
+        RC._open_shop(s, CFG)
+        sv = RC.shop_view(s, CFG)
+        free = [j for j in sv["jokers"] if j["cost"] == 0]
+        rec("T2/%s 免费版本小丑上架" % tid, bool(free), repr(sv["jokers"]))
+        if free:
+            j = free[0]
+            eq(j.get("ed"), ed, "T2/%s 版本正确" % tid)
+            m0 = s["money"]
+            RC.shop_action(s, CFG, "buy", j["id"])
+            eq((s["money"], s["jokers"][0].get("ed")), (m0, ed),
+               "T2/%s $0 买到带版本小丑" % tid)
+            if tid == "negative":
+                eq(RC.effective_joker_slots(s), 6,
+                   "T2/negative 负片小丑额外 +1 槽")
+
+
+def t_tag_d2_voucher_boss():
+    """T2 信物标签（额外 Voucher）与 Boss 标签（免费重骰不占次数）。"""
+    if _need_tags("tag/voucher_boss"):
+        return
+    s = _mk_tag_full(money=100, phase="shop")
+    RC.gain_tag(s, "voucher", 0, CFG)
+    RC._open_shop(s, CFG)
+    sv = RC.shop_view(s, CFG)
+    rec("T2/voucher 额外信物上架", bool(sv.get("voucher2")),
+        repr(sv.get("voucher2")))
+    if sv.get("voucher2"):
+        vid = sv["voucher2"]["id"]
+        m0 = s["money"]
+        RC.shop_action(s, CFG, "buy", vid)
+        rec("T2/voucher 第二张信物可买", vid in s["vouchers"],
+            repr(s["vouchers"]))
+        eq(s["money"] < m0, True, "T2/voucher 第二张信物照常扣钱")
+        eq(s.get("shopVoucher2") or "", "", "T2/voucher 买后清空第二信物位")
+    # Boss 免费重骰
+    s = _mk_tag_full(tags=[], blindNo=2, boss="the_eye", bossRerolls=2)
+    s["bossDefs"] = {"the_eye": {"name": "眼", "effect": "eye", "param": {}},
+                     "the_mouth": {"name": "嘴", "effect": "mouth", "param": {}}}
+    s["tags"] = []
+    RC.gain_tag(s, "boss", 0, CFG)
+    eq((RC.boss_reroll_cost(s), RC.can_reroll_boss(s)), (0, True),
+       "T2/boss 次数用尽仍可免费重骰")
+    r = RC.reroll_boss(s)
+    eq((r["cost"], s["bossRerolls"], s["bossFreeRerolls"]), (0, 2, 0),
+       "T2/boss 免费重骰不占次数")
+    eq(s["boss"] != "the_eye", True, "T2/boss 换了词条")
+    eq((RC.boss_reroll_cost(s), RC.can_reroll_boss(s)), (35, False),
+       "T2/boss 免费用完恢复原价/次数上限")
+    # 非 Boss 关不生效
+    s = _mk_tag_full(tags=["boss"], blindNo=1)
+    rec("T2/boss 非 Boss 关不可用", not RC.can_reroll_boss(s))
+
+
+def t_tag_d2_money():
+    """T2 钱类标签：熟手按出牌数、废料按未用弃牌、Top-up 造 2 张普通小丑。"""
+    if _need_tags("tag/money"):
+        return
+    s = _mk_tag_full(money=0)
+    s["playCount"] = 7
+    RC.gain_tag(s, "handy", 0, CFG)
+    eq(s["money"], 7, "T2/handy 本局 7 手 → +$7")
+    s["money"] = 0
+    s["unusedDiscards"] = 4
+    RC.gain_tag(s, "garbage", 0, CFG)
+    eq(s["money"], 4, "T2/garbage 4 次未用弃牌 → +$4")
+    # 结算累计：本关剩 3 弃牌 → unusedDiscards +3
+    s = _mk_tag_full(money=0, hands=0, discards=3, blindNo=0, phase="shop")
+    RC._settle_blind(s, CFG)
+    eq(s["unusedDiscards"], 3, "T2 结算累计未用弃牌 3")
+    s["money"] = 0
+    RC.gain_tag(s, "garbage", 0, CFG)
+    eq(s["money"], 3, "T2/garbage 吃结算累计值 +$3")
+    # Top-up
+    s = _mk_tag_full(money=0)
+    n0 = len(s["jokers"])
+    RC.gain_tag(s, "topup", 0, CFG)
+    eq(len(s["jokers"]), n0 + 2, "T2/topup 造 2 张普通小丑")
+    rec("T2/topup 全是 common",
+        all(_rarity_probe(j["id"]) == "common" for j in s["jokers"]))
+    s = _mk_tag_full(money=0)
+    s["jokers"] = [{"uid": i + 1, "id": "rg_joker", "g": []} for i in range(5)]
+    s["jokerSeq"] = 6
+    n0 = len(s["jokers"])
+    RC.gain_tag(s, "topup", 0, CFG)
+    eq(len(s["jokers"]), n0, "T2/topup 槽满不再造卡")
+
+
+def t_tag_d2_compat():
+    """T2 兼容：原 8 标签零漂移、立体 Boss 双倍、双倍复制新标签、旧会话/跨系统。"""
+    if _need_tags("tag/compat"):
+        return
+    # 原 8 标签抽样零漂移
+    s = _mk_tag_full(tags=["investment"], blindNo=2, money=0, hands=0,
+                     phase="shop")
+    RC._settle_blind(s, CFG)
+    eq(s["money"], 30, "T2/compat investment 仍 +$25")
+    s = _mk_tag_full(tags=["juggler"], handBonus=0)
+    RC._advance_blind(s, CFG)
+    eq((s["handBonus"], s["tags"]), (3, []), "T2/compat juggler 仍 +3 手牌")
+    s = _mk_tag_full(tags=["d6"], money=0, phase="shop")
+    RC._open_shop(s, CFG)
+    eq(s["rerollCost"], 0, "T2/compat d6 仍免费重掷")
+    s = _mk_tag_full(tags=["economy"], money=10)
+    RC.gain_tag(s, "economy", 0, CFG)
+    eq(s["money"], 20, "T2/compat economy 仍翻倍")
+    # 立体牌组：Boss 结算后获得双倍标签
+    s = _nd("anaglyph")
+    s["blindNo"], s["hands"], s["phase"] = 2, 0, "shop"
+    s["tags"] = []
+    RC._settle_blind(s, CFG)
+    eq(s["tags"], ["double"], "T2/立体 Boss 击败获得双倍标签")
+    eq(s["doubleTag"], True, "T2/立体双倍标签标记生效")
+    # 双倍复制 T2 新标签：先拿到双倍标记，再跳过必得 2 个（主+复制）
+    s = _mk_tag_full(tags=[])
+    RC.gain_tag(s, "double", 0, CFG)
+    r = RC.skip_blind(s, CFG)
+    eq(len(r["tags"]), 2, "T2/double 复制新标签池有效")
+    rec("T2/double 两个标签都来自 24 全表",
+        all(x in TCFG for x in r["tags"]), repr(r["tags"]))
+    # 旧会话（无 tagDefs/新计数）载入/读取不炸
+    old = mk([C(7, 0)])
+    old.pop("tagDefs", None)
+    eq((RC.tag_pool(old), RC._draw_tag(old)), ([], ""),
+       "T2/旧会话无标签池安全兜底")
+    # 与 Voucher/Stake/补充包同场：新标签 + 各系统一起开店不冲突
+    s = RC.new_session(4242, "t", CFG, tcfg=TCFG, ccfg=CCFG, vcfg=VCFG,
+                       scfg=SCFG, stake="purple", pcfg=PCFG,
+                       dcfg=DCFG, deck="magic")
+    RC.gain_tag(s, "standard", 0, CFG)
+    RC.gain_tag(s, "voucher", 0, CFG)
+    s["phase"] = "shop"
+    RC._open_shop(s, CFG)
+    sv = RC.shop_view(s, CFG)
+    rec("T2 与 Voucher/Stake/包同场不冲突",
+        bool(sv["packs"]) and bool(sv.get("voucher")),
+        "packs=%d vouch=%r" % (len(sv["packs"]),
+                               bool(sv.get("voucher"))))
+    # public_state 下发新标签（icon/name 可读）
+    s = _mk_tag_full(tags=["standard", "negative"])
+    ps = RG.public_state(s)
+    eq([t["id"] for t in ps["tags"]], ["standard", "negative"],
+       "T2/public_state 下发新标签")
+    rec("T2 标签 pub 有名字/图标",
+        all(t.get("name") and t.get("icon") is not None for t in ps["tags"]))
+
+
+def _rarity_probe(jid):
+    return str((CFG.get(jid) or {}).get("rarity") or "common")
+
+
 def t_decks_file():
-    """牌组表（data/rogue_decks.json）：六套、顺序、效果参数逐项锁死。"""
     if not FILE_D:
         rec("decks 文件可读", False, "data/rogue_decks.json 缺失/损坏")
         return
     rec("decks 文件可读", True)
     eq([d.get("id") for d in FILE_D],
-       ["normal", "red", "yellow", "blue", "black", "painted"],
-       "decks 六套 ID 与顺序")
+       ["normal", "red", "yellow", "blue", "black", "painted", "green",
+        "magic", "nebula", "ghost", "abandoned", "checkered", "zodiac",
+        "anaglyph", "plasma", "erratic"],
+       "decks normal + Balatro 15 套 ID 与顺序")
     want = {
-        "normal": {},
-        "red": {"discards": 1},
-        "yellow": {"money_start": 10},
-        "blue": {"hands": 1},
-        "black": {"joker_slots": 1, "hands": -1},
-        "painted": {"hand_size": 2, "joker_slots": -1},
+        "normal": {}, "red": {"discards": 1}, "yellow": {"money_start": 10},
+        "blue": {"hands": 1}, "black": {"joker_slots": 1, "hands": -1},
+        "painted": {"hand_size": 2, "joker_slots": -1}, "green": {},
+        "magic": {}, "nebula": {"consumable_slots": -1}, "ghost": {},
+        "abandoned": {}, "checkered": {}, "zodiac": {}, "anaglyph": {},
+        "plasma": {}, "erratic": {},
     }
     for d in FILE_D:
         did = d.get("id")
@@ -1766,6 +2282,29 @@ def t_decks_file():
         rec("deck/%s 有名称/说明/颜色" % did,
             bool(d.get("name")) and bool(d.get("desc"))
             and str(d.get("color", "")).startswith("#"))
+    # D2 扩展字段词表逐套锁死（id → 必含字段）
+    flame = {
+        "green": {"no_interest": True, "round_end_hand_money": 2,
+                  "round_end_discard_money": 1},
+        "magic": {"start_vouchers": ["crystal_ball"],
+                  "start_consumables": ["the_fool", "the_fool"]},
+        "nebula": {"start_vouchers": ["telescope"]},
+        "ghost": {"shop_spectral": True, "start_consumables": ["sigil"]},
+        "abandoned": {"build": "abandoned"},
+        "checkered": {"build": "checkered"},
+        "zodiac": {"start_vouchers": ["tarot_merchant", "planet_merchant",
+                                      "overstock"]},
+        "anaglyph": {"boss_tag": "double"},
+        "plasma": {"plasma": True, "blind_scale": 2},
+        "erratic": {"build": "erratic"},
+    }
+    bad = []
+    for did, fields in flame.items():
+        d = DCFG.get(did) or {}
+        for k, v in fields.items():
+            if d.get(k) != v:
+                bad.append("%s.%s=%r" % (did, k, d.get(k)))
+    rec("decks D2 扩展字段全表合法", not bad, "; ".join(bad[:8]))
 
 
 def t_decks():
@@ -1832,12 +2371,14 @@ def t_decks():
     h = _H()
     RG.rogue_decks(h, {})
     eq([d["id"] for d in h.obj["decks"]],
-       ["normal", "red", "yellow", "blue", "black", "painted"],
-       "deck/decks 列表接口六套顺序")
+       ["normal", "red", "yellow", "blue", "black", "painted", "green",
+        "magic", "nebula", "ghost", "abandoned", "checkered", "zodiac",
+        "anaglyph", "plasma", "erratic"],
+       "deck/decks 列表接口 normal + 15 套顺序")
 
 
 def t_tags_file():
-    """data/rogue_tags.json 八标签词表校验 + G7 标签向量存在性。"""
+    """data/rogue_tags.json 全量 24 标签词表校验 + G7 标签向量存在性。"""
     if _need_tags("tags.json 校验"):
         return
     path = os.path.join(ROOT, "data", "rogue_tags.json")
@@ -1848,7 +2389,7 @@ def t_tags_file():
         and isinstance(rows, list) and isinstance(raw.get("meta"), dict),
         "n=%d" % (len(rows) if isinstance(rows, list) else -1))
     ids = [r.get("id") for r in rows if isinstance(r, dict)]
-    rec("tags.json 八标签 id 齐全无重复", sorted(ids) == sorted(TAG_EFFECTS),
+    rec("tags.json 24 标签 id 齐全无重复", sorted(ids) == sorted(TAG_EFFECTS),
         "n=%d" % len(ids))
     bad = []
     for r in rows:
@@ -1862,6 +2403,12 @@ def t_tags_file():
             bad.append("%s param 非 dict" % tid)
         if "icon" in r and not isinstance(r["icon"], str):
             bad.append("%s icon=%r" % (tid, r["icon"]))
+        if "min_ante" in r and (not isinstance(r["min_ante"], int)
+                                or r["min_ante"] < 1):
+            bad.append("%s min_ante=%r" % (tid, r["min_ante"]))
+        if "weight" in r and (not isinstance(r["weight"], int)
+                              or r["weight"] < 0):
+            bad.append("%s weight=%r" % (tid, r["weight"]))
     rec("tags.json effect/字段合法", not bad, "; ".join(bad[:8]))
     eq((TCFG["investment"].get("param", {}).get("money"),
         TCFG["juggler"].get("param", {}).get("amount"),
@@ -1870,10 +2417,27 @@ def t_tags_file():
         TCFG["economy"].get("param", {}).get("cap"),
         TCFG["speed"].get("param", {}).get("per"),
         TCFG["speed"].get("param", {}).get("min")),
-       (25, 3, 30, 3, 40, 5, 5), "tags.json 八标签参数与拍板口径一致")
+       (25, 3, 30, 3, 40, 5, 5), "tags.json 原八标签参数与拍板口径一致")
+    eq((TCFG["standard"].get("param", {}).get("kind"),
+        TCFG["standard"].get("param", {}).get("mega"),
+        TCFG["charm"].get("param", {}).get("kind"),
+        TCFG["meteor"].get("param", {}).get("kind"),
+        TCFG["buffoon"].get("param", {}).get("kind"),
+        TCFG["ethereal"].get("param", {}).get("kind"),
+        TCFG["ethereal"].get("param", {}).get("mega"),
+        TCFG["topup"].get("param", {}).get("n"),
+        TCFG["uncommon"].get("param", {}).get("rarity"),
+        TCFG["rare"].get("param", {}).get("rarity"),
+        TCFG["negative"].get("param", {}).get("ed")),
+       ("card", True, "tarot", "planet", "joker", "spectral", False,
+        2, "uncommon", "rare", "negative"),
+       "tags.json T2 包/造卡/稀有度/版本参数照 wiki")
     snap = RC.tag_defs(TCFG)
-    rec("tag_defs 快照含 effect/param",
-        all(snap[i].get("effect") == TAG_EFFECTS[i] and isinstance(snap[i].get("param"), dict)
+    rec("tag_defs 快照含 effect/param/min_ante/weight",
+        all(snap[i].get("effect") == TAG_EFFECTS[i]
+            and isinstance(snap[i].get("param"), dict)
+            and isinstance(snap[i].get("min_ante"), int)
+            and isinstance(snap[i].get("weight"), int)
             for i in TAG_EFFECTS), "n=%d" % len(snap))
     # G7：gen_vectors 产出 ≥2 条标签后状态向量（轨道升级改 handLevels）
     pv = os.path.join(ROOT, "tools", "preview_vectors.json")
@@ -5065,8 +5629,8 @@ def t_voucher_ui():
     if _need_vouchers():
         return
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
-    rec("ui 商店信物卡读 shop.voucher 并走 buy 动作",
-        "if(sh.voucher)" in src and 'data-rgact="buy" data-rgarg' in src)
+    rec("ui 商店信物卡读 shop.voucher/voucher2 并走 buy 动作",
+        "[sh.voucher, sh.voucher2]" in src and 'data-rgact="buy" data-rgarg' in src)
     rec("ui 已持有信物面板（盲注+商店两处）",
         src.count("rgVouchersPanelHtml(") >= 3)
     rec("ui 信物徽章悬浮/点按气泡",
@@ -7543,6 +8107,19 @@ def main():
     t_tags_file()
     t_decks_file()
     t_decks()
+    # D2 牌组全量 / T2 标签全量
+    t_deck_d2_data()
+    t_deck_d2_start()
+    t_deck_d2_build()
+    t_deck_d2_economy()
+    t_deck_d2_plasma()
+    t_deck_d2_compat()
+    t_tag_d2_pool()
+    t_tag_d2_packs()
+    t_tag_d2_jokers()
+    t_tag_d2_voucher_boss()
+    t_tag_d2_money()
+    t_tag_d2_compat()
     t_consumables_file()
     t_consumable_sell()
     t_planet_cards()

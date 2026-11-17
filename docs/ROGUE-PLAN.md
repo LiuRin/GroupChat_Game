@@ -177,9 +177,9 @@
 
 - 范围：**普通 + 红/黄/蓝/黑/彩绘** 六套，全部可选、不做解锁；其余九套依赖 voucher / 特殊牌堆 / Double Tag / 等离子算分，未实现机制不进 v1。
 - 数值（Balatro 原表）：普通无修正；红每关 +1 弃牌；黄开局 +$10；蓝每关 +1 出牌；黑 +1 小丑槽 / 每关 -1 出牌；彩绘手牌 +2 / 小丑槽 -1。
-- 数据：`data/rogue_decks.json` 的 `decks` 列表，`effect` 只用 `deck_stats`，`param` 键限 `hands/discards/hand_size/joker_slots/money_start`；引擎零 I/O，开局 `new_session(dcfg=..., deck=id)` 定格 `deckId/deckDef`。
+- 数据：`data/rogue_decks.json` 的 `decks` 列表，`effect` 只用 `deck_stats`，`param` 键限 `hands/discards/hand_size/joker_slots/money_start`（**D2b 已扩到全量并新增 `consumable_slots` 与起始物/牌堆构成等可选字段，见下节，以 D2b 为准**）；引擎零 I/O，开局 `new_session(dcfg=..., deck=id)` 定格 `deckId/deckDef`。
 - 接口：`POST /api/rogue/new {deck}`（未知 id → 400，缺省 normal）；`POST /api/rogue/decks → {decks:[...]}`；state 补 `deck` 对象。
-- UI：开局页「牌组」入口 → 弹层六宫格；选中态持久化 `localStorage.gq-rogue-deck`，对局侧栏显示当前牌组。旧会话无 `deckDef` = 普通牌组，所有 `deck_param` 返回 0。
+- UI：开局页「牌组」入口 → 弹层六宫格（**D2b 起为 normal + 15 套，按服务端列表动态渲染**）；选中态持久化 `localStorage.gq-rogue-deck`，对局侧栏显示当前牌组。旧会话无 `deckDef` = 普通牌组，所有 `deck_param` 返回 0。
 - 门票：`jokers` 槽位显示走 state.jokerCap；黑/彩绘的容量修正必须与 `_can_add_joker` 同源，禁止前端另算。验收见 §13 清单。
 
 ### D2 精彩一手 · 单次最高伤害（2026-11-15 用户拍板）
@@ -247,6 +247,26 @@
 - 本地化偏离（数据文件 meta.deviations 同步）：① Ante 9+ 基数沿用本站 ×2.5/章（锚点 Ante 8），不抄原版 Ante 9+ 公式（原版 Ante 12 即 3 亿，远超本站算分天花板，破坏无尽可玩性与深度成就）；② The Pillar 按 cid 粒度（自然同面牌共享 cid，打过一张同面全削）；③ Crimson Heart 禁用只作用于每手的三段结算，关底 round_end 不受影响；④ The Ox 的 mostPlayed 关初定格、并列取 TYPE_KEYS 固定序；⑤ Amber Acorn 面朝下小丑关底翻回；⑥ 挑战 force_boss 在终局位也让强制词条生效。
 - 旧会话兼容（`migrate_boss_ante`，rogue.py `_sessions` 每次载入调用）：旧 bossDefs 快照缺终局标记 → 用现行文件重定格（同 vdefs 兜底口径）；bossNext 撞上新终局位 → 清空重抽；ante/blindIndex 公式自洽无字段迁移；cleared3 与三章通关奖励的历史入账保持，新局在 Ante 8 Boss 击破时记主局通关（R14 的 +25 触发点由 endless 翻转自然迁移到 Ante 8→9）。
 - 验收：`tests/rogue_tests.py` B8 组 15 个测试函数（八章全表黄金值 / 分池与 min_ante / hook·ox·house·wheel·fish·mark·window·club·pillar·serpent·acorn·leaf·vessel·crimson·bell 逐机制 / Ante 8 真实推进与重骰 / 无尽循环 8/16/24 / 与挑战·Stake·Voucher·商店·静音键·跳关不冲突 / 旧会话迁移 / 28 词条词表覆盖）+ 既有 endless/stake/R14/成就黄金值同批同步。四门禁全绿（validate / rogue 1833 / scenario 141 / regress 204 零漂移）+ G7 194/194。
+
+### D2b 牌组 6→15（Balatro 全量；施工/测试组名 D2，2026-11-17）
+
+- 目标：牌组全数据驱动——**后续新增/调整牌组只改 `data/rogue_decks.json`，不改引擎/路由**（同 V1/S1/PC/C1/B8 纪律）。
+- 数据：`normal`（本站默认/旧会话兜底，Balatro 无此牌组）+ Balatro 1.0 全 15 套（红/蓝/黄/绿/黑/魔术/星云/幽灵/废弃/棋盘/黄道/彩绘/立体/等离子/混沌），共 16 行。数值照 balatrowiki.org Decks 页 2026-11-17 复核：绿=无利息、剩手 $2、剩弃牌 $1；魔术=水晶球 + 2 愚者；星云=望远镜、消耗品槽 -1；幽灵=幻灵进商店 + 起始幻灵；废弃=无人头牌（40 张）；棋盘=26♠+26♥；黄道=塔罗商人/星球商人/超额存货；立体=击败 Boss 得双倍标签；等离子=筹码倍率取平均 + 基础盲注目标 ×2；混沌=点数花色 seed 派生随机。
+- 字段词表（引擎 `rogue_core.py`「牌组」段）：`param` 数值键 `hands/discards/hand_size/joker_slots/money_start/consumable_slots`；可选字段 `start_vouchers[id...]`（买了即持有语义）｜`start_consumables[id...]`（按消耗品槽夹紧）｜`start_tags[id...]`｜`boss_tag`（Boss 击破后获得标签）｜`build: abandoned|checkered|erratic`｜`no_interest` + `round_end_hand_money/round_end_discard_money`｜`plasma`｜`shop_spectral`｜`blind_scale`。坏引用静默忽略。
+- 引擎挂点：`base_cards(sess)` 统一生成物理牌（普通/废弃沿用 r:s cid，棋盘/混沌用 bN cid 允许同面多张；混沌锚点 `rand(seed,'erratic',i,0|1)`，跨关稳定）→ `_new_deck`/`deck_total`/`ensure_card_ids` 全走它；起始物 `_deck_start_inject`（先于挑战注入，槽位同源夹紧）；`effective_consumable_slots` 加牌组修正；`stake_blind_req` 末尾乘 `blind_scale`；`_payout` 绿牌组分支；`score_play` 末尾等离子平均段（`kind:"deck", ref:"plasma"` 事件，先平均再乘 score_bp）；`_settle_blind` 的 `boss_tag`。
+- 本地化偏离（数据文件 `meta.deviations` 同步）：① 幽灵起始幻灵 Hex 未实现，暂以印记（sigil）代替（Hex 落地后改 deck JSON 一行）；② 无跨局解锁，全部直接可选（同 Stake）；③ normal 为本站兜底；④ Plasma 的 X2 基础目标照 wiki，但无尽层仍用 ×2.5/章。
+- 验收：`tests/rogue_tests.py` D2 组 6 个测试函数（数据表 16 行/字段引用 + 起始物四套/坏引用/无配置兼容 + 废弃 40 张/棋盘 26+26 与副本销毁/混沌 seed 稳定 + 绿牌组结账黄金值/普通零漂移 + 等离子 48→169 与目标 240→480 + 旧会话/未知 id/挑战覆盖/public_state/旧六套零漂移）。
+
+### T2 标签 8→24（Balatro 全量，2026-11-17）
+
+- 目标：标签全数据驱动——**后续新增/调整标签只改 `data/rogue_tags.json`，不改引擎/路由/前端**（同 D2 纪律）。原 8 个标签 effect/语义保持零漂移。
+- 数据：24 个 = 原 8（投资/优惠券/杂耍/D6/轨道/经济/双倍/速度）+ 新 16（信物/Boss/标准/秘术/流星/小丑/熟手/废料/幻灵/补货/罕见/稀有/箔光/全息/多彩/负片）。字段新增 `min_ante`（wiki Ante2+ 的 9 个：Standard/Meteor/Buffoon/Handy/Garbage/Ethereal/Top-up/Negative；Orbital 为兼容 v1 保持 Ante1，记入文件 deviations）与 `weight`（默认 1，0=不进池）。
+- effect 词表（引擎 `rogue_core.py`「标签」段）：`money_boss/shop_free/hand_size/reroll_free/hand_level/money_double/double_tag/money_speed`（原 8）+ `voucher_extra`（下一店额外一张 Voucher → `shopVoucher2`）｜`boss_free_reroll`（免费重骰 Boss，不占次数）｜`free_pack{kind,mega}`（下一店免费包位：card/tarot/planet/joker/spectral）｜`free_joker{rarity}`（下一店免费罕见/稀有）｜`free_edition{ed}`（下一店第一张基础小丑免费并附版本）｜`money_per_played{per}`（本局打出次数）｜`money_per_unused_discard{per}`（本局结算累计未用弃牌）｜`topup{n,rarity}`（立即造普通小丑）。
+- 挂点：`tag_pool`/`draw_tag`（按 Ante 过滤 + 权重加权，锚点 `rand(seed,'tag',blindIndex,salt)`；旧等权池同分布）→ `gain_tag` 即时/延迟效果 → `_open_shop` 的 `_apply_tag_shop`（免费小丑/版本/包/第二信物）→ `_payout`/`_settle_blind`（绿牌组、Boss 标签、`unusedDiscards` 累计）。`shop_view` 增量 `voucher2`、按 `shopFreeIds` 下发 0 价小丑、免费包 `free:true`。
+- 本地化偏离（数据文件 `meta.deviations` 同步）：① 优惠券仍是「本店小丑免费」不扩包/消耗品；② Top-up 走本局已拥有小丑池；③ 版本标签只作用于本店基础版本在售小丑；④ 立体牌组按 wiki 给双倍标签（任务简述写「负片标签」，以 wiki 为准）。
+- 验收：`tests/rogue_tests.py` T2 组 6 个测试函数（24 表/Ante 门槛/权重 0 与 3/旧会话空池 + 免费包五类 $0 可买 + 罕见/稀有/四版本免费买入/负片扩容 + 第二信物购买/Boss 免费重骰不占次 + 熟手/废料/Top-up + 原 8 零漂移/立体双倍/双倍复制新标签/跨系统同场/public_state）。四门禁与 G7 见批次末。
+
+
 
 ### P10 补卡批（2026-11-15 用户拍板：早期「不要加太多小丑、给后续表情包留内容」的节奏约束**作废**）
 
