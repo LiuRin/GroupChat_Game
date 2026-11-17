@@ -112,6 +112,7 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
 
 - `maint on` 自 2026-11-17 起默认 **entry**；要全拦必须显式 `--hard`。
 - 单人玩法也在注册表里：`maint rogue on` 会拦 `rogue/new`（开新局），但放行进行中的出牌（entry）。
+- **炒股类（`stocks` / `stocks2`）开 entry 等于没开**：这两个没有「开局」动作，路由只有 `trade`（stocks）与 `order`/`cancel`/`favorite`（stocks2），`ENTRY_ACTIONS` 一个都命中不了，entry 下所有请求照常放行。要拦只能 `--hard`，或挑没人的时间直接发。
 - **没有「全站一键维护」开关**；整体停服走 `systemctl stop`，或逐个游戏开 hard。
 - `data/flags.json` 写坏/丢失 = 按「无维护」处理（服务不崩），别删它指望拦住玩家。
 - `maint list` 会标 `（只拦进入/开新局）` 或 `（全拦）`；配合 `ops.py active` 一起看。
@@ -125,7 +126,7 @@ uid / pass id / 展示名三种都能认（resetpw 只吃 uid，因为密码挂�
   - `--pre` / `--post`：`star ✦` / `spark ✧` / `crown ♛` / `fire ⚡` / `flask ⚗` / `heart ♥` / `leaf ❀` / `note ♪` / `gear ⚙` / `flag ⚑`（存令牌，下发才是字符）
   - `--title`：称号，最多 8 字，`<>` 与控制字符自动清掉
 - **部分更新**：只给 `--color` 就只换颜色，其余保持；传空串（`--color ""`）清掉该项；`--clear` 清空全部。
-- **写入前停服**：`honor` 与 `grant/resetpw/recheck/maint` 共用账本独占锁；`--live` 已在 2026-11-16 停用，改完再起服。
+- **写入前停服**：`honor` 与 `grant/resetpw/recheck` 共用账本独占锁（**`maint` 2026-11-16 起已在线化，走 `data/flags.json`，不在此列、不用停服**）；`--live` 已在 2026-11-16 停用，改完再起服。
 - 完整用法与字段含义见 `docs/DATA.md` 的 `honor` 一节。
 - 展示位置：座位 / 大厅、留言与公告、积分榜与各类榜、个人档案与群友档案、通行证弹窗；荣誉颜色优先于铭牌金色，且颜色总与符号/称号同时出现（不单靠颜色表达身份）。
 - 典型场景：内测期帮忙试 bug 的群友 → `--color violet --pre star --post crown --title 内测老兵`。

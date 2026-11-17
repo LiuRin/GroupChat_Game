@@ -98,6 +98,7 @@ HOST=0.0.0.0 PORT=8787 /opt/miniconda3/bin/python app.py
 2. **改了什么决定要不要重启**：`js/`、`stickers/`、`index.html` 这类静态文件是每次请求读盘，**不重启也生效**（浏览器强刷即可）；`questions.json` / `personalities.json` / `stickers.json` / `gacha.json` 走热加载（≤1 秒，见 RULES 第 2 节）；`app.py`、`gq/`、引擎参数类 `data/*.json`（如 `stocks.json`）、`vendor/rapfi` 的 env 改动必须 `systemctl restart`。拿不准就重启——0.5 秒的事。
 
 > **计划内更新先排干**：如果改的是 `app.py`/`gq/`（需要重启），按 [OPS.md](OPS.md) 的「维护开关与排干式发布」先给受影响游戏开 `entry`、用 `ops.py active` 等现有局结束，再执行本节解包与 restart——避免旧局跑在新代码上。紧急 bug 用 `--hard` 立刻止血。
+> **例外**：`stocks` / `stocks2` 没有「开局」动作（只有 `trade` / `order` / `cancel` / `favorite`），`entry` 拦不住任何请求——改炒股必须 `--hard` 或挑无人时段直接发，详见 [OPS.md](OPS.md) 的「已知边界」。
 
 ## 四、防火墙（腾讯云控制台操作，不是服务器命令）
 
