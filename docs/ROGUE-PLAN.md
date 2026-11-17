@@ -301,7 +301,10 @@
 
 ### J2 小丑缺失机制预埋（2026-11-17；为最后补 66 张做到「只加 JSON + 贴图」）
 
-- 口径：对照 balatrowiki.org 150 张全表（2026-11-17 拉取），本仓库已实现 84 张；缺 66 张（Common 3 / Uncommon 42 / Rare 16 / Legendary 5）。**本批不新增任何小丑数据行**，只把机制词表与引擎挂点补齐，用 `tests/rogue_tests.py` J2 组的合成小丑验证。
+- 口径：对照 balatrowiki.org 150 张全表（2026-11-17 拉取），本仓库已实现 84 张；缺 66 张（Common 3 / Uncommon 42 / Rare 16 / Legendary 5）。预埋批不新增任何小丑数据行，只把机制词表与引擎挂点补齐，用 `tests/rogue_tests.py` J2 组的合成小丑验证。
+- **数据落地（2026-11-17，已完成）**：`data/rogue_jokers.json` 追加 66 行，总数 **84 → 150**（61/64/20/5；`rg_<snake_name>` 唯一 id）。数值/效果逐字照 `balatrowiki.org` 145 张普通/罕见/稀有 + 官方 5 张传奇；5 张传奇走 `cost:20`、只从 The Soul 指定稀有度生成（全局权重仍 0）。`tests/rogue_tests.py` 的 J2 数据组锁 150 张、稀有度分布 61/64/20/5、贴纸唯一存在、66 张 id/EnglishName/note 对应，并挑 20+ 张有代表性的卡做真实数据行效果断言。
+- 贴纸分配口径：旧闲置池 20 张中启用 19 张（`15,31,47,49,70,72,73,76,84,86,88,89,90,98,99,100,102,103,105`）+ 卡池4 新入库 `106..152` 全部 47 张，共 66 张；**每张只用一次，留旧闲置 `01` 未用**。传奇 5 张用 SSR（111/119/121/129/130），Rare 16 张用 SSR（47/49/70/72/73/76/88/103/112/122/125/128/136/137/140/143），Uncommon 42 张用 SR 14 + R 16 + N 12，Common 3 张用 N；分配表见 `tests/rogue_tests.py` 的 `NEW_J2` 与数据行 `sticker`。
+- 落地时的两处口径修正：① Loyalty Card 按 wiki「每 6 手 ×4」写 `xmult_cycle.every:6`（上表备注的「每 5 手」是预埋期笔误）；② Hit the Road 的 `discardedJacks` 在 `_blind_start_apply` 重置，落实 wiki「this round」语义（仅影响该卡；旧 84 张不读此计数）。Turtle Bean 只写 `mod_decay:{start:5,per_round:-1}`，不重复写 `mod.hand_size`（引擎两处加算会重复）。另：Jokerless 等 0 小丑槽挑战下 The Soul 的 `requires.joker_rarity` 不点亮（`_cons_available` 先判槽位）。
 - 新 effect 词表（全部可选字段，旧 84 张不写 = 零影响；`rogue_core.py`「J2 机制预埋」段）：
   - 计分乘区：`xmult_if`（`final_hand`/`hand_type_repeated`/`enhanced_deck_ge:N`/`boss_blind`）｜`xmult_empty:{base,per}`｜`xmult_per_rarity:{rarity,xmult}`｜`xmult_target:{kind:"suit"|"card",xmult}`（目标每关 seed 轮换）｜`xmult_cycle:{every,xmult}`｜`xmult_decay:{base,step}`｜`per_blind_xmult:n`｜`sell_sum_mult:true`
   - 成长/触发：`growth.on` 增 `card_scored`；`xgrowth.on` 增 `enhanced_scored/cards_added/discarded_jacks/destroyed_faces/discards/obelisk/steel_cards/stone_cards/enhanced_cards/blinds_skipped`（可带 `div`）；`strip_enh`｜`convert_played:{cond,enh}`｜`card_growth:{chips,mult,cond}`（写 `cardMods.chip/mult`）｜`retrigger.on` 增 `final_hand/all_scored` + `retrigger.expire_hands`｜`play_once:{once_per_blind,single,rank,destroy,copy_card,make}`｜`chance.xmult`｜`make:"spectral"`（hand_contains/chance）
@@ -384,7 +387,7 @@
   2. Perkeo 的负片消耗品仍占消耗品槽（原版 Negative 不占槽；槽满跳过），标 `neg:true` 供 UI 区分。
   3. Obelisk 的「最常打牌型」读关初定格 `mostPlayed`（与 The Ox 同源），不在本关内实时重算。
   4. Castle 的目标花色与 Ancient/Idol 一样走 `_target_suit/_target_card`（seed+blindIndex）；Castle 成长按弃牌动作累计。
-  5. Madness 的 `per_blind_xmult` 从第一次选盲注起就 +0.5（原版从持有后起算；本站口径记录于此）。
+  5. Madness 的 `per_blind_xmult` 从第一次选盲注起就 +0.5（原版从持有后起算；本站口径记录于此）；**J2 落地时按 wiki 收紧为仅小/大盲触发**：Boss 关不叠 `bx`、不销毁随机小丑（`_blind_start_apply` 的 `not_boss` 门）。
   6. Chicot 在盲注中途卖出时，本关 `bossMuted` 会按剩余 Chicot 重算（无则恢复词条与目标分）。
   7. Seltzer 的 `expire_hands` 只对自身复跑来源计数；被 Blueprint 复制时复制者不消耗目标次数（避免双扣）。
   8. `debt_limit` 只放开购买；租借扣费仍夹 0（原版可负，本站保持钱夹 ≥0）。
@@ -461,6 +464,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 - **P9 扩展（2026-11-15 卡池3 新卡 9 张，数值仍照 wiki 原表）**：`cond` 增 `boss_blind`（static 门：当前是 Boss 关 → Matador +8 倍率）与 `four_suits`（打出的牌覆盖 ♠♥♣♦ 四色，wild 算任意、stone 不计 → Flower Pot ×3）；`scaler.key` 增 `cards_removed`（本局已永久销毁牌数 → Erosion 每张 +4 倍率）；`xgrowth.on` 增 `lucky_triggers`（会话累计 Lucky 成功触发次数，+倍率/+$ 各算一次 → Lucky Cat ×0.25）；`round_end` 的 `per` 增 `nines`（关底按手牌+牌堆+弃牌堆现存 9 计数 → Cloud 9 每张 $1）；小丑 flag 增 `smeared`（♥♦/♠♣ 同花合并）与 `shortcut`（顺子可跳点；5 张仍需 5 张，配 Four Fingers 时 4 张跳点顺也成立）；`mod` 支持负值（Stuntman hand_size:-2 / Merry Andy discards:+3,hand_size:-1）。**Smeared 本批只改同花判定**，花色类小丑/词条触发不变（与 wiki 全量语义的偏离，按任务批口径）。
 - **P10a 扩展（2026-11-15 补卡 8 张，数值仍照 wiki 原表）**：`cond` 增 `enh:<id>`（牌面增强 id 匹配 → Golden Ticket 金增强计分每张 +$4）；`scaler.key` 增 `packs_skipped`（本局跳过补充包次数 → Red Card 每次 +3 倍率）与 `tarots_used`（本局使用塔罗次数 → Fortune Teller 每张 +1 倍率）；`chance` 增 `make:"tarot"`（命中生成随机塔罗，槽满不生成 → 8 Ball 1/4）；新增 `held_cond`（hand_contains 触发时手中剩余牌须满足，→ Superposition 留 A + 顺子）、`make:"tarot"`（hand_contains 命中生成塔罗）、`pack_chance:{denom,make:"tarot"}`（开补充包掷骰 → Hallucination 1/2）、`blind_start:{tarot?,jokers?,rarity?}`（选盲注时造卡 → Cartomancer 造 1 塔罗 / Riff-Raff 造 2 张 Common 小丑）与 `rarity`（造卡选池；现有 84 张已全量标注）。**跳过补充包 = 已购 3 选 1 界面的「跳过这包」**：`open_pack(idx=None)` 清 pending、`packsSkipped+1`，槽满也可跳；仍算开包（Hallucination 照掷）。
 - **P10b 扩展（2026-11-15 补卡 8 张，数值仍照 wiki 原表）**：`cond` 增 `held_suits:0,2`（static 门：手中剩余牌全为指定花色之一；wild 算任意、stone 无花色不计 → Blackboard ×3）；`contains` 的 `suit:<k>` 支持 hand_contains「打出的牌含该花色」（wild 算任意 → Seeing Double ×2）；`retrigger.on` 增 `card_match` + `cond`（每张计分匹配牌额外触发 times 次、槽序/Chad 同序、chance 不重掷 → Hack rank_any:2,3,4,5）；小丑 flag 增 `pareidolia`（全局开关：所有非石头牌视为人头——face cond/face_first/Scary·Smiley/Ride the Bus 清零/The Plant 削弱全部按「所有人头」）与 `double_odds`（全局开关：所有概率翻倍——chance/pack_chance/lucky/玻璃/命运之轮/自毁/商店版本，统一走 `_odds` 入口，1/5→2/5）；新增 `hand_upgrade_chance:{denom}`（算分后 1/denom 概率把打出的牌型升 1 级，步长取该型星球 param → Space Joker）；`mod` 增 `hands`（→ Troubadour hand_size:+2/hands:-1）；`xgrowth.on` 增 `planets_used`（本局用掉的星球张数 → Constellation ×0.1/张）。**stone 不纳入 Pareidolia 人头**（沿用既有 stone pin：无点数无花色）；**Needle + Troubadour 出牌手数夹到 ≥1**。
+- **J2 扩展（2026-11-17 落 66 张，数值照 wiki）**：词表全量见 J2 段，摘要：新增乘区 `xmult/xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult`；成长 `growth.on` 增 `card_scored`/`neighbor_sell`，`xgrowth.on` 增 10 个计数（可带 `div`）；触发 `retrigger.on` 增 `final_hand`/`all_scored` + `expire_hands`，`play_once`/`card_growth`/`convert_played`/`strip_enh`/`chance.xmult`/`make:"spectral"`；盲注/关底/弃牌/卖出 `blind_start` 扩 `mod/discards_zero/add_card/destroy_right/destroy_random`、`discard_hook`、`death_save`、`round_end_make`、`round_end_money`、`boss_kill_money`、`jokers_sell_value`、`mod_decay`、`on_sell`、`shop_exit_negative`、`boss_mute`；经济/全局 `debt_limit/free_planets/allow_dupes/copy/extra_interest/obelisk`。旧 84 行不写新字段 = 零行为变化。
 - 算分顺序（冻结；**红队 2026-11-14 定稿**，retrigger 归入出牌段）：牌型基础 → **出牌牌面左→右：每张先加面值筹码，再按小丑槽左→右触发满足条件的 card_scored 小丑；首张计分牌结算完立即按 retrigger 次数同序复跑（含其 card_scored 小丑）** → 小丑槽左→右（含各自 growth 现值）→ 手牌持有类（held_card / held_lowest_mult，每手结算）→ round_end（钱与计数）。**全整数**；概率类全部用局内 seed 派生，不读系统随机。
 - **语义 pin（红队 2026-11-14，实现不得另解）**：
   - `even` = {2,4,6,8,10}；`odd` = {3,5,7,9,14}（A 算奇数，与 Scholar rank:14 并存）
@@ -499,29 +503,29 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 
 > 口径：下面“当前”是本仓库 2026-11-15 的实际数据快照（`data/rogue_*.json` + 引擎能力），“原版完整”是 Balatro 1.0 正式版。**记录不等于拍板**；真要开工，先按 §0 重新冻结范围，再按 §2 质量门施工。
 >
-> **2026-11-17 更新**：幻灵已补齐 Balatro 18/18（+本站静音键，S2）、挑战已补齐 20/20（+本站 long_night = 21 行，C2）、牌组 15/15（D2）、标签 24/24（T2）、Boss 28/28（B8）；下表其余“当前”列是 11-15 历史快照，未逐格回填。
+> **2026-11-17 更新**：本表已按当日落地回填——幻灵 19（18+静音键，S2）、挑战 21（20+long_night，C2）、牌组 16 行（normal+15，D2）、标签 24（T2）、Boss 28（B8）、Voucher 32（V1）、Stake 8（S1）、补充包 15（PC）、小丑 150（J2）。**非小丑内容已全部齐平 Balatro**；剩余只有后续内容维护。
 
 | 模块 | 当前 | 原版完整 | 差距 / 备注 |
 |---|---|---|---|
-| 小丑 | **84**（Common 58 / Uncommon 22 / Rare 4 / Legendary 0；J1 按 wiki 修正 Stuntman 为 Rare） | **150**（61 / 64 / 20 / 5） | 缺 66 张：Common 3 / Uncommon 42 / Rare 16 / Legendary 5；J2 已把 66 张所需机制全部预埋（只差数据行+贴图），Legendary 只从 The Soul 幻灵出 |
+| 小丑 | **150**（Common 61 / Uncommon 64 / Rare 20 / Legendary 5；J2 落地 2026-11-17） | **150**（61 / 64 / 20 / 5） | ✅ 齐。J2 预埋机制全部接线，66 行数据 + 卡池4 贴纸已入库；Legendary 只从 The Soul 幻灵出（全局权重 0） |
 | 塔罗 | 22 | 22 | ✅ 齐 |
 | 星球 | 9 | 9 | ✅ 齐 |
-| 幻灵 | **4** | **18** | 缺 14，含 The Soul；部分幻灵要新机制（销毁小丑、负债、负片消耗品等） |
+| 幻灵 | **19**（Balatro 18 + 本站静音键；S2，2026-11-17） | **18** | ✅ 齐（多一张本地化静音键） |
 | 增强 / 版本 / 蜡封 | 8 / 4 / 4 | 8 / 4 / 4 | ✅ 齐 |
-| Boss 盲注 | **13**（全普通词条） | **28**（23 普通 + 5 终局） | 缺 15，其中 5 个终局 Boss；且没有 Ante 8 终局结构 |
-| 标签 | **8** | **24** | 缺 16；部分依赖 Voucher/包尺寸 |
-| 牌组 | **6**（普通/红/黄/蓝/黑/彩绘） | **15** | 缺 9：Magic/Nebula/Ghost/Abandoned/Checkered/Zodiac/Anaglyph/Plasma/Erratic；部分依赖 Voucher、牌堆构成、等离子算分 |
-| Voucher | **0** | **32**（16 对基础+升级） | 整个系统没有：商店 Voucher 位、购买、永久效果、槽位/手牌/利息/重掷升级 |
-| Stake 难度 | **0** | **8**（White/Red/Green/Black/Blue/Purple/Orange/Gold） | 整个系统没有：难度选择、累积词条、Eternal/Rental/Perishable 小丑贴纸、解锁进度 |
-| 挑战牌组 | **0** | **20** | 整个模式没有 |
-| 补充包 | **3 类**，固定 3 选 1 | **5 类 × 3 尺寸**（Arcana/Celestial/Standard/Buffoon/Spectral；Normal/Jumbo/Mega，1~2 选） | 缺 Standard（扑克牌）与 Buffoon（小丑）包、尺寸、Mega 2 选；商店只有 1 个包位 |
-| 商店 | 2 小丑 + 1 消耗品 + 1 补充包 | 2 商品 + 2 补充包 + 1 Voucher | 缺 Voucher 位和第二个包位 |
-| 主局结构 | 3 章后进无尽层 | 8 个 Ante，Ante 8 终局 Boss，之后每 8 Ante 循环 | 结构差异，不是单纯加 Boss 数据 |
+| Boss 盲注 | **28**（23 普通 + 5 终局；B8） | **28**（23 普通 + 5 终局） | ✅ 齐；Ante 8 终局结构已落地 |
+| 标签 | **24**（T2） | **24** | ✅ 齐 |
+| 牌组 | **16 行**（normal + Balatro 15 套；D2） | **15** | ✅ 齐（normal 为本站兜底） |
+| Voucher | **32**（16 对基础+升级；V1） | **32**（16 对基础+升级） | ✅ 齐；商店 Voucher 位/永久效果/升级已落地 |
+| Stake 难度 | **8**（White..Gold 累积式；S1） | **8** | ✅ 齐；Eternal/Rental/Perishable 贴纸已落地 |
+| 挑战牌组 | **21 行**（wiki 20 + 本站 long_night；C1/C2） | **20** | ✅ 齐（多一张本站样例） |
+| 补充包 | **15 包** = 5 类 × 3 尺寸（PC） | **5 类 × 3 尺寸**（Normal/Jumbo/Mega，1~2 选） | ✅ 齐；Standard/Buffoon、尺寸、Mega 2 选、第二包位均已落地 |
+| 商店 | 2 小丑 + 1 消耗品 + 2 补充包 + 1 Voucher（Voucher 标签可加第二张） | 2 商品 + 2 补充包 + 1 Voucher | ✅ 齐 |
+| 主局结构 | Ante 1~8 主局，Ante 8 终局 Boss，之后每 8 Ante 循环（B8） | 8 个 Ante，Ante 8 终局 Boss，之后每 8 Ante 循环 | ✅ 齐 |
 
 ### 8.1 影响最大的五个缺口
 
 1. **Voucher 系统（最高优先）**：32 张 Voucher 负责小丑槽/消耗品槽 +1、手牌上限、利息、重掷、商店扩容、包尺寸等长期成长。它同时是 Magic/Nebula/Zodiac 等牌组和一批标签的前置，先做这个收益最大。
-2. **小丑内容量 84 → 150**：缺 66 张，其中 42 Uncommon、16 Rare、5 Legendary（J2 已预埋全部机制，含复制小丑/负债/卖价成长/动态目标/逐卡改造/弃牌钩子等）；少数仍需补卡时按具体卡联动（见 J2 边界）。**素材约束**：当前 104 张贴纸里只有 20 张闲置，最多先补 20 张；剩余 46 张要新贴图/抽卡池，不能只改 JSON。
+2. ~~**小丑内容量 84 → 150**~~ **已补齐（J2 落地，2026-11-17）**：66 张缺卡（42 Uncommon、16 Rare、5 Legendary）全部落库，机制按 J2 词表接线；素材用旧闲置 19 张 + 卡池4 新入库 47 张，**共 151 张贴纸，其中 150 张已配小丑（留旧闲置 01 未用）**。落地口径/偏离见 J2 段。
 3. **Stake + 小丑贴纸**：8 档难度决定长线重玩；Eternal（不能卖/毁）、Rental（每回合扣钱）、Perishable（几回合后失效）都要先有难度/贴纸系统。
 4. **补充包完整化**：Standard/Buffoon 包、Jumbo/Mega 尺寸、Mega 2 选、第二个包位；直接决定中后期 build 成型速度。
 5. **终局结构与 Boss 内容**：补 15 个 Boss（含 5 终局）、Ante 8 结构、终局 Boss 池；只补 15 条数据不够，还要改 `blind_req`/主局推进。
