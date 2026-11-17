@@ -174,6 +174,8 @@
 
 肉鸽稀有度权重 / 小丑全量落地（J1/J2，2026-11-17）：**无新路由、无回包形状变更**。商店 2 小丑位、Buffoon 小丑包、Riff-Raff/Top-up 造卡、免费小丑标签的抽取改为服务端 seed 派生的两级权重（稀有度档 `meta.rarityWeights` 70/25/5/0 → 档内卡级 `weight`）；The Soul 指定传奇不受全局 0 限制。会话新增 `rarityW` 快照（旧会话缺字段 = 默认权重），不改变任何现有接口字段。**同一批 J2 数据落地**：`data/rogue_jokers.json` 84→**150** 张（61/64/20/5），`POST /api/rogue/dex` 的 `all` 由 84 条变 150 条（每行形状仍是 `{id,sticker,name,desc,rarity}`）；`/api/stickers` 的 `list` 由 104 条变 151 条（卡池4 106-152）；旧 84 张效果与数值零变化。权重口径/66 卡映射/贴纸分配/偏离见 `docs/ROGUE-PLAN.md` J1/J2。
 
+肉鸽 state 只读计数补记（2026-11-17）：`state` 增 `cardsAdded`（本局 `extraCards` 张数，Hologram 的 `xgrowth.on=cards_added` 计数；前端小丑气泡「本局 · 牌组新增 N」只读展示，不参与算分，也不改变既有字段）。
+
 ### 行为要点（散在源码里的跨请求契约）
 
 **gomoku**：state 返回 `you` 字段告诉客户端自己是黑是白，颜色以此为准（本地 localStorage 只是缓存）。座位规则：主动退位/离开立即释放；被动离开（关页、断网）保留 60 秒，超时或 60 秒没动静可顶（注册观众 `takeover` 接盘）；被顶者降级为观战名牌，可再接回。房间按 `max(最后动作, 双方座位最后轮询)` 计时，双方都静默 3 小时才回收；上限 24 间。投降（`resign`）只有对手在场才允许。**`seatPass` 经 `specs` 透传，退位接回不断绑定。**
