@@ -1426,6 +1426,10 @@ def challenge_defs(chcfg):
             "start": start,
             "rules": rules,
             "goal": goal,
+            # RW 难度奖励层（2026-11-18）：首通积分（60/100/150 三档，分档口径
+            # 见 data/rogue_challenges.json meta.reward）。旧会话快照没有该字段
+            # = 0 = 没有首通积分可发（零漂移）。
+            "reward_pts": max(0, _int_or(d.get("reward_pts"), 0)),
         }
     return out
 
@@ -1945,8 +1949,9 @@ def cc_check(spec, kcfg, challenge="", slot_base=None):
 #
 # 掉落（终局结算 rogue.py _settle_over 调 item_drop_pick）：普通打完一局（手牌
 # 耗尽自然终局）15%、打穿主局（cleared3）35%；认输/弃局不掉落。判定用本局
-# seed 派生（seed 派生随机，不读系统随机），掉落池 = droppable 条目等权抽取；
-# rarity 字段本批只留档（高风险提高稀有度权重留后续批次）。
+# seed 派生（seed 派生随机，不读系统随机），掉落池 = droppable 条目；RW 难度
+# 奖励层（2026-11-18）起 rarity 参与「uncommon 占比」两级抽取（25% + difficulty
+# × 8%，封顶 65%；难度 0 = 旧等权口径零漂移），详见「难度奖励层 RW」段。
 
 ITEM_DROP_RATE_PCT = 15          # 普通打完一局（手牌耗尽自然终局）掉落概率 %
 ITEM_DROP_RATE_CLEAR_PCT = 35    # 打穿主局（cleared3）掉落概率 %
@@ -2058,8 +2063,12 @@ def _item_start_inject(sess, jcfg):
 def item_drop_pick(sess, defs):
     """终局掉落判定（服务端在 _settle_over 里调用；确定性：seed 派生，同一局
     重算结果一致，不读系统随机）。defs = item_defs 快照或原始整包（内部归一）。
-    返回掉落道具 id（"" = 不掉）。掉落率：cleared3（打穿主局）35%、其余 15%；
-    掉落池 = droppable 条目按 id 序等权抽取（rarity 权重留后续批次）。"""
+    返回掉落道具 id（"" = 不掉）。掉落率：cleared3（打穿主局）35%、其余 15%
+    （RW：率不随难度变，只有稀有度权重变）。
+    掉落池 = droppable 条目按 id 序；RW 难度奖励层（2026-11-18）加两级抽取：
+    先按「uncommon 占比」掷稀有度档（占比 = base 25% + difficulty × 8%，
+    封顶 65%——difficulty 0 时恰好等于旧等权池 3 common + 1 uncommon 的 25%，
+    零漂移），档内按 id 序等权取一条。不保证必出稀有，只调权重。"""
     table = defs if (isinstance(defs, dict) and defs
                      and all(isinstance(v, dict) for v in defs.values())) \
         else item_defs(defs)
@@ -2069,7 +2078,176 @@ def item_drop_pick(sess, defs):
     rate = ITEM_DROP_RATE_CLEAR_PCT if sess.get("cleared3") else ITEM_DROP_RATE_PCT
     if rand(sess["seed"], "itemdrop", 0) % 100 >= rate:
         return ""
-    return ids[rand(sess["seed"], "itemdrop_pick", 0) % len(ids)]
+    # RW：稀有度档抽取（无 uncommon 条目 / 无 common 条目时退化为整池等权）
+    unc = [i for i in ids if str(table[i].get("rarity") or "") == "uncommon"]
+    com = [i for i in ids if i not in unc]
+    if unc and com:
+        pct = drop_uncommon_pct(difficulty_of(sess))
+        pool = unc if rand(sess["seed"], "itemdrop_rarity", 0) % 100 < pct else com
+    else:
+        pool = ids
+    return pool[rand(sess["seed"], "itemdrop_pick", 0) % len(pool)]
+
+
+# ---------- 难度奖励层 RW（2026-11-18；把赌注/挑战/危机合约从「纯自虐」变成
+# 有 meta 回报的统一一层。纯派生 + 纯常量，引擎零 I/O；发放与记账在编排层
+# rogue.py _settle_over 的同一 LOCK+save_state 事务里做） ----------
+#
+# 三类首通（一次性积分，**不进收益曲线**——同「迎新 +180」的一次性口径；重复
+# 通关只拿基础的 earned 曲线结算，不再发首通）：
+#   赌注     打穿主局（cleared3，Ante 8 Boss 击破后的局）且自然终局（非认输）
+#   挑战     目标达成（chWon）且自然终局（非认输）
+#   危机合约 自然终局（非认输）且 depth >= RW_CC_DEPTH_MIN
+# 认输（concede）与弃局（TTL 不结算）一律不发、不记 key、不写 st。首通 key：
+#   stake:<num>          白色（num=0）没有 key 也没有积分
+#   challenge:<id>
+#   cc:<risk_level>      Lv5+ 统一记 cc:5（奖励也统一 200）
+# 首通账本：passes[pid]["rogue_rewards"] = {key: 1}（发放与记 key 同一事务，
+# 不存在「分发了 key 没记」或「key 记了分没发」）。
+#
+# 统计支撑（成就判定与后续扩展，全部只认这里写好的 st 字段）：
+#   rogue_stake_clear        打穿主局时的最高赌注 num（st_max，认输不算）
+#   rogue_challenge_done     已完成挑战 id 列表（去重并集，认输不算）
+#   rogue_challenge_done_n   去重数量（成就判定用，稳定）
+#   rogue_cc_risk_best       历史最高合约风险（st_max，自然终局才写）
+#   rogue_max_hand_pure      纯净局的最高一手（st_max）——为 1e14/1e20/1e24
+#                            成就预留的「非纯净局可排除」口径：当前三枚成就
+#                            仍读 rogue_max_hand（暂不改逻辑），后续切到
+#                            rogue_max_hand_pure 只改 points.py 一行。
+#
+# 掉落稀有度权重：掉**率**不变（普通局 15% / 打穿主局 35%，认输不掉不变），
+# 只调「掉哪一档」——uncommon 占比 = 25% + difficulty × 8%（封顶 65%）。
+# difficulty 0 = 25% 恰好是旧等权池（3 common + 1 uncommon）的 uncommon 份额，
+# 旧口径零漂移；difficulty 越高 uncommon 越多，但不保证必出稀有。
+#
+# difficulty 折算：普通局 = stake_num + cc_risk；挑战局 = reward_pts 档位
+# （60→1 / 100→2 / 150→3，挑战局禁 CC、赌注被挑战数据锁定，单独口径）。
+
+# 赌注首通积分表（num → pts；白色 0 分 = 无首通；>7 预留给未来档位按 200/档自推）
+RW_STAKE_FIRST_PTS = {0: 0, 1: 20, 2: 50, 3: 70, 4: 90, 5: 120, 6: 160, 7: 220}
+RW_STAKE_FIRST_TOP = 220            # num 超表的兜底口径（按最高档发放）
+RW_CC_FIRST_PTS = {1: 20, 2: 40, 3: 80, 4: 120}
+RW_CC_FIRST_TOP_PTS = 200           # Lv5+ 统一 200
+RW_CC_DEPTH_MIN = 4                 # 合约首通的最低深度（第 4 关 = Ante 2 Boss）
+RW_CC_FIRST_KEY_TOP = 5             # Lv5+ 统一记 cc:5
+# 挑战 reward_pts → difficulty 档位（≥150=3，≥100=2，≥60=1，其余 0）
+RW_CHALLENGE_TIER_PTS = (60, 100, 150)
+# 掉落稀有度权重（uncommon 占比 %）
+RW_DROP_UNCOMMON_BASE = 25
+RW_DROP_UNCOMMON_STEP = 8
+RW_DROP_UNCOMMON_CAP = 65
+# 赌注短名（战报/展示用；与 rogue_stakes.json 八档一一对应）
+RW_STAKE_CN = ("白", "红", "绿", "黑", "蓝", "紫", "橙", "金")
+
+
+def stake_short_name(num):
+    """赌注 num → 短名（白/红/绿/…；超出八档的按 N<n> 兜底）。"""
+    try:
+        num = int(num)
+    except (TypeError, ValueError):
+        return "白"
+    return RW_STAKE_CN[num] if 0 <= num < len(RW_STAKE_CN) else "N%d" % num
+
+
+def stake_first_reward(num):
+    """赌注首通积分（白色/负数/坏值 = 0；超表档位按顶档兜底）。"""
+    try:
+        num = int(num)
+    except (TypeError, ValueError):
+        return 0
+    if num <= 0:
+        return 0
+    if num in RW_STAKE_FIRST_PTS:
+        return RW_STAKE_FIRST_PTS[num]
+    return RW_STAKE_FIRST_TOP
+
+
+def challenge_tier(reward_pts):
+    """挑战 reward_pts → difficulty 档位（0/1/2/3；坏值 = 0）。"""
+    p = _int_or(reward_pts, 0)
+    if p >= RW_CHALLENGE_TIER_PTS[2]:
+        return 3
+    if p >= RW_CHALLENGE_TIER_PTS[1]:
+        return 2
+    if p >= RW_CHALLENGE_TIER_PTS[0]:
+        return 1
+    return 0
+
+
+def challenge_reward_pts_of(sess):
+    """本局挑战的首通积分（chDefs 快照 reward_pts；没选挑战/旧会话 = 0）。"""
+    d = challenge_info(sess)
+    return max(0, _int_or((d or {}).get("reward_pts"), 0)) if d else 0
+
+
+def cc_first_reward(risk):
+    """合约风险等级 → 首通积分（Lv5+ 统一 200；risk<=0 = 0）。"""
+    try:
+        risk = int(risk)
+    except (TypeError, ValueError):
+        return 0
+    if risk <= 0:
+        return 0
+    return RW_CC_FIRST_PTS.get(risk, RW_CC_FIRST_TOP_PTS) \
+        if risk < RW_CC_FIRST_KEY_TOP else RW_CC_FIRST_TOP_PTS
+
+
+def cc_first_key(risk):
+    """合约首通 key：Lv1..5 各一个 key，Lv5+ 统一 cc:5。"""
+    try:
+        risk = int(risk)
+    except (TypeError, ValueError):
+        risk = 1
+    return "cc:%d" % max(1, min(risk, RW_CC_FIRST_KEY_TOP))
+
+
+def difficulty_of(sess):
+    """本局难度折算（掉落稀有度权重用）：挑战局 = reward_pts 档位；普通局 =
+    stake_num + cc_risk（白色无合约 = 0 = 旧等权口径）。旧会话全字段兜底。"""
+    cid = str(sess.get("challengeId") or "")
+    if cid and challenge_info(sess):
+        return challenge_tier(challenge_reward_pts_of(sess))
+    return stake_num(sess) + cc_risk(sess)
+
+
+def drop_uncommon_pct(difficulty):
+    """难度 → 掉落 uncommon 占比 %（base + step × difficulty，封顶 cap）。"""
+    try:
+        difficulty = max(0, int(difficulty))
+    except (TypeError, ValueError):
+        difficulty = 0
+    return min(RW_DROP_UNCOMMON_CAP,
+               RW_DROP_UNCOMMON_BASE + RW_DROP_UNCOMMON_STEP * difficulty)
+
+
+def is_pure_run(sess):
+    """纯净局判定：白色赌注 + 无挑战 + 无合约 + 无道具。高难局 = 非纯净
+    （state.pure / 战报标记用；旧会话全字段兜底）。"""
+    return (stake_num(sess) == 0 and not challenge_info(sess)
+            and not cc_selected(sess) and not item_selected(sess))
+
+
+def difficulty_reward_keys(sess, conceded=False):
+    """本局达成的首通 (key, pts) 列表（纯派生；编排层负责查重发放）。
+    认输一律空表。pts<=0 的项不进表（白色赌注没有 key，也不给 stake:0 占位）。"""
+    out = []
+    if conceded:
+        return out
+    if sess.get("cleared3"):
+        num = stake_num(sess)
+        pts = stake_first_reward(num)
+        if pts > 0:
+            out.append(("stake:%d" % num, pts))
+    if str(sess.get("challengeId") or "") and challenge_goal_done(sess):
+        pts = challenge_reward_pts_of(sess)
+        if pts > 0:
+            out.append(("challenge:%s" % sess["challengeId"], pts))
+    risk = cc_risk(sess)
+    if risk > 0 and int(sess.get("depth") or 0) >= RW_CC_DEPTH_MIN:
+        pts = cc_first_reward(risk)
+        if pts > 0:
+            out.append((cc_first_key(risk), pts))
+    return out
 
 
 # PC 补充包完整化（2026-11-17）：包定义数据驱动（data/rogue_packs.json，15 包 =
