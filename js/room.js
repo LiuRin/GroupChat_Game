@@ -142,7 +142,8 @@ function seatPubAttr(p){
  * 服务端下发的 h = {c:颜色令牌, pre:前缀glyph, post:后缀glyph, t:称号}，
  * 令牌与字符都已过白名单；这里仍对各字符串 esc（双保险）。
  * 没配荣誉（h 为空）= 输出与以前逐字符一致。颜色只上名字本身，不整行染色。 */
-var HONOR_C = { amber: 1, violet: 1, mint: 1, sky: 1, rose: 1 };
+var HONOR_C = { amber: 1, violet: 1, mint: 1, sky: 1, rose: 1,
+                bronze: 1, silver: 1, gold: 1, rainbow: 1 };
 function honorClass(h) { return (h && HONOR_C[h.c]) ? (' nmc-' + h.c) : ''; }
 function honorTitle(h, np) {
   var bits = [];

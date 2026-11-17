@@ -138,11 +138,32 @@ def test_live_is_rejected_without_save():
         result == 2 and not save.called and "honor" not in data["passes"][pid])
 
 
+def test_nameplate_tier_style():
+    """2026-11-17：佩戴铭牌 → 名字按档位变色 + ✨ 前缀；后台 honor 显式项优先。"""
+    data, pid = _data()
+    r = data["passes"][pid]
+    r["cosmetics"] = {"nameplate": "rg_hand1e24"}
+    h = honor_of(data, pid)
+    rec("佩戴彩虹铭牌 → 名字 rainbow + ✨ 前缀",
+        h == {"c": "rainbow", "pre": HONOR_SYMBOLS["glow"], "post": "", "t": ""}, h)
+    r["honor"] = {"c": "violet", "pre": "star"}
+    h = honor_of(data, pid)
+    rec("后台 honor 显式颜色/前缀覆盖铭牌默认值",
+        h == {"c": "violet", "pre": HONOR_SYMBOLS["star"], "post": "", "t": ""}, h)
+    r["cosmetics"] = {"nameplate": "mj_kokushi"}
+    r["honor"] = {}
+    h = honor_of(data, pid)
+    rec("麻将金铭牌 → 金色 + ✨", h == {"c": "gold", "pre": HONOR_SYMBOLS["glow"],
+                                      "post": "", "t": ""}, h)
+    r["cosmetics"] = {"nameplate": "not_a_nameplate"}
+    rec("非铭牌 id 不产生名字装饰", honor_of(data, pid) is None)
+
+
 def main():
     for fn in (test_none_when_absent, test_full_combo, test_invalid_tokens_dropped,
                test_title_sanitize, test_set_partial_keep, test_set_reject_bad,
                test_clear, test_text_summary, test_offline_apply_preserves_other_fields,
-               test_live_is_rejected_without_save):
+               test_live_is_rejected_without_save, test_nameplate_tier_style):
         try:
             fn()
         except Exception:
