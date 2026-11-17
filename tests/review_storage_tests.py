@@ -131,9 +131,13 @@ class IsolationTests(unittest.TestCase):
             before = Path(sv.state).read_bytes()
             env = dict(os.environ, GQ_STATE=sv.state,
                        GQ_PLAYLOG=os.path.join(sv.dir, "plays.db"), PYTHONUTF8="1")
+            # maint 不在列：2026-11-16 起维护开关写 data/flags.json 在线生效，
+            # 不碰账本、也不该被「服务在跑」拒绝（旧断言与在线化实现冲突）。
+            # 顺带一提：以前这条会真写一次 draw on，把工作区 flags.json 污染成维护中，
+            # 导致 regress 的 /api/draw/join 出现 503 假漂移。
             for args in (["grant", account["id"], "5"],
                          ["honor", account["id"], "--color", "mint", "--live"],
-                         ["maint", "draw", "on"], ["recheck"]):
+                         ["recheck"]):
                 result = subprocess.run([sys.executable, "ops.py"] + args, cwd=ROOT,
                                         env=env, capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
