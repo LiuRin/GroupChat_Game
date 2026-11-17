@@ -833,6 +833,9 @@ def public_state(s):
         "tarotsUsed": int(s.get("tarotsUsed") or 0),
         # P10b 会话累计计数（预览同口径；Constellation 用）
         "planetsUsed": int(s.get("planetsUsed") or 0),
+        # 2026-11-17：牌组新增张数（Hologram xgrowth 的 cards_added 口径；
+        # 前端小丑气泡「本局 · 牌组新增 N」只读，不参与算分）
+        "cardsAdded": len(s.get("extraCards") or []),
         # P7-3 消耗品槽（≤2；Voucher 水晶球可扩）与牌型等级号（星球逐型步长
         # 不同，等级不能由 chips 反推；handLevelNums 是服务端权威等级，
         # rgLevelNum 只做旧数据兜底）

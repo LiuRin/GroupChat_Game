@@ -659,10 +659,10 @@ function rgJokerLive(j){
 var RG_KEY2FIELD = {glass_broken:'glassBroken', joker_sold:'jokersSold',
   lucky_triggers:'luckyTriggers', planets_used:'planetsUsed', tarots_used:'tarotsUsed',
   packs_skipped:'packsSkipped', cards_removed:'cardsRemoved', rerolls:'rerolls',
-  hands_played:'depth'};
+  hands_played:'depth', cards_added:'cardsAdded'};
 var RG_FIELD_CN = {glassBroken:'碎玻璃牌', jokersSold:'卖出小丑', luckyTriggers:'幸运触发',
   planetsUsed:'用过星球卡', tarotsUsed:'用过塔罗牌', packsSkipped:'跳过补充包',
-  cardsRemoved:'永久移除牌', rerolls:'重掷次数', depth:'已打手数'};
+  cardsRemoved:'永久移除牌', rerolls:'重掷次数', depth:'已打手数', cardsAdded:'牌组新增'};
 function rgJokerCounter(j,st){
   var e=j.eff||{}, key=(e.xgrowth&&e.xgrowth.on)||((e.scaler||{}).key)||'';
   var f=RG_KEY2FIELD[key];
@@ -924,8 +924,12 @@ function rgPlanetLvLine(c){
     +'<b>L'+(n+1)+'（'+(Number(cur.chips)+ac)+'×'+(Number(cur.mult)+am)+'）</b></div>';
 }
 function rgConsRowHtml(st,compact){
-  var arr=rgConsList(st), html='';
-  for(var i=0;i<2;i++){
+  var arr=rgConsList(st);
+  /* 2026-11-17 用户实报：水晶球把 consCap 加到 3 后，手里 3 张消耗品只显示
+     2 张 —— 原来这里写死 for(i<2)，第三张还在 state 里但前端不画。按服务端
+     consCap 画（缺省 2），并用 arr.length 兜底，绝不吞掉已持有的卡。 */
+  var cap=Math.max(Number(st.consCap)||2, arr.length), html='';
+  for(var i=0;i<cap;i++){
     var c=arr[i];
     if(c){
       html+='<div class="rg2-cslot"><button type="button" class="rg2-cbtn '
@@ -997,6 +1001,9 @@ function rgPaintCons(){
    ② 桌面（A）：同样一套做法 —— 1280×860 实测左轨自己就 828px 高、把整页撑到 1258px，
       「出牌」按钮 bottom=974 落在视口外（860），违反 DESIGN §0.1。桌面端补齐手机
       那套：锁视口高 + 左轨内部滚 + 主区占满。
+   2026-11-17 复核补丁：① 矮竖屏不硬锁 —— 出牌按钮被裁时按按钮下缘把高度抬到
+   刚好装下（页面可滚，按钮不再被 overflow:hidden 裁掉）；② 桌面视口比牌桌自然
+   内容高时写 auto（不锁），保持内容高度 + 跟左轨底部对齐，避免把舞台撑出空白。
    矮视口桌面 / 手机横屏两套紧凑布局不读这个变量，这里把残留值清掉，布局零变化。 */
 function rgFitAvail(){
   var mm=(window.matchMedia&&window.matchMedia.bind(window))||null;
@@ -1005,20 +1012,50 @@ function rgFitAvail(){
     var top=w.getBoundingClientRect().top+window.scrollY;   /* 文档坐标：不随页面滚动变 */
     var avail=Math.max(320, Math.round(window.innerHeight-top-8));
     w.style.setProperty('--rg2-avail', avail+'px');
+    /* 2026-11-17 复核补丁（短竖屏 P0）：375×667 / 360×640 / 390×664 / 412×732
+       这类「矮竖屏」主区固定内容约 404px，按 1fr:1.78fr 分行锁进 496px 高的
+       视口时，出牌/弃牌行动作行会被 .rg2-wrap 的 overflow:hidden 裁到容器外，
+       页面滚动也看不到（滚的是页面，裁的是 wrap 内部）。这里以「出牌按钮下缘」
+       为准量一次：被裁就按行比把 --rg2-avail 抬到按钮刚好落在 wrap 内的高度 ——
+       牌桌比视口高、页面可滚，按钮仍在牌桌内，不会被裁；没被裁保持原样，
+       390×844 / 414×896 这类高视口仍锁首屏（360×800 只溢出 1px，不误撞）。
+       不用 main.scrollHeight 是因为手牌扇形旋转会把 scrollHeight 撑高几像素，
+       高视口会被误判成“装不下”而被迫滚动。 */
+    var play=w.querySelector('[data-rgact="play"]');
+    if(play){
+      var over=play.getBoundingClientRect().bottom-w.getBoundingClientRect().bottom;
+      if(over>2){
+        /* 行比 1fr:1.78fr：wrap 每加 1px，主区只加 1/2.78、按钮下移 1/2.78，
+           被裁量减少 1.78/2.78 → 需要 over/(1.78/2.78) ≈ 1.562*over。 */
+        var fit=avail+Math.ceil(over*2.78/1.78)+4;
+        w.style.setProperty('--rg2-avail', fit+'px');
+        /* 取整后可能还差 1~2px，再校一次 */
+        var over2=play.getBoundingClientRect().bottom-w.getBoundingClientRect().bottom;
+        if(over2>1) w.style.setProperty('--rg2-avail',
+          (fit+Math.ceil(over2*2.78/1.78)+2)+'px');
+      }
+    }
     return;
   }
   if(!(mm && mm('(min-width:760px) and (min-height:740px)').matches)){
     w.style.removeProperty('--rg2-avail');
     return;
   }
-  /* 桌面：扣掉外层 .rg2-tbl 的下 padding + 边框，牌桌底才真正落在视口底以内 */
+  /* 桌面：扣掉外层 .rg2-tbl 的下 padding + 边框，牌桌底才真正落在视口底以内。
+     2026-11-17 用户实机反馈补丁：不要无条件锁视口高 —— 桌面列高由左轨内容决定，
+     视口比内容高时硬锁会把 1fr 舞台和左轨底部一起撑出大片空白（「PC 窗口又被
+     拉长了」）。先把高度设 auto 量一次自然高度：装得下就保持内容高度（手牌与
+     出牌按钮仍会被舞台推到左轨底部、跟左轨对齐），只有自然高度真的超过视口才
+     锁到视口（把出牌按钮收回首屏）。 */
   var tbl=w.closest?w.closest('.rg2-tbl'):null;
   var cs=tbl?getComputedStyle(tbl):null;
   var pad=cs?(parseFloat(cs.paddingBottom)||0):0;
   var bor=cs?(parseFloat(cs.borderBottomWidth)||0):0;
   var dtop=w.getBoundingClientRect().top+window.scrollY;
   var davail=Math.max(360, Math.round(window.innerHeight-dtop-pad-bor-2));
-  w.style.setProperty('--rg2-avail', davail+'px');
+  w.style.setProperty('--rg2-avail', 'auto');
+  var natural=Math.round(w.getBoundingClientRect().height);
+  if(natural>davail) w.style.setProperty('--rg2-avail', davail+'px');
 }
 
 /* ---------- 竖屏手牌宽度：按容器实宽缩牌，8 张不用横滚（2026-11-17 视觉审查 P0-3 附带） ----------
@@ -1213,8 +1250,8 @@ function rgPaint(){
     +(blk?('<div class="rg2-actionnote" role="status">'+esc(blk)+'</div>'):'')
     +'</div></section></div></div>';
   rgPaintModal();                               /* T5-A：弹层开着时随 RG.st 现值刷新 */
+  rgFitHand();                                  /* P0-3：竖屏按实测容器宽缩牌（先缩牌，再量高度） */
   rgFitAvail();                                 /* P0-3：竖屏按实测可用高度锁牌桌 */
-  rgFitHand();                                  /* P0-3：竖屏按实测容器宽缩牌，8 张不用横滚 */
 }
 /* 计分区内部结构（P6.7 #7：nowrap 防手机端换行跳动；选牌时经 rgPaintCalc 原地刷新）。
  * T1 分解式（2026-11-14 用户反馈「选中两对为啥显示 50 不是 20×2」）：筹码盒拆成
@@ -1431,6 +1468,7 @@ function rgPaintShop(){
     +rgTagsPanelHtml(st,'暂无标签')
     +rgVouchersPanelHtml(st,'买下「信物」就是本局永久加成')
     +'<button type="button" class="rg2-link rg2-typelink" data-rgact="types">牌型一览 <span>当前等级 ›</span></button>'
+    +'<button type="button" class="rg2-link rg2-typelink" data-rgact="dex">收藏图鉴 <span>查看 ›</span></button>'
     +'</aside>'
     +'<section class="rg2-shopgoods">'
     +'<div class="rg2-panel rg2-owned"><div class="rg2-kicker">OWNED · '+st.jokers.length
@@ -3732,8 +3770,8 @@ document.addEventListener('keydown',function(e){
 /* 视口旋转/窗口缩放：折叠态跟断点走，但不重绘整桌（不打断动画与选中态） */
 window.addEventListener('resize',function(){
   if(S.view!=='rogue'||!RG.st) return;
+  rgFitHand();                                  /* P0-3：竖屏牌宽随容器宽重算（先缩牌，再量高度） */
   rgFitAvail();                                 /* P0-3：竖屏牌桌高度随视口重算 */
-  rgFitHand();                                  /* P0-3：竖屏牌宽随容器宽重算 */
   var box=document.getElementById('rgRailMore'); if(!box) return;
   var narrow=false;
   try{ narrow=!!(window.matchMedia&&window.matchMedia('(max-width:759px) and (orientation:portrait)').matches); }catch(e){}
