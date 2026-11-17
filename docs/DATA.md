@@ -92,6 +92,7 @@
 | `name` | 最近一次在房间里用的名字（给战报/排行榜显示用） |
 | `quiz_card` | 最近一次小测结果卡 id，**每次完成都覆盖**（重测以最近一次为准），`null` = 没测过 |
 | `ach` | 已解锁成就 id 列表 |
+| `rogue_items` | **肉鸽道具库存**（IT，2026-11-18）：`{item_id: count}`，每种上限 9（`rogue.ITEM_CAP`，`data/rogue_items.json` meta.cap 同口径）。积分购买（`POST /api/rogue/items/buy`，扣分+库存+1 同事务）、开局携带消耗（`POST /api/rogue/new {item}`，开局成功 -1）、终局随机掉落 +1（打穿主局 35% / 普通打完 15%，认输/弃局不掉）。不可交易、不可赠送；老记录无该字段 = 没买过，购买/掉落时 `setdefault` 补表 |
 | `cosmetics` | 装扮 / 佩戴槽字典（I-02 槽位模型，I-12 扩到三槽）：`{avatar, nameplate, badge}`——头像贴纸 id / 戴着的铭牌成就 id / 戴着的普通成就 id，缺项 = 没戴。老记录 `setdefault` 自愈补空表；佩戴值必须是**已解锁**成就，校验在 `points.set_appearance` |
 | `honor` | **荣誉标识**（2026-11-15 荣誉底座）：`{"c":"violet","pre":"star","post":"crown","t":"内测老兵"}`——名字颜色 / 前缀符号 / 后缀符号 / 称号，四项独立可缺。**只能后台写**（`ops.py honor`），用户侧 `/api/pass/appearance` 不开放；缺项或不合法一律不下发，全部为空时按"没荣誉"处理。校验与清洗在 `points.set_honor` / `points.honor_of`，白名单与清洗口径见下 |
 | `st` | **生涯累计**，见下 |
@@ -282,6 +283,7 @@
 | `rogue_packs.json` | 补充包 15 包 = 5 类 × 3 尺寸（cost/size/choose/kind/weight/family/icon/first_run；字段词表见 `rogue_core.py`「Pack 补充包」段；会话增量 `pdefs/shopPacks`，shop 增量 `packs/pendingPackChoose`） |
 | `rogue_challenges.json` | 挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2：deck/stake/start/rules/goal 字段词表见 `rogue_core.py`「Challenge 挑战牌组」段；C2 新规则键 `no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_*/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`；会话增量 `chDefs/challengeId`，state 增量 `challenge/chWon`） |
 | `rogue_cc.json` | 危机合约 CC：debuffs 11 行 + buffs 9 行（字段 `id/name/desc/icon/axis/category/points|cost/effect/param`，effect 词表全文见 `rogue_core.py`「危机合约 CC」段；`meta.limits` 数量上限 3/2；点数经济与冲突规则见文件 meta）。会话增量 `ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty/ccRerollFree/ccLovePaid`，state 增量 `cc`（`{risk,debuffs,buffs,specialty,left}`，没打合约 = None） |
+| `rogue_items.json` | 道具系统 IT：items 5 行（字段 `id/name/desc/icon/rarity/price/effect/param/droppable`；effect 词表全文 `mod/sell_bonus/reroll_free/start_joker` 见 `rogue_core.py`「道具 ITEM」段；`meta.cap=9` 每种库存上限、`meta.drop` 掉落口径：打穿主局 35% / 普通打完 15% / 认输弃局不掉、seed 派生不读系统随机；rarity 本批只留档不参与权重）。账号库存 `passes.pid.rogue_items`，会话增量 `itemDefs/itemId/itemRerollFree/itemSellPaid`，state 增量 `item/drop`（没带/没掉 = None） |
 
 - 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 与数值出处见 `docs/ROGUE-PLAN.md` §5 / 附录 A。
 - 都是 **import 期读一次**，改完必须重启；改数值前先跑 `tools/deck_sim.py` / `tools/rogue_math.py` 复验。

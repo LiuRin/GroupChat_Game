@@ -152,6 +152,7 @@
 | `data/rogue_packs.json` | 肉鸽牌局补充包 15 包 = 5 类 × 3 尺寸（PC，Balatro 全表；cost/size/choose/weight/family 字段词表见 `rogue_core.py`「Pack 补充包」段，见 `docs/ROGUE-PLAN.md` PC） | ✅ | 重启 |
 | `data/rogue_challenges.json` | 肉鸽牌局挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2；deck/stake/start/rules/goal 字段词表 + C2 新规则键见 `rogue_core.py`「Challenge 挑战牌组」段，见 `docs/ROGUE-PLAN.md` C1/C2；后续新增挑战只改本文件） | ✅ | 重启 |
 | `data/rogue_cc.json` | 肉鸽牌局危机合约：debuffs 11 行 + buffs 9 行（CC；effect 词表 + 点数经济见 `rogue_core.py`「危机合约 CC」段，见 `docs/ROGUE-PLAN.md` §8.2.3；后续新增/调整合约只改本文件） | ✅ | 重启 |
+| `data/rogue_items.json` | 肉鸽牌局道具系统 5 条（IT；一次性消耗品：积分商城 + 局后掉落 + 开局携带；effect 词表 + 库存上限/掉落口径见 `rogue_core.py`「道具 ITEM」段，见 `docs/ROGUE-PLAN.md` §8.2.4；后续新增/调整道具只改本文件） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |
