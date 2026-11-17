@@ -58,7 +58,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/pass/boot` | 每次进页面调一次：签发或校验通行证、同步积分与图鉴、发每日首访 +5（进收益递减曲线）。**R1（2026-11-08）：匿名通行证只保留只读**（首页/排行榜/观战），不能进对局、抽卡、抢红包；被拦统一 `403 {"needRegister": true}`。**首访 +5 只发注册账号**：匿名 `bonus` 恒为 0。回包 `reg` 布尔 = 该 pass 是否已绑定注册账号。**R2**：同一天重复 boot 越过阈值（`lastVisit` 已是今天）→ 应得值 ×0.3 向下取整（+5 变 +1）。`reg=true` 时回包额外带 `name`/`uid`（服务端账号身份），前端据此在本地 `authed` 丢失后仍能恢复登录态。`earn` = `{nominal, rate}` 今日名义累计与下一笔边际发放率（`rate:0` = 已过顶档，单次再按 0.3 折算），前端首页「今天已赚 N 分 · 后面打 X 折」吃它 |
-| POST | `/api/pass/profile` | 个人战绩页：`st` 生涯统计 + 段位 + 成就 |
+| POST | `/api/pass/profile` | 个人战绩页：`st` 生涯统计 + 段位 + 成就。`ach[]` 每行 `{id,name,desc,unlocked,tier}`；`tier` = `bronze/silver/gold/rainbow`（2026-11-17 铭牌四档，普通成就为空串），前端据此给铭牌揭幕/档案格上色 |
 | POST | `/api/auth/register` | 注册。`link` 传已验证的旧通行证 = 积分图鉴无缝带走 |
 | POST | `/api/auth/login` | 登录，返回绑定的 `pass` + `sig`（跨浏览器领回同一份数据） |
 | POST | `/api/auth/profile` | 改用户名（登录后自助，2026-11-14 拍板）：body `pass`+`sig`+`name`。空名/超 16 字/带换行制表符一律 400（**不静默截断**）；未绑定账号 403 `needRegister`。回包 `{name}`。会同时写 `users[].name` 与 `passes[pass].name`（`pass_display` 先读档案名），所以历史留言/战报署名立刻跟着变。ID 是登录键，**不开放修改** |

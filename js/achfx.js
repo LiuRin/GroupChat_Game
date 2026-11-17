@@ -13,11 +13,14 @@ import { nameInText } from './room.js';
 import { toastHtml } from './ui.js';
 
 /* 铭牌（稀有成就）id：与 gq/points.py 的 NAMEPLATE_IDS、js/boot.js 的 NP_ACH
- * 三处逐个对应（共 14 个），改一处必须同步另两处——这里决定走「揭幕大卡」还是
+ * 三处逐个对应（共 16 个），改一处必须同步另两处——这里决定走「揭幕大卡」还是
  * 「右下角小卡」。 */
 var NP = ['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
   'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou',
-  'gkai_d5_white','rg_hand1e14'];
+  'gkai_d5_white','rg_hand1e14','rg_hand1e20','rg_hand1e24'];
+/* 铭牌档位（2026-11-17）：铜/银/金/彩虹；服务端 ach[].tier 下发，缺省按金处理。 */
+var TIER_TXT = {bronze:'铜', silver:'银', gold:'金', rainbow:'彩虹'};
+function tierOf(a){ var t=(a&&a.tier)||'gold'; return TIER_TXT[t]?t:'gold'; }
 /* 铭牌炫耀文案按 id 识别游戏（原来写死「璃魂麻将稀有役」，肉鸽/五子棋铭牌会说错） */
 function plaqueGame(id){
   id = String(id || '');
@@ -133,14 +136,17 @@ function showCard(o, done){
 
 /* 铭牌（稀有成就）揭幕：走 showCard 的通用壳，文案是铭牌专属的那一套 */
 function unveil(a, done){
+  var t = tierOf(a);
   showCard({
-    kicker: '铭牌 · 稀有成就',
-    seal: '✦',
+    cardClass: 'achfx-tier-' + t,
+    kicker: '铭牌 · ' + TIER_TXT[t] + '级成就',
+    seal: t === 'rainbow' ? '✺' : '✦',
     name: a.name,
     desc: a.desc || '',
-    rule: '已收入铭牌册 · 去个人资料戴上，牌桌和留言里都会亮金名',
+    rule: '已收入铭牌册 · 去个人资料戴上，牌桌和留言里都会亮铭牌',
     label: '解锁铭牌「' + a.name + '」',
-    copyText: '【群内战绩】我拿下了铭牌「' + a.name + '」· ' + plaqueGame(a.id) + ' ✦'
+    copyText: '【群内战绩】我拿下了' + TIER_TXT[t] + '级铭牌「' + a.name + '」· '
+      + plaqueGame(a.id) + ' ' + (t === 'rainbow' ? '✺' : '✦')
   }, done);
 }
 
@@ -235,7 +241,8 @@ try {
   var _q = new URLSearchParams(location.search);
   var q = _q.get('achfx');
   if (q) setTimeout(function () {
-    unveil({ id: 'preview', name: q, desc: '铭牌 · 稀有成就（动效预览）' }, function () {});
+    unveil({ id: 'preview', name: q, desc: '铭牌 · 稀有成就（动效预览）',
+             tier: _q.get('achtier') || 'gold' }, function () {});
   }, 700);
   var tq = _q.get('achticker');
   if (tq) setTimeout(function () {

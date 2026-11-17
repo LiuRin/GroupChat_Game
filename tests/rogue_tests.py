@@ -8243,13 +8243,29 @@ def t_round_end_without_refill():
 
 
 def t_rogue_gold_nameplate():
-    """金铭牌三处清单一致：points NAMEPLATE_IDS / boot.js NP_ACH / achfx.js NP。"""
-    from gq.points import NAMEPLATE_IDS
+    """铭牌三处清单一致：points NAMEPLATE_IDS / boot.js NP_ACH / achfx.js NP；
+    2026-11-17 四档化后再锁：每枚铭牌必须有 tier，且 rg 三档 = 银/金/彩虹。"""
+    from gq.points import NAMEPLATE_IDS, ACH_TIERS
     boot = open(os.path.join(ROOT, "js", "boot.js"), encoding="utf-8").read()
     fx = open(os.path.join(ROOT, "js", "achfx.js"), encoding="utf-8").read()
-    rec("金铭牌 rg_hand1e14 三处清单一致",
-        "rg_hand1e14" in NAMEPLATE_IDS and "'rg_hand1e14'" in boot
-        and "'rg_hand1e14'" in fx)
+    for key in ("rg_hand1e14", "rg_hand1e20", "rg_hand1e24"):
+        rec("%s 三处清单一致" % key,
+            key in NAMEPLATE_IDS and ("'%s'" % key) in boot and ("'%s'" % key) in fx)
+    eq(ACH_TIERS.get("rg_hand1e14"), "silver", "1e14 铭牌 = 银档")
+    eq(ACH_TIERS.get("rg_hand1e20"), "gold", "1e20 铭牌 = 金档")
+    eq(ACH_TIERS.get("rg_hand1e24"), "rainbow", "1e24 铭牌 = 彩虹档")
+    eq(ACH_TIERS.get("gkai_d5_white"), "bronze", "执白传说降为铜档")
+    eq(ACH_TIERS.get("mj_kokushi"), "gold", "麻将稀有役保持金档")
+    missing = [k for k in NAMEPLATE_IDS if k not in ACH_TIERS]
+    rec("每枚铭牌都有档位", not missing, repr(missing))
+    from gq.points import check_ach
+    for val, want in ((10 ** 14, {"rg_hand1e14"}),
+                      (10 ** 20, {"rg_hand1e14", "rg_hand1e20"}),
+                      (10 ** 24, {"rg_hand1e14", "rg_hand1e20", "rg_hand1e24"})):
+        d = {"passes": {"p": {"ach": [], "st": {"rogue_max_hand": val}}}, "reports": []}
+        check_ach(d, "p", d["passes"]["p"])
+        got = set(d["passes"]["p"]["ach"])
+        rec("单手 %s 解锁档位" % val, want <= got, repr(sorted(got)))
 
 
 def t_rogue_tarot_targets():
