@@ -1061,6 +1061,12 @@ function rgPaint(){
       +'</span>';
   }).join('');
   var reward=new Array((st.blindNo||0)+4).join('$');
+  /* 2026-11-17：RULE/TAG/VOUCHER 三块在 PC 移到出牌区顶部（左轨只留仪表），
+     手机竖屏/横屏仍留在左轨折叠区。两处用同一段 HTML，靠 CSS 二选一显示；
+     面板本身没有 id，tag/voucher 按钮靠 data 属性 + 索引委托，重复副本安全。 */
+  var infoPanels=rgRulePanelHtml(st)
+    +rgTagsPanelHtml(st,'跳过小盲/大盲可以换标签')
+    +rgVouchersPanelHtml(st,'商店里买「信物」，本局永久生效');
   h.innerHTML='<div class="tbl rg-tbl rg2-tbl" id="rgTable"><div class="rg2-wrap">'
     /* ── 左轨：核心三块（盲注/分数/预览）常驻，其余仪表在手机竖屏收进折叠区。
           桌面与横屏保持原来的一屏全览；折叠只在窄竖屏生效（2026-11-16）。 ── */
@@ -1108,9 +1114,7 @@ function rgPaint(){
     +' aria-expanded="'+(railFold?'false':'true')+'">本局仪表 <span>'
     +(railFold?'展开 ▾':'收起 ▴')+'</span></button>'
     +'<div class="rg2-rail-morebody">'
-    +rgRulePanelHtml(st)
-    +rgTagsPanelHtml(st,'跳过小盲/大盲可以换标签')
-    +rgVouchersPanelHtml(st,'商店里买「信物」，本局永久生效')
+    +'<div class="rg2-rail-info">'+infoPanels+'</div>'
     +'<div class="rg2-counters">'
     +'<div class="rg2-counter key'+(st.hands===0?' zero':'')+'"><small>出牌</small><b>'+st.hands+'</b></div>'
     +'<div class="rg2-counter key'+(st.discards===0?' zero':'')+'"><small>弃牌</small><b>'+st.discards+'</b></div>'
@@ -1129,6 +1133,7 @@ function rgPaint(){
     +(RG.useMode?('<div class="rg2-usebar" role="status">'+esc(RG.useMode.name)
       +' · 选 1–'+RG.useMode.max+' 张手牌，点「确认使用」结算</div>'):'')
     +'</div>'
+    +'<div class="rg2-topinfo">'+infoPanels+'</div>'
     +'<div class="rg2-stage"><span class="rg2-stageinfo">'
     +(RG.useMode?('塔罗目标 '+RG.sel.length+' / '+RG.useMode.max):
       (RG.played&&RG.played.length?'结算中':(RG.sel.length?'已选 '+RG.sel.length+' / 5':'出牌区')))+'</span>'
