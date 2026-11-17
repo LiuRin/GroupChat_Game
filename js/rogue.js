@@ -855,7 +855,7 @@ function rgJrowHtml(st){
           }).join('')+'</span>'):'')
         +(live?('<span class="rg2-jlive" title="当前累计贡献">'+esc(live.txt)+live.unit+'</span>'):'')
         +(tgt?('<span class="rg2-jtgt" title="'+esc(tgt.line)+'">'+esc(tgt.badge)+'</span>'):'')
-        +'<span class="rg-jname">'+esc(j.name)+'</span></button>'
+        +'<span class="rg2-jname">'+esc(j.name)+'</span></button>'
         +(canSell?'<button type="button" class="rg2-jsell" data-rgact="sell" data-rgsell="'
           +esc(j.uid)+'" data-rgarg="'+esc(j.uid)+'"'+(RG.pending?' disabled':'')
           +(blindSell?' title="卖掉任意 1 张小丑即可解除 Verdant Leaf 的全牌削弱"':'')
@@ -988,6 +988,74 @@ function rgPaintCons(){
     +'</div>');
 }
 
+/* ---------- 牌桌高度：按视口里真正还剩多少锁死（2026-11-17 视觉审查 P0-3 + A）----------
+   站点头部不是常数（标题栏随内容/字号/横竖屏变），纯 CSS 的 calc(100dvh - 150px)
+   是猜的：猜多了出牌按钮被切出视口、猜少了下面留白。这里渲染后量一次真实可用
+   高度写进 --rg2-avail（CSS 只认这个变量），窗口尺寸变化时重算。
+   两个场景读这个变量：
+   ① 竖屏手机（P0-3）：牌桌锁进视口，左轨自己滚，主操作留在首屏。
+   ② 桌面（A）：同样一套做法 —— 1280×860 实测左轨自己就 828px 高、把整页撑到 1258px，
+      「出牌」按钮 bottom=974 落在视口外（860），违反 DESIGN §0.1。桌面端补齐手机
+      那套：锁视口高 + 左轨内部滚 + 主区占满。
+   矮视口桌面 / 手机横屏两套紧凑布局不读这个变量，这里把残留值清掉，布局零变化。 */
+function rgFitAvail(){
+  var mm=(window.matchMedia&&window.matchMedia.bind(window))||null;
+  var w=document.querySelector('#rgHost .rg2-wrap'); if(!w) return;
+  if(mm && mm('(max-width:759px) and (orientation:portrait)').matches){
+    var top=w.getBoundingClientRect().top+window.scrollY;   /* 文档坐标：不随页面滚动变 */
+    var avail=Math.max(320, Math.round(window.innerHeight-top-8));
+    w.style.setProperty('--rg2-avail', avail+'px');
+    return;
+  }
+  if(!(mm && mm('(min-width:760px) and (min-height:740px)').matches)){
+    w.style.removeProperty('--rg2-avail');
+    return;
+  }
+  /* 桌面：扣掉外层 .rg2-tbl 的下 padding + 边框，牌桌底才真正落在视口底以内 */
+  var tbl=w.closest?w.closest('.rg2-tbl'):null;
+  var cs=tbl?getComputedStyle(tbl):null;
+  var pad=cs?(parseFloat(cs.paddingBottom)||0):0;
+  var bor=cs?(parseFloat(cs.borderBottomWidth)||0):0;
+  var dtop=w.getBoundingClientRect().top+window.scrollY;
+  var davail=Math.max(360, Math.round(window.innerHeight-dtop-pad-bor-2));
+  w.style.setProperty('--rg2-avail', davail+'px');
+}
+
+/* ---------- 竖屏手牌宽度：按容器实宽缩牌，8 张不用横滚（2026-11-17 视觉审查 P0-3 附带） ----------
+   手牌是 flex 扇形排布，牌宽写死 44px 时 8 张要 304px，加内边距 24px 共 328px，
+   而 360/390 宽的手机容器只给 282/312px → 最后一张被切掉，只能横滚才看得全。
+   这里渲染后量一次真实内容宽（用 offsetWidth/offsetLeft 量，不受扇形 rotate 影响），
+   放不下就按比例缩 --rg2-cardw/--rg2-cardh；卡间距（margin）不缩，所以迭代三轮收敛。
+   只在竖屏手机生效：桌面/横屏把内联值清掉，布局零变化。 */
+function rgFitHand(){
+  var tbl=document.querySelector('#rgHost .rg2-tbl'); if(!tbl) return;
+  if(!(window.matchMedia&&window.matchMedia('(max-width:759px) and (orientation:portrait)').matches)){
+    tbl.style.removeProperty('--rg2-cardw');
+    tbl.style.removeProperty('--rg2-cardh');
+    return;
+  }
+  var hand=document.querySelector('#rgHost #rgHand'); if(!hand) return;
+  /* 先回基准值再量：否则上一轮缩过的牌宽会污染这次的测量结果 */
+  tbl.style.removeProperty('--rg2-cardw');
+  tbl.style.removeProperty('--rg2-cardh');
+  var slots=hand.querySelectorAll('.rg2-slot'), n=slots.length; if(!n) return;
+  var cs=getComputedStyle(hand);
+  var avail=hand.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+  if(!(avail>0)) return;
+  for(var i=0;i<3;i++){
+    var first=slots[0], last=slots[n-1];
+    var W=(last.offsetLeft+last.offsetWidth)-first.offsetLeft;
+    if(!(W>0)||W<=avail+0.5) break;
+    var cur=parseFloat(getComputedStyle(tbl).getPropertyValue('--rg2-cardw'))||44;
+    var curh=parseFloat(getComputedStyle(tbl).getPropertyValue('--rg2-cardh'))||62;
+    var nw=Math.max(34, Math.floor(cur*(avail/W)*10)/10);
+    var nh=Math.max(48, Math.floor(curh*(avail/W)*10)/10);
+    if(nw>=cur) break;
+    tbl.style.setProperty('--rg2-cardw', nw+'px');
+    tbl.style.setProperty('--rg2-cardh', nh+'px');
+  }
+}
+
 function rgPaint(){
   var h=$('rgHost'); if(!h||!RG.st) return;
   var st=RG.st;
@@ -1096,7 +1164,7 @@ function rgPaint(){
     +'<div class="rg2-reward"><span>击败奖励</span><b>'+reward+'</b></div>'
     +'<div class="rg2-progress rg-bar" id="rgBar"><i style="width:'+pct+'%"></i></div>'
     +'<div class="rg2-need"><span>剩 <b>'+st.hands+'</b> 手</span>'
-    +'<span class="rg2-needstate">'+(gap>0?'未达标':'已达标')+'</span></div>'
+    +'<span class="rg2-needstate'+(gap>0?'':' ok')+'">'+(gap>0?'未达标':'已达标')+'</span></div>'
     +(st.canSkip&&!RG.useMode?('<div class="rg2-skiprow"><button type="button" class="rg2-skipbtn'
       +(RG.skipConfirm?' confirm':'')+'" data-rgact="skip"'+lock+'>'
       +(RG.skipConfirm?'再点确认 · 放弃本关奖励':'跳过 → 换标签')+'</button></div>'):'')
@@ -1145,6 +1213,8 @@ function rgPaint(){
     +(blk?('<div class="rg2-actionnote" role="status">'+esc(blk)+'</div>'):'')
     +'</div></section></div></div>';
   rgPaintModal();                               /* T5-A：弹层开着时随 RG.st 现值刷新 */
+  rgFitAvail();                                 /* P0-3：竖屏按实测可用高度锁牌桌 */
+  rgFitHand();                                  /* P0-3：竖屏按实测容器宽缩牌，8 张不用横滚 */
 }
 /* 计分区内部结构（P6.7 #7：nowrap 防手机端换行跳动；选牌时经 rgPaintCalc 原地刷新）。
  * T1 分解式（2026-11-14 用户反馈「选中两对为啥显示 50 不是 20×2」）：筹码盒拆成
@@ -1787,7 +1857,7 @@ function rgPaintHome(){
 function rgBig(n){
   n=Number(n)||0;
   if(n<10000) return String(n);
-  var units=[[1e12,'万亿'],[1e8,'亿'],[1e4,'万']];
+  var units=[[1e24,'秭'],[1e20,'垓'],[1e16,'京'],[1e12,'万亿'],[1e8,'亿'],[1e4,'万']];
   for(var i=0;i<units.length;i++){
     if(n>=units[i][0]){
       var v=n/units[i][0];
@@ -2357,16 +2427,17 @@ function rgPrefetchDex(force){
 }
 
 /* ---------- 动效（B.4）：P0 = A1–A5 全做；P1 做 A6/A7/A8/A10/A11/A12/A13/A14；P2（A15–A20）暂缓 ---------- */
-function rgCountTo(el,to,ms,abs){
+function rgCountTo(el,to,ms,abs,fmt){
   if(!el) return;
+  function put(v){ var x=abs?Math.abs(v):v; el.textContent=fmt?fmt(x):String(x); }
   var from=Number(el.dataset.v||el.textContent||0);
   el.dataset.v=to;
-  if(rgReduce()||from===to){ el.textContent=abs?Math.abs(to):to; return; }
+  if(rgReduce()||from===to){ put(to); return; }
   var t0=null;
   function step(ts){
     if(!t0) t0=ts;
     var p=Math.min(1,(ts-t0)/ms), v=Math.round(from+(to-from)*(1-Math.pow(1-p,3)));
-    el.textContent=abs?Math.abs(v):v;
+    put(v);
     if(p<1) requestAnimationFrame(step);
   }
   requestAnimationFrame(step);
@@ -3661,6 +3732,8 @@ document.addEventListener('keydown',function(e){
 /* 视口旋转/窗口缩放：折叠态跟断点走，但不重绘整桌（不打断动画与选中态） */
 window.addEventListener('resize',function(){
   if(S.view!=='rogue'||!RG.st) return;
+  rgFitAvail();                                 /* P0-3：竖屏牌桌高度随视口重算 */
+  rgFitHand();                                  /* P0-3：竖屏牌宽随容器宽重算 */
   var box=document.getElementById('rgRailMore'); if(!box) return;
   var narrow=false;
   try{ narrow=!!(window.matchMedia&&window.matchMedia('(max-width:759px) and (orientation:portrait)').matches); }catch(e){}
