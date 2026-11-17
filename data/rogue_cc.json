@@ -195,7 +195,7 @@
       "icon": "🃏",
       "axis": "joker",
       "category": "slots",
-      "cost": 3,
+      "cost": 5,
       "effect": "start_joker",
       "param": { "rarity": "common", "count": 1 }
     },

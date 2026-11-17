@@ -608,7 +608,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 **数据（data/rogue_cc.json，20 条）**
 
 - debuffs 11 行（任务拍板表逐条）：小盲无奖励 +1（blind_reward small=0）/ 手头紧 +1（money_start -4，开局 $0）/ 少一次弃牌 +2 / 牌少两张 +2 / 商店加价 +2（购入价 +20%）/ Boss 加压 +3（Boss 目标分 +15%）/ 少一次出牌 +4 / 尺寸紧凑 +4（小丑槽 -1）/ 偏科税 +3（非专精牌型 ×0.9，`param.requires_buff=cc_specialty`）/ 对子税 +2（pair/two_pair ×0.85）/ 同花税 +2（flush/straight_flush ×0.85）。
-- buffs 9 行：免费重掷 1（本局第一次商店重掷免费，不推高价）/ 利息上限+2 花 2 / 博爱 2（每种牌型首次打出 +$3）/ 多一次弃牌 3 / 手牌+1 3 / 路人小丑 3（开局从本局池随机注入 1 张 Common）/ 多一格 3（消耗品槽 +1）/ 小丑槽+1 4 / 专精 4（选一种基础牌型开局 +1 级）。
+- buffs 9 行：免费重掷 1（本局第一次商店重掷免费，不推高价）/ 利息上限+2 花 2 / 博爱 2（每种牌型首次打出 +$3）/ 多一次弃牌 3 / 手牌+1 3 / 路人小丑 5（开局从本局池随机注入 1 张 Common；2026-11-18 审计后由 3 上调，避免低风险高净值）/ 多一格 3（消耗品槽 +1）/ 小丑槽+1 4 / 专精 4（选一种基础牌型开局 +1 级）。
 - 每条字段 `id/name/desc/icon/axis/category/points|cost/effect/param`；`meta.limits` = {debuffs:3, buffs:2}。引擎对具体条目零知识，只认 kind 与 effect 词表（数据先行，补词表即亮）。
 
 **effect 词表（引擎「危机合约 CC」段全文）**：`mod`（hands/discards/hand_size/joker_slots/consumable_slots，加算链）｜`money_start`｜`blind_reward`（过关奖励绝对覆盖，晚于 Stake 阶梯与挑战 rules）｜`shop_price_pct`（与 Stake 加算后同乘一次，先加价后折扣）｜`boss_scale`（仅 blindNo==2）｜`hand_type_mult`（types / mode=not_specialty，score_play 分数级乘区，breakdown kind="cc"）｜`reroll_free`｜`interest_cap`（加算，晚于 Stake/挑战 min 覆盖）｜`hand_type_money`｜`start_joker`｜`start_hand_level`。
@@ -624,6 +624,21 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 **验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（2799 PASS，CC 组 19 测试覆盖数据表合法性/点数经济/数量上限/同轴/同类/挑战禁选/偏科税依赖/专精开局+1 级/博爱首打给钱/随机 Common 注入/免费重掷/商店加价/Boss 加压/小盲无奖励/手头紧/mods/利息/路由 400 全家族/终局标记/旧会话零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（207 条全对；新增 GET/POST `/api/rogue/cc` 进基线，已 `--save --force` 重存）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。浏览器隔离实例（GQ_STATE/GQ_PLAYLOG 指临时文件）人工过一遍：选合约（3 debuff + 2 buff + 专精对子）→ 开局徽章 Lv.9 / 手数 3 / 对子 L2 → 认输终局行「危机合约 合约 Lv.9 · 剩 3 点」→ 战报带（合约 Lv.9）→ 挑战锁 CC / 同轴与数量点击拦截 / 专精未选时完成禁用。
 
 状态：**CC1 已落地**（2026-11-17）；后续新增/调整 debuff 与 buff 只改 `data/rogue_cc.json`（新 effect 需先补引擎词表）。
+
+**平衡审计工具（2026-11-18 追加，tools/cc_audit.py + tests/cc_audit_tests.py）**
+
+> 临时立项的长期工具：快速回答「固定最优解 / 白送点数 debuff / 过强组合 / 单组合影响」。纯离线只读（引擎纯函数 + 两份 data json），不接 UI、不动线上接口（regress 211 条零漂移已验）。改动文件：`tools/cc_audit.py`（新）、`tests/cc_audit_tests.py`（新，69 测试）、`docs/INDEX.md`（tools 表登记）。
+
+**用法**：`python tools/cc_audit.py` 全量审计（1524 合法组合 × 9 流派，约 5s；路人小丑 cost 5 后）；`--combo 'cc_boss_up,cc_pair_tax+cc_free_reroll,cc_joker_slot_up'` 单组合逐流派影响（'+' 前 debuff 后 buff，非法组合直接给 cc_check 文案）；`--json` 机器可读结论；`--out 路径` 全组合×全流派矩阵落盘；`--seed` 换 seed 做稳健性对照（换 seed 结论可能微动，拍板前建议至少两个 seed）。测试 `python tests/cc_audit_tests.py`（69 PASS，覆盖枚举数量锚定/非法排除/9 流派基线/组合评估挂点/审计检测函数合成数据/--combo 与 --json 路径）。
+
+**口径**（文件头同文）：每流派 = 固定 seed(20261118) + 固定 8 张手牌（按有效手牌上限截断，核心牌型排最前）+ 固定小丑（超有效槽位截断；CC 随机注入的小丑排后面）+ 固定核心牌型等级（专精 buff 的 +1 级另加）。单手分走引擎 score_play 全管线（税/专精升档/注入小丑真实生效）；压力分/增益分只折算**不进计分公式**的资源经济效果（mod：hands ±1→30 / discards ±1→12 / hand_size ±1→8 / joker_slots ±1→25 / consumable_slots ±1→6；money_start $1→1.5；blind_reward $1→2；shop 1%→0.4；boss 1%→0.6；reroll_free 1→5；interest_cap $1→3；hand_type_money $1→1.2），进分数的效果（税/专精/路人小丑）由分数变化率体现不重复折算；综合净值 = 分数变化% + 增益 − 压力（排序启发，勿当强度结论——% 与点数分纲不同，混排是有意的「值不值」口径）。流派：对子/三条四条/顺子/同花/同花顺/葫芦/高牌钢铁/玻璃多彩爆发/经济 9 个。
+
+**审计结论（2026-11-18，默认 seed 20261118 + seed 777 对照）**
+
+- **白送点数 debuff（单条边际损失 ≤1 的流派数）**：三条税类全线命中——偏科税 7/9 流派损失 0（专精主牌型被豁免；只对高牌/多彩两流派有 ≈10 损失，因其专精保不了高牌）、对子税 7/9、同花税 7/9（未命中的流派完全免费）。这是「定向税」设计的直接后果：玩家永远选不打自己牌型的税，11 条 debuff 里 3 条对多数流派是免费点。其余 8 条（小盲无奖励/手头紧/少弃牌/牌少两张/商店加价/Boss 加压/少出牌/尺寸紧凑）单手分口径损失与流派无关，压力分恒定 6/6/12/16/8/9/30/25。
+- **固定最优解模式**：非命中税流派的最优解高度收敛为「Boss 加压 + 对子税(或同花税) → 免费重掷 + 小丑槽+1」（Lv.5，压力 9 / 增益 30）——默认 seed 5/9 流派 Top3，seed 777 升到 7/9 成统治级（78%，唯一过 60% 阈值的组合）。专精流派（对子/三条/顺子/同花/同花顺/葫芦/经济 7 个）最优解全是「偏科税+专精」套利（Lv.7–8）：分数不降反升（+11~65%，专精开局 +1 级盖过被豁免的税），偏科税的 3 点等于倒贴买最强 buff 的起步金。
+- **点数经济**：默认 seed 下存在一批 Lv≤3 低风险高净值组合，全部由「路人小丑」驱动（该 seed 抽到 rg_sly，含对子手 +50 筹码，小基线流派分数 +83%）；seed 777 下无低风险高收益组合。→ 路人小丑（cost 3）价值随 seed 方差大，是唯一「时强时白送」的 buff。**2026-11-18 处理：cost 3 → 5**，压掉 Lv≤3 低风险高净值档；多 seed 复测仍建议保留在观察名单。
+- **建议调价（供拍板，本批未改数据）**：① 偏科税建议让专精牌型也吃微税（如 ×0.95）或降低点数，把「偏科税+专精 = 净赚」收敛到净 0——这是当前最明显的套利位；② 对子税/同花税白送面 7/9，若不希望免费点可给非命中流派留一点全局代价，或接受「定向税」定位（3-debuff 上限与同类限 1 已压住免费点总量，白拿 2 点最多推进到免费重掷档）；③ Boss 加压 +3 在单手分口径 0 损失，真实成本在通关率——后续可用 deck_sim 挂 CC 组合跑通关率对照再定；④ 路人小丑先观察，调价前多 seed 对照（工具 --seed 即为此准备）。
 
 ### 8.2.4 道具系统落地（IT1，2026-11-18 开工，§8.2.1 首批 5 条全量实现）
 
