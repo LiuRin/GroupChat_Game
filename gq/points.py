@@ -27,7 +27,20 @@ APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
 NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren", "mj_chinroto",
                            "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
                            "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou",
-                           "gkai_d5_white", "rg_hand1e14"))
+                           "gkai_d5_white", "rg_hand1e14", "rg_hand1e20", "rg_hand1e24"))
+
+# 铭牌档位（2026-11-17 用户拍板）：铜/银/金/彩虹四档，只影响铭牌揭幕与展示配色。
+# 麻将 12 枚稀有役保持金；五子棋「执白传说」降铜；肉鸽三档为银/金/彩虹。
+# 没列出的成就 = 普通 toast，不参与铭牌档位。
+ACH_TIERS = {
+    **{k: "gold" for k in ("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren",
+                           "mj_chinroto", "mj_ryuisou", "mj_tsuisou", "mj_daisangen",
+                           "mj_suuankou", "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou")},
+    "gkai_d5_white": "bronze",
+    "rg_hand1e14": "silver",
+    "rg_hand1e20": "gold",
+    "rg_hand1e24": "rainbow",
+}
 
 # ---- 荣誉标识（2026-11-15 用户拍板：表彰积极测试的群友）----
 # 定位：**后台专属**装饰——只能 ops.py / 直接改 state.json 授予，用户侧
@@ -387,8 +400,10 @@ ACH_DEFS = [
     ("rg_clear3", "第一次掀桌", "第一次打穿三章（击败第 3 章 Boss）"),
     ("rg_endless5", "不下班的人", "无尽层打到第 5 层（总第 14 层）"),
     ("rg_hand5000", "爆分选手", "单次出牌得分达到 5000"),
-    # 金铭牌 · 超高伤害（2026-11-15 用户拍板 100 万亿；理论无上限，详见 ROGUE-PLAN）
+    # 铭牌 · 超高伤害（2026-11-15 首枚 1e14；2026-11-17 四档化：银/金/彩虹）
     ("rg_hand1e14", "百万亿俱乐部", "单次出牌得分达到 100 万亿"),
+    ("rg_hand1e20", "一垓俱乐部", "单次出牌得分达到 1 垓（10^20）"),
+    ("rg_hand1e24", "一秭俱乐部", "单次出牌得分达到 1 秭（10^24）"),
     # 弹球消砖块（2026-11-15 breakout-dev）：分数服务端重算，段位按分难度最高分
     ("bkn_first", "破壁首胜", "第一次通关弹球消砖块"),
     ("bkn_m", "砖厂监理", "弹球消砖块标准难度通关一次"),
@@ -617,6 +632,8 @@ def check_ach(data, pid, rec):
         "rg_endless5": st.get("rogue_best_depth", 0) >= 14,
         "rg_hand5000": st.get("rogue_max_hand", 0) >= 5000,
         "rg_hand1e14": st.get("rogue_max_hand", 0) >= 100_000_000_000_000,
+        "rg_hand1e20": st.get("rogue_max_hand", 0) >= 100_000_000_000_000_000_000,
+        "rg_hand1e24": st.get("rogue_max_hand", 0) >= 1_000_000_000_000_000_000_000_000,
     }
     news = []
     for key, name, desc in ACH_DEFS:

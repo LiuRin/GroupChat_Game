@@ -138,7 +138,7 @@ from gq.rooms import (MAX_NAME, PASSIVE_GRACE,
                       PRESENCE, ROOM_ACTIVE_WINDOW, clean_game_rooms, ensure_host, find_player, game_rooms, is_gone, live_shared_room, resume_player, room_last_seen, settle_shared_room)
 from gq.playlog import log_play
 from gq.points import (
-                     ACH_DEFS, RXR_TIERS, add_report, avatar_of, check_ach,
+                     ACH_DEFS, ACH_TIERS, RXR_TIERS, add_report, avatar_of, check_ach,
                      curve_state, grant_daily, grant_repeat,
                      grant_solo, pass_display, pass_record, nameplate_of, report_fix_names,
                      rx_tier, set_appearance, st_inc, st_max, st_min, honor_of)
@@ -1886,7 +1886,8 @@ class Handler(BaseHTTPRequestHandler):
                     t = next((x for x in TYPES_DATA if x.get("id") == rec["quiz_card"]), None)
                     quiz_name = t.get("name") if t else rec["quiz_card"]
                 have = set(rec.get("ach", []))
-                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": k in have} for k, nm, ds in ACH_DEFS]
+                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": k in have,
+                         "tier": ACH_TIERS.get(k, "")} for k, nm, ds in ACH_DEFS]
             social = social_stats(data, pid, plays_stats(pid))
             self._json({
                 "name": pass_display(data, pid), "pts": rec.get("pts", 0),
@@ -1919,7 +1920,8 @@ class Handler(BaseHTTPRequestHandler):
                     quiz_name = t.get("name") if t else rec["quiz_card"]
                 have = set(rec.get("ach", []))
                 # 公开档案只出已解锁的成就：未解锁的名字不剧透，也省字节
-                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": True}
+                achs = [{"id": k, "name": nm, "desc": ds, "unlocked": True,
+                         "tier": ACH_TIERS.get(k, "")}
                         for k, nm, ds in ACH_DEFS if k in have]
                 self._json({
                     "name": pass_display(data, qpid), "pts": rec.get("pts", 0),

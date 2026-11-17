@@ -726,16 +726,17 @@ function cmtDel(id){
 }
 /* 成就展示：铭牌（稀有成就）→ 牌桌（dz_/mj_/liar_）→ 其它。铭牌 id 必须与
    服务端 gq/points.py::NAMEPLATE_IDS、js/achfx.js 的 NP 三处一致；
-   2026-11-13 追加 gkai_d5_white（执白掀翻必胜级 AI，五子棋侧首枚金铭牌）；
-   2026-11-15 追加 rg_hand1e14（肉鸽单手 100 万亿，肉鸽侧首枚金铭牌）。 */
+   2026-11-17 四档化：麻将 12 枚金、五子棋执白铜、肉鸽 1e14 银 / 1e20 金 / 1e24 彩虹。 */
 var NP_ACH=['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','mj_ryuisou',
   'mj_tsuisou','mj_daisangen','mj_suuankou','mj_suuankou_tanki','mj_tenhou','mj_chiihou',
-  'gkai_d5_white','rg_hand1e14'];
+  'gkai_d5_white','rg_hand1e14','rg_hand1e20','rg_hand1e24'];
 function achTileHtml(a,cls,wear,wn){
   /* wear=个人资料页才给佩戴按钮（群友档案只读）；wn=这张正戴着 */
+  var t=(a&&a.tier)||''; if(['bronze','silver','gold','rainbow'].indexOf(t)<0)t='';
   var btn=(wear&&a.unlocked)?('<button class="ach-wear'+(wn?' on':'')+'" data-wear="'+esc(a.id)+'" '
     +'aria-label="'+(wn?'摘下':'戴上')+' '+esc(a.name)+'">'+(wn?'佩戴中':'戴上')+'</button>'):'';
   return '<div class="ach-tile'+(cls?' '+cls:'')+(a.unlocked?' on':'')+(wn?' worn':'')
+    +(t?' ach-tier-'+t:'')
     +'" title="'+esc(a.desc)+'"><b>'+esc(a.name)+'</b><span>'+esc(a.desc)+'</span>'+btn+'</div>';
 }
 /* I-12 佩戴：铭牌（NP_ACH）进 nameplate 槽，其它已解锁成就进 badge 槽，再点一次摘下。
@@ -769,7 +770,7 @@ function achSectionHtml(achs,showAll,worn){
     return '<div class="rc-label" style="margin:'+(first?'0':'16')+'px 0 8px">'+head+'</div>'
       +'<div class="ach-grid">'+l.map(function(a){ return achTileHtml(a,cls,!!worn,isWorn(a)); }).join('')+'</div>';
   };
-  return block('铭牌 · 稀有成就',np,true,'np')+block('牌桌 · 斗地主 / 麻将 / 骗子酒馆',t,!np.length)+block('其它成就',o,false);
+  return block('铭牌 · 稀有成就（铜 / 银 / 金 / 彩虹）',np,true,'np')+block('牌桌 · 斗地主 / 麻将 / 骗子酒馆',t,!np.length)+block('其它成就',o,false);
 }
 /* 手速纪录口径标记（2026-11-07）：rt=本地反应时（不含网络），arrival=到包值（含网络）。
    服务端对缺 *_cal 的老纪录按 arrival 下发，所以这里只认 rt 与否即可。 */
@@ -1839,7 +1840,9 @@ function renderMyCard(){
     // I-12 佩戴：戴了铭牌就直接亮名字（比「×N」有用），没戴才退回显示收藏数
     var wById={}; (d.ach||[]).forEach(function(a){ wById[a.id]=a; });
     var wNp=wById[S.MY_COSMETICS.nameplate], wBg=wById[S.MY_COSMETICS.badge];
-    if(wNp) chips='<span class="mychip npchip worn">铭牌「'+esc(wNp.name)+'」</span>'+chips;
+    if(wNp) chips='<span class="mychip npchip worn'
+      +(wNp.tier?' ach-tier-'+esc(wNp.tier):'')
+      +'">铭牌「'+esc(wNp.name)+'」</span>'+chips;
     else if(npOn) chips+='<span class="mychip npchip">铭牌 ×'+npOn+'</span>';
     if(wBg) chips+='<span class="mychip badgechip">成就「'+esc(wBg.name)+'」</span>';
     var achOn=(d.ach||[]).filter(function(a){ return a.unlocked; }).length;
