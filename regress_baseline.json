@@ -2510,6 +2510,65 @@
     },
     "len": 150
    },
+   "catalog": {
+    "consumables": {
+     "list": {
+      "desc": "高牌升 1 级：+10 筹码 +1 倍率",
+      "icon": "♇",
+      "id": "pluto",
+      "kind": "planet",
+      "name": "冥王星"
+     },
+     "len": 50
+    },
+    "editions": {
+     "list": {
+      "desc": "计分时 +50 筹码",
+      "icon": "F",
+      "id": "foil",
+      "name": "闪箔"
+     },
+     "len": 4
+    },
+    "enhancements": {
+     "list": {
+      "desc": "计分时 +30 筹码",
+      "icon": "+",
+      "id": "bonus",
+      "name": "奖励"
+     },
+     "len": 8
+    },
+    "seals": {
+     "list": {
+      "desc": "计分时 +$3（每次触发含复跑）",
+      "icon": "G",
+      "id": "gold",
+      "name": "金封"
+     },
+     "len": 4
+    },
+    "tags": {
+     "list": {
+      "desc": "击败 Boss 后 +$25",
+      "icon": "💰",
+      "id": "investment",
+      "name": "投资"
+     },
+     "len": 24
+    },
+    "vouchers": {
+     "list": {
+      "cost": "num",
+      "desc": "商店小丑货架 +1 位",
+      "icon": "◈",
+      "id": "overstock",
+      "name": "超额存货",
+      "tier": "num"
+     },
+     "len": 32
+    }
+   },
    "dex": {
     "list": null,
     "len": 0

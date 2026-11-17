@@ -26,7 +26,7 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
               packSel=多选模式的已选下标集合，packName=包名展示） */
            consUid:null, useMode:null, pack:null, packChoose:1, packSel:[], packName:'',
            /* P11 图鉴分档筛选（纯前端视图态，不影响服务端回包） */
-           dexFilter:'all',
+           dexFilter:'all', dexTab:'jokers',
            /* 牌组选择（2026-11-15）：decks=服务端列表缓存；deckSel 存本地，
               只在开局时提交，局中不可换。 */
            decks:null, decksLoading:false, deckSel:'normal',
@@ -2236,6 +2236,27 @@ function rgOpenDex(){
     RG.dexData=d; rgPaintModal();
   });
 }
+var RG_DEX_TABS=[['jokers','小丑'],['consumables','消耗品'],['enhance','牌面强化'],['vouchers','信物'],['tags','标签']];
+function rgDexTabs(){
+  var cur=RG.dexTab||'jokers';
+  return '<div class="rg2-dextabs" role="tablist">'+RG_DEX_TABS.map(function(t){
+    return '<button type="button" class="rg2-dextab'+(cur===t[0]?' on':'')+'"'
+      +' data-rgdextab="'+t[0]+'" role="tab" aria-selected="'+(cur===t[0])+'">'+t[1]+'</button>';
+  }).join('')+'</div>';
+}
+function rgCatCell(it,meta){
+  return '<div class="rg2-dexcell rg2-catcell">'
+    +'<span class="rg2-caticon" aria-hidden="true">'+esc(it.icon||'✦')+'</span>'
+    +'<b>'+esc(it.name||it.id)+'</b><span>'+esc(it.desc||'')+'</span>'
+    +(meta?'<em class="rg2-catmeta">'+esc(meta)+'</em>':'')+'</div>';
+}
+function rgCatSection(title,items,metaFn){
+  items=items||[];
+  if(!items.length) return '';
+  return '<h4 class="rg2-cathead">'+esc(title)+' <small>'+items.length+'</small></h4>'
+    +'<div class="rg2-dexgrid rg2-catgrid">'
+    +items.map(function(it){ return rgCatCell(it,metaFn?metaFn(it):''); }).join('')+'</div>';
+}
 function rgPaintDex(){
   var host=$('rgModalHost'); if(!host) return;
   if(RG.dexLoading||!RG.dexData){
@@ -2245,6 +2266,37 @@ function rgPaintDex(){
   }
   var d=RG.dexData, dex=d.dex||[], owned={}, all=d.all||[];
   dex.forEach(function(id){ owned[id]=1; });
+  var tab=RG.dexTab||'jokers';
+  var head='<div class="rg2-dexchips">'+rgDexTabs()+'</div>';
+  if(tab!=='jokers'){
+    var cat=d.catalog||{};
+    var body='';
+    var label='';
+    if(tab==='consumables'){
+      var by={tarot:[],planet:[],spectral:[]};
+      (cat.consumables||[]).forEach(function(x){
+        (by[x.kind]||by.tarot).push(x);
+      });
+      body=rgCatSection('塔罗',by.tarot)+rgCatSection('星球',by.planet)
+        +rgCatSection('幻灵',by.spectral);
+      label='消耗品';
+    } else if(tab==='enhance'){
+      body=rgCatSection('增强',cat.enhancements)+rgCatSection('版本',cat.editions)
+        +rgCatSection('蜡封',cat.seals);
+      label='牌面强化';
+    } else if(tab==='vouchers'){
+      body=rgCatSection('信物 Voucher',cat.vouchers,function(x){
+        return '$'+(Number(x.cost)||0)+' · '+(Number(x.tier)===2?'升级':'基础');
+      });
+      label='信物';
+    } else {
+      body=rgCatSection('标签',cat.tags);
+      label='标签';
+    }
+    host.innerHTML=rgModalShell('图鉴 · '+label,
+      head+('<div class="rg2-catbody">'+(body||'<p class="rg-tnote">这一页还没有数据。</p>')+'</div>'));
+    return;
+  }
   /* P11：全量小丑四档分色 + 分档筛选（J2 起含 Legendary）。档位来自
      /api/rogue/dex 的 all[].rarity，前端不建第二份卡表；未解锁也保留档位
      轮廓，收藏进度按档可读。 */
@@ -2277,7 +2329,7 @@ function rgPaintDex(){
     ?'<p class="rg-tnote" style="margin:0 0 10px">最深抵达 <b style="color:var(--rg2-amber)">第 '
       +d.me.bestDepth+' 层</b> · 已收藏 '+stat.all[0]+' / '+stat.all[1]+'</p>':'';
   host.innerHTML=rgModalShell('收藏图鉴 · '+stat.all[0]+' / '+stat.all[1],
-    meLine+'<div class="rg2-dexchips">'+chips+'</div>'
+    meLine+head+'<div class="rg2-dexchips">'+chips+'</div>'
     +(cells?'<div class="rg2-dexgrid">'+cells+'</div>'
            :'<p class="rg-tnote">这一档还没有卡。</p>'));
 }
@@ -3363,11 +3415,16 @@ document.addEventListener('click',function(e){
     if(e.target.closest('.rg-modal-card')){
       /* 卡内点击：具体控件（关闭/牌型行/使用/补充包）交给下方 handler，
          空白处无操作——否则任何卡内点击都会先命中这里把弹层关掉 */
-      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdeck],[data-rgch],[data-rgstake]')) return;
+      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdextab],[data-rgdeck],[data-rgch],[data-rgstake]')) return;
     } else {
       if(RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }   /* 关掉也保留待选包 */
       RG.modal=null; rgPaintModal(); return;
     }
+  }
+  var dt=e.target.closest('[data-rgdextab]');
+  if(dt){
+    RG.dexTab=dt.getAttribute('data-rgdextab')||'jokers';
+    rgPaintDex(); return;
   }
   var df=e.target.closest('[data-rgdex]');
   if(df){ RG.dexFilter=df.getAttribute('data-rgdex')||'all'; rgPaintModal(); return; }
