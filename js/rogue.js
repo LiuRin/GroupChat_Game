@@ -1106,7 +1106,7 @@ function rgPaint(){
       +'（手牌已空或规则限制）；可以点「认输并结算」。</div>'):'')
     +'</div>'
     +'<div class="rg2-panel rg2-scorebox"><small>回合分数 / 第 '+st.depth+' 层</small>'
-    +'<b class="rg-score" id="rgScore" data-v="'+st.roundScore+'">'+st.roundScore+'</b></div>'
+    +'<b class="rg-score" id="rgScore" data-v="'+st.roundScore+'">'+rgBig(st.roundScore)+'</b></div>'
     +'<div class="rg2-panel rg2-calc rg-countline" id="rgCount">'+rgCalcInner()+'</div>'
     +'</div>'
     +'<div class="rg2-rail-more'+(railFold?' folded':'')+'" id="rgRailMore">'
@@ -1178,11 +1178,32 @@ function rgCalcInner(){
       +'<span class="rg2-cjoker" id="rgChipsJ" data-v="'+jokerVal+'"'
       +(jokerShown?'':' style="display:none"')+'>'+jokerAbs+'</span></b>')
     :('<b class="rg-chips rg2-chips" id="rgChips" data-v="'+pc+'">'+pc+'</b>');
+  var forecast='';
+  if(pv){
+    var fscore=Number(pv.score)||0;
+    var freq=Number(RG.st&&RG.st.blindReq)||0;
+    var ftotal=(Number(RG.st&&RG.st.roundScore)||0)+fscore;
+    var fratio=freq>0?ftotal/freq:0;
+    var fpct=freq>0?Math.max(0,Math.min(100,fratio*100)):0;
+    var fpass=fratio>=1;
+    var fsci=rgSci(fscore);
+    var fmeta=freq>0
+      ?(fpass?('结算后超目标 '+rgBig(fratio)+' 倍'):('结算后达线 '+Math.round(fpct)+'%'))
+      :'';
+    forecast='<span class="rg2-fclabel">预计本手</span>'
+      +'<b class="rg2-fcscore" title="精确值 '+fscore+'">'+rgBig(fscore)+'</b>'
+      +(fsci?'<span class="rg2-scitag">≈'+fsci+'</span>':'')
+      +'<i id="rgEqNote">'+note+'</i>'
+      +'<div class="rg2-fcbar'+(fpass?' ok':'')+'" aria-hidden="true">'
+      +'<i style="width:'+fpct.toFixed(1)+'%"></i></div>'
+      +(fmeta?'<div class="rg2-fcmeta">'+esc(fmeta)+'</div>':'');
+  } else {
+    forecast='<i id="rgEqNote">'+note+'</i>';
+  }
   return '<div class="rg2-handtype">'+(t?('<b>'+esc(t)+'</b><i>L'+lv+'</i>'):'牌型 · 待选')+'</div>'
     +'<div class="rg2-eq">'+chipsBox
     +'<i>×</i><b class="rg-mult rg2-mult" id="rgMult" data-v="'+pm+'">'+pm+'</b></div>'
-    +'<div class="rg2-eqtotal'+(scoring?' scoring':'')+'">'
-    +(pv?'<b>'+pv.score+'</b>':'')+'<i id="rgEqNote">'+note+'</i></div>';
+    +'<div class="rg2-eqtotal'+(scoring?' scoring':'')+'">'+forecast+'</div>';
 }
 function rgPaintCalc(){
   var c=$('rgCount'); if(c) c.innerHTML=rgCalcInner();
@@ -1211,7 +1232,7 @@ function rgPvChipHtml(){
     :'含确定性小丑；概率/随机项不计';
   var txt=esc(t)+' <b>L'+rgLevelOf(RG.st,pv.handType)+'</b> ｜ ('
     +expr+') × '+pv.mult
-    +' ＝ <b>'+pv.score+'</b>'
+    +' ＝ <b title="精确值 '+pv.score+'">'+rgBig(pv.score)+'</b>'
     +'<span class="rg2-pvbase">'+esc(tail)+'</span>';
   return '<span class="rg2-preview">'+txt+'</span>';
 }
@@ -1775,6 +1796,14 @@ function rgBig(n){
     }
   }
   return String(n);
+}
+/* 大数科学计数：比分段单位更适合「一眼看出量级」（1.25×10^15）。 */
+function rgSci(n){
+  n=Number(n)||0;
+  if(n<1e8) return '';
+  var e=Math.floor(Math.log10(n));
+  var m=n/Math.pow(10,e);
+  return m.toFixed(2).replace(/\.0+$/,'').replace(/(\.\d)0$/,'$1')+'×10^'+e;
 }
 function rgLbRowsHtml(kind,rows){
   if(!rows||!rows.length) return '<div class="empty">还没有数据，等着被写上第一批。</div>';
@@ -2516,7 +2545,7 @@ function rgStepFx(ev){
     if(mult) rgCountTo(mult, ev.after.mult, 220);             /* 红计 = 当前累计 */
     /* 总分随 breakdown 逐段揭晓（预览已含确定性小丑；服务端回包仍是对账权威） */
     var tot=line?line.querySelector('.rg2-eqtotal b'):null;
-    if(tot) rgCountTo(tot, rgAfterScore(ev.after), 220);
+    if(tot) rgCountTo(tot, rgAfterScore(ev.after), 220, false, rgBig);
   }
 }
 /* T1：eqtotal 下「基础 N · 牌面 N」明细小字随事件原地刷新（小丑筹码出现时补尾注） */
@@ -2634,7 +2663,7 @@ function rgRunPlayFx(d,playedCards){
   });
   rgFxAt(function(){ if(gen!==RG_FX.gen) return;
     rgFloat($('rgPlayed'), '+'+d.score, 'rg-fscore');                     /* A4 手伤害飘字 */
-    rgCountTo($('rgScore'), d.state.roundScore, 800);                    /* roundScore 滚动 */
+    rgCountTo($('rgScore'), d.state.roundScore, 800, false, rgBig);       /* roundScore 滚动 */
     if(d.blindCleared) rgBurstClear();                                    /* P6.9 达标爆表（血条 100% 走自己的过渡） */
   }, t);
   /* T5-E（用户实测「总分跳完立刻发牌」太赶）：count-up 800ms 收尾 → 血条 600ms

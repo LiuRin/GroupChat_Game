@@ -2606,6 +2606,21 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-eq i{font-style:normal;font-size:19px;color:var(--rg2-dim);font-weight:700}
 .rg2-eqtotal{font-family:var(--mono);font-size:13px;color:var(--rg2-amber);margin-top:6px;min-height:18px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 选牌后的「预计本手」：大数分段 + 科学计数 + 相对目标的虚拟进度条（2026-11-17） */
+.rg2-fclabel{font-family:var(--rg2-mono,var(--mono));font-size:10px;color:var(--rg2-dim);
+  margin-right:5px;letter-spacing:.04em}
+.rg2-eqtotal .rg2-fcscore{font-family:var(--mono);font-size:18px;color:var(--rg2-amber);font-weight:700;
+  font-variant-numeric:tabular-nums}
+.rg2-scitag{font-family:var(--mono);font-size:10px;color:var(--rg2-dim);margin-left:6px;opacity:.9}
+.rg2-fcbar{height:5px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:6px;
+  overflow:hidden}
+.rg2-fcbar>i{display:block;height:100%;width:0;border-radius:3px;
+  background:linear-gradient(90deg,var(--rg2-amber),#f0a04e);
+  animation:rg2FcGrow .35s ease;transform-origin:left}
+.rg2-fcbar.ok>i{background:linear-gradient(90deg,var(--rg2-mint),#62d6a8)}
+.rg2-fcmeta{font-family:var(--mono);font-size:10.5px;color:var(--rg2-dim);margin-top:3px}
+@keyframes rg2FcGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.rg2-fcbar>i{animation:none}}
 .rg2-dimpulse{animation:rg2Pulse .6s ease}
 
 .rg2-counters{display:grid;grid-template-columns:1fr 1fr;gap:7px}
@@ -3224,6 +3239,8 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-scorebox b{font-size:24px}
   .rg2-eq b{height:36px;font-size:17px;min-width:0}
   .rg2-eqtotal{font-size:11px}
+  .rg2-eqtotal .rg2-fcscore{font-size:16px}
+  .rg2-fclabel,.rg2-scitag,.rg2-fcmeta{font-size:9.5px}
   .rg2-counter b{font-size:16px}
   .rg2-wallet b{font-size:18px}
   .rg2-counters{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -3308,6 +3325,9 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   .rg2-eq b{height:28px;font-size:16px;border-radius:6px}
   .rg2-eq i{font-size:14px}
   .rg2-eqtotal{font-size:10.5px;margin-top:2px;min-height:14px}
+  .rg2-eqtotal .rg2-fcscore{font-size:14px}
+  .rg2-fclabel,.rg2-scitag,.rg2-fcmeta{font-size:9px}
+  .rg2-fcbar{height:4px;margin-top:3px}
   .rg2-counter{padding:4px 6px}
   .rg2-counter small{font-size:9px}
   .rg2-counter b{font-size:14px}
