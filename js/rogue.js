@@ -878,8 +878,8 @@ function rgJrowHtml(st){
 /* P7-3 消耗品槽 ×2（小丑槽下方；图标 + 名，点开详情/使用）。
    effect/param 由 state 下发（机器读集），目标类塔罗/隐生走「选牌模式」，
    其余（星球/钱类/黑洞）点使用即结算；献祭/印记仅盲注阶段可用。 */
-var RG_TARGET_FX = ['suit_convert','rank_up','destroy_cards','apply_enh','apply_seal','copy_card'];
-var RG_BLIND_FX = ['destroy_random','suit_random'];
+var RG_TARGET_FX = ['suit_convert','rank_up','destroy_cards','apply_enh','apply_seal','copy_card','apply_edition'];
+var RG_BLIND_FX = ['destroy_random','suit_random','random_enhanced','rank_random'];
 var RG_KIND_CN = {planet:'星球卡',tarot:'塔罗牌',spectral:'幻灵卡',joker:'小丑',card:'扑克牌'};
 var RG_KIND_SUB = {planet:'星球 ｜ 升级牌型',tarot:'塔罗 ｜ 一次性',spectral:'幻灵 ｜ 高风险高回报'};
 var RG_PACK_CN = {tarot:'奥术包',planet:'天界包',spectral:'幻灵包',joker:'小丑包',card:'标准包'};
@@ -962,7 +962,12 @@ function rgPaintCons(){
         ?(inBlind?'点「使用」立即结算（随机目标由本局 seed 定）':'这张幻灵只能在盲注阶段使用')
         :(c.effect==='hand_level'
           ?'点「使用」立即升级本局牌型等级（开新局回到 L1）'
-          :'随时可用（星球/黑洞立即升级 / 钱类立即到账）'));
+          :(c.effect==='create_joker'
+            ?'点「使用」立即造一张小丑（稀有度与空槽由服务端校验）'
+            :((c.effect==='joker_negative'||c.effect==='joker_edition_wipe'
+               ||c.effect==='copy_joker_wipe')
+              ?'点「使用」立即作用于随机小丑（结果由服务端 seed 判定）'
+              :'随时可用（星球/黑洞立即升级 / 钱类立即到账）'))));
   }
   host.innerHTML=rgModalShell(rgKindCn(c.kind)+' · '+c.name,
     '<div class="rg2-consdetail '+rgConsCls(c)+'">'
@@ -1580,10 +1585,28 @@ function rgChallengeSummary(d){
   else if(br.small===0) bits.push('小盲无奖励');
   else if(br.big===0) bits.push('大盲无奖励');
   if(r.interest_cap===0) bits.push('无利息');
+  if(r.no_hand_money) bits.push('剩手无钱');
+  if(r.no_shop_jokers) bits.push('商店无小丑');
+  if(r.all_jokers_eternal) bits.push('小丑全永恒');
+  if(r.debuff_played) bits.push('打过即削弱');
+  if(r.chips_cap_money) bits.push('筹码≤现金');
+  if(r.hand_size_base) bits.push('起手 '+(Number(r.hand_size_base)||0));
+  if(r.hand_size_money_div) bits.push('每 $'+(Number(r.hand_size_money_div)||5)+' 手牌 '+(Number(r.hand_size_money_step)||-1));
+  if(r.face_down_chance) bits.push('1/'+(Number(r.face_down_chance)||4)+' 面朝下');
+  if(r.discard_cost) bits.push('弃牌 $'+(Number(r.discard_cost)||0));
+  if(r.price_step) bits.push('每次购买 +$'+(Number(r.price_step)||0));
+  if(r.joker_lock_ante) bits.push('Ante '+(Number(r.joker_lock_ante)||0)+' 后锁槽');
+  if(r.card_enh) bits.push('全牌 '+(r.card_enh==='glass'?'玻璃':r.card_enh));
+  if(r.card_seal) bits.push('全牌红封');
+  if(r.card_enh_face) bits.push('人头变'+(r.card_enh_face==='stone'?'石头':r.card_enh_face));
   if(r.ban_hand_types&&r.ban_hand_types.length)
     bits.push('禁 '+r.ban_hand_types.map(function(t){ return TYPE_CN[t]||t; }).join('/'));
   if(r.ban_jokers&&r.ban_jokers.length) bits.push('禁 '+r.ban_jokers.length+' 张小丑');
   if(r.ban_vouchers&&r.ban_vouchers.length) bits.push('禁 '+r.ban_vouchers.length+' 张信物');
+  if(r.ban_bosses&&r.ban_bosses.length) bits.push('禁 '+r.ban_bosses.length+' 个 Boss');
+  if(r.ban_packs&&r.ban_packs.length) bits.push('禁 '+r.ban_packs.length+' 种包');
+  if(r.ban_tags&&r.ban_tags.length) bits.push('禁 '+r.ban_tags.length+' 种标签');
+  if(r.ban_consumables&&r.ban_consumables.length) bits.push('禁 '+r.ban_consumables.length+' 张消耗品');
   if(r.force_boss) bits.push('Boss 固定');
   if(r.no_skip) bits.push('禁跳关');
   if(r.no_sell) bits.push('禁卖');

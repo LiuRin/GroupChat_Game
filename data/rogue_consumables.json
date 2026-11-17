@@ -1,8 +1,8 @@
 {
   "meta": {
-    "source": "balatrowiki.org Tarot / Planet / Spectral 页（2026-11-14 拉取，P7-3/P7-4/P7-5 施工依据 docs/ROGUE-PLAN.md P7 段）",
-    "discipline": "引擎零知识：rogue_core 只认 effect 词表（hand_level / suit_convert / rank_up / money_double / sell_value / copy_last / destroy_cards / apply_enh / apply_seal / wheel_edition / destroy_random / suit_random / copy_card / hand_level_all）与 param 键；id/name/desc/icon 是给人看的；数值逐字照抄 wiki，禁自创。增强/蜡封 id 在 data/rogue_enhancements.json 定义",
-    "pool": "星球 9 张 + 塔罗 22 张 + 幻灵 4 张（P7-5）；商店货架 1 张 $3 随机星球/塔罗 + $4 补充包（三类型随机：奥术=塔罗 / 天界=星球 / 幻灵=幻灵，各开 3 选 1；幻灵只从幻灵包出），全部由 seed 派生",
+    "source": "balatrowiki.org Tarot / Planet / Spectral 页（2026-11-14 拉取；Spectral 全 18 张 2026-11-17 复核，P7-3/P7-4/P7-5/S2 施工依据 docs/ROGUE-PLAN.md）",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（hand_level / suit_convert / rank_up / money_double / sell_value / copy_last / destroy_cards / apply_enh / apply_seal / wheel_edition / destroy_random / suit_random / copy_card / hand_level_all / boss_null / random_enhanced / apply_edition / rank_random / joker_negative / copy_joker_wipe / joker_edition_wipe / create_joker）与 param/weight/requires 键；id/name/desc/icon 是给人看的；数值逐字照抄 wiki，禁自创。增强/蜡封 id 在 data/rogue_enhancements.json 定义",
+    "pool": "星球 9 张 + 塔罗 22 张 + 幻灵 19 行（Balatro 18 + 本站静音键 mute）；商店货架 1 张 $3 随机星球/塔罗 + 2 个补充包位（奥术=塔罗 / 天界=星球 / 幻灵=幻灵）；幻灵只从幻灵包出（幽灵牌组除外），全部由 seed 派生",
     "effects": {
       "hand_level": "param={handType,chips,mult}：对应牌型 +chips 筹码 +mult 倍率，等级 +1（立即生效）",
       "suit_convert": "param={suit,max}：最多 max 张选中手牌转成花色 suit（0♠ 1♥ 2♣ 3♦），仅盲注阶段、需选牌",
@@ -17,10 +17,18 @@
       "destroy_random": "param={count,money}：销毁手牌随机 count 张（永久移出牌组，seed 派生选牌）并获得 money 美元，仅盲注阶段（献祭）",
       "suit_random": "全部手牌转成一种随机花色（seed 派生；石头牌无花色跳过），仅盲注阶段（印记）",
       "copy_card": "param={copies,max}：复制 1 张选中手牌 copies 份直接加入手牌（牌组允许超 52），仅盲注阶段、需选牌（隐生）",
-      "hand_level_all": "param={levels}：全部 12 种牌型各升 levels 级（按各牌型星球步长；随时可用，黑洞）"
+      "hand_level_all": "param={levels}：全部 12 种牌型各升 levels 级（按各牌型星球步长；随时可用，黑洞）",
+      "random_enhanced": "param={destroy,add,ranks}：先销毁手牌随机 destroy 张，再加入 add 张随机增强牌（ranks=face 人头/ace A/numbered 2-10），仅盲注阶段（Familiar/Grim/Incantation）",
+      "apply_edition": "param={editions,max}：给最多 max 张选中手牌随机加一个版本（editions 缺省 foil/holo/poly），仅盲注阶段、需选牌（Aura）",
+      "rank_random": "param={hand_size?}：全部手牌转成同一随机点数（石头牌跳过）；hand_size 为永久手牌上限修正，仅盲注阶段（Ouija -1）",
+      "joker_negative": "param={hand_size?}：随机 1 张小丑变负片（+1 小丑槽）；hand_size 为永久手牌上限修正（Ectoplasm -1）",
+      "copy_joker_wipe": "复制随机 1 张小丑（副本去除负片，保留版本/贴纸/成长现值），销毁其余全部小丑；不给卖价（Ankh）",
+      "joker_edition_wipe": "param={ed}：随机 1 张小丑加指定版本（缺省 poly），销毁其余全部小丑（Hex）",
+      "create_joker": "param={rarity,money_set?,must_have_room?}：造 1 张指定稀有度小丑；money_set 直接覆盖现金（Wraith rare + $0）；must_have_room 无空槽即拒绝（The Soul legendary）"
     },
-    "version": "P7-5",
-    "date": "2026-11-15"
+    "version": "S2",
+    "date": "2026-11-17",
+    "deviations": "Talisman / Deja Vu / Trance / Medium 在 Balatro 原版是幻灵（Spectral）；本站 22 张塔罗表早先已用这四张同名本地卡（既有偏离）。为保塔罗零漂移，幻灵版用 sp_ 前缀 id（sp_talisman / sp_deja_vu / sp_trance / sp_medium），效果与塔罗同名卡一致（金/红/蓝/紫封）。The Soul 依赖 rarity=legendary 的小丑池；当前 data/rogue_jokers.json 84 张里没有传奇卡 → 本卡休眠：requires.joker_rarity=legendary 不满足时 _cons_available 拒绝，不进商店/补充包/起始注入。补 5 张传奇小丑后无需改引擎，本卡自动进池。Spectral 包内权重照 wiki：The Soul / Black Hole 每张 0.3%（weight 3），其余幻灵等权（weight 62）；塔罗/星球/静音键 weight=1，与旧的均匀抽取逐位一致（PC 样本口径仅幻灵包内部变化）。单张 $3 货架（幽灵牌组）仍对全部幻灵等权；wiki 只给出 Spectral 包内 0.3% 概率，未给商店单张生成权重，本站不做稀有加权。Familiar / Grim / Incantation 的「随机增强」在 8 种增强里等概率（wiki 未给分项概率）。Ankh 复制保留原卡的版本/贴纸/growth 现值，只去除副本的负片（wiki 原文只写 Removes Negative from copy）；销毁其余小丑不给卖价、不计 jokersSold；Eternal 贴纸的小丑不会被销毁（与 S1 语义一致）。Aura 只加 Foil / Holographic / Polychrome 三种版本，不加 Negative（wiki 原文）。Ouija / Ectoplasm 的 -1 手牌上限走 handSizeMod 永久累加，当前手牌不立即裁剪（与 Balatro 一致：下一次补牌起生效）。"
   },
   "planets": [
     {
@@ -313,7 +321,8 @@
       "kind": "spectral",
       "effect": "destroy_random",
       "param": { "count": 5, "money": 20 },
-      "icon": "☄"
+      "icon": "☄",
+      "weight": 62
     },
     {
       "id": "sigil",
@@ -322,7 +331,8 @@
       "kind": "spectral",
       "effect": "suit_random",
       "param": {},
-      "icon": "✶"
+      "icon": "✶",
+      "weight": 62
     },
     {
       "id": "cryptid",
@@ -331,7 +341,8 @@
       "kind": "spectral",
       "effect": "copy_card",
       "param": { "copies": 2, "max": 1 },
-      "icon": "❖"
+      "icon": "❖",
+      "weight": 62
     },
     {
       "id": "mute",
@@ -340,7 +351,8 @@
       "kind": "spectral",
       "effect": "boss_null",
       "param": {},
-      "icon": "⊘"
+      "icon": "⊘",
+      "weight": 62
     },
     {
       "id": "black_hole",
@@ -349,7 +361,149 @@
       "kind": "spectral",
       "effect": "hand_level_all",
       "param": { "levels": 1 },
-      "icon": "◉"
+      "icon": "◉",
+      "weight": 3
+    },
+    {
+      "id": "familiar",
+      "name": "使魔",
+      "desc": "销毁手牌中随机 1 张，加入 3 张随机增强的人头牌（J/Q/K）",
+      "kind": "spectral",
+      "effect": "random_enhanced",
+      "param": { "destroy": 1, "add": 3, "ranks": "face" },
+      "icon": "🐈",
+      "weight": 62
+    },
+    {
+      "id": "grim",
+      "name": "冷酷",
+      "desc": "销毁手牌中随机 1 张，加入 2 张随机增强的 A",
+      "kind": "spectral",
+      "effect": "random_enhanced",
+      "param": { "destroy": 1, "add": 2, "ranks": "ace" },
+      "icon": "☠",
+      "weight": 62
+    },
+    {
+      "id": "incantation",
+      "name": "咒语",
+      "desc": "销毁手牌中随机 1 张，加入 4 张随机增强的数字牌（2–10）",
+      "kind": "spectral",
+      "effect": "random_enhanced",
+      "param": { "destroy": 1, "add": 4, "ranks": "numbered" },
+      "icon": "📜",
+      "weight": 62
+    },
+    {
+      "id": "sp_talisman",
+      "name": "护符（幻灵）",
+      "desc": "1 张选中手牌加上金封（计分时 +$3）",
+      "kind": "spectral",
+      "effect": "apply_seal",
+      "param": { "seal": "gold", "max": 1 },
+      "icon": "❈",
+      "weight": 62
+    },
+    {
+      "id": "aura",
+      "name": "光环",
+      "desc": "1 张选中手牌随机加上闪箔/全息/多彩版本",
+      "kind": "spectral",
+      "effect": "apply_edition",
+      "param": { "editions": ["foil", "holo", "poly"], "max": 1 },
+      "icon": "◎",
+      "weight": 62
+    },
+    {
+      "id": "wraith",
+      "name": "幽灵",
+      "desc": "随机获得 1 张稀有（Rare）小丑，金钱清零",
+      "kind": "spectral",
+      "effect": "create_joker",
+      "param": { "rarity": "rare", "money_set": 0 },
+      "icon": "👻",
+      "weight": 62
+    },
+    {
+      "id": "ouija",
+      "name": "通灵板",
+      "desc": "全部手牌转成同一随机点数；手牌上限永久 -1",
+      "kind": "spectral",
+      "effect": "rank_random",
+      "param": { "hand_size": -1 },
+      "icon": "🔮",
+      "weight": 62
+    },
+    {
+      "id": "ectoplasm",
+      "name": "灵质",
+      "desc": "随机 1 张小丑变为负片（+1 小丑槽）；手牌上限永久 -1",
+      "kind": "spectral",
+      "effect": "joker_negative",
+      "param": { "hand_size": -1 },
+      "icon": "🫧",
+      "weight": 62
+    },
+    {
+      "id": "ankh",
+      "name": "安卡",
+      "desc": "复制随机 1 张小丑（副本去除负片），销毁其余全部小丑",
+      "kind": "spectral",
+      "effect": "copy_joker_wipe",
+      "param": {},
+      "icon": "☥",
+      "weight": 62
+    },
+    {
+      "id": "sp_deja_vu",
+      "name": "既视感（幻灵）",
+      "desc": "1 张选中手牌加上红封（该牌额外重触发 1 次）",
+      "kind": "spectral",
+      "effect": "apply_seal",
+      "param": { "seal": "red", "max": 1 },
+      "icon": "♾",
+      "weight": 62
+    },
+    {
+      "id": "hex",
+      "name": "咒术",
+      "desc": "随机 1 张小丑变为多彩（×1.5 倍率），销毁其余全部小丑",
+      "kind": "spectral",
+      "effect": "joker_edition_wipe",
+      "param": { "ed": "poly" },
+      "icon": "✴",
+      "weight": 62
+    },
+    {
+      "id": "sp_trance",
+      "name": "出神（幻灵）",
+      "desc": "1 张选中手牌加上蓝封（关底仍在手生成最终牌型星球卡）",
+      "kind": "spectral",
+      "effect": "apply_seal",
+      "param": { "seal": "blue", "max": 1 },
+      "icon": "☯",
+      "weight": 62
+    },
+    {
+      "id": "sp_medium",
+      "name": "灵媒（幻灵）",
+      "desc": "1 张选中手牌加上紫封（被弃掉时生成一张塔罗）",
+      "kind": "spectral",
+      "effect": "apply_seal",
+      "param": { "seal": "purple", "max": 1 },
+      "icon": "🕯",
+      "weight": 62
+    },
+    {
+      "id": "the_soul",
+      "name": "灵魂",
+      "desc": "获得 1 张传奇（Legendary）小丑（需有空槽）——当前无传奇卡池，休眠中",
+      "kind": "spectral",
+      "effect": "create_joker",
+      "param": { "rarity": "legendary", "must_have_room": true, "ignore_pool": true },
+      "requires": { "joker_rarity": "legendary" },
+      "icon": "✦",
+      "weight": 3
     }
   ]
 }

@@ -569,31 +569,46 @@ def _deck_build_kind(sess):
 
 def base_cards(sess):
     """本局基础物理牌（cid 稳定）：普通/废弃沿用 r:s 身份，棋盘/混沌用 bN
-    身份（允许同面多张）。混沌牌面由 seed 派生，跨关稳定。"""
+    身份（允许同面多张）。混沌牌面由 seed 派生，跨关稳定。
+    C2：挑战可给整副牌打增强/蜡封（Medusa 人头全石头 / Double or Nothing
+    全员红封 / Fragile 全员玻璃）——每次重建都重新贴，玩家后来改过的牌面由
+    cardMods 覆盖（与既有持久化口径一致）。"""
     kind = _deck_build_kind(sess)
     if kind == "abandoned":
         ranks = [r for r in range(2, 15) if r not in (11, 12, 13)]
-        return [{"r": r, "s": s, "cid": "%d:%d" % (r, s)}
-                for s in range(4) for r in ranks]
-    if kind == "checkered":
-        out = []
+        cards = [{"r": r, "s": s, "cid": "%d:%d" % (r, s)}
+                 for s in range(4) for r in ranks]
+    elif kind == "checkered":
+        cards = []
         n = 0
         for s in (0, 1):
             for r in range(2, 15):
                 for _ in range(2):
-                    out.append({"r": r, "s": s, "cid": "b%d" % n})
+                    cards.append({"r": r, "s": s, "cid": "b%d" % n})
                     n += 1
-        return out
-    if kind == "erratic":
-        out = []
+    elif kind == "erratic":
+        cards = []
         seed = int(sess.get("seed") or 0)
         for i in range(52):
-            out.append({"r": 2 + rand(seed, "erratic", i, 0) % 13,
-                        "s": rand(seed, "erratic", i, 1) % 4,
-                        "cid": "b%d" % i})
-        return out
-    return [{"r": r, "s": s, "cid": "%d:%d" % (r, s)}
-            for s in range(4) for r in range(2, 15)]
+            cards.append({"r": 2 + rand(seed, "erratic", i, 0) % 13,
+                          "s": rand(seed, "erratic", i, 1) % 4,
+                          "cid": "b%d" % i})
+    else:
+        cards = [{"r": r, "s": s, "cid": "%d:%d" % (r, s)}
+                 for s in range(4) for r in range(2, 15)]
+    crules = challenge_rules(sess)
+    enh = str(crules.get("card_enh") or "")
+    seal = str(crules.get("card_seal") or "")
+    enh_face = str(crules.get("card_enh_face") or "")
+    if enh or seal or enh_face:
+        for c in cards:
+            if enh:
+                c["enh"] = enh
+            if enh_face and 11 <= int(c["r"]) <= 13:
+                c["enh"] = enh_face
+            if seal:
+                c["seal"] = seal
+    return cards
 
 
 # ---------- Voucher（数据驱动；定义在 data/rogue_vouchers.json，服务端开局
@@ -742,6 +757,9 @@ def discounted_cost(sess, cost):
     Voucher 自身；卖价方向走 sell_value_for（不吃加价）。无赌注无折扣 = 原价，
     旧会话零漂移。"""
     cost = max(0, int(cost or 0))
+    # C2 Inflation：每次购买后永久涨价的累计额（priceStep，只有花钱买商品
+    # 才涨；重掷不涨——wiki 原文）。先加价，再吃百分比折扣/加价。
+    cost += max(0, int(sess.get("priceStep") or 0))
     pct = stake_price_pct(sess)
     if pct > 0 and cost > 0:
         cost = cost * (100 + pct) // 100
@@ -749,6 +767,13 @@ def discounted_cost(sess, cost):
     if dpct <= 0 or cost <= 0:
         return cost
     return max(1, cost * (100 - dpct) // 100)
+
+
+def _bump_price_step(sess):
+    """C2 Inflation：成功买下一件商品后累加挑战 price_step（缺省 0 = 零漂移）。"""
+    step = challenge_sum(sess, "price_step")
+    if step:
+        sess["priceStep"] = max(0, int(sess.get("priceStep") or 0) + step)
 
 
 def voucher_cost(sess, vid):
@@ -889,6 +914,8 @@ def sell_value_for(sess, jdef):
     S1 stake_price_pct 只作用于购入方向）：折后价 ÷2 向下取整、最低 $1。
     无折扣无加价时与 sell_value() 逐位一致（旧会话零漂移）。"""
     cost = max(0, int((jdef or {}).get("cost") or 0))
+    # C2 Inflation：涨价同时抬高持有小丑的卖价（wiki 原表）；普通局为 0。
+    cost += max(0, int(sess.get("priceStep") or 0))
     dpct = _discount_pct(sess)
     if dpct > 0 and cost > 0:
         cost = max(1, cost * (100 - dpct) // 100)
@@ -1242,9 +1269,18 @@ def _joker_perished(sess, jk):
 # 词表外键在 challenge_defs 归一化时直接丢弃（数据先行：补词表即亮，不会白配）。
 
 _CH_ADDITIVE = ("hands", "discards", "hand_size", "joker_slots",
-                "money_start", "reroll_base")
-_CH_FLAGS = ("no_skip", "no_sell", "no_reroll")
-_CH_BAN_KEYS = ("ban_hand_types", "ban_jokers", "ban_vouchers")
+                "money_start", "reroll_base",
+                # C2：挑战专用数值键（与加算家族同一条链；旧引擎缺键 = 0）
+                "hand_size_base", "hand_size_money_div", "hand_size_money_step",
+                "discard_cost", "price_step", "face_down_chance",
+                "joker_lock_ante")
+_CH_FLAGS = ("no_skip", "no_sell", "no_reroll",
+             # C2：规则开关（词表外键归一化时丢弃）
+             "no_hand_money", "no_shop_jokers", "all_jokers_eternal",
+             "debuff_played", "chips_cap_money")
+_CH_BAN_KEYS = ("ban_hand_types", "ban_jokers", "ban_vouchers",
+                "ban_bosses", "ban_tags", "ban_packs", "ban_consumables")
+_CH_STR_KEYS = ("card_enh", "card_seal", "card_enh_face")
 _CH_GOAL_TYPES = ("clear3", "depth", "hand_score")
 
 
@@ -1295,6 +1331,10 @@ def challenge_defs(chcfg):
                         seen.append(s)
                 if seen:
                     rules[k] = seen
+        for k in _CH_STR_KEYS:
+            s = str(r.get(k) or "")
+            if s:
+                rules[k] = s
         fb = str(r.get("force_boss") or "")
         if fb:
             rules["force_boss"] = fb
@@ -1464,6 +1504,9 @@ def _ch_start_inject(sess, jcfg):
         if not jd or not _can_add_joker(sess, str((ent or {}).get("ed") or "")):
             continue
         stk = [str(x) for x in (ent.get("stk") or [])]
+        if (challenge_flag(sess, "all_jokers_eternal")
+                and "eternal" not in stk):
+            stk.append("eternal")      # C2 Non-Perishable：起始小丑同样永恒
         pr = int(ent.get("pr") or 0)
         if "perishable" in stk and pr <= 0:
             pr = _sticker_rounds(sess, "perishable")   # 数据没写 pr = 赌注/缺省倒计时
@@ -1802,7 +1845,7 @@ def ensure_card_ids(sess):
         for k in ("r", "s"):
             if c[k] != base[k]:
                 m[k] = c[k]
-        for k in ("enh", "seal", "ed"):
+        for k in ("enh", "seal", "ed", "debuff"):
             if c.get(k):
                 m[k] = c[k]
             elif m.get(k):
@@ -1822,7 +1865,7 @@ def _card_mod(sess, c):
 def _apply_card_mods(sess, c):
     """把当前牌面贴到稳定身份上，销毁牌由调用方过滤"""
     m = _card_mod(sess, c)
-    for k in ("r", "s", "enh", "seal", "ed"):
+    for k in ("r", "s", "enh", "seal", "ed", "debuff"):
         if k in m:
             c[k] = m[k]
     return c
@@ -2036,6 +2079,9 @@ def _is_debuffed(sess, c, jcfg=None):
     P10b：Pareidolia 在场时 The Plant 按「所有人头」削（所有非石头牌）。"""
     fx = _boss_fx(sess)
     eff = fx.get("effect")
+    # C2 Double or Nothing：打过的牌永久削弱（cardMods[cid].debuff，跨关持久）
+    if bool(c.get("debuff")) or bool(_card_mod(sess, c).get("debuff")):
+        return True
     if eff == "debuff_face":
         return (not _is_stone(c)) and _is_face(
             c, _pareidolia(sess, jcfg) if jcfg is not None else False)
@@ -2072,11 +2118,14 @@ def _pick_boss(sess, exclude="", salt="boss"):
     defs = sess.get("bossDefs") or {}
     ante = int(sess.get("ante") or 1)
     showdown = is_showdown_ante(ante)
+    banned = _challenge_banned(sess, "ban_bosses")     # C2：挑战禁 Boss 词条
     pool = []
     for bid in sorted(defs):
         d = defs[bid] if isinstance(defs[bid], dict) else {}
         if bool(d.get("showdown")) != showdown:
             continue                    # B8：终局/普通分池，互不串池
+        if bid in banned:
+            continue                    # C2：本局禁抽的词条（Mad World 等）
         if ante >= _boss_min_ante(d):
             pool.append(bid)
     if not pool:
@@ -2085,7 +2134,7 @@ def _pick_boss(sess, exclude="", salt="boss"):
     # 不分池也不吃 min_ante——挑战数据自己决定要不要压低出现的 Ante；不进
     # exhaustion、不消耗随机流——重骰已随之关闭，见 can_reroll_boss）。
     forced = challenge_force_boss(sess)
-    if forced and forced in defs:
+    if forced and forced in defs and forced not in banned:
         return forced
     seen = [b for b in (sess.get("bossSeen") or []) if b in pool]
     avail = [b for b in pool if b not in seen]
@@ -2232,7 +2281,14 @@ def _tag_effect(sess, tid):
 def consumable_defs(ccfg):
     """data/rogue_consumables.json（{meta, planets:[...], tarots:[...],
     spectrals:[...]}）或平铺列表 → 会话快照 {id:{name,desc,kind,effect,param,
-    icon}}。坏行忽略（同 tag_defs 纪律）；池空 = 商店不卖消耗品、补充包不开。"""
+    icon,weight,requires}}。坏行忽略（同 tag_defs 纪律）；池空 = 商店不卖
+    消耗品、补充包不开。
+
+    S2 新增两个可选字段（数据驱动，服务端权威）：
+      weight   补充包内容池出现权重（缺省 1；Spectral 包里 The Soul / Black
+               Hole 照 wiki 0.3% 标 3，其余幻灵 62——见数据文件 meta）
+      requires {joker_rarity:"legendary"} 池依赖：该稀有度小丑池为空时本卡
+               休眠（不进商店/补充包/起始注入，见 _cons_available）"""
     rows = []
     if isinstance(ccfg, dict):
         if "planets" in ccfg or "tarots" in ccfg or "spectrals" in ccfg:
@@ -2248,12 +2304,21 @@ def consumable_defs(ccfg):
     out = {}
     for d in rows:
         if isinstance(d, dict) and d.get("id") and d.get("effect"):
+            w = d.get("weight")
+            try:
+                weight = 1 if w is None else max(0, int(w))
+            except (TypeError, ValueError):
+                weight = 1
+            req = d.get("requires")
             out[str(d["id"])] = {"name": str(d.get("name") or d["id"]),
                                  "desc": str(d.get("desc") or ""),
                                  "kind": str(d.get("kind") or "tarot"),
                                  "effect": str(d["effect"]),
                                  "param": dict(d.get("param") or {}),
-                                 "icon": str(d.get("icon") or "")}
+                                 "icon": str(d.get("icon") or ""),
+                                 "weight": weight,
+                                 "requires": dict(req)
+                                 if isinstance(req, dict) else {}}
     return out
 
 
@@ -2263,25 +2328,50 @@ def _cdefs(sess):
 
 
 def _cpool(sess):
-    """本局消耗品池（按 id 排序，与文件行序无关）；旧会话无 cdefs = 空池。"""
+    """本局消耗品池（按 id 排序，与文件行序无关）；旧会话无 cdefs = 空池。
+    注意：这是「存在性」池（含休眠卡）；可生成池走 _kind_pool/_shelf_pool。"""
     return sorted(_cdefs(sess).keys())
 
 
+def _cons_available(sess, cid):
+    """消耗品当前是否可生成（S2 数据驱动 requires）：
+    requires.joker_rarity 指定的稀有度小丑池为空 → 休眠（不进包/货架/注入）。
+    未知 requires 键忽略（词表外不拦，数据先行）；无 jokerRarities 字段的
+    旧会话按「空池」处理——现网无传奇卡，The Soul 的正确表现就是休眠。"""
+    req = (_cdefs(sess).get(str(cid or "")) or {}).get("requires") or {}
+    rarity = str(req.get("joker_rarity") or "")
+    if rarity:
+        counts = sess.get("jokerRarities") or {}
+        try:
+            return int(counts.get(rarity) or 0) > 0
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
+def _cons_banned(sess, cid):
+    return str(cid or "") in _challenge_banned(sess, "ban_consumables")
+
+
 def _kind_pool(sess, kind):
-    """某一 kind 的消耗品 id 池（P7-5 补充包分类型用）；kind 空 = 全部。"""
-    if not kind:
-        return _cpool(sess)
-    return sorted(cid for cid, d in _cdefs(sess).items()
-                  if (d.get("kind") or "") == kind)
+    """某一 kind 的**可生成**消耗品 id 池（P7-5 补充包分类型用；S2 起过滤
+    休眠卡与挑战 ban_consumables）；kind 空 = 全部。"""
+    ids = _cpool(sess) if not kind else sorted(
+        cid for cid, d in _cdefs(sess).items() if (d.get("kind") or "") == kind)
+    return [cid for cid in ids
+            if _cons_available(sess, cid) and not _cons_banned(sess, cid)]
 
 
 def _shelf_pool(sess):
     """$3 单张货架池：只出星球/塔罗，幻灵只从幻灵包出（P7-5）。
-    D2 幽灵牌组（shop_spectral）：幻灵卡也可出现在单张货架。"""
+    D2 幽灵牌组（shop_spectral）：幻灵卡也可出现在单张货架。
+    S2：休眠卡（requires 未满足）与挑战 ban_consumables 一并过滤。"""
     kinds = ("planet", "tarot", "spectral") if deck_flag(sess, "shop_spectral") \
         else ("planet", "tarot")
     return sorted(cid for cid, d in _cdefs(sess).items()
-                  if (d.get("kind") or "") in kinds)
+                  if (d.get("kind") or "") in kinds
+                  and _cons_available(sess, cid)
+                  and not _cons_banned(sess, cid))
 
 
 # ---------- Pack 补充包（PC，2026-11-17；数据驱动，定义在 data/rogue_packs.json，
@@ -2464,8 +2554,11 @@ def _eligible_packs(sess, jcfg=None):
     """当前可上架的包：weight>0 + kind 在词表内（数据先行）+ 内容池 ≥ 张数
     （Voucher pack_size 加算后不足也下架）。返回 [(pid, def)]。"""
     out = []
+    banned = _challenge_banned(sess, "ban_packs")   # C2：挑战禁上架的包
     for pid in sorted(_pdefs(sess)):
         d = _pdefs(sess)[pid]
+        if pid in banned:
+            continue
         kind = str(d.get("kind") or "")
         if kind not in PACK_KIND_VOCAB or int(d.get("weight") or 0) <= 0:
             continue
@@ -2516,10 +2609,25 @@ def _pick_pack_id(sess, slot, jcfg=None):
     return pairs[-1][0]
 
 
+def _pack_item_weight(sess, item):
+    """包内容条目的抽取权重（S2）：消耗品读 cdefs.weight（缺省 1），
+    扑克牌/小丑固定 1。全 1 时与旧的均匀抽取逐位一致（零漂移）。"""
+    if isinstance(item, dict) and "cid" in item:
+        d = _cdefs(sess).get(str(item.get("cid") or "")) or {}
+        w = d.get("weight")
+        try:
+            return 1 if w is None else max(0, int(w))
+        except (TypeError, ValueError):
+            return 1
+    return 1
+
+
 def _pack_items(sess, pid, slot, jcfg=None):
     """一个包位的内容（包定义 size + Voucher pack_size 张，互不重复，seed +
     shopNo + slot 派生）：card → 52 张去重抽；joker → 本局池去重抽；其余 →
-    对应消耗品池去重抽（Omen Globe 并池、Telescope 按 family 钉首张）。"""
+    对应消耗品池去重抽（Omen Globe 并池、Telescope 按 family 钉首张）。
+    S2：消耗品条目按 weight 加权（Spectral 包 The Soul/Black Hole 0.3%；
+    其余全 1 时与旧均匀口径逐位一致）。"""
     d = _pack_def_of(sess, pid)
     if not d:
         return []
@@ -2545,8 +2653,19 @@ def _pack_items(sess, pid, slot, jcfg=None):
         cand = [x for x in pool if x not in picks]
         if not cand:
             break
-        picks.append(cand[rand(sess["seed"], salt, int(sess.get("shopNo") or 0),
-                               slot, k) % len(cand)])
+        weights = [_pack_item_weight(sess, x) for x in cand]
+        total = sum(weights)
+        if total <= 0:
+            break
+        r = rand(sess["seed"], salt, int(sess.get("shopNo") or 0),
+                 slot, k) % total
+        pick = cand[-1]
+        for it, w in zip(cand, weights):
+            if r < w:
+                pick = it
+                break
+            r -= w
+        picks.append(pick)
     return picks
 
 
@@ -2628,8 +2747,11 @@ def _random_tarot(sess, salt):
 
 
 def _give_consumable(sess, cid):
-    """往消耗品槽放一张（满槽则丢弃/不生成）。返回是否放入。"""
+    """往消耗品槽放一张（满槽则丢弃/不生成）。返回是否放入。
+    S2：休眠卡（requires 未满足）与挑战 ban_consumables 一并拒绝。"""
     if not cid or cid not in _cdefs(sess):
+        return False
+    if not _cons_available(sess, cid) or _cons_banned(sess, cid):
         return False
     if len(sess.get("consumables") or []) >= effective_consumable_slots(sess):
         return False
@@ -2701,10 +2823,14 @@ def _tag_param(sess, tid, key, default):
 
 def tag_pool(sess):
     """当前 Ante 可抽标签（T2）：min_ante ≤ 当前 Ante 且 weight>0；按 id 排序
-    保证与文件行序无关。旧会话快照缺 min_ante/weight = 全可用/权重 1。"""
+    保证与文件行序无关。旧会话快照缺 min_ante/weight = 全可用/权重 1。
+    C2：挑战 ban_tags 在此单点过滤（抽签/展示/测试同源）。"""
     ante = int(sess.get("ante") or 1)
+    banned = _challenge_banned(sess, "ban_tags")
     out = []
     for tid in sorted((sess.get("tagDefs") or {}).keys()):
+        if tid in banned:
+            continue
         d = _tag_def(sess, tid)
         try:
             min_ante = int(d.get("min_ante") or 1)
@@ -2750,9 +2876,14 @@ def draw_tag(seed, ante, blind_index, tag_defs_map, salt=0):
 
 def _draw_tag(sess, salt=0):
     """seed 派生抽标签：在当前 Ante 可用池上按权重抽取（见 draw_tag）。
-    等权时与原等概率口径同分布；不做 exhaustion（Balatro 原版标签同款）。"""
+    等权时与原等概率口径同分布；不做 exhaustion（Balatro 原版标签同款）。
+    C2：挑战 ban_tags 在传入纯函数前先过滤（draw_tag 保持零知识）。"""
+    banned = _challenge_banned(sess, "ban_tags")
+    defs = sess.get("tagDefs") or {}
+    if banned:
+        defs = {k: v for k, v in defs.items() if k not in banned}
     return draw_tag(sess["seed"], int(sess.get("ante") or 1),
-                    sess["blindIndex"], sess.get("tagDefs") or {}, salt)
+                    sess["blindIndex"], defs, salt)
 
 
 def gain_tag(sess, tid, salt=0, jcfg=None):
@@ -3028,15 +3159,33 @@ def effective_hands(sess, jcfg):
 
 
 def effective_hand_size(sess, jcfg):
-    n = (BASE_HAND_SIZE
+    """手牌上限 = 基础 8（挑战可覆写 hand_size_base）+ 牌组 + 手牌加成标签
+    + Voucher/Stake/挑战加算 + 小丑 mod + 幻灵永久修正（Ouija/Ectoplasm）
+    + Luxury Tax 的「每 $5 -1 手牌」（hand_size_money_div/step）。"""
+    base = BASE_HAND_SIZE
+    crules = challenge_rules(sess)
+    try:
+        if "hand_size_base" in crules:
+            base = int(crules.get("hand_size_base"))
+    except (TypeError, ValueError):
+        base = BASE_HAND_SIZE
+    n = (base
          + deck_param(sess, "hand_size")
          + int(sess.get("handBonus") or 0)
+         + int(sess.get("handSizeMod") or 0)
          + voucher_sum(sess, "mod", "hand_size")
          + stake_sum(sess, "hand_size")
          + challenge_sum(sess, "hand_size")
          + sum(
              (jcfg.get(j["id"], {}).get("mod") or {}).get("hand_size", 0)
              for j in sess["jokers"] if not _joker_perished(sess, j)))
+    try:
+        div = int(crules.get("hand_size_money_div") or 0)
+        step = int(crules.get("hand_size_money_step") or 0)
+    except (TypeError, ValueError):
+        div, step = 0, 0
+    if div > 0 and step:
+        n += (max(0, int(sess.get("money") or 0)) // div) * step
     if _boss_fx(sess).get("effect") == "manacle":
         n -= 1                       # The Manacle：本关手牌 -1
     return max(1, n)
@@ -3059,7 +3208,9 @@ def effective_joker_slots(sess):
     """P7-4 负片：有效小丑槽 = 5 + 牌组修正 + Voucher（反物质）+ Stake 加算
     + 挑战 rules 加算 + 负片小丑数量。负片自身不占槽（len 含它、capacity 也
     +1，等价于它白占一格容量）；易逝失效的负片扩容照旧（wiki：debuff 只关
-    效果，Negative 例外）。"""
+    效果，Negative 例外）。C2：joker_lock_ante 触发后槽位锁 0。"""
+    if sess.get("jokerLocked"):
+        return 0
     return (MAX_JOKERS + deck_param(sess, "joker_slots")
             + voucher_sum(sess, "mod", "joker_slots")
             + stake_sum(sess, "joker_slots")
@@ -3076,11 +3227,16 @@ def _can_add_joker(sess, ed=""):
     """能否再收一张小丑：负片自身不占槽，所以槽满时仍可买负片。
     牌组可改基础槽数（黑 +1 / 彩绘 -1）；Voucher（反物质）、Stake 与挑战
     rules 加算同源叠加——与 effective_joker_slots 共用同一个 base 表达式
-    （D1 门票纪律；挑战起始注入也走这里校验容量）。"""
+    （D1 门票纪律；挑战起始注入也走这里校验容量）。C2：jokerLocked 后
+    任何小丑都收不进来（Typecast/Jokerless 的 0 槽口径）。"""
+    if sess.get("jokerLocked"):
+        return False
     base = (MAX_JOKERS + deck_param(sess, "joker_slots")
             + voucher_sum(sess, "mod", "joker_slots")
             + stake_sum(sess, "joker_slots")
             + challenge_sum(sess, "joker_slots"))
+    if base <= 0:
+        return False               # C2 Jokerless：0 槽连负片也收不进来
     occupied = len(sess.get("jokers") or []) - _negative_count(sess)
     return occupied <= (base if ed == "negative" else base - 1)
 
@@ -3146,6 +3302,17 @@ def _new_joker(jid, jdef, uid, ed="", stk=None, pr=0):
         if pr:
             j["pr"] = int(pr)
     return j
+
+
+def _force_eternal(sess, slot):
+    """C2 Non-Perishable：挑战要求所有小丑永恒——新进槽的卡补 eternal 贴纸。
+    非挑战局恒不触发（零漂移）。"""
+    if not challenge_flag(sess, "all_jokers_eternal") or not isinstance(slot, dict):
+        return slot
+    stk = slot.setdefault("stk", [])
+    if "eternal" not in stk:
+        stk.append("eternal")
+    return slot
 
 
 def _deck_start_inject(sess, jcfg):
@@ -3287,6 +3454,14 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "handLevels": hand_levels_initial(),
         "handLevelNums": {t: 1 for t in TYPE_KEYS},
         "handTypeCounts": {},
+        # S2 幻灵永久手牌上限修正（Ouija/Ectoplasm -1；旧会话缺 = 0）
+        "handSizeMod": 0,
+        # C2 挑战会话字段：priceStep = Inflation 累计涨价；jokerLocked =
+        # Typecast/Jokerless 的 0 槽锁；jokerRarities = 本局可生成小丑池的
+        # 稀有度计数（The Soul 的 requires 判定用，见 _cons_available）
+        "priceStep": 0,
+        "jokerLocked": False,
+        "jokerRarities": {},
         "playCount": 0,
         "shopJokers": [],
         "shopNo": 0,
@@ -3380,6 +3555,9 @@ def new_session(seed, token="", jcfg=None, bcfg=None, tcfg=None, ccfg=None,
         "consUseNo": 0,
         "shopEds": {},
     }
+    # C2：本局可生成小丑池的稀有度计数（The Soul requires.legendary 判定）。
+    # 必须在 jokerPool/chDefs 就位之后算；旧会话无该字段 = 空池（休眠兜底）。
+    sess["jokerRarities"] = _joker_rarity_counts(sess, jcfg)
     # C1 挑战起始注入（信物/小丑/消耗品）：必须在首关 effective_* 之前——
     # 信物 mod（抓手类 +1 手）与起始小丑 mod（Juggler 手牌 +1）都吃同一条加算链
     # D2：牌组起始物先于挑战注入（挑战可继续叠加；槽位/持有判定同源）
@@ -3438,30 +3616,46 @@ def _fd_rule(sess):
 def _mark_facedown(sess, c, jcfg, after_play=False):
     """抽牌时按词条规则打 fd 标记（Balatro：面朝下的牌只是看不见，照样能出、
     照常计分不削弱）。chance 规则每张掷一次 1/denom（锚点 = blindIndex + 本关
-    抽牌序 fdSeq，_advance_blind 清零）；face 规则认 Pareidolia 全局人头。"""
+    抽牌序 fdSeq，_advance_blind 清零）；face 规则认 Pareidolia 全局人头。
+    C2 X-ray Vision 的 face_down_chance 与 Boss 词条独立叠加：每张抽牌都掷
+    1/N（独立盐 "cfddown"，同一次抽牌只推进一次 fdSeq）。"""
     p = _fd_rule(sess)
-    if not p:
-        return
-    kind = str(p.get("fd") or "")
-    if kind == "first":
-        if sess.get("fdFirstPending"):
-            c["fd"] = True              # The House：本关首手全部面朝下
-    elif kind == "chance":
-        try:
-            denom = int(p.get("denom", 7))
-        except (TypeError, ValueError):
-            denom = 7
-        sess["fdSeq"] = int(sess.get("fdSeq") or 0) + 1
-        if denom > 0 and rand(sess["seed"], "fddown", sess["blindIndex"],
-                              sess["fdSeq"]) % denom == 0:
-            c["fd"] = True             # The Wheel：1/7 抽到面朝下
-    elif kind == "face":
-        face_all = _pareidolia(sess, jcfg) if jcfg is not None else False
-        if _is_face(c, face_all):
-            c["fd"] = True             # The Mark：人头牌面朝下
-    elif kind == "after_play":
-        if after_play:
-            c["fd"] = True             # The Fish：出牌后的补牌面朝下
+    seq = int(sess.get("fdSeq") or 0)
+    boss_chance = False
+    if p:
+        kind = str(p.get("fd") or "")
+        if kind == "first":
+            if sess.get("fdFirstPending"):
+                c["fd"] = True              # The House：本关首手全部面朝下
+        elif kind == "chance":
+            try:
+                denom = int(p.get("denom", 7))
+            except (TypeError, ValueError):
+                denom = 7
+            seq += 1
+            boss_chance = True
+            if denom > 0 and rand(sess["seed"], "fddown", sess["blindIndex"],
+                                  seq) % denom == 0:
+                c["fd"] = True             # The Wheel：1/7 抽到面朝下
+        elif kind == "face":
+            face_all = _pareidolia(sess, jcfg) if jcfg is not None else False
+            if _is_face(c, face_all):
+                c["fd"] = True             # The Mark：人头牌面朝下
+        elif kind == "after_play":
+            if after_play:
+                c["fd"] = True             # The Fish：出牌后的补牌面朝下
+    try:
+        cdenom = int(challenge_rules(sess).get("face_down_chance") or 0)
+    except (TypeError, ValueError):
+        cdenom = 0
+    if cdenom > 0:
+        if not boss_chance:
+            seq += 1
+        sess["fdSeq"] = seq
+        if rand(sess["seed"], "cfddown", sess["blindIndex"], seq) % cdenom == 0:
+            c["fd"] = True                 # X-ray Vision：1/N 抽牌面朝下
+    elif boss_chance:
+        sess["fdSeq"] = seq
 
 
 def _deal(sess, jcfg, after_play=False):
@@ -4035,6 +4229,12 @@ def score_play(sess, jcfg, played, played_hand_idx):
         st["chips"] = avg
         st["mult"] = avg
         _emit(br, st, "deck", "plasma", chips=avg, mult=avg)
+    if challenge_flag(sess, "chips_cap_money"):
+        # C2 Rich get Richer：筹码在乘倍率前不得超过当前现金（wiki 原表）。
+        cap = max(0, int(sess.get("money") or 0))
+        if st["chips"] > cap:
+            st["chips"] = cap
+            _emit(br, st, "challenge", "chips_cap_money", chips=cap)
     return st["chips"] * st["mult"] * st["score_bp"] // 10000, br, htype, scoring
 
 
@@ -4113,6 +4313,11 @@ def play_hand(sess, jcfg, cards):
     score, br, htype, scoring = score_play(sess, jcfg, played, played_hand_idx)
     sess["roundScore"] += score
     sess["lastHandType"] = htype          # P7-4 蓝封：本关最终出牌牌型
+    if challenge_flag(sess, "debuff_played"):
+        # C2 Double or Nothing：本手算完再永久削弱（本手照常计分，之后不再
+        # 提供数值/触发；cid 粒度持久化，跨关重洗仍削弱）。
+        for c in played:
+            _set_card_mod(sess, c, "debuff", True)
 
     # 出牌后的成长与目标（不影响本手得分，影响下一手与钱）
     _after_play(sess, jcfg, played, scoring, htype)
@@ -4242,6 +4447,15 @@ def discard_cards(sess, jcfg, cards):
                                            "一次最多弃 5 张，少选一张"))
             idxs.append(b_idx)
         idxs.sort()
+    try:
+        dcost = int(challenge_rules(sess).get("discard_cost") or 0)
+    except (TypeError, ValueError):
+        dcost = 0
+    if dcost > 0:
+        # C2 Golden Needle：每次弃牌要付钱（钱不够拒绝，不白扣次数）
+        if sess["money"] < dcost:
+            raise ValueError("钱不够，弃牌要 $%d" % dcost)
+        sess["money"] -= dcost
     dropped = [sess["hand"][i] for i in idxs]
     sess["blindTouched"] = True              # P7-1：本关已出/弃过牌，跳过不可用
     face_all = _pareidolia(sess, jcfg)
@@ -4310,21 +4524,43 @@ def _rarity_of(jdef):
     return str((jdef or {}).get("rarity") or "common")
 
 
-def _give_random_joker(sess, jcfg, rarity="common"):
+def _joker_rarity_counts(sess, jcfg):
+    """数据里的稀有度计数（S2 The Soul 的 requires 判定用）：只看 jcfg 是否
+    存在该稀有度（传奇卡不走 P7-6 商店池），并尊重 ban_jokers。补 5 张传奇
+    小丑进 data/rogue_jokers.json 后 The Soul 自动亮，不需要改引擎。"""
+    banned = _challenge_banned(sess, "ban_jokers")
+    out = {}
+    for jid, jd in (jcfg or {}).items():
+        if jid in banned:
+            continue
+        r = _rarity_of(jd)
+        out[r] = out.get(r, 0) + 1
+    return out
+
+
+def _give_random_joker(sess, jcfg, rarity="common", ignore_pool=False):
     """P10a Riff-Raff：从本局池的指定稀有度随机造一张小丑入槽。
     槽满 / 池内无可选（已拥有、无映射）→ 不生成。造出的卡记入 jokerSeen
-    （P7-6 无放回口径：卖出后也不会再出现在商店）。"""
+    （P7-6 无放回口径：卖出后也不会再出现在商店）。
+    S2：ignore_pool=True 时从全部 jcfg（仍尊重 ban_jokers）取——The Soul 的
+    传奇小丑不走商店拥有池，补卡后即可生成。"""
     if not _can_add_joker(sess):
         return False
     owned = {j["id"] for j in (sess.get("jokers") or [])}
-    pool = [jid for jid in joker_pool_ids(sess, jcfg)
-            if jid not in owned and _rarity_of(jcfg.get(jid)) == rarity]
+    if ignore_pool:
+        banned = _challenge_banned(sess, "ban_jokers")
+        cands = [jid for jid in sorted(jcfg)
+                 if jid not in banned and jid not in owned]
+    else:
+        cands = [jid for jid in joker_pool_ids(sess, jcfg) if jid not in owned]
+    pool = [jid for jid in cands if _rarity_of(jcfg.get(jid)) == rarity]
     if not pool:
         return False
     sess["makeSeq"] = int(sess.get("makeSeq") or 0) + 1
     jid = pool[rand(sess["seed"], "make_joker", sess["makeSeq"], 0) % len(pool)]
     jdef = jcfg.get(jid, {})
-    sess["jokers"].append(_new_joker(jid, jdef, sess.get("jokerSeq", 1)))
+    sess["jokers"].append(_force_eternal(
+        sess, _new_joker(jid, jdef, sess.get("jokerSeq", 1))))
     sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
     seen = sess.setdefault("jokerSeen", [])
     if jid not in seen:
@@ -4372,6 +4608,8 @@ def _shop_pair(sess, jcfg):
     （允许重复，避免空货架）；上架即记入 jokerSeen（买没买/重掷都算，卖出不
     回收）。候选少于货架位时有多少上多少（不硬凑）。"""
     owned = {j["id"] for j in (sess.get("jokers") or [])}
+    if challenge_flag(sess, "no_shop_jokers"):
+        return []                    # C2：挑战禁商店售小丑（Bram Poker/Jokerless）
     pool = [x for x in joker_pool_ids(sess, jcfg) if x not in owned]
     if not pool:
         return []
@@ -4760,7 +4998,7 @@ def _payout(sess):
     chb = challenge_blind_reward(sess, sess["blindNo"])
     if chb is not None:
         base = chb                   # 挑战规则包覆盖赌注档（晚生效者赢）
-    hands_pay = sess["hands"]
+    hands_pay = 0 if challenge_flag(sess, "no_hand_money") else sess["hands"]
     if deck_flag(sess, "no_interest"):
         # D2 绿牌组（wiki）：没有利息；每剩 1 手 +$2、每剩 1 次弃牌 +$1。
         hp = hands_pay * deck_int(sess, "round_end_hand_money", 2)
@@ -4803,6 +5041,13 @@ def sell_consumable(sess, uid):
     if not d:
         raise ValueError("未知消耗品")
     gain = consumable_sell_value(d)
+    # C2 Inflation：消耗品卖价同步吃涨价累计（普通局 priceStep=0 零漂移）
+    step = max(0, int(sess.get("priceStep") or 0))
+    if step:
+        kind = str(d.get("kind") or "")
+        base = int(d.get("cost") or
+                   (SPECTRAL_COST if kind == "spectral" else CONSUMABLE_COST))
+        gain = max(1, (base + step) // SELL_DIV)
     slots.remove(slot)
     sess["money"] += gain
     return {"id": cid, "gain": gain, "money": sess["money"]}
@@ -4834,6 +5079,19 @@ def _settle_blind(sess, jcfg):
                 gain_tag(sess, btag, 0, jcfg)
             except ValueError:
                 pass
+    # C2 Typecast：击败指定 Ante 的 Boss 后，现有小丑全部变永恒、槽位锁 0。
+    try:
+        lock_ante = int(challenge_rules(sess).get("joker_lock_ante") or 0)
+    except (TypeError, ValueError):
+        lock_ante = 0
+    if (lock_ante and sess.get("blindNo") == 2
+            and int(sess.get("ante") or 0) >= lock_ante
+            and not sess.get("jokerLocked")):
+        sess["jokerLocked"] = True
+        for jk in sess.get("jokers") or []:
+            stk = jk.setdefault("stk", [])
+            if "eternal" not in stk:
+                stk.append("eternal")
 
 
 def shop_action(sess, jcfg, action, arg=None):
@@ -4875,12 +5133,13 @@ def shop_action(sess, jcfg, action, arg=None):
                 raise ValueError("钱不够")
             sess["money"] -= cost
             pr = _sticker_rounds(sess, "perishable") if "perishable" in stks else 0
-            sess["jokers"].append(_new_joker(arg, jdef, sess["jokerSeq"], ed,
-                                             stks, pr))
+            sess["jokers"].append(_force_eternal(
+                sess, _new_joker(arg, jdef, sess["jokerSeq"], ed, stks, pr)))
             sess["jokerSeq"] += 1
             sess["shopJokers"].remove(arg)
             (sess.get("shopEds") or {}).pop(arg, None)
             (sess.get("shopStickers") or {}).pop(arg, None)
+            _bump_price_step(sess)
         elif arg and arg == (sess.get("shopVoucher") or ""):
             # Voucher：买了进本局持有列表（无槽位、不可卖、一局至多一张）；
             # 效果自下一关/下一店起按各 effect 挂点生效。
@@ -4893,6 +5152,7 @@ def shop_action(sess, jcfg, action, arg=None):
             sess["money"] -= cost
             sess.setdefault("vouchers", []).append(arg)
             sess["shopVoucher"] = ""
+            _bump_price_step(sess)
         elif arg and arg == (sess.get("shopVoucher2") or ""):
             # T2 信物标签的第二张 Voucher（同购买语义）
             d = _vdefs(sess).get(arg) or {}
@@ -4904,6 +5164,7 @@ def shop_action(sess, jcfg, action, arg=None):
             sess["money"] -= cost
             sess.setdefault("vouchers", []).append(arg)
             sess["shopVoucher2"] = ""
+            _bump_price_step(sess)
         elif arg and arg == (sess.get("shopConsumable") or ""):
             if len(sess.get("consumables") or []) >= effective_consumable_slots(sess):
                 raise ValueError("消耗品槽已满")
@@ -4915,6 +5176,7 @@ def shop_action(sess, jcfg, action, arg=None):
                 {"uid": sess.get("consumableSeq", 1), "id": arg})
             sess["consumableSeq"] = sess.get("consumableSeq", 1) + 1
             sess["shopConsumable"] = ""
+            _bump_price_step(sess)
         else:
             raise ValueError("该商品不在售")
     elif action == "buy_pack":
@@ -4952,6 +5214,7 @@ def shop_action(sess, jcfg, action, arg=None):
         slots[slot]["key"] = ""
         slots[slot]["items"] = []      # 本店该位售出即空（重掷也不补）
         sess["shopPacks"] = slots      # 规范化写回（旧会话 legacy 位一并迁移）
+        _bump_price_step(sess)
     elif action == "upgrade":
         if arg not in HAND_TABLE:
             raise ValueError("未知牌型")
@@ -4962,6 +5225,7 @@ def shop_action(sess, jcfg, action, arg=None):
         sess["money"] -= cost
         chips, mult = _planet_step(sess, arg)
         _gain_hand_level(sess, arg, chips, mult, 1)
+        _bump_price_step(sess)
     elif action == "reroll":
         if challenge_flag(sess, "no_reroll"):
             raise ValueError("挑战规则禁止重掷")     # C1：no_reroll
@@ -5011,7 +5275,24 @@ def shop_action(sess, jcfg, action, arg=None):
 # ---------- 消耗品使用 / 补充包开启（P7-3） ----------
 
 _TARGET_EFFECTS = ("suit_convert", "rank_up", "destroy_cards",
-                   "apply_enh", "apply_seal", "copy_card")
+                   "apply_enh", "apply_seal", "copy_card", "apply_edition")
+
+
+def _enh_ids(sess):
+    """可用增强 id 列表（S2 随机增强牌用）：数据文件优先，内建兜底。"""
+    ids = sorted((_defs(sess).get("enhancements") or {}).keys())
+    return ids or sorted(ENH_DEFAULTS["enhancements"].keys())
+
+
+def _add_generated_card(sess, card):
+    """S2 幻灵造牌：加入手牌 + 记入 extraCards（与隐生副本同管线——之后每关
+    重洗并回牌组，牌组允许 >52）。返回带 cid 的牌。"""
+    extra = sess.setdefault("extraCards", [])
+    c = dict(card)
+    c["cid"] = "x:%d" % (len(extra) + 1)
+    extra.append(dict(c))
+    sess["hand"].append(dict(c))
+    return c
 
 
 def _resolve_use_cards(sess, cards, maxn):
@@ -5095,6 +5376,148 @@ def use_consumable(sess, jcfg, uid, cards=None):
         sess["blindReq"] = stake_blind_req(sess, sess["ante"], sess["blindNo"],
                                            None)
         detail = {"muted": True, "boss": sess.get("boss") or ""}
+    elif eff == "random_enhanced":
+        # S2 Familiar / Grim / Incantation：先销毁手牌随机 destroy 张，再加入
+        # add 张随机增强牌（ranks = face 人头 JQK / ace A / numbered 2–10）。
+        # 随机流锚点 rand(seed,'spectral',blindIndex,useNo,salt)，与献祭同族。
+        if phase != "blind":
+            raise ValueError("这张幻灵只能在盲注阶段使用")
+        hand = sess["hand"]
+        if not hand:
+            raise ValueError("手牌为空，没法换牌")
+        destroy = max(0, int(param.get("destroy", 1)))
+        left = list(range(len(hand)))
+        picks = []
+        for k in range(min(destroy, len(hand))):
+            j = rand(sess["seed"], "spectral", sess["blindIndex"], use_no, k) % len(left)
+            picks.append(left.pop(j))
+        for i in sorted(picks, reverse=True):
+            _remove_card_forever(sess, hand.pop(i))
+        mode = str(param.get("ranks") or "face")
+        if mode == "ace":
+            ranks = (14,)
+        elif mode == "numbered":
+            ranks = tuple(range(2, 11))
+        else:
+            ranks = tuple(FACE_RANKS)
+        add = max(1, int(param.get("add", 3)))
+        enhs = _enh_ids(sess)
+        added = []
+        for k in range(add):
+            salt = 1000 + k * 4
+            r = ranks[rand(sess["seed"], "spectral", sess["blindIndex"],
+                           use_no, salt) % len(ranks)]
+            s = rand(sess["seed"], "spectral", sess["blindIndex"],
+                     use_no, salt + 1) % 4
+            e = enhs[rand(sess["seed"], "spectral", sess["blindIndex"],
+                          use_no, salt + 2) % len(enhs)]
+            c = _add_generated_card(sess, {"r": r, "s": s, "enh": e})
+            added.append({"r": r, "s": s, "enh": e, "cid": c["cid"]})
+        detail = {"destroyed": sorted(picks), "destroyN": len(picks),
+                  "added": added, "handLeft": len(hand)}
+    elif eff == "apply_edition":
+        # S2 Aura：给选中的 1 张手牌随机加 Foil/Holographic/Polychrome 版本。
+        eds = [str(x) for x in (param.get("editions") or [])
+               if str(x) in (_defs(sess).get("editions") or {})]
+        if not eds:
+            eds = ["foil", "holo", "poly"]
+        eid = eds[rand(sess["seed"], "spectral", sess["blindIndex"],
+                       use_no, 0) % len(eds)]
+        for i in idxs:
+            c = sess["hand"][i]
+            c["ed"] = eid
+            _set_card_mod(sess, c, "ed", eid)
+        detail = {"ed": eid, "cards": list(idxs)}
+    elif eff == "rank_random":
+        # S2 Ouija：全部手牌转成同一随机点数（石头牌无点数跳过）。
+        if phase != "blind":
+            raise ValueError("这张幻灵只能在盲注阶段使用")
+        hand = sess["hand"]
+        if not hand:
+            raise ValueError("手牌为空，没法转点数")
+        r = 2 + rand(sess["seed"], "spectral", sess["blindIndex"],
+                     use_no, 0) % 13
+        changed = []
+        for i, c in enumerate(hand):
+            if _is_stone(c):
+                continue
+            c["r"] = r
+            _set_card_mod(sess, c, "r", r)
+            changed.append(i)
+        detail = {"rank": r, "cards": changed}
+    elif eff == "joker_negative":
+        # S2 Ectoplasm：随机 1 张小丑变负片（+1 槽）；手牌上限永久 -1 由效果
+        # 末尾的通用 param.hand_size 处理（数据里写 hand_size:-1）。
+        js = sess.get("jokers") or []
+        if not js:
+            raise ValueError("没有小丑可以变负片")
+        i = rand(sess["seed"], "spectral", sess["blindIndex"],
+                 use_no, 0) % len(js)
+        js[i]["ed"] = "negative"
+        detail = {"slot": i, "joker": js[i]["id"], "ed": "negative"}
+    elif eff == "copy_joker_wipe":
+        # S2 Ankh：复制随机 1 张小丑（去掉负片），销毁其余全部小丑。
+        js = sess.get("jokers") or []
+        if not js:
+            raise ValueError("没有小丑可以复制")
+        i = rand(sess["seed"], "spectral", sess["blindIndex"],
+                 use_no, 0) % len(js)
+        src = js[i]
+        cp = {"uid": sess.get("jokerSeq", 1), "id": src["id"],
+              "g": list(src.get("g") or [])}
+        if src.get("ed") and src["ed"] != "negative":
+            cp["ed"] = src["ed"]                  # 副本保留版本，去除负片
+        if src.get("stk"):
+            cp["stk"] = list(src["stk"])
+        if src.get("pr"):
+            cp["pr"] = int(src["pr"])
+        # Eternal 小丑不能被销毁（S1 贴纸语义；Non-Perishable 下全场都是
+        # Eternal，Ankh 只复制不清理）。副本按原槽位放回，其余永恒保持原序。
+        out = []
+        for idx, j in enumerate(js):
+            if idx == i:
+                out.append(cp)
+            elif "eternal" in (j.get("stk") or []):
+                out.append(j)
+        destroyed = len(js) - len(out)
+        sess["jokers"][:] = out
+        sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
+        detail = {"copied": src["id"], "destroyed": destroyed,
+                  "uid": cp["uid"]}
+    elif eff == "joker_edition_wipe":
+        # S2 Hex：随机 1 张小丑变多彩（×1.5），销毁其余全部小丑。
+        js = sess.get("jokers") or []
+        if not js:
+            raise ValueError("没有小丑可以附魔")
+        i = rand(sess["seed"], "spectral", sess["blindIndex"],
+                 use_no, 0) % len(js)
+        eid = str(param.get("ed") or "poly")
+        if eid not in (_defs(sess).get("editions") or {}):
+            eid = "poly"
+        js[i]["ed"] = eid
+        jid = js[i]["id"]
+        # 同 Ankh：Eternal 小丑不能被销毁，只留被附魔的那张 + 其余永恒。
+        keep = [j for idx, j in enumerate(js)
+                if idx == i or "eternal" in (j.get("stk") or [])]
+        destroyed = len(js) - len(keep)
+        sess["jokers"][:] = keep
+        detail = {"ed": eid, "joker": jid, "destroyed": destroyed}
+    elif eff == "create_joker":
+        # S2 Wraith / The Soul：造 1 张指定稀有度小丑。Wraith 钱清零（无论
+        # 有没有空槽，wiki 同款）；The Soul must_have_room（无空槽直接拒绝）。
+        rarity = str(param.get("rarity") or "rare")
+        if param.get("must_have_room") and not _can_add_joker(sess):
+            raise ValueError("没有空的小丑槽")
+        created = _give_random_joker(
+            sess, jcfg, rarity, ignore_pool=bool(param.get("ignore_pool")))
+        if param.get("must_have_room") and not created:
+            raise ValueError("没有可用的%s小丑" % rarity)
+        if "money_set" in param:
+            sess["money"] = max(0, int(param.get("money_set") or 0))
+        detail = {"rarity": rarity, "created": bool(created),
+                  "money": sess["money"]}
+        if created:
+            detail["joker"] = sess["jokers"][-1]["id"]
     elif eff == "hand_level":
         t = str(param.get("handType") or "")
         if t not in HAND_TABLE:
@@ -5240,6 +5663,17 @@ def use_consumable(sess, jcfg, uid, cards=None):
         detail = {"money": sess["money"], "gain": gain, "cap": cap}
     else:
         raise ValueError("消耗品效果未知：%s" % eff)
+    # S2 通用永久手牌上限修正（Ouija/Ectoplasm 的 param.hand_size=-1）：
+    # 任何消耗品都能带该键，累加进 handSizeMod，effective_hand_size 同一条链。
+    try:
+        hs = int(param.get("hand_size") or 0)
+    except (TypeError, ValueError):
+        hs = 0
+    if hs:
+        sess["handSizeMod"] = int(sess.get("handSizeMod") or 0) + hs
+        if isinstance(detail, dict):
+            detail["handSizeMod"] = sess["handSizeMod"]
+            detail["handSize"] = effective_hand_size(sess, jcfg)
     # Balatro 同款：销毁类效果把最后一张手牌也烧掉时，自动补回手牌；
     # 只要手里还有牌就不补（连续两张献祭不会再卡成 0 张）。
     if phase == "blind" and not (sess.get("hand") or []):
@@ -5310,8 +5744,11 @@ def open_pack(sess, idx=None, jcfg=None):
     if joker_n:
         base = (MAX_JOKERS + deck_param(sess, "joker_slots")
                 + voucher_sum(sess, "mod", "joker_slots")
-                + stake_sum(sess, "joker_slots"))
+                + stake_sum(sess, "joker_slots")
+                + challenge_sum(sess, "joker_slots"))
         occupied = len(sess.get("jokers") or []) - _negative_count(sess)
+        if sess.get("jokerLocked") or base <= 0:
+            raise ValueError("小丑槽已满")
         if joker_n > max(0, base - occupied):
             raise ValueError("小丑槽已满")
     for it in items:
@@ -5327,8 +5764,8 @@ def open_pack(sess, idx=None, jcfg=None):
                 jd = (jcfg or {}).get(cid)
                 if not jd:
                     raise ValueError("补充包内容损坏")
-                sess.setdefault("jokers", []).append(
-                    _new_joker(cid, jd, sess.get("jokerSeq", 1)))
+                sess.setdefault("jokers", []).append(_force_eternal(
+                    sess, _new_joker(cid, jd, sess.get("jokerSeq", 1))))
                 sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
     sess["pendingPack"] = []                              # 其余弃掉
     sess["pendingPackKind"] = ""

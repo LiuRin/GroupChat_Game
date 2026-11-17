@@ -269,12 +269,12 @@
 | `rogue_bosses.json` | 28 个 Boss 词条 = 23 普通 + 5 终局（B8，Balatro 全量；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
 | `rogue_tags.json` | 24 个标签（T2：Balatro 全量；effect 词表 + `min_ante`/`weight` 抽取字段，见 `rogue_core.py`「标签」段） |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
-| `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 4 |
+| `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 19（Balatro 18 + 本站静音键；S2 起幻灵行可带 `weight`（Spectral 包内容权重）与 `requires`（池依赖，The Soul 依赖传奇小丑）） |
 | `rogue_decks.json` | 开局牌组 16 行 = normal + Balatro 15 套（D2；`param` 数值键 + `start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_*_money/plasma/shop_spectral/blind_scale` 可选字段，见 `docs/ROGUE-PLAN.md` D2b） |
 | `rogue_vouchers.json` | Voucher 信物 32 张（16 对基础+升级；effect 词表见 `rogue_core.py`「Voucher」段，休眠卡不上架） |
 | `rogue_stakes.json` | 赌注难度 8 档（White..Gold 累积式：选第 N 档 = num≤N 全部修饰符生效；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段；会话增量 `stakeDefs/stakeId/shopStickers`，slot 增量 `stk/pr`） |
 | `rogue_packs.json` | 补充包 15 包 = 5 类 × 3 尺寸（cost/size/choose/kind/weight/family/icon/first_run；字段词表见 `rogue_core.py`「Pack 补充包」段；会话增量 `pdefs/shopPacks`，shop 增量 `packs/pendingPackChoose`） |
-| `rogue_challenges.json` | 挑战牌组样例 4 个（C1：cruelty/five_card_draw/blast_off 照 wiki + long_night 本站样例；deck/stake/start/rules/goal 字段词表见 `rogue_core.py`「Challenge 挑战牌组」段；会话增量 `chDefs/challengeId`，state 增量 `challenge/chWon`） |
+| `rogue_challenges.json` | 挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2：deck/stake/start/rules/goal 字段词表见 `rogue_core.py`「Challenge 挑战牌组」段；C2 新规则键 `no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_*/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`；会话增量 `chDefs/challengeId`，state 增量 `challenge/chWon`） |
 
 - 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 与数值出处见 `docs/ROGUE-PLAN.md` §5 / 附录 A。
 - 都是 **import 期读一次**，改完必须重启；改数值前先跑 `tools/deck_sim.py` / `tools/rogue_math.py` 复验。
