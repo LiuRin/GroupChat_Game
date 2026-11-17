@@ -83,7 +83,7 @@
 
 ## 当前状态
 
-- **2026-11-17：肉鸽牌局完全体收官（分支 `rogue-full`，已推 origin）**：卡池4 47 张素材入库（贴纸 104→**151**，gacha 新增 `up4`），剩余 66 张小丑全部落库（**150 张 = Common 61 / Uncommon 64 / Rare 20 / Legendary 5**，数值逐字照 balatrowiki）。至此非小丑系统（Voucher 32 / Stake 8 / 包 15 / 挑战 21 / Boss 28 + Ante 8 / 牌组 16 / 标签 24 / 幻灵 19 / 稀有权重）+ 小丑 150 全部齐平 Balatro；The Soul 传奇池自动点亮（全局权重仍 0）。门禁：validate / rogue **2518** / scenario 141 / regress 204 / G7 194 全绿；浏览器终验过抽卡 151 张 + 五池 + `up4`、图鉴 0/150 四档筛选。**未合 main、未部署**；下一步合并/部署按用户安排。
+- **2026-11-17：肉鸽牌局完全体收官（分支 `rogue-full`，已推 origin）**：卡池4 47 张素材入库（贴纸 104→**151**，gacha 新增 `up4`），剩余 66 张小丑全部落库（**150 张 = Common 61 / Uncommon 64 / Rare 20 / Legendary 5**，数值逐字照 balatrowiki）。至此非小丑系统（Voucher 32 / Stake 8 / 包 15 / 挑战 21 / Boss 28 + Ante 8 / 牌组 16 / 标签 24 / 幻灵 19 / 稀有权重）+ 小丑 150 全部齐平 Balatro；The Soul 传奇池自动点亮（全局权重仍 0）。门禁：validate / rogue **2518** / scenario 141 / regress 204 / G7 194 全绿；浏览器终验过抽卡 151 张 + 五池 + `up4`、图鉴 0/150 四档筛选。**已合 main 并推送（merge cd6da99 / 基线 7dee1ba）、未部署**；下一步部署按用户安排。
 
 - **2026-11-17：肉鸽牌局补齐到「只差贴纸」（worktree `group_quiz-rogue-full` 分支 `rogue-full`，未合 main 未部署）**：Voucher 32 / Stake 8 / 补充包 15 / 挑战 20 / Boss 28 + Ante 8 终局 / 牌组 15 / 标签 24 / 幻灵 18 / 稀有度权重 + 66 张缺卡机制预埋。**剩余工作 = 66 张小丑数据行 + 对应表情包贴图**（5 张传奇只从 The Soul 出）；机制已全部预埋，补卡只加 JSON + 贴图。本地门禁全绿：validate / rogue 2480 / scenario 141 / regress 204 / G7 194；浏览器冒烟通过（16 牌组/21 挑战/开局/手牌/等离子目标 ×2）。细节见 `docs/ROGUE-PLAN.md`（V1/S1/PC/C1/B8/D2b/T2/S2/C2/J1/J2）与 `docs/ISSUES.md` 归档索引。
 
