@@ -5128,6 +5128,54 @@ body.ui-lock{overflow:hidden}
   .setup-card--decor .decor { display:none; }
 }
 
+/* ---- 肉鸽 v4 批：首通/津贴 chips（RW，只挂在 .rg2-deckopt / .rg2-homeprog 下）----
+   金=可领（amber 高亮）、灰=已领、repeat=公开津贴数据（未登录也显示）；
+   难度色标与全站铭牌四档同源（铜 #C98B5E 系 / 银 #C4D0DC 系 / 金 amber /
+   彩虹渐变字）。 */
+.rg2-claimchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.rg2-claimchip{display:inline-flex;align-items:center;min-height:20px;padding:1px 8px;
+  border-radius:9px;border:1px solid var(--rg2-line);font-family:var(--mono);
+  font-size:11px;line-height:1.5;color:var(--rg2-dim);background:rgba(255,255,255,.03)}
+.rg2-claimchip.gold{color:var(--rg2-amber);border-color:rgba(242,181,68,.5);
+  background:rgba(242,181,68,.1)}
+.rg2-claimchip.done{color:var(--rg2-dim);border-style:dashed;opacity:.8}
+.rg2-claimchip.repeat{color:#8FD3C4;border-color:rgba(98,214,168,.4);
+  background:rgba(98,214,168,.07)}
+.rg2-tierchip{display:inline-flex;align-items:center;min-height:20px;padding:1px 8px;
+  margin-top:2px;border-radius:9px;font-family:var(--mono);font-size:11px;
+  line-height:1.5;border:1px solid var(--rg2-line);color:var(--rg2-dim)}
+.rg2-tierchip.t-normal{color:#9CAEC2;border-color:rgba(156,174,194,.4)}
+.rg2-tierchip.t-bronze{color:#E2B08A;border-color:rgba(201,139,94,.55);
+  background:rgba(201,139,94,.09)}
+.rg2-tierchip.t-silver{color:#E4EDF5;border-color:rgba(196,208,220,.5);
+  background:rgba(196,208,220,.08)}
+.rg2-tierchip.t-gold{color:var(--rg2-amber);border-color:rgba(242,181,68,.55);
+  background:rgba(242,181,68,.1)}
+.rg2-tierchip.t-rainbow{border-color:rgba(224,108,159,.6);
+  background:linear-gradient(120deg,rgba(255,107,107,.1),rgba(242,181,68,.1),
+    rgba(98,214,168,.1),rgba(124,139,240,.1),rgba(224,108,159,.1))}
+/* 首页首通进度（右栏，读 /api/rogue/rewards 的 progress；未登录只给引导不给数字） */
+.rg2-homeprog{max-width:560px;margin:14px auto 0;padding:10px 14px;
+  border:1px solid var(--rg2-line);border-radius:10px;background:rgba(255,255,255,.03);
+  display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--rg2-dim)}
+.rg2-homeprog b{color:var(--rg2-amber);font-family:var(--mono)}
+.rg2-homeprog em{font-style:normal;font-size:11px;color:var(--rg2-dim);opacity:.75}
+/* 危机合约弹窗：预算条下的首通/津贴小字（Lv 跟当前已选 debuff 走，重绘即刷） */
+.cc-first{margin:6px 0 0;font-size:12px;color:var(--rg2-dim);font-family:var(--mono)}
+/* ---- 肉鸽 v4 批：多阶段 Boss 分段血条（只挂在 .rg2-phasebar 下）----
+   主条 i 仍是「已清段+当前段」总比例；已清段压暗、段间分隔线、Boss 名旁角标。 */
+.rg2-phasebar{position:relative}
+.rg2-phasebar .rg2-phasedone{position:absolute;left:0;top:0;bottom:0;
+  background:rgba(0,0,0,.55);pointer-events:none}
+.rg2-phasebar .rg2-phasesep{position:absolute;top:-1px;bottom:-1px;width:2px;
+  background:var(--rg2-glass);box-shadow:0 0 0 1px rgba(190,222,205,.25);
+  pointer-events:none}
+.rg2-phasebadge{display:inline-flex;align-items:center;padding:1px 8px;margin-left:7px;
+  border-radius:9px;border:1px solid rgba(224,108,159,.6);color:#F3B9D6;
+  background:rgba(224,108,159,.12);font-family:var(--mono);font-size:11px;
+  font-weight:400;letter-spacing:.06em;white-space:nowrap;
+  vertical-align:1px}
+
 .rg2-typeformula code{font-family:var(--mono);font-size:12px;color:var(--rgp-accent);
   background:rgba(232,163,61,.1);border:1px solid rgba(232,163,61,.28);
   border-radius:6px;padding:3px 8px;white-space:nowrap}

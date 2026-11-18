@@ -1202,7 +1202,7 @@ def t_endless():
        "B8 主局 5~8 章小盲（Balatro A5-A8 真实表 ×0.8）")
     eq(RC.blind_req(5, 1), 13200, "B8 第5章大盲 = 16500×0.8（0.8 档）")
     eq(RC.blind_req(8, 2), 80000, "B8 主局末章 Boss = 100000×0.8（终局位）")
-    eq(RC.blind_req(9, 0), 100000, "B8 无尽层 Ante 9 小盲 = A8 基数 ×2.5（0.8 档）")
+    eq(RC.blind_req(9, 0), 88000, "v4 无尽层 Ante 9 小盲 = 原版公式 110000×0.8（2.5× 旧口径废弃）")
     s = RC.new_session(7, "t", {})
     for _ in range(9):
         s["phase"] = "shop"
@@ -1227,7 +1227,7 @@ def t_endless():
         RC._open_shop(s, {})
         RC.shop_action(s, {}, "cashout")
     eq((s["ante"], s["endless"], s["blindIndex"], s["blindReq"]),
-       (9, True, 25, 100000), "B8 Ante 8 Boss 打穿后 cashout 进无尽层（Ante 9 起）")
+       (9, True, 25, 88000), "B8 Ante 8 Boss 打穿后 cashout 进无尽层（Ante 9 起，v4 原版曲线）")
     eq(s["depth"], 25, "endless depth=最深盲注序号")
 
 
@@ -1289,7 +1289,8 @@ BOS = {k: {"id": k, "name": k, "effect": v, "param": dict(BOSS_PARAM.get(k, {}))
        for k, v in BOSS_EFF.items()}
 # B8（2026-11-17）：data/rogue_bosses.json 全量 28 条的文件口径（合成池 BOS 仍是
 # 上面 13 条旧词条，机制测试用不受文件影响）。effect/param 与 wiki 原表逐字对齐，
-# showdown = 终局 Boss 标记（Ante 8 与无尽层每 8 章的 Boss 池）。
+# showdown = 终局 Boss 标记（Ante 8 与无尽层每 8 章的 Boss 池）。v4（2026-11-18）
+# 追加无尽专属 the_hydra（phases，29 条；引擎词表新增 phases，见 rogue_core）。
 FILE_BOSS_EFF = dict(BOSS_EFF)
 FILE_BOSS_EFF.update({
     "the_hook": "hook", "the_ox": "ox", "the_house": "facedown",
@@ -1297,7 +1298,8 @@ FILE_BOSS_EFF.update({
     "the_window": "debuff_suit", "the_serpent": "serpent", "the_pillar": "pillar",
     "the_mark": "facedown",
     "amber_acorn": "acorn", "verdant_leaf": "leaf", "violet_vessel": "hp",
-    "crimson_heart": "crimson", "cerulean_bell": "bell"})
+    "crimson_heart": "crimson", "cerulean_bell": "bell",
+    "the_hydra": "phases"})
 FILE_BOSS_PARAM = dict(BOSS_PARAM)
 FILE_BOSS_PARAM.update({
     "the_hook": {}, "the_ox": {"min_ante": 6},
@@ -1314,7 +1316,8 @@ FILE_BOSS_PARAM.update({
     "the_mark": {"fd": "face", "min_ante": 2},
     "amber_acorn": {"reward": 8}, "verdant_leaf": {"reward": 8},
     "violet_vessel": {"hp_mult": 6, "reward": 8},
-    "crimson_heart": {"reward": 8}, "cerulean_bell": {"reward": 8}})
+    "crimson_heart": {"reward": 8}, "cerulean_bell": {"reward": 8},
+    "the_hydra": {"n": 3, "min_ante": 9}})
 SHOWDOWN_IDS = {"amber_acorn", "verdant_leaf", "violet_vessel",
                 "crimson_heart", "cerulean_bell"}
 
@@ -1525,7 +1528,7 @@ def t_bosses_file():
         and isinstance(rows, list) and isinstance(raw.get("meta"), dict),
         "n=%d" % (len(rows) if isinstance(rows, list) else -1))
     ids = [r.get("id") for r in rows if isinstance(r, dict)]
-    rec("bosses.json B8 全量 28 词条 id 齐全无重复（23 普通 + 5 终局）",
+    rec("bosses.json B8 全量 28 词条 + v4 the_hydra，id 齐全无重复（24 普通 + 5 终局）",
         sorted(ids) == sorted(FILE_BOSS_EFF) and len(set(ids)) == len(ids),
         "n=%d" % len(ids))
     bad = []
@@ -5999,8 +6002,8 @@ def t_stake_green():
     eq(RC.stake_blind_req(s, 4, 0), 6400, "green/ante4 4000×8/5=6400")
     eq(RC.stake_blind_req(s, 5, 0), 16000, "green/ante5 8800×20/11=16000（Balatro 11000→20000）")
     eq(RC.stake_blind_req(s, 8, 0), 80000, "green/ante8 40000×2=80000（Balatro 50000→100000）")
-    eq(RC.stake_blind_req(s, 9, 0), RC.stake_blind_req(s, 8, 0) * 5 // 2,
-       "green/ante>8 沿用 ante8 乘比（无尽层同加压）")
+    eq(RC.stake_blind_req(s, 9, 0), 176000,
+       "green/ante9 无尽原版曲线 88000×2（乘比照乘，基数换 v4 原版公式）")
     eq(s["discards"], 3, "green/弃牌不受影响")
 
 
@@ -6860,7 +6863,9 @@ _CH_RULE_VOCAB = ({"hands", "discards", "hand_size", "joker_slots",
                    "no_hand_money", "no_shop_jokers", "all_jokers_eternal",
                    "debuff_played", "chips_cap_money",
                    "ban_bosses", "ban_tags", "ban_packs", "ban_consumables",
-                   "card_enh", "card_seal", "card_enh_face"})
+                   "card_enh", "card_seal", "card_enh_face",
+                   # v4 挑战机制批（2026-11-18）：牌堆构成按点数删/复制
+                   "deck_ranks"})
 _CH_GOAL_VOCAB = {"clear3", "depth", "hand_score"}
 # 全 20 个 wiki 挑战 + 本站样例 long_night（列表行序 = 文件行序）
 CH_IDS = ["the_omelette", "fifteen_minute_city", "rich_get_richer",
@@ -7733,12 +7738,17 @@ def t_c2_cards():
     X-ray 抽牌面朝下、Fragile 全玻璃 + 禁用池。"""
     s = raw_ch("medusa")
     allc = list(s["hand"]) + list(s["deck"])
+    # v4 起始大理石小丑会先塞 1 张石头牌进牌堆（x:cid 隐生副本口径）——
+    # 石头化断言只看基础 52 张（extraCards 之外）
+    allc = [c for c in allc if not str(c.get("cid") or "").startswith("x:")]
     faces = [c for c in allc if 11 <= c["r"] <= 13]
     others = [c for c in allc if not (11 <= c["r"] <= 13)]
     eq(len(faces), 12, "C2/medusa 12 张人头")
     rec("C2/medusa 人头全石头", all(c.get("enh") == "stone" for c in faces))
     rec("C2/medusa 非人头不是石头",
         all(c.get("enh") != "stone" for c in others))
+    eq([j["id"] for j in s["jokers"]], ["rg_marble_joker"],
+       "C2/medusa 开局大理石小丑（v4 补齐）")
 
     s = raw_ch("double_or_nothing")
     allc = list(s["hand"]) + list(s["deck"])
@@ -7881,13 +7891,21 @@ def t_c2_jokers():
 
 
 def t_c2_misc():
-    """无规则或仅文档降级的挑战：On a Knife's Edge / Monolith 行在案且
-    note 写明缺卡；Long Night 本站样例保持原语义。"""
-    for cid, missing in (("on_a_knifes_edge", "Ceremonial Dagger"),
-                         ("monolith", "Obelisk")):
-        rec("C2/%s 在表且 note 写明缺卡" % cid,
-            cid in CHCFG and missing in str(CHCFG[cid].get("note") or ""),
-            str((CHCFG.get(cid) or {}).get("note") or "")[:60])
+    """原空壳挑战补齐后的落点（v4 挑战机制批 2026-11-18）：On a Knife's Edge
+    开局永恒 Pinned 匕首、Monolith 开局永恒方尖碑 + 永恒负片大理石小丑；
+    Long Night 本站样例保持原语义。"""
+    e0 = (CHCFG.get("on_a_knifes_edge") or {}).get("start", {}).get("jokers", [])
+    rec("C2/on_a_knifes_edge 开局永恒 Pinned 匕首（v4 补齐）",
+        e0 and e0[0].get("id") == "rg_ceremonial_dagger"
+        and e0[0].get("pinned") is True
+        and "eternal" in (e0[0].get("stk") or []), repr(e0))
+    m0 = (CHCFG.get("monolith") or {}).get("start", {}).get("jokers", [])
+    rec("C2/monolith 开局永恒方尖碑 + 永恒负片大理石（v4 补齐）",
+        len(m0) == 2 and m0[0].get("id") == "rg_obelisk"
+        and "eternal" in (m0[0].get("stk") or [])
+        and m0[1].get("id") == "rg_marble_joker"
+        and m0[1].get("ed") == "negative"
+        and "eternal" in (m0[1].get("stk") or []), repr(m0))
     s = raw_ch("long_night", ccfg=CCFG, dcfg=DCFG)
     eq((s.get("deckDef") or {}).get("id"), "blue", "C2/long_night 蓝牌组")
     eq(RC.challenge_force_boss(s), "the_wall", "C2/long_night 强制 The Wall")
@@ -9748,13 +9766,13 @@ def _rw_pub(token):
         return RG.public_state(RG._sessions(data).get(token))
 
 
-def _rw_ledger_issued(pid_day=None):
-    """当日 economyLedger 'rogue_rewards' Issued（无记账 = 0）。"""
+def _rw_ledger_issued(cat="rogue_rewards"):
+    """当日 economyLedger 指定分类 Issued（无记账 = 0；v4 增 rogue_bounty）。"""
     from gq.store import today
     with LOCK:
         data = load_state()
     days = (data.get("economyLedger") or {}).get("Days") or {}
-    row = (days.get(today()) or {}).get("rogue_rewards") or {}
+    row = (days.get(today()) or {}).get(cat) or {}
     return int(row.get("Issued") or 0)
 
 
@@ -9805,6 +9823,7 @@ def t_rw_stake_first():
         return
     _write_gate_state("rw1", _sticker_ids()[:40])
     led0 = _rw_ledger_issued()
+    led_b0 = _rw_ledger_issued("rogue_bounty")   # v4 直接发分类基线
     got = {}
     for sid, num in (("red", 1), ("green", 2), ("purple", 5), ("gold", 7)):
         h = _FakeHandler()
@@ -9814,8 +9833,16 @@ def t_rw_stake_first():
         s, gain = _rw_settle("rw1", tok, cleared3=True, ante=8, blindNo=2)
         key = "stake:%d" % num
         got[key] = 1
-        eq((s.get("rewards") or []),
-           [{"key": key, "pts": RW_STAKE_PTS[num], "first": True}],
+        # v4 奖励批：首通行带 kind="first"；首个打穿主局的牌组再发精通 +30
+        # （kind="mastery"）；金赌注局另发重复津贴 +150（kind="bounty"）
+        want = [{"key": key, "pts": RW_STAKE_PTS[num], "first": True, "kind": "first"}]
+        if num == 1:
+            want.append({"key": "deck:normal", "pts": 30, "first": True,
+                         "kind": "mastery"})
+        if num == 7:
+            want.append({"key": "bounty:stake:7", "pts": 150, "first": True,
+                         "kind": "bounty"})
+        eq((s.get("rewards") or []), want,
            "RW/stake %s 首通行 first=True" % sid)
         rec("RW/stake %s 战报带「首通+%d」" % (sid, RW_STAKE_PTS[num]),
             any(r.get("pid") == "rw1" and ("首通+%d" % RW_STAKE_PTS[num]) in str(r.get("txt") or "")
@@ -9827,10 +9854,13 @@ def t_rw_stake_first():
     with LOCK:
         data = load_state()
         rec1 = data["passes"]["rw1"]
-    eq(rec1.get("rogue_rewards"), got, "RW/首通 key 全记账（stake:1/2/5/7）")
-    eq(rec1.get("pts"), 410, "RW/首通积分一次性到账（20+50+120+220）")
+    got["deck:normal"] = 1                # v4 牌组精通（首个打穿主局的牌组）
+    eq(rec1.get("rogue_rewards"), got, "RW/首通 key 全记账（stake:1/2/5/7+deck）")
+    eq(rec1.get("pts"), 410 + 30 + 150, "RW/首通积分一次性到账（410+精通30+津贴150）")
     eq(_rw_ledger_issued() - led0, 410,
        "RW/economyLedger rogue_rewards Issued 同步记账")
+    eq(_rw_ledger_issued("rogue_bounty") - led_b0, 180,
+       "RW/economyLedger rogue_bounty Issued（津贴150+精通30）")
     st1 = rec1.get("st") or {}
     eq(st1.get("rogue_stake_clear"), 7, "RW/st rogue_stake_clear=7（打穿主局最高赌注）")
     eq(st1.get("rogue_max_hand_pure"), None, "RW/高难局不写 rogue_max_hand_pure")
@@ -9840,9 +9870,13 @@ def t_rw_stake_first():
     RG.rogue_new(h, {"pass": "rw1", "sig": sign("rw1"), "stake": "gold"})
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _g = _rw_settle("rw1", tok, cleared3=True, ante=8, blindNo=2)
-    eq((s.get("rewards") or []), [{"key": "stake:7", "pts": 220, "first": False}],
-       "RW/重复通关 first=False 只展示")
-    eq(_rw_ledger_issued() - led1, 0, "RW/重复通关不发分（账本不动）")
+    eq((s.get("rewards") or []),
+       [{"key": "stake:7", "pts": 220, "first": False, "kind": "first"},
+        {"key": "bounty:stake:7", "pts": 150, "first": True, "kind": "bounty"}],
+       "RW/重复通关 first=False 只展示（津贴照发）")
+    eq(_rw_ledger_issued() - led1, 0, "RW/重复通关不发首通分（账本不动）")
+    eq(_rw_ledger_issued("rogue_bounty") - led_b0, 330,
+       "RW/重复局 rogue_bounty 累计（180+150）")
     eq(_rw_pub(tok).get("rewards"), s.get("rewards"), "RW/state.rewards 下发")
     # 白色赌注：打穿也不发、不建 rogue_rewards、纯净局标记
     _write_gate_state("rw0", _sticker_ids()[:40])
@@ -9854,8 +9888,12 @@ def t_rw_stake_first():
     with LOCK:
         data = load_state()
         rec0 = data["passes"]["rw0"]
-    eq(s0.get("rewards") or [], [], "RW/白色无首通行")
-    rec("RW/白色不建 rogue_rewards 账", "rogue_rewards" not in rec0,
+    eq(s0.get("rewards") or [],
+       [{"key": "deck:normal", "pts": 30, "first": True, "kind": "mastery"},
+        {"key": "pure", "pts": 100, "first": True, "kind": "pure"}],
+       "RW/白色无首通行（但发牌组精通 + 纯净局奖励）")
+    rec("RW/白色 rogue_rewards 只记 deck/pure（无赌注/挑战/合约 key）",
+        rec0.get("rogue_rewards") == {"deck:normal": 1, "pure": 1},
         repr(rec0.get("rogue_rewards")))
     rec("RW/白色战报无高难标记、无首通字样",
         all("高难局" not in str(r.get("txt") or "") and "首通" not in str(r.get("txt") or "")
@@ -9881,24 +9919,31 @@ def t_rw_stake_first():
 
 def t_rw_challenge_first():
     """挑战首通：blast_off（clear3 目标 150）达成发 +150 + key + done 统计；
-    重复不发；未达成（目标没到）不发；depth 目标（long_night）同口径；
-    认输不发。"""
+    重复只发津贴；未达成（目标没到）不发；depth 目标（long_night）同口径；
+    认输不发。v4：blast_off/long_night 数据档位为 gold → 首通取消、只发津贴
+    +200/次（bounty 每次达标局都发）。"""
     if _need_rw():
         return
     _write_gate_state("rw2", _sticker_ids()[:40])
     led0 = _rw_ledger_issued()
+    led_b0 = _rw_ledger_issued("rogue_bounty")
     h = _FakeHandler()
     RG.rogue_new(h, {"pass": "rw2", "sig": sign("rw2"), "challenge": "blast_off"})
     eq(h.code, 200, "RW/challenge 开局 200")
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _ = _rw_settle("rw2", tok, cleared3=True, ante=8, blindNo=2)
-    eq((s.get("rewards") or []), [{"key": "challenge:blast_off", "pts": 150, "first": True}],
-       "RW/blast_off 首通 +150")
+    eq((s.get("rewards") or []),
+       [{"key": "bounty:challenge:blast_off", "pts": 200, "first": True,
+         "kind": "bounty"},
+        {"key": "deck:normal", "pts": 30, "first": True, "kind": "mastery"}],
+       "RW/blast_off 金档只有津贴 +200（首通取消，精通照发）")
     with LOCK:
         data = load_state()
         rec2 = data["passes"]["rw2"]
-    eq(rec2.get("rogue_rewards"), {"challenge:blast_off": 1}, "RW/挑战首通 key 记账")
-    eq(_rw_ledger_issued() - led0, 150, "RW/挑战首通积分记账")
+    eq(rec2.get("rogue_rewards"), {"deck:normal": 1}, "RW/金档挑战不记首通 key")
+    eq(_rw_ledger_issued() - led0, 0, "RW/金档挑战无首通积分（rogue_rewards 不动）")
+    eq(_rw_ledger_issued("rogue_bounty") - led_b0, 200 + 30,
+       "RW/金档挑战津贴+精通入 rogue_bounty")
     st2 = rec2.get("st") or {}
     eq(st2.get("rogue_challenge_done"), ["blast_off"], "RW/done 列表记 blast_off")
     eq(st2.get("rogue_challenge_done_n"), 1, "RW/done_n=1")
@@ -9911,8 +9956,9 @@ def t_rw_challenge_first():
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _ = _rw_settle("rw2", tok, depth=12)
     eq((s.get("rewards") or []),
-       [{"key": "challenge:long_night", "pts": 150, "first": True}],
-       "RW/long_night depth 目标达成发首通")
+       [{"key": "bounty:challenge:long_night", "pts": 200, "first": True,
+         "kind": "bounty"}],
+       "RW/long_night depth 目标达成（金档只发津贴 200）")
     with LOCK:
         data = load_state()
         st2 = data["passes"]["rw2"].get("st") or {}
@@ -9932,16 +9978,17 @@ def t_rw_challenge_first():
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _ = _rw_settle("rw2", tok, depth=11)
     eq(s.get("rewards") or [], [], "RW/depth 目标未到不发")
-    # 重复完成同挑战：done 列表不重复、积分不发、首通行 first=False
+    # 重复完成同挑战：done 列表不重复、首通不发（金档已取消）、津贴照发
     h = _FakeHandler()
     RG.rogue_new(h, {"pass": "rw2", "sig": sign("rw2"), "challenge": "blast_off"})
     tok = ((h.body or {}).get("state") or {}).get("token")
     led1 = _rw_ledger_issued()
     s, _ = _rw_settle("rw2", tok, cleared3=True, ante=8, blindNo=2)
     eq((s.get("rewards") or []),
-       [{"key": "challenge:blast_off", "pts": 150, "first": False}],
-       "RW/重复挑战 first=False")
-    eq(_rw_ledger_issued() - led1, 0, "RW/重复挑战不发分")
+       [{"key": "bounty:challenge:blast_off", "pts": 200, "first": True,
+         "kind": "bounty"}],
+       "RW/重复挑战只发津贴（无首通行）")
+    eq(_rw_ledger_issued() - led1, 0, "RW/重复挑战不发首通分")
     with LOCK:
         data = load_state()
         st2 = data["passes"]["rw2"].get("st") or {}
@@ -9963,12 +10010,14 @@ def t_rw_challenge_first():
 
 
 def t_rw_cc_first():
-    """合约首通：Lv3 +80（depth>=4）；Lv4 +120；Lv5+ 统一 key cc:5 +200 且
-    不重复；depth<4 不发；认输不发；st rogue_cc_risk_best 只认自然终局。"""
+    """合约首通：Lv3 +80（depth>=4）；Lv4 +120；Lv6+ 首通取消改津贴 +20×风险；
+    Lv5 首通 +200（key cc:5 未被 Lv6 占用）；depth<4 不发；认输不发；
+    st rogue_cc_risk_best 只认自然终局。"""
     if _need_rw():
         return
     _write_gate_state("rw3", _sticker_ids()[:40])
     led0 = _rw_ledger_issued()
+    led_b0 = _rw_ledger_issued("rogue_bounty")
     # Lv3（cc_money_zero 1 + cc_discard_down 2）depth=4 → +80, key cc:3
     h = _FakeHandler()
     RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
@@ -9978,7 +10027,8 @@ def t_rw_cc_first():
        "RW/合约 Lv.3 开局")
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _ = _rw_settle("rw3", tok, depth=4)
-    eq((s.get("rewards") or []), [{"key": "cc:3", "pts": 80, "first": True}],
+    eq((s.get("rewards") or []),
+       [{"key": "cc:3", "pts": 80, "first": True, "kind": "first"}],
        "RW/Lv3 首通 +80")
     # depth<4 不发（同 pid 新局 Lv4 depth=3）
     h = _FakeHandler()
@@ -9995,28 +10045,32 @@ def t_rw_cc_first():
                             "buffs": [], "specialty": ""}})
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _ = _rw_settle("rw3", tok, depth=4)
-    eq((s.get("rewards") or []), [{"key": "cc:4", "pts": 120, "first": True}],
+    eq((s.get("rewards") or []),
+       [{"key": "cc:4", "pts": 120, "first": True, "kind": "first"}],
        "RW/Lv4 首通 +120")
-    # Lv6 → 统一 key cc:5、+200
+    # Lv6 → 首通取消（v4 §5.2），只发津贴 20×6=120
     h = _FakeHandler()
     RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
                      "cc": {"debuffs": ["cc_joker_slot_down", "cc_discard_down"],
                             "buffs": [], "specialty": ""}})
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _ = _rw_settle("rw3", tok, depth=6)
-    eq((s.get("rewards") or []), [{"key": "cc:5", "pts": 200, "first": True}],
-       "RW/Lv6 统一记 cc:5 +200")
-    # Lv5 再来：key cc:5 已领 → first=False 不发
+    eq((s.get("rewards") or []),
+       [{"key": "bounty:cc:6", "pts": 120, "first": True, "kind": "bounty"}],
+       "RW/Lv6 只有津贴 +120（首通取消）")
+    # Lv5 再来：key cc:5 未被 Lv6 占用 → 首通 +200 照发（无津贴，risk<6）；
+    # depth 7 = 过首通 depth 线但不到里程碑（<8），避免混入保底道具记账
     h = _FakeHandler()
     RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
                      "cc": {"debuffs": ["cc_boss_up", "cc_discard_down"],
                             "buffs": [], "specialty": ""}})
     tok = ((h.body or {}).get("state") or {}).get("token")
     led1 = _rw_ledger_issued()
-    s, _ = _rw_settle("rw3", tok, depth=9)
-    eq((s.get("rewards") or []), [{"key": "cc:5", "pts": 200, "first": False}],
-       "RW/Lv5 统一 key 已领 first=False")
-    eq(_rw_ledger_issued() - led1, 0, "RW/Lv5 重复不发")
+    s, _ = _rw_settle("rw3", tok, depth=7)
+    eq((s.get("rewards") or []),
+       [{"key": "cc:5", "pts": 200, "first": True, "kind": "first"}],
+       "RW/Lv5 首通 +200 保留（cc:5 未被 Lv6 占用）")
+    eq(_rw_ledger_issued() - led1, 200, "RW/Lv5 首通发放")
     with LOCK:
         data = load_state()
         rec3 = data["passes"]["rw3"]
@@ -10024,6 +10078,8 @@ def t_rw_cc_first():
     eq(rec3.get("rogue_rewards"),
        {"cc:3": 1, "cc:4": 1, "cc:5": 1}, "RW/合约首通 key 记账（3/4/5）")
     eq(_rw_ledger_issued() - led0, 80 + 120 + 200, "RW/合约首通积分合计 +400")
+    eq(_rw_ledger_issued("rogue_bounty") - led_b0, 120,
+       "RW/合约津贴入 rogue_bounty（Lv6 120）")
     eq(st3.get("rogue_cc_risk_best"), 6, "RW/st rogue_cc_risk_best=6")
     # 认输：不发不记、不写 risk_best
     _write_gate_state("rw3c", _sticker_ids()[:40])
@@ -10043,13 +10099,14 @@ def t_rw_cc_first():
 
 
 def t_rw_stake_combo():
-    """组合局：金色赌注 + 挑战（blast_off 自带 clear3 目标）一局两笔首通
-    （stake:7 + challenge:blast_off 各自独立）；战报「首通+370」；掉落与
-    首通互不干扰。"""
+    """组合局：金色赌注 + 金档挑战（blast_off 自带 clear3 目标）——赌注首通
+    220 + 金赌注津贴 150 + 金档挑战津贴 200（首通取消）+ 牌组精通 30；
+    战报「首通+220，津贴+350」；掉落与首通互不干扰。"""
     if _need_rw():
         return
     _write_gate_state("rw4", _sticker_ids()[:40])
     led0 = _rw_ledger_issued()
+    led_b0 = _rw_ledger_issued("rogue_bounty")
     h = _FakeHandler()
     RG.rogue_new(h, {"pass": "rw4", "sig": sign("rw4"),
                      "stake": "gold", "challenge": "blast_off"})
@@ -10057,13 +10114,18 @@ def t_rw_stake_combo():
     tok = ((h.body or {}).get("state") or {}).get("token")
     s, _ = _rw_settle("rw4", tok, cleared3=True, ante=8, blindNo=2)
     eq([x["key"] for x in (s.get("rewards") or [])],
-       ["stake:7", "challenge:blast_off"], "RW/一局两笔首通（赌注+挑战）")
-    eq(sum(x["pts"] for x in (s.get("rewards") or [])), 370, "RW/组合首通合计 +370")
-    rec("RW/组合局战报带「首通+370」与高难标记",
-        any("首通+370" in str(r.get("txt") or "")
+       ["stake:7", "bounty:stake:7", "bounty:challenge:blast_off",
+        "deck:normal"], "RW/组合局行序（首通→津贴→精通）")
+    eq(sum(x["pts"] for x in (s.get("rewards") or [])), 220 + 150 + 200 + 30,
+       "RW/组合局直发合计 +600")
+    rec("RW/组合局战报带「首通+220，津贴+380」与高难标记",
+        any("首通+220" in str(r.get("txt") or "")
+            and "津贴+380" in str(r.get("txt") or "")
             and "高难局[赌注金·挑战·冲出大气层]" in str(r.get("txt") or "")
             for r in load_state().get("reports", []) if r.get("pid") == "rw4"))
-    eq(_rw_ledger_issued() - led0, 370, "RW/组合局积分合计记账")
+    eq(_rw_ledger_issued() - led0, 220, "RW/组合局首通记账")
+    eq(_rw_ledger_issued("rogue_bounty") - led_b0, 150 + 200 + 30,
+       "RW/组合局直接发记账（津贴350+精通30）")
     rec("RW/log_play extra 带 stake/challenge/pure",
         _plays_row_has(os.environ.get("GQ_PLAYLOG") or "", "rw4", "challenge", "blast_off")
         and _plays_row_has(os.environ.get("GQ_PLAYLOG") or "", "rw4", "stake", 7)
@@ -10213,7 +10275,7 @@ def t_rw_ui():
         and "首通奖励" in src and "（已领）" in src)
     rec("ui 纯净局标记", "st.pure" in src and "纯净局" in src)
     rec("ui 挑战卡首通展示（选择弹层 + 入口卡）",
-        src.count("首通 +") >= 2 and "d.reward_pts" in src)
+        src.count("首通 +") >= 2 and "d.first_pts" in src)
 
 
 def t_engine_purity():
@@ -10268,8 +10330,9 @@ def t_rogue_concede():
     RG.rogue_concede(h5, {"token": tok2})
     data = load_state()
     ach = set((data["passes"]["conc2"].get("ach") or []))
-    rec("高局终局解锁四枚肉鸽成就（含金铭牌）",
-        {"rg_clear3", "rg_endless5", "rg_hand5000", "rg_hand1e14"} <= ach,
+    rec("高局终局解锁四枚肉鸽成就（含金铭牌；v4：endless5 重标 27 不再被 18 层触发，"
+        "1e10 铜铭牌随 1e14 一并解锁）",
+        {"rg_clear3", "rg_hand5000", "rg_hand1e10", "rg_hand1e14"} <= ach,
         "ach=%r" % sorted(ach))
     eq((data["passes"]["conc2"].get("st") or {}).get("rogue_max_hand"),
        100_000_000_000_000, "终局落 st 单手最高分")
@@ -10773,7 +10836,8 @@ def t_b8_blind_curve():
     eq([RC.blind_req(a, b) for a in range(1, 9) for b in (0, 1, 2)], want,
        "B8 主局 Ante 1~8 全表（24 关，Balatro 真实值 ×BLIND_MULT）")
     eq([RC.blind_req(a, 0) for a in (9, 10, 11)],
-       [100000, 250000, 625000], "B8 无尽层 Ante 9+ = A8 基数 ×2.5^(ante-8)")
+       [88000, 448000, 5760000],
+       "v4 无尽层 Ante 9+ = 原版公式 round2sig(50000·f^n)×0.8（110000/560000/7200000）")
     eq(RC.is_showdown_ante(8) and RC.is_showdown_ante(16)
        and RC.is_showdown_ante(24) and not RC.is_showdown_ante(7)
        and not RC.is_showdown_ante(9) and not RC.is_showdown_ante(15),

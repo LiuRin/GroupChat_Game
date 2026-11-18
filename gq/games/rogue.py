@@ -23,6 +23,8 @@ HTTP 编排：会话存取、参数校验、回包形状、终局结算。**不�
                                                             危机合约列表（公开只读，CC）
   POST /api/rogue/items           → {items:[...], owned:{id:count}, pts}
                                                             道具商城列表（ITEM，按通行证身份；匿名 403）
+  POST /api/rogue/rewards         → {claimed, progress, pts} 首通奖励状态（v4，按通行证身份；匿名 403）
+  POST /api/rogue/bossphase       → {state}                  多阶段 Boss 战前放弃分段（v4，需 token+身份）
   POST /api/rogue/items/buy       → {id, owned, pts, count}
                                                             道具购买（扣积分+库存+1 同事务；积分不足/
                                                             未知 id/库存满 400）
@@ -297,6 +299,33 @@ RW 难度奖励层（2026-11-18，ROGUE-PLAN §8.2.5）：赌注/挑战/危机�
   （[{key,pts,first}]，空 = 没达成）、pure（纯净局：白赌注+无挑战+无合约+无
   道具）。战报：高难局带「高难局[赌注X·挑战·名·道具]」标记 +「首通+N /
   首通已领」，纯净局不带标记；log_play extra 增 stake/challenge/pure。
+
+v4 奖励/成就批（2026-11-18，ROGUE-CC-V4 §2/§5/§6/§9/§11）：在 RW 首通层之上
+并行四类「直接发」（全部只认自然终局，认输/弃局一律不发不写 st；不走 earned
+曲线，与首通同一发放入口）：
+  bounty   高难重复津贴（每次达标局都发、不去重）：金赌注 +150 / 金·彩虹挑战
+           +200·+400 / 合约 Lv6+ +20×风险；key 带 bounty: 前缀只进战报行不进
+           rogue_rewards（可重复）
+  mastery  牌组精通：打穿主局按开局牌组 +30，key `deck:<deckId>` 记
+           rogue_rewards（16 套各一次）
+  pure     纯净局：白赌注+无挑战+无合约+无道具首次打穿主局 +100，key `pure`
+  phase    多阶段 Boss 迎战：引擎 phaseClears 计数 ×30 直接发，不记 key
+  合计走新账本分类 economy_record(data,"rogue_bounty",Issued=...) 与首通
+  （rogue_rewards）分开对账；state.rewards 行补 kind（first/bounty/mastery/
+  pure/phase）透传给终局屏分流。深度里程碑保底道具：depth ≥8/12/16 首次各
+  掉 1 个（key `drop:<n>` 记 rogue_rewards 防反复；每局限 1 个，普通随机掉落
+  已出则本局不再保底；到达即领，无论是否拿到道具都记 key）。
+  五档成就 st 埋点（自然终局才写）：rogue_chal_tier_n（{bronze,silver,gold:
+  档内完成数，tier 读 chDefs 快照、缺失按 normal，不写死映射}）/
+  rogue_challenge_all / rogue_crown_stake_cc（金赌注+Lv5 合约同局打穿）/
+  rogue_deck_clear(_n) / rogue_pure_clear；判定在 gq/points.py（rg_chal_*、
+  rg_stake_crown、rg_deck_all、rg_pure、rg_endless5 重标 depth 27 等五档全表）。
+  首通状态 API：POST /api/rogue/rewards（claimed 原样展开 + progress 首通池
+  7 赌注+非金彩虹挑战+cc:1..5 统计 + pts）；/api/rogue/challenges 行加
+  tier/first_pts/repeat_pts；/api/rogue/stakes 行加 first_pts/repeat_pts；
+  POST /api/rogue/bossphase（引擎 boss_phase_skip 包进现有锁/save 流程）。
+  state 增量：bossPhases/bossPhase/bossPhaseLeft/bossPhaseSkipped（引擎写会话，
+  旧会话/普通 Boss 兜底 0/False 零漂移）。
 
 B8 Boss / Ante 终局结构（2026-11-17，ROGUE-PLAN §8.1 缺口 #5 落地）：
   data/rogue_bosses.json 扩到 Balatro 全量 28 个（23 普通 + 5 终局 showdown）；
@@ -1018,6 +1047,13 @@ def public_state(s):
         # 2026-11-16 决策权批：bossNext = 本 Ante 的 Boss 预告（小盲/大盲关有值，
         # 进 Boss 关即消费成 boss）；bossReroll = 本关重骰的价格/剩余次数/可用性。
         "bossNext": _boss_pub(s, s.get("bossNext")),
+        # v4 多阶段 Boss（ROGUE-CC-V4 §9，引擎写会话）：分段数/当前段/当前段剩余
+        # 目标/战前放弃标记。旧会话与普通 Boss 无这些键 = 0/False 兜底（零漂移）；
+        # bossPhases>=2 才是多阶段，前端据此分段显示血条与「放弃分段」入口。
+        "bossPhases": int(s.get("bossPhases") or 0),
+        "bossPhase": int(s.get("bossPhase") or 0),
+        "bossPhaseLeft": int(s.get("bossPhaseLeft") or 0),
+        "bossPhaseSkipped": bool(s.get("bossPhaseSkipped")),
         "bossReroll": {"cost": rogue_core.boss_reroll_cost(s),
                        "left": max(0, rogue_core.REROLL_BOSS_MAX
                                    - int(s.get("bossRerolls") or 0)),
@@ -1104,24 +1140,79 @@ def _settle_over(data, s, conceded=False):
         # 不存在「分发了 key 没记」或「key 记了分没发」。认输不发
         # （difficulty_reward_keys 认输恒空表）；重复通关只展示（first=False）
         # 不再发；白色赌注 / 0 分项不进表（没有 stake:0 这种占位 key）。
+        # v4 奖励批（2026-11-18 ROGUE-CC-V4 §5/§11）：首通行补 kind:"first"；
+        # 其后并行四类「直接发」项（bounty 津贴 / mastery 牌组精通 / pure 纯净局 /
+        # phase 多阶段迎战）不走 rogue_rewards 查重（除精通/纯净记 key 防重复），
+        # 合计走新账本分类 rogue_bounty 与首通分开对账。state.rewards 行带 kind
+        # 透传（前端终局屏分流展示）。
         claimed = rec.get("rogue_rewards")
         if not isinstance(claimed, dict):
             claimed = {}
+        claimed_dirty = False
         rw_lines = []
-        rw_total = 0
+        rw_total = 0                        # 首通合计（economy rogue_rewards）
+        # v4 §5.2：金/彩虹挑战与合约 Lv6+ 取消首通（改重复津贴）——引擎
+        # difficulty_reward_keys 不分档，这里按档位拦下：不发、不记 key（之后
+        # 降到可首通档仍可领；key 没被占用，首通池不受污染）。
+        ch_tier = rogue_core.challenge_tier_of(s)
+        cc_no_first = rogue_core.cc_risk(s) >= rogue_core.RW_BOUNTY_CC_MIN_RISK
         for key, pts in rogue_core.difficulty_reward_keys(s, conceded=conceded):
             pts = int(pts)
             if pts <= 0:
                 continue
+            if key.startswith("challenge:") and ch_tier in ("gold", "rainbow"):
+                continue
+            if key.startswith("cc:") and cc_no_first:
+                continue
             first = not claimed.get(key)
-            rw_lines.append({"key": key, "pts": pts, "first": bool(first)})
+            rw_lines.append({"key": key, "pts": pts, "first": bool(first),
+                             "kind": "first"})
             if first:
                 claimed[key] = 1
+                claimed_dirty = True
                 rw_total += pts
-        if rw_total:
+        bounty_total = 0                    # 直接发合计（economy rogue_bounty）
+        if not conceded:
+            # v4 §5.2 高难重复津贴：金赌注 / 金彩虹挑战 / 合约 Lv6+，每次达标局
+            # 都发、不做去重（引擎 difficulty_bounty_keys 每次达标局都返回）。
+            for key, pts in rogue_core.difficulty_bounty_keys(s, conceded=conceded):
+                pts = int(pts)
+                if pts <= 0:
+                    continue
+                bounty_total += pts
+                rw_lines.append({"key": key, "pts": pts, "first": True,
+                                 "kind": "bounty"})
+            # v4 §11.1 牌组精通：16 牌组各首次打穿主局 +30（rogue_rewards 记 key）
+            mkey = rogue_core.deck_mastery_key(s)
+            if mkey and not claimed.get(mkey):
+                claimed[mkey] = 1
+                claimed_dirty = True
+                bounty_total += rogue_core.DECK_MASTERY_PTS
+                rw_lines.append({"key": mkey, "pts": rogue_core.DECK_MASTERY_PTS,
+                                 "first": True, "kind": "mastery"})
+            # v4 §11.2 纯净局：白赌注+无挑战+无合约+无道具首次打穿主局 +100
+            pkey = rogue_core.pure_reward_key(s)
+            if pkey and not claimed.get(pkey):
+                claimed[pkey] = 1
+                claimed_dirty = True
+                bounty_total += rogue_core.PURE_REWARD_PTS
+                rw_lines.append({"key": pkey, "pts": rogue_core.PURE_REWARD_PTS,
+                                 "first": True, "kind": "pure"})
+            # v4 §9.3 多阶段 Boss 迎战奖励：完整打完全部段 +30/个（引擎
+            # phaseClears 计数；放弃分段的不计），直接发不记 key
+            phase_pts = 30 * int(s.get("phaseClears") or 0)
+            if phase_pts > 0:
+                bounty_total += phase_pts
+                rw_lines.append({"key": "phase", "pts": phase_pts,
+                                 "first": True, "kind": "phase"})
+        if claimed_dirty or rw_total:
             rec["rogue_rewards"] = claimed
-            rec["pts"] = int(rec.get("pts") or 0) + rw_total
+        if rw_total or bounty_total:
+            rec["pts"] = int(rec.get("pts") or 0) + rw_total + bounty_total
+        if rw_total:
             economy_record(data, "rogue_rewards", Issued=rw_total)
+        if bounty_total:
+            economy_record(data, "rogue_bounty", Issued=bounty_total)
         if rw_lines:
             s["rewards"] = rw_lines            # 终局屏「首通奖励」行（state.rewards）
         # RW 统计支撑（成就判定的埋点；认输一律不写——「认输不算打穿/完成」
@@ -1143,6 +1234,39 @@ def _settle_over(data, s, conceded=False):
             risk = rogue_core.cc_risk(s)
             if risk > 0:
                 st_max(rec, "rogue_cc_risk_best", risk)
+            # v4 五档成就埋点（ROGUE-CC-V4 §2/§3/§4/§11；全部只认自然终局）：
+            # 挑战按档位全清计数 / 全清标记 / 金赌注×Lv5 合约 / 牌组全通 /
+            # 纯净局通关。chDefs 快照缺 tier（并行挑战批未补数据）按 normal
+            # 计数——不写死映射，数据补上即自动点亮。
+            st = rec.setdefault("st", {})
+            done = st.get("rogue_challenge_done")
+            if not isinstance(done, list):
+                done = []
+            chdefs = s.get("chDefs") if isinstance(s.get("chDefs"), dict) \
+                and s.get("chDefs") else rogue_core.challenge_defs(_CHCFG)
+            tier_n = {"bronze": 0, "silver": 0, "gold": 0}
+            for cid in done:
+                tier = str((chdefs.get(str(cid)) or {}).get("tier") or "normal")
+                if tier in tier_n:
+                    tier_n[tier] += 1
+            st["rogue_chal_tier_n"] = tier_n
+            if chdefs and {str(x) for x in chdefs} <= {str(x) for x in done}:
+                st["rogue_challenge_all"] = 1
+            if s.get("cleared3") and rogue_core.stake_num(s) >= 7 \
+                    and rogue_core.cc_risk(s) >= 5:
+                st["rogue_crown_stake_cc"] = 1
+            if s.get("cleared3"):
+                deck_id = str(s.get("deckId") or "")
+                if deck_id:
+                    decks = st.setdefault("rogue_deck_clear", [])
+                    if not isinstance(decks, list):
+                        decks = []
+                        st["rogue_deck_clear"] = decks
+                    if deck_id not in decks:
+                        decks.append(deck_id)
+                    st["rogue_deck_clear_n"] = len(decks)
+                if rogue_core.is_pure_run(s):
+                    st["rogue_pure_clear"] = 1
         # 纯净局最高一手：为 1e14/1e20/1e24 成就预留的「非纯净局可排除」口径
         # （当前三枚成就仍读 rogue_max_hand 不改逻辑；切换时只改 points.py 一行）
         if rogue_core.is_pure_run(s):
@@ -1154,6 +1278,20 @@ def _settle_over(data, s, conceded=False):
         # RW：掉「率」不随难度变，稀有度权重在 item_drop_pick 内按 difficulty 调。
         if not conceded:
             drop_id = rogue_core.item_drop_pick(s, _ICFG or {})
+            if not drop_id:
+                # v4 §11.3 深度里程碑保底道具（第 8/12/16 层各一个，到达即领）：
+                # 本局普通随机掉落已出则不再保底（每局限 1 个保底）；取第一个
+                # rogue_rewards 未记的里程碑 key，force=True 跳掉落率直接走稀有度
+                # 抽取；无论是否拿到道具都记 claimed[key]=1（防反复触发），拿到
+                # 则走与普通掉落同一的库存/战报入账路径。
+                for mkey, _n in rogue_core.milestone_drop_keys(s):
+                    if not claimed.get(mkey):
+                        claimed[mkey] = 1
+                        claimed_dirty = True
+                        rec["rogue_rewards"] = claimed
+                        drop_id = rogue_core.item_drop_pick(s, _ICFG or {},
+                                                            force=True)
+                        break
             if drop_id:
                 inv = _item_inventory(rec)
                 try:
@@ -1186,8 +1324,11 @@ def _settle_over(data, s, conceded=False):
                 bits.append("道具")
             modesfx = ("，高难局[%s]" % "·".join(bits)) if bits else ""
             rwsfx = ""
-            if rw_lines:
+            first_lines = [x for x in rw_lines if x.get("kind") == "first"]
+            if first_lines:
                 rwsfx = ("，首通+%d" % rw_total) if rw_total else "，首通已领"
+            if bounty_total:
+                rwsfx += "，津贴+%d" % bounty_total   # v4：高难重复/精通/纯净/迎战直接发
             dropsfx = ""
             if drop_id:
                 dpub = _item_pub(s, drop_id) or {}
@@ -1224,9 +1365,12 @@ def rogue_decks(h, payload):
 
 
 def rogue_stakes(h, payload):
-    """开局页赌注难度列表（公开只读，S1）：{stakes:[{id,num,name,desc,
-    effect,param,color}]}，按 num 升序（白色在前）。数据文件缺失时至少回
-    白色赌注，保证开局页永远可选。"""
+    """开局页赌注难度列表（公开只读，S1；v4 首通状态批加双字段）：{stakes:
+    [{id,num,name,desc,effect,param,color,first_pts,repeat_pts}]}，按 num 升序
+    （白色在前）。数据文件缺失时至少回白色赌注，保证开局页永远可选。
+    v4（ROGUE-CC-V4 §5/§6）：first_pts = 该档首通积分（白=0，红~金 20/50/70/
+    90/120/160/220）；repeat_pts = 重复通关津贴（仅金档 +150/次，其余 0）——
+    开局页「首通 +N / 已领」chip 与「每次通关 +150」展示的数据源。"""
     rows = [dict(d) for d in _SCFG.values()]
     try:
         rows.sort(key=lambda d: int(d.get("num") or 0))
@@ -1234,6 +1378,13 @@ def rogue_stakes(h, payload):
         pass
     if not any(str(d.get("id") or "") == "white" for d in rows):
         rows.insert(0, dict(rogue_core.DEFAULT_STAKE))
+    for d in rows:
+        try:
+            num = int(d.get("num") or 0)
+        except (TypeError, ValueError):
+            num = 0
+        d["first_pts"] = rogue_core.stake_first_reward(num)
+        d["repeat_pts"] = rogue_core.RW_BOUNTY_STAKE7_PTS if num == 7 else 0
     h._json({"stakes": rows})
     return
 
@@ -1249,12 +1400,99 @@ def rogue_packs(h, payload):
 
 
 def rogue_challenges(h, payload):
-    """挑战牌组列表（公开只读，C1/RW）：{challenges:[{id,name,desc,icon,color,
-    deck,stake,start,rules,goal,reward_pts}]}，按数据文件顺序（dict 保序 = 难度
-    递进由文件行序决定）。reward_pts = RW 难度奖励层的首通积分（60/100/150
-    三档，开局页展示「首通 +N」）。数据文件缺失回空列表，开局页显示「暂无挑战」。"""
-    rows = [dict(d) for d in rogue_core.challenge_defs(_CHCFG).values()]
+    """挑战牌组列表（公开只读，C1/RW；v4 首通状态批加三字段）：{challenges:
+    [{id,name,desc,icon,color,deck,stake,start,rules,goal,reward_pts,tier,
+    first_pts,repeat_pts}]}，按数据文件顺序（dict 保序 = 难度递进由文件行序
+    决定）。reward_pts = 数据表首通积分原值；v4（ROGUE-CC-V4 §3/§5/§6）：
+    tier = 五档档位（数据缺失 = "normal"，并行挑战批补数据前全部 normal）；
+    first_pts = 金/彩虹档取消首通（0），其余 = reward_pts；repeat_pts = 重复
+    通关津贴（silver 80 / gold 200 / rainbow 400，其余 0）。数据文件缺失回
+    空列表，开局页显示「暂无挑战」。"""
+    rows = []
+    for d in rogue_core.challenge_defs(_CHCFG).values():
+        r = dict(d)
+        tier = str(r.get("tier") or "") or "normal"
+        r["tier"] = tier
+        r["first_pts"] = 0 if tier in ("gold", "rainbow") \
+            else max(0, int(r.get("reward_pts") or 0))
+        r["repeat_pts"] = rogue_core.RW_BOUNTY_CHALLENGE_PTS.get(tier, 0)
+        rows.append(r)
     h._json({"challenges": rows})
+    return
+
+
+def _first_pool():
+    """首通可领池 key 列表（v4 §6 首页进度）：7 个赌注（stake:1..7）+
+    「tier 不属于 gold/rainbow 的挑战」×各 1 + 合约 cc:1..cc:5。tier 从挑战
+    配置读（缺失按 normal——并行挑战批补数据前 21 个全算，池 = 33；补完后
+    金/彩虹不再占首通，池 = 26）。total 动态随配置走，前端不写死。"""
+    pool = ["stake:%d" % n for n in range(1, 8)]
+    for d in rogue_core.challenge_defs(_CHCFG).values():
+        if (str(d.get("tier") or "") or "normal") not in ("gold", "rainbow"):
+            pool.append("challenge:%s" % d["id"])
+    pool.extend("cc:%d" % n for n in range(1, 6))
+    return pool
+
+
+def rogue_rewards(h, payload):
+    """首通奖励状态（v4，ROGUE-CC-V4 §6，需通行证身份，匿名 403——同
+    /api/rogue/items 口径）：{claimed, progress, pts}。
+      claimed   = passes[pid].rogue_rewards 原样展开（{key:1}，key 形如
+                  stake:<num> / challenge:<id> / cc:<risk> / deck:<id> / pure /
+                  drop:<n>——drop:* 只用于防重复发放，前端进度不统计它）
+      progress  = 首通可领池统计 {got, total, left}（池 = 7 赌注 + 非 gold/
+                  rainbow 挑战 + cc:1..5，动态见 _first_pool）
+      pts       = 当前积分（设置页「还剩 N 分」估算用）
+    只读不落盘（不碰 pass_record，不建档）；LOCK 内读账本保证与结算/购买
+    看到同一份。未登录不返回个人状态（前端显示「登录后可领首通」）。"""
+    pid = pass_id(payload)
+    if not pid:
+        h._json({"error": "首通进度要通行证身份，先注册或登录再看"}, 403)
+        return
+    with LOCK:
+        data = load_state()
+        rec = (data.get("passes") or {}).get(pid) or {}
+        claimed = rec.get("rogue_rewards")
+        if not isinstance(claimed, dict):
+            claimed = {}
+        pool = _first_pool()
+        got = sum(1 for k in pool if claimed.get(k))
+        h._json({"claimed": dict(claimed),
+                 "progress": {"got": got, "total": len(pool),
+                              "left": max(0, len(pool) - got)},
+                 "pts": int(rec.get("pts") or 0)})
+    return
+
+
+def rogue_bossphase(h, payload):
+    """v4 多阶段 Boss 战前二选一：放弃分段按普通 Boss 打（ROGUE-CC-V4 §9.3，
+    POST /api/rogue/bossphase {token}）。门禁全在引擎 boss_phase_skip：非盲注
+    阶段 / 当前 Boss 不是多阶段词条 / 本关已放弃过 / 本关已出过牌或弃过牌
+    一律 ValueError → 400（文案给人看，同现有动作口径）。Boss 盲注本身仍不可
+    跳过（skip_blind 口径不变）——这里只把分段规则退回普通血条，不白嫖进度。
+    需通行证身份 + 本人会话（同 reorder 口径）；锁内改 + save_state 一次落盘。"""
+    pid = pass_id(payload)
+    if not pid:
+        h._json({"error": "先登录再操作"}, 403)
+        return
+    token = str(payload.get("token", ""))
+    with LOCK:
+        data = load_state()
+        s = _sessions(data).get(token)
+        if s is None:
+            h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
+            return
+        if s.get("pid") != pid:
+            h._json({"error": "这不是你的局"}, 403)
+            return
+        s["activity"] = time.time()
+        try:
+            rogue_core.boss_phase_skip(s, _JCFG)
+        except ValueError as e:
+            h._json({"error": str(e)}, 400)
+            return
+        save_state(data)
+        h._json({"state": public_state(s)})
     return
 
 
@@ -1913,7 +2151,8 @@ _routes = {"new": rogue_new, "play": rogue_play, "discard": rogue_discard,
            "decks": rogue_decks, "stakes": rogue_stakes, "packs": rogue_packs,
            "challenges": rogue_challenges, "cc": rogue_cc,
            "items": rogue_items, "items/buy": rogue_items_buy,
-           "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede}
+           "use": rogue_use, "open_pack": rogue_open_pack, "concede": rogue_concede,
+           "rewards": rogue_rewards, "bossphase": rogue_bossphase}
 
 register("rogue", routes=_routes, state_fn=rogue_state)
 # 不是 room_game（单人局，无房号/大厅概念，gomokuai 同款不进 ROOM_GAMES）

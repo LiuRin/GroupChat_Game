@@ -1689,6 +1689,22 @@
  },
  {
   "m": "GET",
+  "p": "/api/rogue/rewards",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/bossphase",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/farm/state",
   "status": 200,
   "body": {
@@ -2707,6 +2723,28 @@
   "status": 400,
   "body": {
    "error": "未知道具"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/rewards",
+  "status": 200,
+  "body": {
+   "claimed": {},
+   "progress": {
+    "got": "num",
+    "left": "num",
+    "total": "num"
+   },
+   "pts": "num"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/bossphase",
+  "status": 404,
+  "body": {
+   "error": "这一局已经过期，重新开一局吧"
   }
  },
  {

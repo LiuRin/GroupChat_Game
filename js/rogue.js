@@ -49,6 +49,18 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
               挑战选中时道具入口锁定（挑战局禁带道具，服务端也拦）。 */
            items:null, itemsLoading:false, owned:null, itemsPts:0,
            itemSel:'', itemBusy:null,
+           /* v4 §6 首通奖励状态（RW）：rewardsClaimed=已领 key 表
+              {stake:1,challenge:id,cc:lv,deck:id,pure,drop:n}；rewardsProgress=
+              首通可领池 {got,total,left}（total 动态，不写死）；rewardsAnon=
+              未登录/拉取失败（全部按未领取显示但不显示具体积分）；
+              rewardsDone=至少拉过一次（chips 未到数据前不渲染，加载完重绘）。
+              进开局页懒加载一次，终局回开局页强制刷新（首通会变化）。 */
+           rewardsClaimed:null, rewardsProgress:null, rewardsAnon:false,
+           rewardsDone:false, rewardsLoading:false, rewardsTries:0, rewardsWait:false,
+           /* v4 §9 多阶段 Boss：本关是否已出/弃过牌（前端展示口径，决定
+              「放弃阶段」按钮显隐；权威判定在服务端 boss_phase_skip）。
+              bossTouchDepth 换关自动复位。 */
+           bossTouched:false, bossTouchDepth:0,
            /* 排行榜：depth=最深抵达 / hand=单次最高伤害；缓存两榜避免首屏重拉 */
            lbTab:'depth', lbCache:{depth:null,hand:null}, hlRow:null,
            /* P6-5 dex 首屏：boot 尚未拿到通行证时重试几次，避免个人战绩缺席 */
@@ -809,6 +821,33 @@ function rgDots(n,max){
   var s=''; for(var i=0;i<max;i++) s+=(i<n?'●':'<i>○</i>'); return s;
 }
 function rgBarCls(pct){ return pct<50?' mint':(pct<80?' amber':' red'); }
+/* v4 §9 多阶段 Boss 的血条比例：多阶段进行中（bossPhases≥2 且未放弃）按
+   「已清段 + 当前段内进度」折算总比例；普通关照旧 roundScore/blindReq。 */
+function rgBarPct(st){
+  var n=Number(st&&st.bossPhases)||0;
+  if(st&&st.blindNo===2&&n>=2&&!st.bossPhaseSkipped){
+    var per=Math.ceil((Number(st.blindReq)||0)/n);
+    var left=Math.max(0,Number(st.bossPhaseLeft)||0);
+    var ph=Math.max(1,Number(st.bossPhase)||1);
+    var cur=per>0?Math.max(0,Math.min(1,1-left/per)):0;
+    return Math.min(100,Math.round(((ph-1)+cur)/n*100));
+  }
+  var req=Number(st&&st.blindReq)||0;
+  if(req<=0) return 0;
+  return Math.min(100,Math.round((Number(st.roundScore)||0)/req*100));
+}
+/* 分段血条覆盖层：已清段压暗 + 段间分隔线（n≥2 才画）。 */
+function rgPhaseBarHtml(st){
+  var n=Number(st&&st.bossPhases)||0;
+  var ph=Math.max(1,Number(st&&st.bossPhase)||1);
+  if(n<2) return '';
+  var s='';
+  if(ph>1) s+='<span class="rg2-phasedone" style="width:'
+    +Math.min(100,Math.round((ph-1)/n*100))+'%"></span>';
+  for(var i=1;i<n;i++)
+    s+='<span class="rg2-phasesep" style="left:'+Math.round(i/n*100)+'%"></span>';
+  return s;
+}
 /* T5-A：牌桌重绘的统一出口顺带刷新已打开的弹层——牌型一览等弹层读的是 RG.st
    现值，弹层开着时若发生任何重绘（商店买升级 / 出牌回包 / 过关进店），不刷新就会
    停留在旧快照上（用户实测「牌型一览 L4 40×5 vs 商店 50×6 差一档」的土壤）。
@@ -1163,8 +1202,17 @@ function rgPaint(){
     dealing=(key!==RG.lastDealKey);
     RG.lastDealKey=key;
   }
-  var pct=Math.min(100,Math.round(st.roundScore/st.blindReq*100));
-  var boss=st.blindNo===2, gap=Math.max(0,st.blindReq-st.roundScore);
+  /* v4 §9 多阶段 Boss：分段进度条 + 阶段角标 + 战前「放弃阶段」二选一。
+     纯展示层：分数/过段/结算全部信服务端（bossPhaseLeft 是当前段剩余的
+     权威值；roundScore 在分段下会因溢出提前越过 blindReq，不作过段判据）。 */
+  if(RG.bossTouchDepth!==st.depth){ RG.bossTouchDepth=st.depth; RG.bossTouched=false; }
+  var boss=st.blindNo===2;
+  var mphN=Number(st.bossPhases)||0;
+  var mph=!!(boss&&mphN>=2&&!st.bossPhaseSkipped);
+  var mphPh=Math.max(1,Number(st.bossPhase)||1);
+  var pct=rgBarPct(st);
+  var gap=mph?Math.max(0,Number(st.bossPhaseLeft)||0)
+    :Math.max(0,st.blindReq-st.roundScore);
   var danger=gap>0&&st.hands<=1;
   var bfx=(boss&&st.boss&&st.boss.effect)?st.boss:null;   /* P7-2 Boss 词条 */
   var blk=rg2Blocked();                                   /* P7-2 入口拒绝 */
@@ -1242,7 +1290,9 @@ function rgPaint(){
     +(bfx?(function(){ var bk=rgBossKind(bfx);
       return '<div class="rg2-bossfx'+(st.boss.muted?' muted':'')+'" role="note"><i class="rg2-bosskind" aria-hidden="true">'
         +bk.icon+' '+bk.cn+'</i><span class="rg2-bossname">'+esc(bfx.name)
+        +(mph?(' <span class="rg2-phasebadge" role="status">阶段 '+mphPh+'/'+mphN+'</span>'):'')
         +'</span><span class="rg2-bossdesc">'+esc(bfx.desc||'')
+        +(mph?' · 共 '+mphN+' 段，每手最多打掉一段（溢出不结转）':'')
         +(st.boss.muted?'（本关已用静音键失效）':'')+'</span></div>'; })():'')
     /* 2026-11-16 决策权批：小盲/大盲关就能看到本 Ante 的 Boss（情报），Boss 关可花钱重骰 */
     +(!boss&&st.bossNext?'<div class="rg2-bossnext" role="note"><i class="rg2-bosskind" aria-hidden="true">预告</i>'
@@ -1252,9 +1302,15 @@ function rgPaint(){
     +(!RG.useMode&&st.bossReroll&&st.bossReroll.can?('<div class="rg2-skiprow"><button type="button"'
       +' class="rg2-skipbtn" data-rgact="reroll_boss"'+lock+'>换个 Boss（$'+st.bossReroll.cost
       +' · 剩 '+st.bossReroll.left+' 次）</button></div>'):'')
-    +'<div class="rg2-req"><small>至少得分'+(gap>0?(' · 还差 '+gap):' · 已达标')+'</small><b>'+st.blindReq+'</b></div>'
+    /* v4 §9.3 战前二选一：放弃阶段=按普通 Boss 打（不拿多阶段迎战奖励）。
+       只在未出牌/未弃牌时显示（本关出过牌服务端也 400 拒收）；出牌后隐藏。 */
+    +(mph&&st.phase==='blind'&&!RG.useMode&&!RG.bossTouched
+      ?('<div class="rg2-skiprow"><button type="button" class="rg2-skipbtn" data-rgact="bossphase"'+lock
+        +'>放弃阶段（按普通 Boss 打）</button></div>'):'')
+    +'<div class="rg2-req"><small>'+(mph?('共 '+mphN+' 段 · 本段还差 '+gap):('至少得分'+(gap>0?(' · 还差 '+gap):' · 已达标')))+'</small><b>'+st.blindReq+'</b></div>'
     +'<div class="rg2-reward"><span>击败奖励</span><b>'+reward+'</b></div>'
-    +'<div class="rg2-progress rg-bar" id="rgBar"><i style="width:'+pct+'%"></i></div>'
+    +'<div class="rg2-progress rg-bar'+(mph?' rg2-phasebar':'')+'" id="rgBar"><i style="width:'+pct+'%"></i>'
+    +(mph?rgPhaseBarHtml(st):'')+'</div>'
     +'<div class="rg2-need"><span>剩 <b>'+st.hands+'</b> 手</span>'
     +'<span class="rg2-needstate'+(gap>0?'':' ok')+'">'+(gap>0?'未达标':'已达标')+'</span></div>'
     +(st.canSkip&&!RG.useMode?('<div class="rg2-skiprow"><button type="button" class="rg2-skipbtn'
@@ -1556,6 +1612,30 @@ function rgRewardLabel(key){
   if(m[0]==='cc') return '合约 Lv.'+m[1];
   return String(key||'');
 }
+/* v4 §5 终局 rewards 行按 kind 分流：kind:"first" 保留原「首通奖励」行样式
+   （first=false = 重复通关只展示不发 →（已领））；bounty=高难津贴（本次）/
+   mastery=牌组精通 / pure=纯净通关 / phase=多阶段迎战都是本次直接入账的
+   「直接发」项，单独一行 + 分级标签，与一次性首通一眼分开。 */
+function rgOverRewardsRows(rewards){
+  var firsts=[], granted=[];
+  (rewards||[]).forEach(function(r){
+    if(r&&String(r.kind||'first')==='first') firsts.push(r);
+    else if(r) granted.push(r);
+  });
+  var out='';
+  if(firsts.length)
+    out+='<div><small>首通奖励</small><b>'+esc(firsts.map(function(r){
+      return rgRewardLabel(r.key)+' +'+rgBig(r.pts||0)+(r.first?'':'（已领）');
+    }).join(' / '))+'</b></div>';
+  if(granted.length){
+    var KIND_CN={bounty:'高难津贴',mastery:'牌组精通',pure:'纯净通关',phase:'多阶段迎战'};
+    out+='<div><small>难度奖励 · 本次入账</small><b>'+esc(granted.map(function(r){
+      var label=KIND_CN[String(r.kind)]||'奖励';
+      return label+' +'+rgBig(r.pts||0);
+    }).join(' / '))+'</b></div>';
+  }
+  return out;
+}
 function rgPaintOver(){
   var st=RG.st||{}, deck=st.deck||{};
   h_set('<div class="tbl rg-tbl rg2-tbl rg-dead" id="rgTable">'
@@ -1577,11 +1657,8 @@ function rgPaintOver(){
     +(st.drop&&st.drop.name
       ?('<div><small>掉落</small><b>'+esc((st.drop.icon?st.drop.icon+' ':'')
         +st.drop.name)+'</b></div>'):'')
-    /* RW：本局达成的首通行（first=false = 重复通关只展示不发） */
-    +((st.rewards||[]).length
-      ?('<div><small>首通奖励</small><b>'+esc((st.rewards||[]).map(function(r){
-          return rgRewardLabel(r.key)+' +'+rgBig(r.pts||0)+(r.first?'':'（已领）');
-        }).join(' / '))+'</b></div>'):'')
+    /* RW：本局达成的奖励行（v4：首通与「直接发」难度奖励按 kind 分流） */
+    +rgOverRewardsRows(st.rewards)
     +'<div><small>最深抵达</small><b>第 '+(Number(st.depth)||1)+' 层</b></div>'
     +'<div><small>本局累计</small><b>+'+rgBig(st.earned||0)+' 分</b></div>'
     +'<div><small>最高一手</small><b>'+rgBig(st.maxHand||0)+' 分</b></div>'
@@ -1667,14 +1744,26 @@ function rgDeckArt(){
 }
 /* 2026-11-18 视觉批：5 张设置卡的统一模板（92px 定高 / 20px 图标 / 状态 / 动词）
    图标颜色只由 data-state 决定：''=未配置(灰) / done=已配置(青) / risk=有风险(红)
-   锁定（挑战局）走 disabled，动词变灰、不显示箭头后的可点暗示。 */
+   锁定（挑战局）走 disabled，动词变灰、不显示箭头后的可点暗示。
+   v4 §7 身份色：o.tone 传数据色（hex）时内联覆盖 --tone 三件套，左边框/图标
+   容器/右下渐晕全部跟数据色（蓝牌组就是蓝边蓝图标）；优先级高于 data-tone
+   token（内联 style > 样式表），没传 tone 的卡照旧走 token。 */
+function rgToneStyle(hex){
+  var m=/^#([0-9a-fA-F]{6})$/.exec(String(hex||''));
+  if(!m) return '';
+  var n=parseInt(m[1],16), r=(n>>16)&255, g=(n>>8)&255, b=n&255;
+  return '--tone:'+m[0]+';--tone-bg:rgba('+r+','+g+','+b+',.16)'
+    +';--tone-veil:rgba('+r+','+g+','+b+',.09)';
+}
 function rgSetupCard(o){
   var st=o.state||'idle';
   /* v3：动词按状态分化——idle（未配置）显示「选择」，已配置/已更换显示「更换」 */
   var verb=(st==='idle')?'选择':'更换';
+  var toneStyle=o.tone?rgToneStyle(o.tone):'';
   return '<button type="button" class="setup-card'+(o.decor?' setup-card--decor':'')+'" data-rgact="'+o.act+'"'
     +' aria-haspopup="dialog" data-state="'+st+'"'
     +(o.decor?' data-tone="'+o.decor+'"':'')
+    +(toneStyle?' style="'+toneStyle+'"':'')
     +(o.locked?' disabled title="'+esc(o.lockTip||'')+'"':'')
     +'>'
     +'<span class="setup-ico ico-box"><svg class="ico" aria-hidden="true" focusable="false"><use href="#icon-'+o.icon+'"/></svg></span>'
@@ -1695,6 +1784,7 @@ function rgDeckPickHtml(locked){
   var plain=String((d&&d.id)||'normal')==='normal';
   return rgSetupCard({
     act:'deckpick', icon:'cards', label:'牌组', value:(d&&d.name)||'普通牌组', decor:'cards',
+    tone:rgDeckColor(d),
     desc:rgDeckStats(d), tip:(d&&d.desc)||'', locked:locked,
     lockTip:'挑战自带牌组，开局由挑战决定',
     state:locked?'idle':(plain?'idle':'done')
@@ -1713,11 +1803,13 @@ function rgPaintDecks(){
   var decks=RG.decks||[];
   var cells=decks.map(function(d){
     var on=String(d.id)===String(RG.deckSel);
+    var mastered=RG.rewardsDone&&!RG.rewardsAnon&&rgClaimed('deck:'+d.id);
     return '<button type="button" class="rg2-deckopt'+(on?' sel':'')+'"'
       +' data-rgdeck="'+esc(d.id)+'" aria-pressed="'+on+'"'
       +' style="--dc:'+rgDeckColor(d)+'">'
       +'<b>'+esc(d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
       +'<small class="rg2-deckstat">'+esc(rgDeckStats(d))+'</small>'
+      +(mastered?'<span class="rg2-claimchips"><span class="rg2-claimchip done">✓ 已精通</span></span>':'')
       +'<em>'+(on?'已选择':'选择这副')+'</em></button>';
   }).join('');
   host.innerHTML=rgModalShell('选择牌组',
@@ -1762,6 +1854,7 @@ function rgStakePickHtml(locked){
   var harder=String((d||{}).id||base)!==String(base);
   return rgSetupCard({
     act:'stakepick', icon:'steps', label:'赌注难度', value:(d&&d.name)||'白色赌注', decor:'steps',
+    tone:rgStakeColor(d),
     desc:rgStakeStats(d), tip:(d&&d.desc)||'', locked:locked,
     lockTip:'挑战自带难度，开局由挑战决定',
     state:locked?'idle':(harder?'risk':'idle')
@@ -1786,6 +1879,9 @@ function rgPaintStakes(){
       +' style="--dc:'+rgStakeColor(d)+'">'
       +'<b>'+esc(d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
       +'<small class="rg2-deckstat">'+esc(rgStakeStats(d))+'</small>'
+      +'<span class="rg2-claimchips">'
+      +rgFirstChip('stake:'+(Number(d.num)||0), d.first_pts)+rgRepeatChip(d.repeat_pts)
+      +'</span>'
       +'<em>'+(on?'已选择':'选择这档')+'</em></button>';
   }).join('');
   host.innerHTML=rgModalShell('选择赌注难度',
@@ -1871,7 +1967,10 @@ function rgChallengePickHtml(){
   }
   return rgSetupCard({
     act:'challengepick', icon:'flag', label:'挑战牌组', value:d.name, decor:'flag',
-    desc:rgChallengeSummary(d)+(Number(d.reward_pts)>0?(' · 首通 +'+Number(d.reward_pts)+' 分'):''),
+    tone:rgChColor(d),
+    desc:rgChallengeSummary(d)
+      +(Number(d.repeat_pts)>0?(' · 每次通关 +'+Number(d.repeat_pts)+' 分')
+        :(Number(d.first_pts)>0?(' · 首通 +'+Number(d.first_pts)+' 分'):'')),
     tip:d.desc||'', state:'risk'
   });
 }
@@ -1903,8 +2002,10 @@ function rgPaintChallenges(){
       +' style="--dc:'+rgChColor(d)+'">'
       +'<b>'+esc((d.icon?d.icon+' ':'')+d.name)+'</b><span>'+esc(d.desc||'')+'</span>'
       +'<small class="rg2-deckstat">'+esc(rgChallengeSummary(d))
-      +(sv.length?(' · 起始 '+sv.join(' + ')):'')
-      +(Number(d.reward_pts)>0?(' · 首通 +'+Number(d.reward_pts)+' 分'):'')+'</small>'
+      +(sv.length?(' · 起始 '+sv.join(' + ')):'')+'</small>'
+      +'<span class="rg2-claimchips">'+rgTierChip(d.tier)
+      +rgFirstChip('challenge:'+d.id, d.first_pts)+rgRepeatChip(d.repeat_pts)
+      +'</span>'
       +'<em>'+(on?'已选择':'选择这个挑战')+'</em></button>';
   }).join('');
   host.innerHTML=rgModalShell('选择挑战',
@@ -2067,6 +2168,22 @@ function rgCCToggle(id){
   list.push(id);
   rgPaintCC();
 }
+/* v4 §6.3 合约弹窗首通/津贴小字：按当前已选 debuff 算出的合约 Lv 对应——
+   Lv1-5 显示首通积分（20/40/80/120/200，Lv5+ 统一 cc:5 查已领），Lv6+ 显示
+   每次通关 +20×Lv（公开数据）。未登录态只写「首通可领」不给数字。
+   服务端 cc_first_reward 的表在这里只用于展示；权威发放仍以终局结算为准。 */
+function rgCCRewardLine(earn){
+  var lv=Number(earn)||0;
+  if(lv<=0||!RG.rewardsDone) return '';
+  if(lv<=5){
+    var pts={1:20,2:40,3:80,4:120,5:200}[lv]||0;
+    if(RG.rewardsAnon) return '<div class="cc-first">合约 Lv.'+lv+' · 首通可领</div>';
+    var got=rgClaimed('cc:'+(lv>=5?5:lv));
+    return '<div class="cc-first">合约 Lv.'+lv+' · 首通 +'+pts
+      +(got?'（已领 ✓）':'（未领）')+'</div>';
+  }
+  return '<div class="cc-first">合约 Lv.'+lv+' · 每次通关 +'+(20*lv)+'</div>';
+}
 /* CC 选择弹层：顶部预算条 + 左 debuff 右 buff 两列 + 专精 chips + 完成按钮。
    点选即改 RG.ccTmp（工作副本），「完成」才落 RG.ccSel；关闭弹层即弃。 */
 function rgPaintCC(){
@@ -2128,7 +2245,8 @@ function rgPaintCC(){
     +'<span class="risk">风险等级<b>Lv.'+earn+'</b></span><i class="cc-sep"></i>'
     +'<span class="gain">已获得<b>'+earn+'</b></span><i class="cc-sep"></i>'
     +'<span class="spent">已花费<b>'+spend+'</b></span><i class="cc-sep"></i>'
-    +'<span class="left">剩余<b>'+left+'</b></span></div>';
+    +'<span class="left">剩余<b>'+left+'</b></span></div>'
+    +rgCCRewardLine(earn);
 
   var foot='<div class="cc-foot">'
     +'<div class="cc-sum">已选<b>'+nOn+'</b>条 · 获得<b class="gain">'+earn
@@ -2288,6 +2406,77 @@ function rgItemBuy(id){
   });
 }
 
+/* ---------- v4 §6 首通奖励状态（RW）：懒加载一次 + chips 渲染 ----------
+   POST /api/rogue/rewards（需通行证身份；匿名 403 = 未登录态静默降级）。
+   未登录：全部按未领取显示但不显示具体积分（chip 只写「首通可领」）。
+   已登录：claimed 查 key（stake:<num> / challenge:<id> / cc:<lv> / deck:<id>），
+   repeat_pts 是公开数据（不涉个人），未登录也照常显示。 */
+function rgLoadRewards(){
+  if(RG.rewardsDone||RG.rewardsLoading) return;
+  if(LIVE&&!(S.PASS&&S.PASS.id)){
+    /* 进视图时 passBoot 可能还没回来：最多重试 3 次，pass 就绪后自动补
+       （rgPrefetchDex 同款节奏）；3 次后还没有通行证 = 匿名浏览，落未登录态
+       （chips 显示「首通可领」不给具体积分），不再无限重试。 */
+    if(RG.rewardsTries<3&&!RG.rewardsWait){
+      RG.rewardsWait=true;
+      setTimeout(function(){
+        RG.rewardsWait=false; RG.rewardsTries++;
+        if(S.view==='rogue'){ rgLoadRewards(); if(!RG.token&&!RG.modal) rgPaintHome(); }
+      }, 600);
+      return;
+    }
+    RG.rewardsDone=true; RG.rewardsAnon=true;
+    RG.rewardsClaimed={}; RG.rewardsProgress=null;
+    return;
+  }
+  RG.rewardsLoading=true;
+  rgPost('rewards',{},function(err,d){
+    RG.rewardsLoading=false;
+    RG.rewardsDone=true;
+    if(err||!d||!(d.claimed&&typeof d.claimed==='object')){
+      RG.rewardsClaimed={}; RG.rewardsProgress=null; RG.rewardsAnon=true;
+    } else {
+      RG.rewardsClaimed=d.claimed;
+      RG.rewardsProgress=(d.progress&&typeof d.progress==='object')?d.progress:null;
+      RG.rewardsAnon=false;
+    }
+    if(!RG.token&&!RG.modal&&S.view==='rogue') rgPaintHome();
+    else if(RG.modal&&(RG.modal==='stakes'||RG.modal==='challenges'
+                      ||RG.modal==='decks'||RG.modal==='cc'))
+      rgPaintModal();                            /* 弹层开着也要补 chips（数据后到） */
+  });
+}
+/* 终局回开局页：本局可能新领了首通，缓存作废重拉（force）。 */
+function rgRefreshRewards(){
+  RG.rewardsDone=false; RG.rewardsClaimed=null; RG.rewardsProgress=null; RG.rewardsAnon=false;
+  rgLoadRewards();
+}
+function rgClaimed(key){
+  return !!(RG.rewardsClaimed&&RG.rewardsClaimed[key]);
+}
+/* 首通 chip：key 形如 stake:3 / challenge:burst_off / cc:5 / deck:ghost；
+   pts<=0（白赌注 / 金彩虹挑战取消首通）不出 chip。 */
+function rgFirstChip(key,pts){
+  var n=Number(pts)||0;
+  if(n<=0||!RG.rewardsDone) return '';
+  if(RG.rewardsAnon) return '<span class="rg2-claimchip">首通可领</span>';
+  if(rgClaimed(key)) return '<span class="rg2-claimchip done">首通已领 ✓</span>';
+  return '<span class="rg2-claimchip gold">首通 +'+n+'</span>';
+}
+/* 重复通关津贴 chip：公开数据，未登录也显示。 */
+function rgRepeatChip(pts){
+  var n=Number(pts)||0;
+  if(n<=0) return '';
+  return '<span class="rg2-claimchip repeat">每次通关 +'+n+'</span>';
+}
+/* 挑战五档难度色标（v4 §3；颜色与全站铭牌四档同源）。 */
+var RG_TIER_CN={normal:'普通',bronze:'铜',silver:'银',gold:'金',rainbow:'彩虹'};
+function rgTierChip(tier){
+  var t=String(tier||'');
+  if(!RG_TIER_CN[t]) t='normal';
+  return '<span class="rg2-tierchip t-'+t+'">'+RG_TIER_CN[t]+'</span>';
+}
+
 /* 开局页（B.3.6）：标题 + 一句话玩法 + 折叠规则 + 开局按钮 */
 /* P7-6 开局页门槛提示：均来自 dex 回包 me（owned/need/gate/poolN），
    不新增接口；不足 40 张时给「去图鉴抽卡」入口（data-go=gacha 全局接管）。 */
@@ -2356,6 +2545,7 @@ function rgPaintHome(){
     +'<li><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#icon-sparkle"/></svg>'
     +'<span>危机合约：选 debuff 换合约点，风险等级越高收益越大</span></li>'
     +'</ul>'
+    +rgHomeProgressHtml()
     +'<div class="lb rg2-lb"><div class="lb-head"><b>肉鸽排行榜</b><span>前 8 名</span></div>'
     +'<div class="rg2-lbtabs" role="tablist" aria-label="肉鸽排行榜">'
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='depth'?' on':'')+'" data-rglbtab="depth" role="tab" aria-selected="'+(RG.lbTab==='depth')+'">最深抵达</button>'
@@ -2398,6 +2588,20 @@ function rgPaintHome(){
   rgLoadChallenges();
   rgLoadCC();
   rgLoadItems();
+  rgLoadRewards();
+}
+/* v4 §6 首页首通进度：`首通 12/26 · 还剩 14 项`（progress got/total/left 全部
+   服务端动态下发，前端不写死池子大小）；未登录显示「登录后可领首通」不给数字。 */
+function rgHomeProgressHtml(){
+  if(!RG.rewardsDone) return '';
+  if(RG.rewardsAnon||!RG.rewardsProgress)
+    return '<div class="rg2-homeprog" role="status"><span>登录后可领首通</span>'
+      +'<em>赌注 / 挑战 / 合约首通积分在这里记进度</em></div>';
+  var p=RG.rewardsProgress;
+  return '<div class="rg2-homeprog" role="status"><span>首通 <b>'
+    +(Number(p.got)||0)+' / '+(Number(p.total)||0)+'</b> · 还剩 <b>'
+    +(Number(p.left)||0)+'</b> 项</span>'
+    +'<em>打穿对应难度即入账，金彩虹挑战与高合约走每次通关津贴</em></div>';
 }
 
 /* 肉鸽排行榜：最深抵达 + 单次最高伤害（2026-11-15 用户拍板）。
@@ -2526,10 +2730,16 @@ function rgPaintHl(){
       +(j.ed?('<span class="rg2-jed rg2-jed-'+esc(j.ed)+'">'+esc(rgEDefName('editions',j.ed))+'</span>'):'')
       +'</div>';
   }).join('');
-  var br=(hl.breakdown||[]).slice(0,20).map(function(ev){
-    return '<div class="rg2-hlbr"><span>'+esc(rgHlEventName(ev,hl))+'</span><b>'+esc(rgHlEventFx(ev))+'</b></div>';
+  /* v4：计分流水先聚合（连续相同三元组并成一条，如 held ×1.5 ×176）再截断，
+     上百条的 Baron/Mime 流水不再整屏重复。 */
+  var aggAll=rgAggBreakdown(hl.breakdown);
+  var br=aggAll.slice(0,20).map(function(g){
+    var ev=g.ev||g;
+    return '<div class="rg2-hlbr"><span>'+esc(rgHlEventName(ev,hl))+'</span><b>'
+      +esc(rgHlEventFx(ev)+(g.n>1?(' ×'+g.n):''))+'</b></div>';
   }).join('');
-  var brMore=(hl.breakdown||[]).length>20?'<div class="rg2-hlmore">…流水已截断</div>':'';
+  var brMore=aggAll.length>20?'<div class="rg2-hlmore">…流水已截断（'
+    +aggAll.length+' 条合并后）</div>':'';
   var ctx='第 '+esc(String(hl.ante||1))+' 章 · '+esc(BLIND_CN[Number(hl.blindNo)||0]||'盲注');
   var body='<div class="rg2-hlhead">'
     +'<div class="rg2-hlstat"><small>单次出牌</small><b title="'+esc(String(hl.score))+'">'+rgBig(hl.score)+'<i>分</i></b></div>'
@@ -2586,6 +2796,7 @@ function rgShowHome(){
   RG.itemBusy=null;                          /* 购买请求随局清空（itemSel 携带选择保留） */
   RG.lbCache={depth:null,hand:null};
   rgPrefetchDex(true);
+  rgRefreshRewards();                          /* v4：本局可能新领首通，进度/chips 重拉 */
   rgPaintHome();
 }
 
@@ -3138,8 +3349,34 @@ function rgAfterScore(a){
   return Math.floor(Number(a.chips||0)*Number(a.mult||0)
     *Number(a.bp!=null?a.bp:10000)/10000);
 }
-/* breakdown 单事件（A5/A6/A7/A8/A10；播放序 = §5 冻结算分序 = 数组序） */
-function rgStepFx(ev){
+/* v4 计分流水聚合（任务4，纯展示层）：连续且 (kind,ref,xmult) 三元组相同的
+   事件合并为一条——Baron/Mime 的上百条 held ×1.5、钢铁牌持有连触等不再逐条
+   播/列；显示「×1.5 ×176」。chips/mult 也要求相同才并（否则「+N 筹码」会
+   掺假）；不同来源/不同 ref 不跨组；数学不变，分数照旧用服务端最终值。 */
+function rgAggBreakdown(bd){
+  var out=[];
+  (bd||[]).forEach(function(ev){
+    var last=out.length?out[out.length-1]:null;
+    if(last
+       &&ev.kind===last.ev.kind
+       &&String(ev.ref)===String(last.ev.ref)
+       &&(Number(ev.xmult)||0)===(Number(last.ev.xmult)||0)
+       &&(Number(ev.chips)||0)===(Number(last.ev.chips)||0)
+       &&(Number(ev.mult)||0)===(Number(last.ev.mult)||0)){
+      last.n++;
+      last.ev=ev;                     /* 代表事件取组内最后一条：after = 当前累计真相 */
+      return;
+    }
+    out.push({ev:ev,n:1});
+  });
+  return out;
+}
+/* breakdown 单事件（A5/A6/A7/A8/A10；播放序 = §5 冻结算分序 = 数组序）。
+   v4：入参可以是聚合组 {ev,n}（rgAggBreakdown 产出）或裸事件——n>1 时倍率
+   飘字带次数（×1.5 ×176），其余行为不变。 */
+function rgStepFx(row){
+  var ev=(row&&row.ev)?row.ev:row;
+  var aggN=(row&&row.n)||1;
   var chips=$('rgChips'), mult=$('rgMult'), line=$('rgCount');
   var cb=$('rgChipsB');
   if(ev.kind==='hand'){                                       /* ③ 基础筹码：大号「+N 筹码」 */
@@ -3184,11 +3421,13 @@ function rgStepFx(ev){
     if(target) rgFxAt(function(){ target.classList.remove('rg2-jfire'); },500);
   }
   if(ev.chips){
-    /* ④ 计分牌筹码飘字加大（≥20px + 描边）；小丑跟进同一档（T5-C），held 照旧 */
-    rgFloat(target||line,'+'+ev.chips,
+    /* ④ 计分牌筹码飘字加大（≥20px + 描边）；小丑跟进同一档（T5-C），held 照旧。
+       v4 聚合组带次数（+50（×3）），说明这条代表 N 次相同触发。 */
+    rgFloat(target||line,'+'+ev.chips+(aggN>1?('（×'+aggN+'）'):''),
       (ev.kind==='card'||ev.kind==='joker')?'rg-fchips rg2-fbig':'rg-fchips');
     if(ev.kind==='joker'||ev.kind==='held'){                  /* 小丑/持有筹码进第三段 */
-      RG.jokerChips=(RG.jokerChips||0)+ev.chips;
+      /* v4 聚合组：一次代表 N 次相同触发，累计要乘回条数（after 总值才是真相） */
+      RG.jokerChips=(RG.jokerChips||0)+ev.chips*aggN;
       var j=$('rgChipsJ'), jp=$('rgChipsJPlus');
       if(j){
         j.style.display='';
@@ -3204,13 +3443,13 @@ function rgStepFx(ev){
        P7-3 观感：倍率药丸轻脉冲，让「+N 倍」落点更醒目（数值滚动仍由下方
        ev.after 统一做，不重复添加）。 */
     if(!(ev.kind==='joker'&&ev.chips))
-      rgFloat(target||line,'+'+ev.mult+' 倍',
+      rgFloat(target||line,'+'+ev.mult+' 倍'+(aggN>1?('（×'+aggN+'）'):''),
         ev.kind==='joker'?'rg-fmult rg2-fbig':'rg-fmult');
     if(mult){ mult.classList.remove('rg2-mhit'); void mult.offsetWidth; mult.classList.add('rg2-mhit'); }
   }
   if(ev.xmult){                                               /* A8：倍率大弹跳 amber→red + 金「×N」 */
     if(mult){ mult.classList.remove('rg-xhot'); void mult.offsetWidth; mult.classList.add('rg-xhot'); }
-    rgFloat(mult||line,'×'+ev.xmult,'rg-fx');
+    rgFloat(mult||line,'×'+ev.xmult+(aggN>1?(' ×'+aggN):''),'rg-fx');
   }
   if(ev.money){                                               /* P7-4 金封/幸运到账 */
     rgFloat(target||line,'+$'+ev.money,'rg-fmoney');
@@ -3258,8 +3497,10 @@ function rgRunPlayFx(d,playedCards){
   rgFxClear();
   var gen=RG_FX.gen;
   /* ref 映射必须趁 RG.st 还是出牌前快照时算（d.state 的 hand 已换新牌） */
+  var prevPh=(RG.st&&(Number(RG.st.bossPhases)||0)>=2)?(Number(RG.st.bossPhase)||0):0;
 
   RG.st=d.state;
+  RG.bossTouched=true;                          /* v4：出过牌，「放弃阶段」按钮收起 */
   RG.sel=[]; RG.played=playedCards; RG.anim=true; RG.jokerChips=0;
   /* 计分区从「牌型等级」起算，最终分由 breakdown 逐事件滚动揭晓（预览已含
      确定性小丑，玩家可先看到预期；回包逐事件仍逐步累加）。 */
@@ -3314,12 +3555,14 @@ function rgRunPlayFx(d,playedCards){
     }
     rgPaint();
     rgSave();
+    rgPhaseToast(d,prevPh);
   }
   if(rgReduce()){                               /* reduce：数字直跳终值、无位移（含跳过提现屏） */
     RG.hold=null; RG.played=null; RG.anim=false; RG.playBase=null; RG.refMap=null;
     if(d.over){ rgClear(); rgPaint(); }
     else if(d.blindCleared){ rgOpenShop(); if(d.gain!=null) toastGrant(d.gain,'肉鸽牌局'); }
     else { rgPaint(); rgSave(); }
+    rgPhaseToast(d,prevPh);
     return;
   }
   rgPaint();                                    /* 出牌卡落已出牌区（下排仍是旧手牌） */
@@ -3332,10 +3575,23 @@ function rgRunPlayFx(d,playedCards){
   t+=800;
   rgFxAt(function(){ if(gen!==RG_FX.gen) return; rgDimPlayed(scored); }, t);    /* ② 变灰/描边 */
   t+=420;
-  d.breakdown.forEach(function(ev){             /* ③④⑤ 逐事件（步进 500ms） */
-    rgFxAt(function(){ if(gen!==RG_FX.gen) return; rgStepFx(ev); }, t);
-    t+=500;                                     /* T3：360→500ms */
-    if(ev.xmult&&Math.abs(ev.xmult)>=2) t+=500; /* 顿帧 380→500ms */
+  /* ③④⑤ 逐事件（v4 聚合：连续相同 (kind,ref,xmult) 并成一条播，见 rgAggBreakdown） */
+  var agg=rgAggBreakdown(d.breakdown), mergedAny=false, totalMs=0;
+  var steps=agg.map(function(g){
+    if(g.n>1) mergedAny=true;
+    return g.n<=1?500:Math.min(500,Math.max(150,60*g.n));   /* 合并条压缩：每条 ≤60ms，组内下限 150ms */
+  });
+  if(mergedAny){
+    totalMs=steps.reduce(function(a,b){ return a+b; },0);
+    if(totalMs>4000){                                       /* 总时长封顶 4s（只在发生合并时介入） */
+      var _f=4000/totalMs;
+      steps=steps.map(function(ms){ return Math.max(80,Math.round(ms*_f)); });
+    }
+  }
+  agg.forEach(function(g,i){
+    rgFxAt(function(){ if(gen!==RG_FX.gen) return; rgStepFx(g); }, t);
+    t+=steps[i]||500;
+    if(g.n<=1&&g.ev.xmult&&Math.abs(g.ev.xmult)>=2) t+=500; /* 顿帧只给单条大倍率 */
   });
   rgFxAt(function(){ if(gen!==RG_FX.gen) return;
     rgFloat($('rgPlayed'), '+'+d.score, 'rg-fscore');                     /* A4 手伤害飘字 */
@@ -3344,15 +3600,27 @@ function rgRunPlayFx(d,playedCards){
   }, t);
   /* T5-E（用户实测「总分跳完立刻发牌」太赶）：count-up 800ms 收尾 → 血条 600ms
      涨到目标位 → 停 400ms → 再发牌。过关路径 rgBurstClear 已把血条打满（提现屏
-     前置保留不动），终局无需涨条——两路径维持原 1400ms 收尾。 */
+     前置保留不动），终局无需涨条——两路径维持原 1400ms 收尾。
+     v4 多阶段：血条比例按段算（rgBarPct），不再用 roundScore/blindReq 直除。 */
   var tail=1400;
   if(!d.blindCleared&&!d.over){
     rgFxAt(function(){ if(gen!==RG_FX.gen) return;
-      rgBarGoto(Math.round(d.state.roundScore/d.state.blindReq*100)); }, t+800);
+      rgBarGoto(rgBarPct(d.state)); }, t+800);
     tail=1800;
   }
   t+=tail;
   rgFxAt(function(){ if(gen!==RG_FX.gen) return; finish(); }, t);
+}
+/* v4 §9 过段提示：bossPhase 在回包里变了（且本手没直接过关）→ 状态栏报一段。
+   对比新旧 state 检测（prevPh 在 RG.st 被回包覆盖前抓的）；纯展示，权威在服务端。 */
+function rgPhaseToast(d,prevPh){
+  if(!d||!d.state) return;
+  var st=d.state;
+  if(d.blindCleared||d.over) return;
+  if((Number(st.bossPhases)||0)<2) return;
+  var np=Number(st.bossPhase)||0;
+  if(np>prevPh&&prevPh>=1) rgMsg('击破第 '+prevPh+' 段！还剩 '+(np-1>=0?(Number(st.bossPhases)-np):0)+' 段'
+    +(Number(st.bossPhaseLeft)>0?(' · 本段还差 '+rgBig(st.bossPhaseLeft)+' 分'):''));
 }
 /* ── T4 提现屏（Balatro Cash Out 式，2026-11-14）：过关横幅后、商店前插一屏 ──
  * 纯展示层：payout 已在过关时由服务端入账（gq/games/rogue_core._settle_blind），
@@ -3456,6 +3724,26 @@ function rgSkip(){
     if(d.gained&&d.gained.length) rgTagReveal(d.gained);
   });
 }
+/* v4 §9.3 战前放弃多阶段分段：POST /api/rogue/bossphase {token}（服务端
+   boss_phase_skip 权威：非多阶段 / 已出牌 / 已放弃过一律 400）。成功用回包
+   state 重绘——bossPhases 归 0，血条回到普通单段，不拿多阶段迎战奖励。 */
+function rgBossPhaseGiveup(){
+  if(RG.pending||RG.anim||!RG.st||RG.st.phase!=='blind') return;
+  if((Number(RG.st.bossPhases)||0)<2||RG.st.bossPhaseSkipped) return;
+  RG.pending=true;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-rgact="bossphase"]'),
+    function(b){ b.disabled=true; });
+  var tok=RG.token;
+  rgPost('bossphase',{token:RG.token},function(err,d){
+    RG.pending=false;
+    if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
+    if(d.state&&d.state.token!==tok){ rgPaint(); return; }   /* 回包 token 不符：整包丢弃 */
+    RG.st=d.state; RG.sel=[];
+    RG.bossTouched=true;                          /* 按钮不再出现（bossPhases 已清 0，双保险） */
+    rgSave(); rgPaint();
+    rgMsg('已放弃分段，按普通 Boss 打');
+  });
+}
 /* 认输（2026-11-15 用户反馈：The Mouth/The Eye 等限制可能让剩余手牌无解，
    弃牌又用完，玩家没有投降入口）。站内确认弹窗 → 服务端按当前深度正常
    终局结算（等同失败），已过节点积分照常入账，不能撤回。 */
@@ -3507,6 +3795,7 @@ function rgNew(){
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }
     RG.token=d.token; RG.st=d.state; RG.shop=null; RG.sel=[]; RG.lastDealKey=null; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.cashing=false;
     RG.useMode=null; RG.pack=null; RG.packSel=[]; RG.packChoose=1; RG.packName=''; RG.consUid=null; RG.modal=null;
+    RG.bossTouched=false; RG.bossTouchDepth=0;    /* v4：新局重置「放弃阶段」可见性 */
     rgSave(); rgPaint();
   });
 }
@@ -3553,6 +3842,7 @@ function rgDiscard(){
     if(err){ rgMsg(String(err.error||err),true); RG.sel=[]; rgPaint(); return; }
     if(d.state&&d.state.token!==tok) return;
     RG.st=d.state; RG.sel=[]; RG.played=null;
+    RG.bossTouched=true;                          /* v4：弃过牌也收起「放弃阶段」 */
     rgSave(); rgPaint();
   });
 }
@@ -4313,6 +4603,7 @@ document.addEventListener('click',function(e){
   if(act==='copyhl'){ rgCopyHl(); return; }
   if(act!=='skip'&&RG.skipConfirm) rgSkipReset();
   if(act==='skip') rgSkip();
+  else if(act==='bossphase') rgBossPhaseGiveup();     /* v4 §9.3 放弃多阶段分段 */
   else if(act==='reroll_boss') rgRerollBoss();
   else if(act==='play') rgPlay();
   else if(act==='discard') rgDiscard();
@@ -4383,6 +4674,7 @@ export function renderRogue(){
   RG.lastDealKey=null;
   RG.played=null; RG.anim=false; RG.pending=false; RG.bubble=null; rgTipHide(); RG.upgOpen=true; RG.hold=null; RG.cashing=false;
   RG.playBase=null; RG.refMap=null;
+  RG.bossTouched=false; RG.bossTouchDepth=0;    /* v4：重进视图重置「放弃阶段」可见性 */
   RG.modal=null; RG.typeOpen=null; RG.dexLoading=false;
   RG.useMode=null; RG.pack=null; RG.packSel=[]; RG.packChoose=1; RG.packName=''; RG.consUid=null;
   var panel=$('roguePanel');

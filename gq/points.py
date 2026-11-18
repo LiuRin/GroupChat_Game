@@ -28,19 +28,49 @@ APPEARANCE_SLOTS = ("avatar", "nameplate", "badge")
 NAMEPLATE_IDS = frozenset(("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren", "mj_chinroto",
                            "mj_ryuisou", "mj_tsuisou", "mj_daisangen", "mj_suuankou",
                            "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou",
-                           "gkai_d5_white", "rg_hand1e14", "rg_hand1e20", "rg_hand1e24"))
+                           "gkai_d5_white",
+                           # 肉鸽 v4 五档（2026-11-18 ROGUE-CC-V4 §2）：铜以上全部可佩戴。
+                           # rg_stake_green/purple/gold、rg_cc_risk3/5、rg_endless5 是已有
+                           # id 改档位（id 不动保护已解锁记录），其余为本批新增。
+                           "rg_hand1e10", "rg_hand1e14", "rg_hand1e20", "rg_hand1e24",
+                           "rg_stake_green", "rg_stake_purple", "rg_stake_gold", "rg_stake_crown",
+                           "rg_chal_bronze", "rg_chal_silver", "rg_chal_gold", "rg_chal_rainbow",
+                           "rg_cc_risk3", "rg_cc_risk5", "rg_cc_risk9", "rg_cc_risk13",
+                           "rg_endless5", "rg_endless10", "rg_endless11", "rg_endless12",
+                           "rg_deck_all", "rg_pure"))
 
-# 铭牌档位（2026-11-17 用户拍板）：铜/银/金/彩虹四档，只影响铭牌揭幕与展示配色。
-# 麻将 12 枚稀有役保持金；五子棋「执白传说」降铜；肉鸽三档为银/金/彩虹。
-# 没列出的成就 = 普通 toast，不参与铭牌档位。
+# 铭牌档位（2026-11-17 用户拍板；2026-11-18 v4 五档扩展）：铜/银/金/彩虹四档，
+# 只影响铭牌揭幕与展示配色。麻将 12 枚稀有役保持金；五子棋「执白传说」降铜；
+# 肉鸽按 ROGUE-CC-V4 §2/§4 全表入档（rg_hand1e14/20/24 维持银/金/彩虹不动，
+# 等玩家峰值数据出来再调价）。没列出的成就 = 普通 toast，不参与铭牌档位。
 ACH_TIERS = {
     **{k: "gold" for k in ("mj_chinitsu", "mj_kokushi", "mj_kokushi13", "mj_chuuren",
                            "mj_chinroto", "mj_ryuisou", "mj_tsuisou", "mj_daisangen",
                            "mj_suuankou", "mj_suuankou_tanki", "mj_tenhou", "mj_chiihou")},
     "gkai_d5_white": "bronze",
+    # 肉鸽 v4 五档（RW 难度奖励层 + 无尽重标）
+    "rg_hand1e10": "bronze",
     "rg_hand1e14": "silver",
     "rg_hand1e20": "gold",
     "rg_hand1e24": "rainbow",
+    "rg_stake_green": "bronze",
+    "rg_stake_purple": "silver",
+    "rg_stake_gold": "gold",
+    "rg_stake_crown": "rainbow",
+    "rg_chal_bronze": "bronze",
+    "rg_chal_silver": "silver",
+    "rg_chal_gold": "gold",
+    "rg_chal_rainbow": "rainbow",
+    "rg_cc_risk3": "bronze",
+    "rg_cc_risk5": "silver",
+    "rg_cc_risk9": "gold",
+    "rg_cc_risk13": "rainbow",
+    "rg_endless5": "bronze",
+    "rg_endless10": "silver",
+    "rg_endless11": "gold",
+    "rg_endless12": "rainbow",
+    "rg_deck_all": "gold",
+    "rg_pure": "silver",
 }
 
 # ---- 荣誉标识（2026-11-15 用户拍板：表彰积极测试的群友）----
@@ -411,10 +441,15 @@ ACH_DEFS = [
     ("mj_suuankou_tanki", "四暗刻単騎", "和出四暗刻単騎（二倍役满，单骑听对子）"),
     ("mj_tenhou", "天和", "亲家起手配牌天听即和"),
     ("mj_chiihou", "地和", "子家第一巡一发和牌"),
-    # 肉鸽牌局（2026-11-15 用户拍板：更皮版命名，三枚普通成就）
+    # 肉鸽牌局（2026-11-15 用户拍板：更皮版命名，三枚普通成就；
+    # 2026-11-18 v4：rg_endless5 随无尽曲线重标到 depth 27，档位铜）
     ("rg_clear3", "第一次掀桌", "第一次打穿三章（击败第 3 章 Boss）"),
-    ("rg_endless5", "不下班的人", "无尽层打到第 5 层（总第 14 层）"),
+    ("rg_endless5", "不下班的人", "无尽层击败第 1 个 Boss（总第 27 层）"),
+    ("rg_endless10", "加班狂魔", "无尽层击败 Ante 10 Boss（总第 30 层）"),
+    ("rg_endless11", "深夜常客", "无尽层击败 Ante 11 Boss（总第 33 层）"),
+    ("rg_endless12", "再也不回家", "无尽层击败 Ante 12 Boss（总第 36 层）"),
     ("rg_hand5000", "爆分选手", "单次出牌得分达到 5000"),
+    ("rg_hand1e10", "百亿俱乐部", "单次出牌 ≥100 亿（10^10）——爆分选手的下一站"),
     # 铭牌 · 超高伤害（2026-11-15 首枚 1e14；2026-11-17 四档化：银/金/彩虹）
     ("rg_hand1e14", "百万亿俱乐部",
      "「当你的财富等同于人类一整年的生产力，俱乐部的大门为你敞开。」——单次出牌 ≥100 万亿"),
@@ -422,16 +457,28 @@ ACH_DEFS = [
      "「从第一缕篝火到今夜的牌桌，不过垓分之一瞬。」——单次出牌 ≥1 垓（10^20）"),
     ("rg_hand1e24", "可观测宇宙的序章",
      "「可观测宇宙中所有的恒星，加起来大约是这个数字。你单手托起了整片夜空——而夜空甚至没有察觉。」——单次出牌 ≥1 秭（10^24）"),
-    # 难度奖励层（RW，2026-11-18）：赌注/挑战/危机合约的高难成就——只按里程碑
-    # 给，不每个难度一枚；判定走 rogue 终局结算写入的 st 键（认输不算）
+    # 难度奖励层（RW，2026-11-18；v4 五档扩展见 ROGUE-CC-V4 §2/§4）：赌注/挑战/
+    # 危机合约的高难成就——只按里程碑给，不每个难度一枚；判定走 rogue 终局结算
+    # 写入的 st 键（认输不算）。已有 id（rg_stake_green/purple/gold、rg_cc_risk3/5、
+    # rg_endless5）只改档位映射与文案，不改 id（保护已解锁记录）。
     ("rg_stake_green", "加档起步", "打穿主局时赌注达到绿色（红色之上再来一档）"),
     ("rg_stake_purple", "紫到发光", "打穿主局时赌注达到紫色"),
     ("rg_stake_gold", "金光护体", "打穿主局时赌注达到金色（赌注顶配）"),
+    ("rg_stake_crown", "戴冠上桌", "金色赌注 + 合约 Lv5 同一局打穿主局"),
     ("rg_challenge_5", "挑战常客", "累计完成 5 个不同挑战（目标达成且打完整局）"),
     ("rg_challenge_10", "挑战专业户", "累计完成 10 个不同挑战"),
     ("rg_challenge_20", "挑战全制霸", "累计完成 20 个不同挑战（现役挑战表清版）"),
+    ("rg_chal_bronze", "青铜挑战赛", "铜档挑战 6 个全部通关"),
+    ("rg_chal_silver", "白银挑战赛", "银档挑战 5 个全部通关"),
+    ("rg_chal_gold", "黄金挑战赛", "金档挑战 6 个全部通关"),
+    ("rg_chal_rainbow", "彩虹大满贯", "全部 21 个挑战通关（含普通 3 个）"),
     ("rg_cc_risk3", "合约接单", "自然终局时危机合约风险等级 ≥3"),
     ("rg_cc_risk5", "合约顶配", "自然终局时危机合约风险等级 ≥5"),
+    ("rg_cc_risk9", "风险鉴赏家", "自然终局时危机合约风险等级 ≥9"),
+    ("rg_cc_risk13", "为风险而生", "自然终局时危机合约风险等级 ≥13"),
+    # v4 其他奖励（ROGUE-CC-V4 §11）：牌组精通 / 纯净局
+    ("rg_deck_all", "全牌组制霸", "16 套牌组各首次打穿主局（牌组精通全收）"),
+    ("rg_pure", "纯净主义者", "纯净局（白赌注·无挑战·无合约·无道具）打穿主局"),
     # 弹球消砖块（2026-11-15 breakout-dev）：分数服务端重算，段位按分难度最高分
     ("bkn_first", "破壁首胜", "第一次通关弹球消砖块"),
     ("bkn_m", "砖厂监理", "弹球消砖块标准难度通关一次"),
@@ -656,27 +703,44 @@ def check_ach(data, pid, rec):
         "mj_tenhou": st.get("mj_tenhou", 0) >= 1,
         "mj_chiihou": st.get("mj_chiihou", 0) >= 1,
         # 肉鸽牌局：首胜优先看 cleared3（击败第 3 章 Boss 时落会话），老局用
-        # best_depth>=10（进了无尽层）兜底；无尽 5 层 = 总第 14 层；
-        # 单手最高分由终局 st_max rogue_max_hand 写入
+        # best_depth>=10（进了无尽层）兜底；无尽档 v4 重标（Ante 9/10/11/12
+        # Boss = 总深度 27/30/33/36）；单手最高分由终局 st_max rogue_max_hand 写入
         "rg_clear3": st.get("rogue_clear3", 0) >= 1 or st.get("rogue_best_depth", 0) >= 10,
-        "rg_endless5": st.get("rogue_best_depth", 0) >= 14,
+        "rg_endless5": st.get("rogue_best_depth", 0) >= 27,
+        "rg_endless10": st.get("rogue_best_depth", 0) >= 30,
+        "rg_endless11": st.get("rogue_best_depth", 0) >= 33,
+        "rg_endless12": st.get("rogue_best_depth", 0) >= 36,
         "rg_hand5000": st.get("rogue_max_hand", 0) >= 5000,
+        "rg_hand1e10": st.get("rogue_max_hand", 0) >= 10_000_000_000,
         "rg_hand1e14": st.get("rogue_max_hand", 0) >= 100_000_000_000_000,
         "rg_hand1e20": st.get("rogue_max_hand", 0) >= 100_000_000_000_000_000_000,
         "rg_hand1e24": st.get("rogue_max_hand", 0) >= 1_000_000_000_000_000_000_000_000,
-        # 难度奖励层（RW，2026-11-18）：赌注/挑战/合约里程碑。st 键由 rogue 终局
-        # 结算写入（rogue_stake_clear 只在打穿主局、rogue_cc_risk_best 只在自然
-        # 终局更新——「认输不算」口径埋在写入侧，判定侧只读数字）。注意 1e14/
-        # 1e20/1e24 三枚暂读 rogue_max_hand（不区分纯净局）；要排除非纯净局时
-        # 切到 rogue_max_hand_pure（rogue 结算已同步埋点）只改这三行。
+        # 难度奖励层（RW，2026-11-18；v4 五档）：赌注/挑战/合约里程碑。st 键由
+        # rogue 终局结算写入（rogue_stake_clear 只在打穿主局、rogue_cc_risk_best
+        # 只在自然终局更新——「认输不算」口径埋在写入侧，判定侧只读数字）。
+        # rogue_chal_tier_n = {bronze/silver/gold: 该档全清数}（挑战档位全清，
+        # tier 由 data/rogue_challenges.json 提供，缺失按 normal 不计档）；
+        # rogue_challenge_all / rogue_crown_stake_cc / rogue_deck_clear(_n) /
+        # rogue_pure_clear 均由 rogue 结算在自然终局写入。注意 1e14/1e20/1e24
+        # 三枚暂读 rogue_max_hand（不区分纯净局）；要排除非纯净局时切到
+        # rogue_max_hand_pure（rogue 结算已同步埋点）只改这三行。
         "rg_stake_green": st.get("rogue_stake_clear", 0) >= 2,
         "rg_stake_purple": st.get("rogue_stake_clear", 0) >= 5,
         "rg_stake_gold": st.get("rogue_stake_clear", 0) >= 7,
+        "rg_stake_crown": st.get("rogue_crown_stake_cc", 0) >= 1,
         "rg_challenge_5": st.get("rogue_challenge_done_n", 0) >= 5,
         "rg_challenge_10": st.get("rogue_challenge_done_n", 0) >= 10,
         "rg_challenge_20": st.get("rogue_challenge_done_n", 0) >= 20,
+        "rg_chal_bronze": (st.get("rogue_chal_tier_n") or {}).get("bronze", 0) >= 6,
+        "rg_chal_silver": (st.get("rogue_chal_tier_n") or {}).get("silver", 0) >= 5,
+        "rg_chal_gold": (st.get("rogue_chal_tier_n") or {}).get("gold", 0) >= 6,
+        "rg_chal_rainbow": st.get("rogue_challenge_all", 0) >= 1,
         "rg_cc_risk3": st.get("rogue_cc_risk_best", 0) >= 3,
         "rg_cc_risk5": st.get("rogue_cc_risk_best", 0) >= 5,
+        "rg_cc_risk9": st.get("rogue_cc_risk_best", 0) >= 9,
+        "rg_cc_risk13": st.get("rogue_cc_risk_best", 0) >= 13,
+        "rg_deck_all": st.get("rogue_deck_clear_n", 0) >= 16,
+        "rg_pure": st.get("rogue_pure_clear", 0) >= 1,
     }
     news = []
     for key, name, desc in ACH_DEFS:

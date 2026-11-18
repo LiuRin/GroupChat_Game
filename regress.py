@@ -71,6 +71,7 @@ API_PATHS = [
     "/api/rogue/skip", "/api/rogue/shop", "/api/rogue/use", "/api/rogue/open_pack",
     "/api/rogue/reorder", "/api/rogue/dex", "/api/rogue/concede", "/api/rogue/decks",
     "/api/rogue/cc", "/api/rogue/items", "/api/rogue/items/buy",
+    "/api/rogue/rewards", "/api/rogue/bossphase",
     "/api/farm/state", "/api/draw/word",
 ]
 LEADERBOARD_BOARDS = ["gomoku", "duel", "spy", "draw", "ddz", "mj", "rx", "pts", "luck",
@@ -368,6 +369,9 @@ def run_suite():
         #（0 分买真道具也是 400，但「未知 id」的文案更稳，不随价格表漂移）
         ("/api/rogue/items", {}),
         ("/api/rogue/items/buy", {"id": "item_nope"}),
+        # v4：rewards 匿名 403（需通行证身份）；bossphase 假 token 404
+        ("/api/rogue/rewards", {}),
+        ("/api/rogue/bossphase", {"token": "x"}),
     ]
     for p, extra in flows:
         st, raw = request(opener, "POST", p, payload(extra))
