@@ -3441,6 +3441,23 @@ def t_shop_chrome():
         "export function rgShopChrome" in prev)
 
 
+def t_sell_confirm():
+    """2026-11-19 用户拍板：卖小丑/消耗品要二次确认（跳关同款），防手机误触
+    造成永久损失。纯前端契约，用源码静态检查锁住（同 t_shop_chrome 纪律）。"""
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 卖小丑走 confirmAction 二次确认（含卖价与不可撤销说明）",
+        "if(action==='sell'&&!confirmed)" in src
+        and "卖掉「'+sold.name+'」？" in src
+        and "不能撤销" in src)
+    rec("ui 确认后才执行且只执行一次（Now 分支不再弹框）",
+        "return rgShopActNow(action,arg,anchor);" in src
+        and "function rgShopActNow(action,arg,anchor){" in src)
+    rec("ui 卖消耗品同样二次确认",
+        "卖掉「'+c.name+'」？" in src
+        and "function rgSellConsumableNow(uid){" in src
+        and "confirmAction({" in src)
+
+
 def t_hand_levels_compat():
     """2026-11-15 线上 KeyError：f690ddb 加秘密牌型后，旧会话 handLevels
     只有 9 键；打出五条/星球升级直接下标崩 500。载入与核心访问都要自愈。"""
@@ -9993,6 +10010,7 @@ def main():
     t_boss_decisions()
     t_owned_filter()
     t_shop_chrome()
+    t_sell_confirm()
     t_hand_levels_compat()
     t_consumable_compat()
     t_enhancements()
