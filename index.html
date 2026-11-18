@@ -4845,6 +4845,9 @@ body.ui-lock{overflow:hidden}
   --rgp-bg:#0B1410; --rgp-card:#0F1C16; --rgp-float:#15251D;
   --rgp-accent:#E8A33D; --rgp-gain:#3FD1A6; --rgp-risk:#E5645C;
   --rgp-text:#E6EFE9; --rgp-muted:#8A9A90; --rgp-border:#23382C;
+  /* 吸顶列头毛玻璃（2026-11-18）：0.92 深底 + blur(10px)。实测纯透明 / 0.72 / 0.88 都会
+     让滚到列头下的卡片标题透出一团灰字（0.88 残余 Δ15/255），0.92 起像素级干净。 */
+  --rgp-glass:rgba(15,28,22,.92); --rgp-glass-line:rgba(35,56,44,.92);
 }
 
 /* ---- 图标：20×20 / stroke 由 symbol 自带 / 颜色只继承容器 ---- */
@@ -4919,7 +4922,7 @@ body.ui-lock{overflow:hidden}
 }
 .cc-body{
   flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
-  padding:16px 6px 4px 0;
+  padding:0 8px 4px 0;
   scrollbar-width:thin;scrollbar-color:#23382C transparent;
 }
 .cc-body::-webkit-scrollbar{width:10px;height:10px}
@@ -4931,7 +4934,7 @@ body.ui-lock{overflow:hidden}
   margin:12px -20px -16px;padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));
   border-top:1px solid var(--rgp-border);background:var(--rgp-card);
 }
-.cc-intro{margin:0 0 12px;font-size:13px;line-height:1.6;color:var(--rgp-muted)}
+.cc-intro{margin:16px 0 12px;font-size:13px;line-height:1.6;color:var(--rgp-muted)}
 .cc-budget{
   display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
   margin:0 0 14px;padding:10px 14px;border-radius:10px;
@@ -4952,11 +4955,35 @@ body.ui-lock{overflow:hidden}
 
 .cc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
 .cc-col{display:flex;flex-direction:column;min-width:0}
-/* 列头：灰字提亮 + 左侧类型点（不只靠颜色区分 DEBUFF/BUFF），背景显式透明防继承 */
-.cc-h{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;padding:0;background:transparent;
-  font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:#CFDDD5;
-  white-space:nowrap;overflow:hidden}
-.cc-h::before{content:"";width:3px;height:12px;border-radius:2px;flex:0 0 3px;align-self:center}
+/* 2026-11-18 吸顶列头：滚动到中段/底部时列头跟着内容滚走，两列之间露出背景形成「漏光带」。
+   深色毛玻璃 + 负 inline margin 把 debuff/buff 两块拼成整条；8px 行距折进 padding-bottom，
+   卡片滚到玻璃下沿即被 1px 线 + 下沿阴影切住，不再从透明缝里透出来。
+   红/青竖条是 flex 首个子项，padding-inline 内缩 8px → 竖条仍贴在列左缘原位置。
+   注意：全站 `header{position:sticky;height:56px;background:var(--bg)}` 也会命中这个 <header>，
+   height:auto 是显式复位（原本靠它撑出 56px 空玻璃，标签被顶在上沿）；sticky/z-index 同理由此接管。
+   吸顶偏移：`.rg2-modal .rg-modal-head` 的上出血是负 margin（桌面 -18 / 竖屏 ≤759 -12 / 矮横屏 -10），
+   列头必须粘在那条出血线以下，否则标签会被标题栏压住、卡片从缝里穿出来。 */
+.cc-h{
+  position:sticky;top:18px;z-index:3;height:auto;
+  display:flex;align-items:center;gap:8px;
+  margin:0 -8px;padding:4px 8px 8px;
+  background:var(--rgp-glass);
+  -webkit-backdrop-filter:blur(10px) saturate(1.08);
+  backdrop-filter:blur(10px) saturate(1.08);
+  border-bottom:1px solid var(--rgp-glass-line);
+  box-shadow:0 6px 16px -12px rgba(0,0,0,.9);
+  transform:translateZ(0);
+  font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:#A9B8AE;
+  white-space:nowrap;overflow:hidden;
+}
+/* 不支持 backdrop-filter 的内核：整条换不透明底，至少不会让卡片从列头里穿出来 */
+@supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){
+  .cc-h{background:#0F1C16;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+/* 吸顶偏移跟标题栏上出血同步（`.rg2-modal .rg-modal-head` 的两个断点） */
+@media (orientation:landscape) and (max-height:500px){.cc-h{top:10px}}
+@media (max-width:759px) and (orientation:portrait){.cc-h{top:12px}}
+.cc-h::before{content:"";width:4px;height:19px;border-radius:2px;flex:0 0 4px;align-self:center}
 .cc-h.debuff::before{background:var(--rgp-risk)}
 .cc-h.buff::before{background:var(--rgp-gain)}
 .cc-h span{font-family:var(--sans);letter-spacing:0;font-size:12px;color:var(--rgp-muted);opacity:.9;
@@ -5113,7 +5140,7 @@ body.ui-lock{overflow:hidden}
 /* ---- 移动端（P0-B）：弹窗 tab 切列 / 5 卡两列 / 开局 sticky ---- */
 @media(max-width:767px){
   .rg-modal-card.cc-card-shell{max-height:85dvh;padding:14px 14px 12px}
-  .cc-tabs{display:flex}
+  .cc-tabs{display:flex;background:var(--rgp-card)}
   .cc-grid{grid-template-columns:1fr;gap:0}
   .cc-grid[data-tab="debuff"] .cc-col[data-kind="buff"]{display:none}
   .cc-grid[data-tab="buff"] .cc-col[data-kind="debuff"]{display:none}
@@ -5122,7 +5149,8 @@ body.ui-lock{overflow:hidden}
   .cc-body{padding-right:2px}
   .cc-intro{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
     margin-bottom:10px;font-size:12px;line-height:1.5}
-  .cc-h{flex-wrap:nowrap;overflow:hidden;white-space:nowrap;font-size:10px}
+  /* 单列没有列间距要补：去掉负 margin，玻璃整条贴满内容宽（文字/竖条回到 0 位） */
+  .cc-h{flex-wrap:nowrap;overflow:hidden;white-space:nowrap;font-size:10px;margin-inline:0;padding-inline:0}
   .cc-h span{margin-left:auto;font-size:11px}
   .cc-foot{margin:10px -14px -12px;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))}
   .cc-foot .cc-sum{flex:1 1 100%;order:-1;font-size:11px}
