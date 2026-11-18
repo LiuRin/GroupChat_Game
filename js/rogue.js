@@ -1669,15 +1669,18 @@ function rgDeckArt(){
    图标颜色只由 data-state 决定：''=未配置(灰) / done=已配置(青) / risk=有风险(红)
    锁定（挑战局）走 disabled，动词变灰、不显示箭头后的可点暗示。 */
 function rgSetupCard(o){
+  var st=o.state||'idle';
   return '<button type="button" class="setup-card" data-rgact="'+o.act+'" aria-haspopup="dialog"'
-    +(o.state?' data-state="'+o.state+'"':'')
+    +' data-state="'+st+'"'
     +(o.locked?' disabled title="'+esc(o.lockTip||'')+'"':'')
     +'>'
-    +'<svg class="ico" aria-hidden="true" focusable="false"><use href="#icon-'+o.icon+'"/></svg>'
+    +'<span class="setup-ico"><svg class="ico" aria-hidden="true" focusable="false"><use href="#icon-'+o.icon+'"/></svg></span>'
+    +'<span class="setup-body">'
     +'<span class="label">'+esc(o.label)+'</span>'
     +'<span class="value">'+esc(o.value)+'</span>'
     +'<span class="desc" title="'+esc(o.tip||o.desc||'')+'">'+esc(o.desc||'')+'</span>'
-    +'<span class="action">'+esc(o.action||'更换')
+    +'</span>'
+    +'<span class="action">更换'
     +(o.locked?'':'<svg class="ico ico--xs" aria-hidden="true" focusable="false"><use href="#icon-chevron"/></svg>')
     +'</span></button>';
 }
@@ -1689,8 +1692,7 @@ function rgDeckPickHtml(locked){
     act:'deckpick', icon:'cards', label:'牌组', value:(d&&d.name)||'普通牌组',
     desc:rgDeckStats(d), tip:(d&&d.desc)||'', locked:locked,
     lockTip:'挑战自带牌组，开局由挑战决定',
-    state:locked?'':(plain?'':'done'),
-    action:locked?'挑战决定':'更换'
+    state:locked?'idle':(plain?'idle':'done')
   });
 }
 
@@ -1757,8 +1759,7 @@ function rgStakePickHtml(locked){
     act:'stakepick', icon:'steps', label:'赌注难度', value:(d&&d.name)||'白色赌注',
     desc:rgStakeStats(d), tip:(d&&d.desc)||'', locked:locked,
     lockTip:'挑战自带难度，开局由挑战决定',
-    state:locked?'':(harder?'risk':''),
-    action:locked?'挑战决定':'更换'
+    state:locked?'idle':(harder?'risk':'idle')
   });
 }
 
@@ -1860,13 +1861,13 @@ function rgChallengePickHtml(){
   if(!d){
     return rgSetupCard({
       act:'challengepick', icon:'flag', label:'挑战牌组', value:'不用挑战',
-      desc:'普通开局；挑一个挑战玩特殊规则', state:'', action:'选择'
+      desc:'普通开局；挑一个挑战玩特殊规则', state:'idle'
     });
   }
   return rgSetupCard({
     act:'challengepick', icon:'flag', label:'挑战牌组', value:d.name,
     desc:rgChallengeSummary(d)+(Number(d.reward_pts)>0?(' · 首通 +'+Number(d.reward_pts)+' 分'):''),
-    tip:d.desc||'', state:'risk', action:'更换'
+    tip:d.desc||'', state:'risk'
   });
 }
 
@@ -1963,14 +1964,14 @@ function rgCCPickHtml(locked){
     return rgSetupCard({
       act:'ccpick', icon:'stamp', label:'危机合约', value:'不选合约',
       desc:'普通开局；选 debuff 挣合约点，再拿点买 buff', locked:locked,
-      lockTip:'挑战局不能选危机合约', state:'', action:'选择'
+      lockTip:'挑战局不能选危机合约', state:'idle'
     });
   }
   return rgSetupCard({
     act:'ccpick', icon:'stamp', label:'危机合约', value:'合约 Lv.'+earn,
     desc:rgCCSummary(sel)||'已选合约', tip:rgCCSummary(sel)||'', locked:locked,
     lockTip:'挑战局不能选危机合约；先取消挑战再改合约',
-    state:locked?'':'risk', action:locked?'挑战局禁用':'更换'
+    state:locked?'idle':'risk'
   });
 }
 
@@ -2048,13 +2049,13 @@ function rgPaintCC(){
   var tab=(RG.ccTab==='buff')?'buff':'debuff';
   var nOn=(sel.debuffs||[]).length+(sel.buffs||[]).length;
 
-  /* 单卡（P0-A 三态）：可选 / 已选 / 点数不足；点数拆到右上角 chip（给点橙、花点青） */
+  /* 单卡三态：可选 / 已选 / 点数不足（点数不足不铺说明，改「需 N 点」chip + 整卡降透明） */
   function cell(d){
     var deb=d.kind==='debuff';
     var on=((deb?sel.debuffs:sel.buffs)||[]).indexOf(d.id)>=0;
     var need=deb?(Number(d.points)||0):(Number(d.cost)||0);
     var poor=!on&&!deb&&need>left;
-    var pick=on?'已选择':(poor?'点数不足':'选择');
+    var pick=on?'已选择':(poor?('需 '+need+' 点'):'选择');
     return '<button type="button" class="cc-card '+(deb?'debuff':'buff')
       +(on?' is-on':'')+(poor?' is-poor':'')+'" data-rgcc="'+esc(d.id)+'"'
       +' aria-pressed="'+on+'"'+(poor?' disabled title="合约点不够：还差 '+(need-left)+' 点"':'')+'>'
@@ -2064,8 +2065,10 @@ function rgPaintCC(){
       +'<span class="cc-pick">'+pick+'</span></button>';
   }
   function col(rows,label,kind,note){
+    var tipNote=note;
+    if(kind==='buff'&&left<=0) tipNote='先在左侧选 debuff 挣点 →';
     return '<section class="cc-col" data-kind="'+kind+'">'
-      +'<header class="cc-h '+kind+'">'+label+'<span>'+note+'</span></header>'
+      +'<header class="cc-h '+kind+'">'+label+'<span>'+esc(tipNote)+'</span></header>'
       +'<div class="cc-list">'+(rows.map(cell).join('')||'<p class="hint">暂无可选</p>')+'</div></section>';
   }
 
@@ -2080,12 +2083,12 @@ function rgPaintCC(){
       }).join('')+'</div>';
   }
 
-  /* 移动端用 tab 切列：桌面 CSS 直接两列并排，tab 只在 <768px 出现 */
   var tabs='<div class="cc-tabs" role="tablist" aria-label="危机合约分类">'
     +'<button type="button" class="cc-tab'+(tab==='debuff'?' on':'')+'" data-rgact="cctab"'
     +' data-rgarg="debuff" role="tab" aria-selected="'+(tab==='debuff')+'">DEBUFF · 给点<span class="n">'+earn+'</span></button>'
     +'<button type="button" class="cc-tab'+(tab==='buff'?' on':'')+'" data-rgact="cctab"'
-    +' data-rgarg="buff" role="tab" aria-selected="'+(tab==='buff')+'">BUFF · 花点<span class="n">'+spend+'</span></button>'
+    +' data-rgarg="buff" role="tab" aria-selected="'+(tab==='buff')+'">BUFF · 花点'
+    +(left<=0?'<span class="n">→</span>':'<span class="n">'+spend+'</span>')+'</button>'
     +'</div>';
 
   var budget='<div class="cc-budget" role="status">'
@@ -2101,8 +2104,11 @@ function rgPaintCC(){
     +'<button type="button" class="btn primary" data-rgact="ccdone"'
     +(prob?(' disabled title="'+esc(prob)+'"'):'')+'>确认合约</button></div>';
 
-  host.innerHTML=rgModalShell('选择危机合约',
-    '<div class="cc-shell">'
+  host.innerHTML='<div class="rg-modal rg2-modal" data-rgclose="1">'
+    +'<div class="rg-modal-card cc-card-shell" role="dialog" aria-label="选择危机合约">'
+    +'<div class="rg-modal-head"><b>选择危机合约</b>'
+    +'<button type="button" class="rg-modal-x" data-rgact="closemodal" aria-label="关闭">✕</button></div>'
+    +'<div class="cc-body">'
     +'<p class="cc-intro">左边 debuff 给你合约点（也是风险等级），右边 buff 花合约点；剩余点数不返还、不换钱，只在徽章上展示。开局后本局不能更换。</p>'
     +budget+tabs
     +'<div class="cc-grid" data-tab="'+tab+'">'
@@ -2110,7 +2116,7 @@ function rgPaintCC(){
     +col(cc.buffs||[],'BUFF','buff','每条花合约点')
     +'</div>'+sp
     +(prob?('<p class="cc-warn" role="alert">'+esc(prob)+'</p>'):'')
-    +foot+'</div>');
+    +'</div>'+foot+'</div></div>';
 }
 
 /* ==================================================================
@@ -2158,14 +2164,14 @@ function rgItemPickHtml(locked){
     return rgSetupCard({
       act:'itempick', icon:'bag', label:'道具', value:'未携带',
       desc:'积分购买 · 局后有概率掉落；开局最多带 1 个', locked:locked,
-      lockTip:'挑战局不能携带道具', state:'', action:locked?'挑战局禁用':'去商城'
+      lockTip:'挑战局不能携带道具', state:'idle'
     });
   }
   return rgSetupCard({
     act:'itempick', icon:'bag', label:'道具 · 已携带', value:d.name,
     desc:d.desc||'', tip:d.desc||'', locked:locked,
     lockTip:'挑战局不能携带道具；先取消挑战再改道具',
-    state:locked?'':'done', action:locked?'挑战局禁用':'更换'
+    state:locked?'idle':'done'
   });
 }
 
@@ -2287,20 +2293,34 @@ function rgPaintHome(){
     +rgItemPickHtml(!!chd)
     +'<div class="rg2-homebtns"><button type="button" class="btn primary" data-rgact="new">开局 →</button>'
     +'<button type="button" class="rg2-textbtn" data-rgact="dex">收藏图鉴</button></div></div>'
-    +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
     +'</div><div class="rg2-homeright">'
     +'<div class="rg2-typeswrap">'
     +'<details class="rg2-types" open><summary>牌型速查 · 筹码 × 倍率</summary>'
+    +'<div class="rg2-typehead"><span>牌型</span><span>筹码</span><span>倍率</span></div>'
     +rgTypeGridHtml()
-    +'<p class="rg2-typeformula">伤害 =（牌型筹码 + 牌面筹码）× 倍率；牌面 2–10 取面值，J/Q/K 记 10，A 记 11</p></details>'
+    +'<p class="rg2-typeformula"><code>伤害 =（牌型筹码 + 牌面筹码）× 倍率</code>'
+    +'<span>牌面 2–10 取面值，J/Q/K 记 10，A 记 11</span></p></details>'
     +'<button type="button" class="rg2-types-q" data-rgact="rules" aria-expanded="'+(RG.rulesOpen?'true':'false')+'">? 玩法说明</button>'
     +'</div>'
     +(RG.rulesOpen?rgRulesPanelHtml():'')
+    +'<ul class="rg2-quicktips">'
+    +'<li><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#icon-cards"/></svg>'
+    +'<span>每关 4 手出牌 + 3 次弃牌，打完进商店</span></li>'
+    +'<li><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#icon-gem"/></svg>'
+    +'<span>过关奖励 $3/$4/$5 + 剩手每手 $1，利息每 $5 得 $1</span></li>'
+    +'<li><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#icon-steps"/></svg>'
+    +'<span>商店买小丑（默认 5 槽）、消耗品（最多 2 槽）或 $4 补充包</span></li>'
+    +'<li><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#icon-stamp"/></svg>'
+    +'<span>打穿 8 关（Ante 8 终局 Boss）后进入无尽模式</span></li>'
+    +'<li><svg class="ico ico--sm" aria-hidden="true" focusable="false"><use href="#icon-sparkle"/></svg>'
+    +'<span>危机合约：选 debuff 换合约点，风险等级越高收益越大</span></li>'
+    +'</ul>'
     +'<div class="lb rg2-lb"><div class="lb-head"><b>肉鸽排行榜</b><span>前 8 名</span></div>'
     +'<div class="rg2-lbtabs" role="tablist" aria-label="肉鸽排行榜">'
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='depth'?' on':'')+'" data-rglbtab="depth" role="tab" aria-selected="'+(RG.lbTab==='depth')+'">最深抵达</button>'
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='hand'?' on':'')+'" data-rglbtab="hand" role="tab" aria-selected="'+(RG.lbTab==='hand')+'">最高伤害</button></div>'
     +'<div id="rgLbRows"><div class="hint">榜单加载中…</div></div></div>'
+    +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
     +'</div></div></div>');
   var ty=document.querySelector('#rgHost .rg2-types');
   if(ty){
