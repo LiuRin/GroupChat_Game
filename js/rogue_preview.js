@@ -157,9 +157,14 @@ function rgApplyXmul(cur, pct){
 /* ---------- P7-2 Boss 词条（与 rogue_core._boss_fx / score_play 逐字同义） ----------
  * effect 词表引擎侧只认 arm / flint（本手计分修正）与 eye / mouth / psychic
  * （入口拒绝，rgBossBlocked）；water/manacle/wall/needle/tooth 不碰本手分。
- * 定义在 data/rogue_bosses.json，state.boss 由服务端下发。 */
-function rgBossEff(st){
+ * 定义在 data/rogue_bosses.json，state.boss 由服务端下发。
+ * **muted = 本关已用静音键**：服务端 _boss_fx 第一步就 `if bossMuted: return {}`，
+ * 这里必须同口径。漏了它就会「静音没用」——玩家实报（2026-11-18）：用了静音键、
+ * 面板也写着「本关已用静音键失效」，但选 4 张牌仍被 The Psychic 挡成
+ * 「必须打满 5 张」、出牌按钮直接灰掉；服务端其实早就放行了。 */
+export function rgBossEff(st){
   var b = st && st.boss;
+  if (b && b.muted) return null;
   return (b && b.effect) ? b : null;
 }
 /* P10b 全局开关（与 rogue_core._pareidolia / _double_odds 同义）：任一在场
