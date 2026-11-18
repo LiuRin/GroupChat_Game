@@ -9166,6 +9166,8 @@ def t_cc_ui():
         and "合约 · 专型过关奖" in src and "g.ccTypeReward?" in src)
     rec("ui 弹层点击白名单含 CC 卡片",
         "[data-rgcc],[data-rgccsp]" in src)
+    rec("ui 互斥卡片提前灰化并写明原因",
+        "rgCCBlock(" in src and "is-locked" in src)
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
     rec("css CC 弹层样式",
         ".cc-grid" in html and ".cc-budget" in html

@@ -2013,6 +2013,21 @@ function rgCCProblem(sel){
     return '专精还需要在下面选一种基础牌型';
   return '';
 }
+/* 单卡互斥提示：返回已选中的冲突条目（同轴反向 / 同 category），
+   没有冲突返回 null。把「点了没反应」提前变成可见的锁定态。 */
+function rgCCBlock(sel,d){
+  if(!sel||!d) return null;
+  var all=(sel.debuffs||[]).concat(sel.buffs||[]);
+  for(var k=0;k<all.length;k++){
+    var o=rgCCDef(all[k]);
+    if(!o||String(o.id)===String(d.id)) continue;
+    if(o.axis&&d.axis&&o.axis===d.axis&&o.kind!==d.kind)
+      return {name:o.name||o.id, why:'同轴反向'};
+    if(o.category&&d.category&&o.category===d.category)
+      return {name:o.name||o.id, why:'同类别只选一条'};
+  }
+  return null;
+}
 function rgCCToggle(id){
   if(!RG.ccTmp) return;
   var d=rgCCDef(id);
@@ -2059,11 +2074,14 @@ function rgPaintCC(){
     var deb=d.kind==='debuff';
     var on=((deb?sel.debuffs:sel.buffs)||[]).indexOf(d.id)>=0;
     var need=deb?(Number(d.points)||0):(Number(d.cost)||0);
-    var poor=!on&&!deb&&need>left;
-    var pick=on?'已选择':(poor?('需 '+need+' 点'):'选择');
+    var blk=on?null:rgCCBlock(sel,d);
+    var poor=!on&&!blk&&!deb&&need>left;
+    var pick=on?'已选择':(blk?('与「'+blk.name+'」互斥'):(poor?('需 '+need+' 点'):'选择'));
     return '<button type="button" class="cc-card '+(deb?'debuff':'buff')
-      +(on?' is-on':'')+(poor?' is-poor':'')+'" data-rgcc="'+esc(d.id)+'"'
-      +' aria-pressed="'+on+'"'+(poor?' disabled title="合约点不够：还差 '+(need-left)+' 点"':'')+'>'
+      +(on?' is-on':'')+(poor?' is-poor':'')+(blk?' is-locked':'')+'" data-rgcc="'+esc(d.id)+'"'
+      +' aria-pressed="'+on+'"'
+      +(blk?' aria-disabled="true" title="'+esc(blk.name+'：'+blk.why)+'"':'')
+      +(poor?' disabled title="合约点不够：还差 '+(need-left)+' 点"':'')+'>'
       +'<span class="cc-pts">'+(deb?'+':'-')+need+'</span>'
       +'<b class="cc-name">'+esc(d.name)+'</b>'
       +'<span class="cc-desc">'+esc(d.desc||'')+'</span>'
