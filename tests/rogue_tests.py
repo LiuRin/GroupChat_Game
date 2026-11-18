@@ -12097,6 +12097,21 @@ def t_v3_decor_ui():
     rec("v4 动词按状态分化（idle=选择 / 已配置=更换）",
         "(st==='idle')?'选择':'更换'" in src)
 
+    # v5：身份色（data-tone 五色）+ 明确不染色的三处
+    tones = {"flag": "#5B9CF0", "cards": "#9AAFA2", "steps": "#E6EFE9",
+             "stamp": "#E5645C", "bag": "#E8C24A"}
+    rec("v5 5 个 data-tone 齐全且色值与赌注色阶同源",
+        all(('data-tone="%s"' % k) in html and ('--tone:%s;' % v) in html
+            for k, v in tones.items()))
+    rec("v5 动词未被身份色染色（仍是 accent）",
+        ".setup-card--decor .action { color:var(--rgp-accent); }" in html)
+    rec("v5 纹章未被身份色染色（仍是 muted + opacity .20）",
+        ".setup-card--decor .decor  { color:var(--rgp-muted); opacity:.20; }" in html)
+    rec("v5 data-state 不再给图标容器/左边框改色相",
+        '[data-state="done"] .setup-ico' not in html
+        and '[data-state="risk"] .setup-ico' not in html
+        and '[data-state="done"]{border-left:3px solid' not in html)
+
 def main():
     t_hand_types()
     t_order()
