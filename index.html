@@ -5035,22 +5035,20 @@ body.ui-lock{overflow:hidden}
 .rg2-quicktips li{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.6;color:var(--rgp-muted)}
 .rg2-quicktips .ico{color:var(--rgp-accent);margin-top:1px}
 
-/* ---- 牌组卡装饰牌背（v3）：只给牌组这一张，独立 80×112 图形，不参与交互 ---- */
-.setup-card--deck{position:relative;overflow:hidden}
-.setup-card--deck .deck-decor{
-  position:absolute;right:12px;bottom:-26px;width:80px;height:112px;
-  color:var(--rgp-muted);opacity:.12;pointer-events:none;
-  -webkit-mask-image:
-    linear-gradient(to left,#000 45%,transparent 100%),
-    linear-gradient(to bottom,transparent 0%,#000 35%);
-  mask-image:
-    linear-gradient(to left,#000 45%,transparent 100%),
-    linear-gradient(to bottom,transparent 0%,#000 35%);
-  -webkit-mask-composite:source-in;mask-composite:intersect;
+/* ---- 右侧装饰牌背（v4）：5 张卡各一枚 64×90 纹章，几何上避开动词列 ---- */
+.setup-card--decor{position:relative;overflow:hidden}
+.setup-card--decor .decor{
+  position:absolute;width:64px;height:90px;
+  right:120px;bottom:-14px;           /* 右缘距卡右 120px，动词区左缘约 108px → 天然错开 */
+  color:var(--rgp-muted);opacity:.20; /* 允许 .18~.22，禁止 <.18 */
+  pointer-events:none;
+  -webkit-mask-image:linear-gradient(to left,#000 60%,transparent 100%);
+          mask-image:linear-gradient(to left,#000 60%,transparent 100%);
 }
-.setup-card--deck > *:not(.deck-decor){position:relative;z-index:1}
-.setup-card--deck:hover .deck-decor,
-.setup-card--deck:focus-visible .deck-decor{opacity:.12}
+.setup-card--decor > *:not(.decor){position:relative;z-index:1}
+.setup-card--decor:hover .decor,
+.setup-card--decor:focus-visible .decor{opacity:.20}
+@media(max-width:767px){.setup-card--decor .decor{display:none}}
 
 .rg2-typeformula code{font-family:var(--mono);font-size:12px;color:var(--rgp-accent);
   background:rgba(232,163,61,.1);border:1px solid rgba(232,163,61,.28);
@@ -5119,14 +5117,51 @@ body.ui-lock{overflow:hidden}
   <symbol id="icon-sparkle" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.9l1.6 4.6 4.6 1.6-4.6 1.6L10 15.3l-1.6-4.6L3.8 9.1l4.6-1.6z"/></symbol>
   <symbol id="icon-trophy" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 3.5h6.4v4.6a3.2 3.2 0 0 1-6.4 0z"/><path d="M6.8 5.3H4.3v1.2a2.5 2.5 0 0 0 2.5 2.5M13.2 5.3h2.5v1.2a2.5 2.5 0 0 1-2.5 2.5"/><path d="M10 11.3v3M7 16.7h6"/></symbol>
   <symbol id="icon-diamond" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2l6.8 6.8L10 16.8l-6.8-6.8z"/></symbol>
-  <symbol id="icon-deck-decor" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="3" y="3" width="74" height="106" rx="7"/>
-    <rect x="9" y="9" width="62" height="94" rx="5" stroke-opacity=".7"/>
-    <path d="M40 20 L58 56 L40 92 L22 56 Z"/>
-    <path d="M40 33 L49.5 56 L40 79 L30.5 56 Z" stroke-opacity=".75"/>
-    <circle cx="40" cy="56" r="5"/>
-    <path d="M40 16 L40 22 M40 90 L40 96 M20 56 L26 56 M54 56 L60 56" stroke-opacity=".8"/>
-    <path d="M15 21 L21 21 M15 21 L15 27 M65 21 L59 21 M65 21 L65 27 M15 91 L21 91 M15 91 L15 85 M65 91 L59 91 M65 91 L65 85" stroke-opacity=".8"/>
+  <!-- 右侧装饰位 · 5 枚成套牌桌纹章 | 80x112 / stroke 1.2 / currentColor -->
+  <symbol id="decor-flag" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <path d="M37 44v26"/><path d="M37 45h13l-3 5 3 5H37z"/><path d="M33 70h12"/>
+  </symbol>
+  <symbol id="decor-cards" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <path d="M40 42l9 14-9 14-9-14z" opacity=".85"/><circle cx="40" cy="56" r="2.2"/>
+  </symbol>
+  <symbol id="decor-steps" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <rect x="30" y="60" width="5" height="10" rx=".8"/>
+    <rect x="37.5" y="52" width="5" height="18" rx=".8"/>
+    <rect x="45" y="44" width="5" height="26" rx=".8"/>
+    <path d="M28 70h24" opacity=".8"/>
+  </symbol>
+  <symbol id="decor-stamp" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <circle cx="40" cy="53" r="7"/>
+    <path d="M40 46v-3"/><path d="M35 66h10"/><path d="M31 70h18" opacity=".8"/>
+  </symbol>
+  <symbol id="decor-bag" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <path d="M35 48v-2a5 5 0 0 1 10 0v2"/>
+    <path d="M32 48h16l-1.5 18a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2z"/>
   </symbol>
 </svg>
 <div class="shell">
