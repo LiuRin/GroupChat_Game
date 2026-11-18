@@ -1665,6 +1665,30 @@
  },
  {
   "m": "GET",
+  "p": "/api/rogue/cc",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/items",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
+  "p": "/api/rogue/items/buy",
+  "status": 404,
+  "body": {
+   "error": "not found"
+  }
+ },
+ {
+  "m": "GET",
   "p": "/api/farm/state",
   "status": 200,
   "body": {
@@ -2608,6 +2632,81 @@
     },
     "len": 16
    }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/cc",
+  "status": 200,
+  "body": {
+   "buffs": {
+    "list": {
+     "axis": "shop",
+     "category": "shop",
+     "cost": "num",
+     "desc": "本局第一次商店重掷免费（不推高重掷价）",
+     "effect": "reroll_free",
+     "icon": "↻",
+     "id": "cc_free_reroll",
+     "kind": "buff",
+     "name": "免费重掷",
+     "param": {
+      "n": "num"
+     }
+    },
+    "len": 22
+   },
+   "debuffs": {
+    "list": {
+     "axis": "reward",
+     "category": "economy",
+     "desc": "long",
+     "effect": "blind_reward",
+     "icon": "⊘",
+     "id": "cc_blind_small_zero",
+     "kind": "debuff",
+     "name": "小盲无奖励",
+     "param": {
+      "small": "num"
+     },
+     "points": "num"
+    },
+    "len": 26
+   }
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/items",
+  "status": 200,
+  "body": {
+   "items": {
+    "list": {
+     "desc": "long",
+     "droppable": "bool",
+     "effect": "sell_bonus",
+     "icon": "♻",
+     "id": "item_recycle_bag",
+     "kind": "item",
+     "name": "回收购物袋",
+     "param": {
+      "money": "num"
+     },
+     "price": "num",
+     "rarity": "common"
+    },
+    "len": 5
+   },
+   "owned": {},
+   "pts": "num"
+  }
+ },
+ {
+  "m": "POST",
+  "p": "/api/rogue/items/buy",
+  "status": 400,
+  "body": {
+   "error": "未知道具"
   }
  },
  {

@@ -21,6 +21,7 @@
 """
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 
@@ -35,7 +36,8 @@ os.environ["GQ_STATE"] = os.path.join(_TEST_TMP, "state.json")
 from gq.games import rogue_core as RC  # noqa: E402
 from gq.games import rogue as RG  # noqa: E402  P7-6 门槛/池计算
 from gq.auth import sign  # noqa: E402
-from gq.store import load_state, save_state  # noqa: E402
+from gq.points import check_ach, pass_record  # noqa: E402  RW 成就判定用
+from gq.store import LOCK, load_state, save_state  # noqa: E402
 
 RESULTS = []
 
@@ -218,6 +220,80 @@ CHCFG = {c["id"]: c for c in FILE_CH} if FILE_CH else {}
 FILE_B = _load_bosses()
 BCFG_T = {b["id"]: b for b in FILE_B} if FILE_B else {}
 BOSS_IDS = set(BCFG_T)
+
+
+def _load_cc():
+    """危机合约原始整包（data/rogue_cc.json，{meta, debuffs, buffs}）；
+    坏文件回落 None（CC 组全部 skip，其余不受影响）。"""
+    p = os.path.join(ROOT, "data", "rogue_cc.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (ValueError, OSError):
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+FILE_K = _load_cc()
+KCFG = FILE_K if FILE_K else {}
+# CC 首批条目 id（行序锁死，与任务表一一对应）
+CC_DEBUFF_IDS = ["cc_blind_small_zero", "cc_money_zero", "cc_discard_down",
+                 "cc_hand_down", "cc_shop_up", "cc_boss_up",
+                 "cc_hand_play_down", "cc_joker_slot_down", "cc_bias_tax",
+                 "cc_pair_tax", "cc_flush_tax",
+                 # ---- CC2 第二批（2026-11-18）----
+                 "cc_cons_slot_down", "cc_reroll_up", "cc_interest_down",
+                 "cc_reward_down", "cc_pack_up25", "cc_cons_up40",
+                 "cc_fd_start", "cc_first_play_tax", "cc_stone5",
+                 "cc_straight_tax", "cc_full_house_tax", "cc_trips_tax",
+                 "cc_hands_down2", "cc_boss_up30", "cc_pack_clear"]
+CC_BUFF_IDS = ["cc_free_reroll", "cc_interest_up", "cc_love_all",
+               "cc_discard_up", "cc_hand_up", "cc_random_common",
+               "cc_consumable_slot", "cc_joker_slot_up", "cc_specialty",
+               # ---- CC2 第二批（2026-11-18）----
+               "cc_start_cons", "cc_pack_half", "cc_reroll_down",
+               "cc_shop_down", "cc_boss_money", "cc_ante_money",
+               "cc_first_skip_money", "cc_first_use_money", "cc_type_reward",
+               "cc_streak_money", "cc_uncommon_joker", "cc_start_steel",
+               "cc_pack_refresh"]
+# CC effect 词表（与 rogue_core「危机合约 CC」段注释一致；数据先行，词表外
+# effect 的条目照常入选但挂点全部忽略——t_cc_file 校验当前表全部在词表内）
+CC_EFFECT_VOCAB = {"mod", "money_start", "blind_reward", "shop_price_pct",
+                   "boss_scale", "hand_type_mult", "reroll_free",
+                   "interest_cap", "hand_type_money", "start_joker",
+                   "start_hand_level",
+                   # ---- CC2 第二批（2026-11-18）----
+                   "reroll_price", "pack_price_pct", "consumable_price_pct",
+                   "start_fd", "first_play_mult", "start_enh",
+                   "start_consumable", "pack_discount_once",
+                   "boss_kill_money", "ante_money", "first_skip_money",
+                   "pack_reroll",
+                   "first_use_money", "hand_type_reward", "streak_type_money"}
+
+
+def _load_items():
+    """道具原始整包（data/rogue_items.json，{meta, items}）；坏文件回落 None
+    （道具组全部 skip，其余不受影响）。"""
+    p = os.path.join(ROOT, "data", "rogue_items.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (ValueError, OSError):
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+FILE_IT = _load_items()
+ICFG = FILE_IT if FILE_IT else {}
+# ITEM 首批条目 id（行序锁死，与任务表一一对应）
+ITEM_IDS = ["item_recycle_bag", "item_extra_discard", "item_free_reroll",
+            "item_random_common", "item_hand_size"]
+# effect 词表（与 rogue_core「道具 ITEM」段注释一致）
+ITEM_EFFECT_VOCAB = {"mod", "sell_bonus", "reroll_free", "start_joker"}
 
 # S1 贴纸掷骰种子：扫描 seed 使 _shop_stickers 在 (shopNo=1, 槽0) 命中指定贴纸。
 # 掷骰锚点 = rand(seed,'stk',shopNo,槽位,贴纸序)（STICKER_ORDER：eternal=0 /
@@ -1086,8 +1162,9 @@ def t_shop_settle():
     s = mk([C(7, 0)], money=10, hands=2, blindNo=0)
     force_shop(s, CFG)
     eq(s["money"], 17, "settle 进店钱已含本关入账（10+3+2+2=17）")
-    eq(RC.shop_view(s, CFG)["gain"], {"base": 3, "hands": 2, "interest": 2, "total": 7},
-       "settle gain 明细四件")
+    eq(RC.shop_view(s, CFG)["gain"],
+       {"base": 3, "hands": 2, "interest": 2, "ccTypeReward": 0, "total": 7},
+       "settle gain 明细四件 + CC2 专型奖位（无合约恒 0）")
     # sell：uid 定位、半价向下最低 $1、卖后离槽、重复卖拒绝
     s = mk([C(7, 0)], money=10)
     force_shop(s, CFG)
@@ -1920,12 +1997,13 @@ def t_deck_d2_economy():
         return
     s = _nd("green", money=10, hands=2, discards=3, blindNo=0)
     g = RC._payout(s)
-    eq(g, {"base": 3, "hands": 4, "discards": 3, "interest": 0, "total": 10},
-       "D2/green 结账：$3 奖励 + 剩手 $4 + 剩弃牌 $3 + 无利息")
+    eq(g, {"base": 3, "hands": 4, "discards": 3, "interest": 0,
+           "ccTypeReward": 0, "total": 10},
+       "D2/green 结账：$3 奖励 + 剩手 $4 + 剩弃牌 $3 + 无利息（含 CC2 奖位）")
     s2 = _nd("normal", money=10, hands=2, discards=3, blindNo=0)
     eq(RC._payout(s2),
-       {"base": 3, "hands": 2, "interest": 2, "total": 7},
-       "D2/normal 结账口径零漂移")
+       {"base": 3, "hands": 2, "interest": 2, "ccTypeReward": 0, "total": 7},
+       "D2/normal 结账口径零漂移（含 CC2 奖位）")
     s["hands"], s["discards"] = 0, 0
     eq(RC._payout(s)["total"], 3, "D2/green 0 手 0 弃牌只剩奖励")
     RC._advance_blind(s, CFG)
@@ -6223,7 +6301,7 @@ def t_stake_ui():
         return
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     rec("ui 开局页难度入口（pick + 弹层）",
-        'data-rgact="stakepick"' in src and "data-rgstake=" in src
+        "act:'stakepick'" in src and "data-rgstake=" in src
         and "rgPaintStakes(" in src)
     rec("ui 局内当前难度徽章（盲注面板 + 终局行）",
         "rgStakeBadge(" in src and src.count("rgStakeBadge(") >= 2)
@@ -7256,7 +7334,7 @@ def t_challenge_ui():
         return
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     rec("ui 开局页挑战入口（pick + 弹层）",
-        'data-rgact="challengepick"' in src and "data-rgch=" in src
+        "act:'challengepick'" in src and "data-rgch=" in src
         and "rgPaintChallenges(" in src)
     rec("ui 局内挑战徽章 + 达成章 + 终局行",
         "rgChallengeBadge(" in src and "rg2-chwon" in src
@@ -7268,7 +7346,7 @@ def t_challenge_ui():
     rec("ui 挑战自带牌组/难度时锁定入口",
         "rgDeckPickHtml(!!(chd&&chd.deck))" in src
         and "rgStakePickHtml(!!(chd&&chd.stake))" in src
-        and 'disabled title="挑战自带牌组' in src)
+        and "lockTip:'挑战自带牌组" in src)
     rec("ui 禁用牌型选牌即挡（rg2Blocked）",
         "ban_hand_types" in src and "rgBossBlocked(RG.st,rgSelIdxs())" in src)
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
@@ -7915,6 +7993,2290 @@ def t_c2_ui():
         and "max-height:calc(100dvh - 32px)" in html)
     rec("C2/ui 挑战列表按文件行序渲染（不重排）",
         "RG.challenges=(!err&&d&&d.challenges" in src)
+
+
+# ==================== CC 危机合约（2026-11-17） ====================
+
+def mk_cc(cc, hand=None, jokers=(), seed=12345, jcfg=None, kcfg=None,
+          dcfg=None, deck=None, vcfg=None, scfg=None, stake=None, pcfg=None,
+          tcfg=None, ecfg=None, **over):
+    """带危机合约的受控会话（CC 组）：new_session(kcfg=…, cc=…) 真开局
+    （快照/起始注入/全部挂点生效），再按 mk 口径接管手牌/牌堆/槽位做黄金向量。
+    over 默认补 blindReq=10**9 隔离（同 mk 纪律）。其余开局参数（牌组/赌注/
+    信物/包池）照 mk_ch 口径透传。"""
+    s = RC.new_session(seed, "t", jcfg if jcfg is not None else CFG,
+                       bcfg=None, ccfg=None, ecfg=ecfg, pool=None,
+                       dcfg=dcfg, deck=deck, vcfg=vcfg, scfg=scfg, stake=stake,
+                       pcfg=pcfg, tcfg=tcfg,
+                       kcfg=kcfg if kcfg is not None else KCFG, cc=cc)
+    s["hand"] = [dict(c) for c in (hand if hand is not None else [C(7, 0)])]
+    s["deck"] = []
+    js = []
+    for n, j in enumerate(jokers, 1):
+        if isinstance(j, str):
+            g_n = len((jcfg or CFG).get(j, {}).get("growth") or [])
+            js.append({"uid": n, "id": j, "g": [0] * g_n})
+        else:
+            d = dict(j)
+            d.setdefault("uid", n)
+            js.append(d)
+    s["jokers"] = js
+    s["jokerSeq"] = len(js) + 1
+    over.setdefault("blindReq", 10 ** 9)
+    for k, v in over.items():
+        s[k] = v
+    for n, c in enumerate(s.get("extraCards") or [], 1):
+        c["cid"] = "x:%d" % n
+    return s
+
+
+def mk_syn_cc(debuffs=(), buffs=(), sid="syncc"):
+    """合成 CC 定义（挂点/扩展性测试用）：raw 整包形状，走真实数据同一条词表。
+    行元素 = (id, effect, param, 点数/花费) 元组，kind 由归属列表决定。"""
+    dd = [{"id": i, "name": n, "desc": "测试", "icon": "▼", "axis": a,
+           "category": c, "points": p, "effect": e, "param": dict(pr or {})}
+          for (i, n, a, c, p, e, pr) in debuffs]
+    bb = [{"id": i, "name": n, "desc": "测试", "icon": "▲", "axis": a,
+           "category": c, "cost": p, "effect": e, "param": dict(pr or {})}
+          for (i, n, a, c, p, e, pr) in buffs]
+    return {"meta": {"limits": {"debuffs": 3, "buffs": 2}},
+            "debuffs": dd, "buffs": bb}
+
+
+def _need_cc():
+    if not KCFG or not KCFG.get("debuffs") or not KCFG.get("buffs"):
+        skip("危机合约组", "data/rogue_cc.json 尚未产出")
+        return True
+    return False
+
+
+def t_cc_file():
+    """数据表（data/rogue_cc.json）：26 debuff + 22 buff（CC1 11+9 + CC2 14+12 + pack_reroll 1+1）
+    行序锁死、展示字段齐、effect 全在引擎词表内、点数与拍板表逐条一致、
+    axis/category 非空、同轴反向对的价格纪律（直接反向对必须 buff 花费 ≥
+    debuff 收益 + 同轴互斥；CC2 例外见下方 white-list 注释）。"""
+    if _need_cc():
+        return
+    rec("cc 文件可读", True)
+    eq([d.get("id") for d in KCFG.get("debuffs") or []], CC_DEBUFF_IDS,
+       "cc debuffs 26 行 ID 与顺序")
+    eq([b.get("id") for b in KCFG.get("buffs") or []], CC_BUFF_IDS,
+       "cc buffs 22 行 ID 与顺序")
+    pts = {"cc_blind_small_zero": 1, "cc_money_zero": 1, "cc_discard_down": 2,
+           "cc_hand_down": 2, "cc_shop_up": 2, "cc_boss_up": 3,
+           "cc_hand_play_down": 4, "cc_joker_slot_down": 4, "cc_bias_tax": 3,
+           "cc_pair_tax": 2, "cc_flush_tax": 2,
+           "cc_cons_slot_down": 2, "cc_reroll_up": 1, "cc_interest_down": 1,
+           "cc_reward_down": 1, "cc_pack_up25": 1, "cc_cons_up40": 1,
+           "cc_fd_start": 1, "cc_first_play_tax": 2, "cc_stone5": 3,
+           "cc_straight_tax": 2, "cc_full_house_tax": 2, "cc_trips_tax": 2,
+           "cc_hands_down2": 7, "cc_boss_up30": 6, "cc_pack_clear": 2}
+    cost = {"cc_free_reroll": 1, "cc_interest_up": 2, "cc_love_all": 2,
+            "cc_discard_up": 3, "cc_hand_up": 3, "cc_random_common": 5,
+            "cc_consumable_slot": 3, "cc_joker_slot_up": 4, "cc_specialty": 4,
+            "cc_start_cons": 2, "cc_pack_half": 1, "cc_reroll_down": 2,
+            "cc_shop_down": 2, "cc_boss_money": 4, "cc_ante_money": 3,
+            "cc_first_skip_money": 2, "cc_first_use_money": 2,
+            "cc_type_reward": 3, "cc_streak_money": 3, "cc_uncommon_joker": 7,
+            "cc_start_steel": 4, "cc_pack_refresh": 2}
+    seen = set()
+    for d in KCFG.get("debuffs") or []:
+        cid = d.get("id")
+        rec("cc/%s 展示字段齐（name/desc/icon/axis/category）" % cid,
+            bool(d.get("name")) and bool(d.get("desc")) and bool(d.get("icon"))
+            and bool(d.get("axis")) and bool(d.get("category")))
+        rec("cc/%s points 是正整数且与拍板表一致" % cid,
+            isinstance(d.get("points"), int) and d["points"] > 0
+            and pts.get(cid) == d["points"], repr(d.get("points")))
+        rec("cc/%s effect 在引擎词表内" % cid, d.get("effect") in CC_EFFECT_VOCAB,
+            repr(d.get("effect")))
+        rec("cc/%s param 是 dict" % cid, isinstance(d.get("param"), dict))
+        rec("cc/%s id 不重复" % cid, cid not in seen)
+        seen.add(cid)
+    for b in KCFG.get("buffs") or []:
+        bid = b.get("id")
+        rec("cc/%s 展示字段齐（name/desc/icon/axis/category）" % bid,
+            bool(b.get("name")) and bool(b.get("desc")) and bool(b.get("icon"))
+            and bool(b.get("axis")) and bool(b.get("category")))
+        rec("cc/%s cost 是正整数且与拍板表一致" % bid,
+            isinstance(b.get("cost"), int) and b["cost"] > 0
+            and cost.get(bid) == b["cost"], repr(b.get("cost")))
+        rec("cc/%s effect 在引擎词表内" % bid, b.get("effect") in CC_EFFECT_VOCAB,
+            repr(b.get("effect")))
+        rec("cc/%s param 是 dict" % bid, isinstance(b.get("param"), dict))
+        rec("cc/%s id 不重复" % bid, bid not in seen)
+        seen.add(bid)
+    # meta 数量上限与引擎常量一致
+    limits = (KCFG.get("meta") or {}).get("limits") or {}
+    eq(limits.get("debuffs"), RC.CC_DEBUFF_MAX, "cc meta.limits.debuffs = 3")
+    eq(limits.get("buffs"), RC.CC_BUFF_MAX, "cc meta.limits.buffs = 2")
+    # 直接反向对（同轴互斥已挡套利；这里校验成对存在的轴与 kind 互异）
+    ndefs = RC.cc_defs(KCFG)
+    for a, b in (("cc_discard_down", "cc_discard_up"),
+                 ("cc_hand_down", "cc_hand_up"),
+                 ("cc_joker_slot_down", "cc_joker_slot_up"),
+                 ("cc_reroll_up", "cc_reroll_down"),
+                 ("cc_shop_up", "cc_shop_down"),
+                 ("cc_pack_up25", "cc_pack_half"),
+                 ("cc_stone5", "cc_start_steel"),
+                 ("cc_boss_up", "cc_boss_money"),
+                 ("cc_cons_up40", "cc_first_use_money"),
+                 ("cc_pack_clear", "cc_pack_refresh")):
+        rec("cc 反向对 %s/%s 同轴且互斥" % (a, b),
+            ndefs[a]["axis"] == ndefs[b]["axis"]
+            and ndefs[a]["kind"] != ndefs[b]["kind"])
+    # 合法性抽查：正常组合必须过（点数不透支 + 无同轴 + 无同类）
+    eq(RC.cc_check({"debuffs": ["cc_shop_up", "cc_boss_up", "cc_hand_play_down"],
+                    "buffs": ["cc_interest_up", "cc_specialty"],
+                    "specialty": "pair"}, KCFG), "",
+       "cc_check 合法组合（9 点买 6 点）放行")
+    eq(RC.cc_check({"debuffs": ["cc_bias_tax", "cc_shop_up", "cc_boss_up"],
+                    "buffs": ["cc_specialty"], "specialty": "flush"}, KCFG), "",
+       "cc_check 偏科税+专精 合法组合放行")
+
+
+def t_cc_parse():
+    """cc_defs 归一化：坏行忽略（无 id/effect、点数坏值/≤0）、kind 由来源列表
+    决定、快照字段齐；没打合约/旧会话 cc_sum/cc_flag/cc_selected 全 0/False
+    （零漂移兜底）。"""
+    cfg = {
+        "meta": {"limits": {"debuffs": 3, "buffs": 2}},
+        "debuffs": [
+            {"id": "ok", "name": "好的", "desc": "", "icon": "▼", "axis": "money",
+             "category": "economy", "points": 2, "effect": "money_start",
+             "param": {"n": -4}},
+            {"id": "bad0", "name": "零点", "points": 0, "effect": "mod", "param": {}},
+            {"id": "badp", "name": "坏点数", "points": "x", "effect": "mod", "param": {}},
+            {"id": "bade", "name": "无效果", "points": 1},
+            "not-a-dict",
+        ],
+        "buffs": [
+            {"id": "okb", "name": "好buff", "desc": "", "icon": "▲", "axis": "shop",
+             "category": "shop", "cost": 1, "effect": "reroll_free", "param": {"n": 1}},
+            {"id": "badc", "name": "坏花费", "cost": None, "effect": "mod", "param": {}},
+        ],
+    }
+    defs = RC.cc_defs(cfg)
+    eq(sorted(defs), ["ok", "okb"], "cc_defs 坏行忽略只留两条")
+    eq(defs["ok"]["kind"], "debuff", "cc_defs kind 由来源列表决定")
+    eq(defs["ok"]["points"], 2, "cc_defs debuff 记 points")
+    eq(defs["ok"]["cost"], 0, "cc_defs debuff cost = 0")
+    eq(defs["okb"]["kind"], "buff", "cc_defs buff kind")
+    eq(defs["okb"]["cost"], 1, "cc_defs buff 记 cost")
+    eq(defs["okb"]["points"], 0, "cc_defs buff points = 0")
+    # 旧会话（无 cc* 字段）零漂移
+    s = mk([C(7, 0), C(7, 1)])
+    eq(RC.cc_selected(s), False, "旧会话 cc_selected False")
+    eq(RC.cc_sum(s, "mod", "discards"), 0, "旧会话 cc_sum 0")
+    eq(RC.cc_flag(s, "hand_type_money"), False, "旧会话 cc_flag False")
+    eq(RC.cc_risk(s), 0, "旧会话 cc_risk 0")
+    eq(RC.cc_specialty(s), "", "旧会话 cc_specialty 空")
+    eq(RC.cc_blind_reward(s, 0), None, "旧会话 cc_blind_reward None")
+    eq(RC.cc_hand_taxes(s, "pair"), [], "旧会话无牌型税")
+    eq(RC.cc_first_type_money(s, "pair"), 0, "旧会话无博爱钱")
+    # 打了合约的会话快照与求值
+    k = mk_syn_cc(debuffs=[("d1", "甲", "money", "economy", 2, "money_start", {"n": -4}),
+                           ("d2", "乙", "handtype", "handtype", 3,
+                            "hand_type_mult", {"mode": "not_specialty", "pct": 90})],
+                  buffs=[("b1", "丙", "shop", "shop", 1, "reroll_free", {"n": 1})])
+    s2 = mk_cc({"debuffs": ["d1", "d2"], "buffs": ["b1"], "specialty": ""},
+               kcfg=k)
+    eq(RC.cc_selected(s2), True, "合约会话 cc_selected True")
+    eq(s2["ccDebuffs"], ["d1", "d2"], "快照 ccDebuffs 开局定格")
+    eq(s2["ccBuffs"], ["b1"], "快照 ccBuffs 开局定格")
+    eq(RC.cc_risk(s2), 5, "风险等级 = sum(debuff.points) = 5")
+    eq(RC.cc_sum(s2, "money_start", "n"), -4, "cc_sum money_start")
+    eq(RC.cc_sum(s2, "mod", "discards"), 0, "cc_sum 未命中 effect = 0")
+    eq(RC.cc_flag(s2, "reroll_free"), True, "cc_flag 命中")
+    eq(RC.cc_specialty(s2), "", "未选专精 = 空（kind 兜底）")
+    # 未知 id / kind 混用静默兜底（服务端 400 挡住，引擎不白配）
+    s3 = mk_cc({"debuffs": ["nope", "b1"], "buffs": ["d1", "zzz"]}, kcfg=k)
+    eq(s3["ccDebuffs"], [], "未知/混用 id 引擎兜底剔除")
+    eq(s3["ccBuffs"], [], "同上")
+
+
+def t_cc_validate():
+    """cc_check 全规则：未知 id / kind 混用 / 超数量 / 点数透支 / 同轴反向 /
+    同类重复 / requires_buff 依赖 / 专精牌型 / start_joker 槽位 / 挑战局禁选 /
+    空选择放行。"""
+    if _need_cc():
+        return
+    K = KCFG
+    eq(RC.cc_check(None, K), "", "空选择（None）放行")
+    eq(RC.cc_check({"debuffs": [], "buffs": []}, K), "", "空选择放行")
+    rec("未知 id 拒", "未知合约" in str(RC.cc_check(
+        {"debuffs": ["cc_nope"], "buffs": []}, K)))
+    rec("debuff 列表混入 buff id 拒", "未知合约" in str(RC.cc_check(
+        {"debuffs": ["cc_free_reroll"], "buffs": []}, K)))
+    rec("超 3 条 debuff 拒", "最多选 3 条" in str(RC.cc_check(
+        {"debuffs": ["cc_money_zero", "cc_blind_small_zero", "cc_boss_up",
+                     "cc_shop_up"], "buffs": []}, K)))
+    rec("超 2 条 buff 拒", "最多选 2 条" in str(RC.cc_check(
+        {"debuffs": ["cc_shop_up", "cc_boss_up", "cc_hand_play_down"],
+         "buffs": ["cc_interest_up", "cc_discard_up", "cc_hand_up"]}, K)))
+    rec("点数透支拒", "合约点不够" in str(RC.cc_check(
+        {"debuffs": ["cc_discard_down"], "buffs": ["cc_specialty"],
+         "specialty": "pair"}, K)))
+    rec("点数刚好放行（9 点买 2 点）", RC.cc_check(
+        {"debuffs": ["cc_shop_up", "cc_boss_up", "cc_hand_play_down"],
+         "buffs": ["cc_interest_up"], "specialty": ""}, K) == "")
+    rec("同轴反向拒（弃牌轴）", "同轴冲突" in str(RC.cc_check(
+        {"debuffs": ["cc_discard_down"], "buffs": ["cc_discard_up"]}, K)))
+    rec("同轴反向拒（小丑槽轴）", "同轴冲突" in str(RC.cc_check(
+        {"debuffs": ["cc_joker_slot_down"], "buffs": ["cc_joker_slot_up"]}, K)))
+    rec("同类重复拒（debuff 内）", "同类冲突" in str(RC.cc_check(
+        {"debuffs": ["cc_hand_down", "cc_discard_down"], "buffs": []}, K)))
+    rec("同类重复拒（debuff×buff 跨列）", "同类冲突" in str(RC.cc_check(
+        {"debuffs": ["cc_blind_small_zero"], "buffs": ["cc_interest_up"]}, K)))
+    rec("挑战局禁选 CC", "挑战局不能选危机合约" in str(RC.cc_check(
+        {"debuffs": ["cc_discard_down"], "buffs": []}, K, challenge="cruelty")))
+    rec("偏科税缺专精拒", "专精" in str(RC.cc_check(
+        {"debuffs": ["cc_bias_tax"], "buffs": []}, K)))
+    rec("偏科税+专精放行（点数够时）", RC.cc_check(
+        {"debuffs": ["cc_bias_tax", "cc_shop_up", "cc_boss_up"],
+         "buffs": ["cc_specialty"], "specialty": "pair"}, K) == "")
+    rec("专精缺牌型拒", "专精需要先选" in str(RC.cc_check(
+        {"debuffs": ["cc_shop_up", "cc_boss_up", "cc_hand_play_down"],
+         "buffs": ["cc_specialty"], "specialty": ""}, K)))
+    rec("专精牌型非法拒（高牌不在基础 8 型）", "专精需要先选" in str(RC.cc_check(
+        {"debuffs": ["cc_shop_up", "cc_boss_up", "cc_hand_play_down"],
+         "buffs": ["cc_specialty"], "specialty": "high_card"}, K)))
+    rec("随机小丑无槽拒（slot_base=0）", "放不下随机小丑" in str(RC.cc_check(
+        {"debuffs": ["cc_boss_up"], "buffs": ["cc_random_common"]},
+        K, slot_base=0)))
+    rec("随机小丑有槽放行", RC.cc_check(
+        {"debuffs": ["cc_boss_up", "cc_shop_up"], "buffs": ["cc_random_common"]},
+        K, slot_base=4) == "")
+    # 结构冲突先于经济报错（玩家先修组合再谈预算）
+    rec("同轴冲突优先于点数报错", "同轴冲突" in str(RC.cc_check(
+        {"debuffs": ["cc_discard_down"], "buffs": ["cc_discard_up"]}, K)))
+    # meta.limits 可覆盖引擎常量
+    k2 = mk_syn_cc(debuffs=[("d1", "甲", "money", "economy", 2, "money_start", {"n": -4}),
+                            ("d2", "乙", "shop", "shop", 2, "shop_price_pct", {"pct": 20})],
+                   buffs=[("b1", "丙", "shop", "shop", 1, "reroll_free", {})])
+    k2["meta"]["limits"] = {"debuffs": 1, "buffs": 1}
+    rec("meta.limits 覆盖数量上限", "最多选 1 条" in str(RC.cc_check(
+        {"debuffs": ["d1", "d2"], "buffs": []}, k2)))
+
+
+def t_cc_specialty():
+    """专精：开局指定基础牌型 +1 级（步长走星球卡，与商店升级同源）；非法牌型
+    兜底为无专精；偏科税对非专精牌型 ×0.9、专精牌型不收税。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                       cc={"debuffs": [], "buffs": ["cc_specialty"],
+                           "specialty": "pair"})
+    eq(s["ccSpecialty"], "pair", "快照 ccSpecialty 定格")
+    eq(s["handLevelNums"]["pair"], 2, "专精开局 pair +1 级（等级号）")
+    eq((s["handLevels"]["pair"]["chips"], s["handLevels"]["pair"]["mult"]),
+       (20, 3), "专精开局 pair 20×3（无星球配置步长 +10/+1）")
+    eq(s["handLevelNums"]["flush"], 1, "其他牌型不受影响")
+    # 非法专精兜底（服务端 400 挡，引擎不白配）
+    s2 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_specialty"],
+                            "specialty": "high_card"})
+    eq(s2["ccSpecialty"], "", "非法专精（高牌）引擎兜底清空")
+    eq(s2["handLevelNums"]["pair"], 1, "非法专精不升级")
+    # 偏科税：非专精牌型 ×0.9，专精牌型不收税（黄金向量，全整数向下取整）
+    k = mk_syn_cc(debuffs=[("tax", "偏科", "handtype", "handtype", 3,
+                            "hand_type_mult",
+                            {"mode": "not_specialty", "pct": 90})],
+                  buffs=[("sp", "专精", "specialty", "specialty", 4,
+                          "start_hand_level", {"levels": 1})])
+    s3 = mk_cc({"debuffs": ["tax"], "buffs": ["sp"], "specialty": "flush"},
+               hand=[C(7, 0), C(7, 1)], kcfg=k)
+    res = RC.play_hand(s3, {}, [0, 1])
+    eq(res["handType"], "pair", "偏科税：打对子")
+    eq(res["score"], 43, "偏科税对子 48 × 0.9 = 43（48×9000//10000）")
+    rec("breakdown 带 cc 税事件",
+        any(ev.get("kind") == "cc" and ev.get("ref") == "tax"
+            for ev in res["breakdown"]),
+        repr([ev for ev in res["breakdown"] if ev.get("kind") == "cc"]))
+    # 专精牌型（flush）本手不收税：5 张同花（2-3-4-5-7，避免凑成同花顺）。
+    # 专精开局已把 flush +1 级（35→45 / 4→5），黄金值按升级后算。
+    s4 = mk_cc({"debuffs": ["tax"], "buffs": ["sp"], "specialty": "flush"},
+               hand=[C(2, 1), C(3, 1), C(4, 1), C(5, 1), C(7, 1)], kcfg=k)
+    res4 = RC.play_hand(s4, {}, [0, 1, 2, 3, 4])
+    eq(res4["handType"], "flush", "偏科税：打同花（专精牌型）")
+    eq(res4["score"], 330, "专精同花 (45+21)×5 = 330，不收税")
+
+
+def t_cc_taxes():
+    """对子税 / 同花税：命中牌型 ×0.85（黄金向量）；其他牌型不收税。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": ["cc_pair_tax"], "buffs": [], "specialty": ""},
+              hand=[C(7, 0), C(7, 1)])
+    res = RC.play_hand(s, {}, [0, 1])
+    eq(res["handType"], "pair", "对子税：打对子")
+    eq(res["score"], 40, "对子税 48 × 0.85 = 40（48×8500//10000）")
+    s2 = mk_cc({"debuffs": ["cc_flush_tax"], "buffs": [], "specialty": ""},
+               hand=[C(2, 1), C(3, 1), C(4, 1), C(5, 1), C(7, 1)])
+    res2 = RC.play_hand(s2, {}, [0, 1, 2, 3, 4])
+    eq(res2["handType"], "flush", "同花税：打同花")
+    eq(res2["score"], 190, "同花税 224 × 0.85 = 190（224×8500//10000）")
+    # 非命中牌型不收税：对子税下打高牌原分
+    s3 = mk_cc({"debuffs": ["cc_pair_tax"], "buffs": [], "specialty": ""},
+               hand=[C(3, 0), C(9, 1)])
+    res3 = RC.play_hand(s3, {}, [0, 1])
+    eq(res3["handType"], "high_card", "对子税：打高牌")
+    eq(res3["score"], 14, "高牌只计最大单张 (5+9)×1 = 14，不收税")
+
+
+def t_cc_love_all():
+    """博爱：每种牌型首次打出 +$3，重复牌型不再给；ccLovePaid 去重持久。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": ["cc_shop_up"], "buffs": ["cc_love_all"],
+               "specialty": ""},
+              hand=[C(7, 0), C(7, 1), C(2, 0), C(3, 1), C(5, 2), C(9, 3)],
+              money=10)
+    r1 = RC.play_hand(s, {}, [0, 1])               # 对子（7♠7♥）
+    eq(r1["handType"], "pair", "博爱：第一手对子")
+    eq(s["money"], 13, "博爱首打对子 +$3")
+    r2 = RC.play_hand(s, {}, [0, 1])               # 高牌（2♣3♥）
+    eq(r2["handType"], "high_card", "博爱：第二手高牌")
+    eq(s["money"], 16, "博爱首打高牌 +$3")
+    r3 = RC.play_hand(s, {}, [0, 1])               # 高牌（5♣9♦）重复牌型
+    eq(r3["handType"], "high_card", "博爱：第三手还是高牌")
+    eq(s["money"], 16, "博爱重复牌型不再给钱")
+    eq(s["ccLovePaid"], ["pair", "high_card"], "ccLovePaid 去重持久")
+
+
+def t_cc_random_common():
+    """路人小丑：开局从本局池随机注入 1 张 Common（占正常槽位、进 jokerSeen）；
+    槽满即停不报错；池空静默兜底。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", CFG, kcfg=KCFG,
+                       cc={"debuffs": [], "buffs": ["cc_random_common"]})
+    eq(len(s["jokers"]), 1, "开局注入 1 张小丑")
+    jd = CFG.get(s["jokers"][0]["id"], {})
+    eq(RC._rarity_of(jd), "common", "注入的是 Common 档")
+    rec("注入的小丑记入 jokerSeen（无放回口径）",
+        s["jokers"][0]["id"] in (s.get("jokerSeen") or []))
+    # 槽满即停：预填满 5 槽再手动触发起始注入
+    s2 = mk_cc({"debuffs": [], "buffs": ["cc_random_common"]},
+               jokers=["joker4", "joker5", "mult10", "cav", "cav2"])
+    s2["ccDefs"] = RC.cc_defs(KCFG)
+    s2["ccBuffs"] = ["cc_random_common"]
+    RC._cc_start_inject(s2, CFG)
+    eq(len(s2["jokers"]), 5, "槽满注入即停，不硬塞不报错")
+    # 池空（空 jcfg）静默兜底
+    s3 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_random_common"]})
+    eq(s3["jokers"], [], "空池静默兜底（不报错不塞垃圾）")
+
+
+def t_cc_reroll_free():
+    """免费重掷：本局第一次重掷免费且不推高重掷价；第二次照常付费。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": ["cc_shop_up"], "buffs": ["cc_free_reroll"],
+               "specialty": ""}, money=20)
+    eq(s["ccRerollFree"], 1, "开局定格 1 次免费重掷")
+    s["phase"] = "shop"
+    s["rerollCost"] = 5
+    s["shopJokers"] = ["joker4"]
+    RC.shop_action(s, {}, "reroll")
+    eq(s["money"], 20, "第一次重掷免费（不扣钱）")
+    eq(s["rerollCost"], 5, "免费重掷不推高价")
+    eq(s["ccRerollFree"], 0, "免费额度扣减")
+    RC.shop_action(s, {}, "reroll")
+    eq(s["money"], 15, "第二次重掷照常付费 $5")
+    eq(s["rerollCost"], 6, "付费重掷推高价 +$1")
+    # 没钱也能用免费重掷（免费额度先于付费判定）
+    s2 = mk_cc({"debuffs": ["cc_shop_up"], "buffs": ["cc_free_reroll"],
+                "specialty": ""}, money=0)
+    s2["phase"] = "shop"
+    s2["rerollCost"] = 5
+    s2["shopJokers"] = ["joker4"]
+    RC.shop_action(s2, {}, "reroll")
+    eq(s2["money"], 0, "$0 也能免费重掷")
+    try:
+        RC.shop_action(s2, {}, "reroll")
+        rec("没钱的第二次重掷拒绝", False, "本应 ValueError")
+    except ValueError as e:
+        rec("没钱的第二次重掷拒绝", "钱不够" in str(e), str(e))
+
+
+def t_cc_pack_reroll():
+    """CC pack_reroll：refresh 刷新未售出包位、已售出保持空；clear 下架未售出包位。"""
+    if _need_cc() or _need_cons("CC pack_reroll"):
+        return
+    s = mk_cc({"debuffs": [], "buffs": ["cc_pack_refresh"], "specialty": ""},
+              pcfg=PCFG)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    s["shopPacks"][1] = {"key": "__old__", "items": [{"cid": "__old__"}]}
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    RC.shop_action(s, JCFG, "reroll")
+    eq(s["shopPacks"][0], {"key": "", "items": []},
+       "CC refresh：已售出的包位保持空")
+    rec("CC refresh：未售出的包位被刷新",
+        s["shopPacks"][1].get("key") != "__old__",
+        repr(s["shopPacks"][1]))
+    s2 = mk_cc({"debuffs": ["cc_pack_clear"], "buffs": [], "specialty": ""},
+               pcfg=PCFG)
+    force_shop(s2, JCFG)
+    s2["money"] = 100
+    _force_slot(s2, "spectral", 1, JCFG)
+    RC.shop_action(s2, JCFG, "reroll")
+    eq([p.get("key") for p in s2["shopPacks"]], ["", ""],
+       "CC clear：未售出的包位全部下架")
+
+
+def t_cc_shop_price():
+    """商店加价：购入价 +20%（与赌注 shop_price_pct 加算后同乘一次）；卖价不吃
+    加价；重掷价不受影响。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": ["cc_shop_up"], "buffs": [], "specialty": ""})
+    eq(RC.discounted_cost(s, 10), 12, "商店加价 10 → 12（×120//100）")
+    eq(RC.discounted_cost(s, 5), 6, "商店加价 5 → 6")
+    eq(RC.sell_value_for(s, {"cost": 10}), 5, "卖价不吃加价（10//2 = 5）")
+    eq(RC.reroll_base_cost(s), RC.REROLL_BASE, "重掷起价不受加价影响")
+    # 与赌注加价同乘一次（合成赌注 shop_price_pct 30 + 合约 20 = 加算后一次乘）
+    syn = {"synth": {"id": "synth", "num": 8, "name": "合成", "desc": "",
+                     "effect": "stake_mods", "param": {"shop_price_pct": 30},
+                     "color": "#FF00FF"}}
+    s3 = mk_cc({"debuffs": ["cc_shop_up"], "buffs": [], "specialty": ""},
+               scfg=syn, stake="synth")
+    eq(RC.discounted_cost(s3, 100), 150,
+       "赌注 30% + 合约 20% 加算后同乘一次（100 → 150）")
+
+
+def t_cc_boss_up():
+    """Boss 加压：Boss 关目标分 ×1.15（全整数 //），小盲/大盲不受影响；
+    与赌注 blind_scale 累积相乘。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": ["cc_boss_up"], "buffs": [], "specialty": ""})
+    eq(RC.stake_blind_req(s, 1, 0), 240, "Ante1 小盲 300×0.8 不加压")
+    eq(RC.stake_blind_req(s, 1, 2), 552, "Ante1 Boss 480×1.15 = 552")
+    s2 = mk([C(7, 0)])
+    eq(RC.stake_blind_req(s2, 1, 2), 480, "无合约 Boss 480（零漂移对照）")
+    syn = {"synth": {"id": "synth", "num": 8, "name": "合成", "desc": "",
+                     "effect": "stake_mods",
+                     "param": {"blind_scale": {"1": [2, 1]}},
+                     "color": "#FF00FF"}}
+    s3 = mk_cc({"debuffs": ["cc_boss_up"], "buffs": [], "specialty": ""},
+               scfg=syn, stake="synth")
+    eq(RC.stake_blind_req(s3, 1, 2), 1104,
+       "赌注 ×2 与合约 ×1.15 累积相乘（480×2×1.15）")
+
+
+def t_cc_blind_reward():
+    """小盲无奖励：过关奖励 base 覆盖为 0（小盲），大盲/Boss 不受影响；
+    利息与剩手钱不受影响。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": ["cc_blind_small_zero"], "buffs": [], "specialty": ""},
+              money=20, blindNo=0)
+    g = RC._payout(s, {})
+    eq(g["base"], 0, "小盲过关奖励 0（合约覆盖）")
+    eq(g["interest"], 4, "利息照常（20//5 = 4）")
+    eq(g["hands"], 4, "剩手钱照常")
+    s2 = mk_cc({"debuffs": ["cc_blind_small_zero"], "buffs": [], "specialty": ""},
+               money=20, blindNo=1)
+    eq(RC._payout(s2, {})["base"], 4, "大盲过关奖励 $4 不受影响")
+    s3 = mk([C(7, 0)], blindNo=0, money=20)
+    eq(RC._payout(s3, {})["base"], 3, "无合约小盲 $3（零漂移对照）")
+
+
+def t_cc_money_start():
+    """手头紧：开局 $0（money_start -4）；无合约开局 $4。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                       cc={"debuffs": ["cc_money_zero"], "buffs": [],
+                           "specialty": ""})
+    eq(s["money"], 0, "手头紧开局 $0")
+    s2 = RC.new_session(12345, "t", {}, kcfg=KCFG, cc=None)
+    eq(s2["money"], 4, "无合约开局 $4（零漂移）")
+
+
+def t_cc_mods():
+    """mod 加算链：hands/discards/hand_size/joker_slots/consumable_slots 全挂点，
+    与牌组/赌注/挑战同一条加算链（同键相加、互相抵消）。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                       cc={"debuffs": ["cc_hand_play_down"], "buffs": [],
+                           "specialty": ""})
+    eq(s["hands"], 3, "少一次出牌：每关 3 手")
+    s2 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_discard_down"], "buffs": [],
+                            "specialty": ""})
+    eq(s2["discards"], 2, "少一次弃牌：每关 2 次")
+    s3 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_joker_slot_down"], "buffs": [],
+                            "specialty": ""})
+    eq(RC.effective_joker_slots(s3), 4, "尺寸紧凑：4 槽")
+    eq(RC._can_add_joker(s3), True, "0 持有时仍可加（base 4）")
+    s4 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_hand_up"],
+                            "specialty": ""})
+    eq(RC.effective_hand_size(s4, {}), 9, "手牌 +1：起手 9 张")
+    s5 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_consumable_slot"],
+                            "specialty": ""})
+    eq(RC.effective_consumable_slots(s5), 3, "多一格：消耗品槽 3")
+    # 同键相加互相抵消（引擎加算链；同轴组合由服务端 400 挡，这里只验算术）
+    s6 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_joker_slot_down"],
+                            "buffs": ["cc_joker_slot_up"], "specialty": ""})
+    eq(RC.effective_joker_slots(s6), 5, "-1/+1 同键相加 = 5（加算链算术）")
+
+
+def t_cc_interest():
+    """利息上限 +2：interest_cap 加算（晚于赌注/挑战 min 覆盖生效），
+    _payout 利息吃到新上限。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": ["cc_shop_up"], "buffs": ["cc_interest_up"],
+               "specialty": ""}, money=60, blindNo=0)
+    eq(RC.interest_cap_of(s), 7, "利息上限 $5 → $7")
+    g = RC._payout(s, {})
+    eq(g["interest"], 7, "利息按新上限封顶（60//5 = 12 → 7）")
+    s2 = mk([C(7, 0)], money=60, blindNo=0)
+    eq(RC.interest_cap_of(s2), 5, "无合约利息上限 $5（零漂移对照）")
+
+
+def t_cc_challenge_ban():
+    """挑战局 + CC：路由层 400（引擎侧组合校验不经过 cc_check 的静默兜底不动）。"""
+    if _need_cc():
+        return
+    _write_gate_state("ccb1", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "ccb1", "sig": sign("ccb1"),
+                     "challenge": "cruelty",
+                     "cc": {"debuffs": ["cc_discard_down"], "buffs": [],
+                            "specialty": ""}})
+    eq(h.code, 400, "挑战局带 CC 400")
+    rec("文案说明挑战局禁选",
+        "挑战局不能选危机合约" in str((h.body or {}).get("error")),
+        repr(h.body))
+    # 挑战局不带 CC 照常
+    h2 = _FakeHandler()
+    RG.rogue_new(h2, {"pass": "ccb1", "sig": sign("ccb1"), "challenge": "cruelty"})
+    eq(h2.code, 200, "挑战局不带 CC 照常开局")
+    eq(((h2.body or {}).get("state") or {}).get("cc"), None, "state.cc = None")
+
+
+def t_cc_route():
+    """路由层：/api/rogue/cc 列表、/api/rogue/new 带 cc（state.cc 快照下发）、
+    非法组合 400 全家族、缺省零漂移。"""
+    if _need_cc():
+        return
+    # 列表路由（公开只读）
+    h = _FakeHandler()
+    RG.rogue_cc(h, {})
+    eq(h.code, 200, "route /api/rogue/cc 200")
+    rows = h.body or {}
+    eq([d.get("id") for d in rows.get("debuffs") or []], CC_DEBUFF_IDS,
+       "route 列表 debuffs 按文件行序")
+    eq([b.get("id") for b in rows.get("buffs") or []], CC_BUFF_IDS,
+       "route 列表 buffs 按文件行序")
+    rec("route 列表行带展示与点数字段（含 kind 标注）",
+        all(d.get("name") and d.get("icon") and d.get("points")
+            and d.get("kind") == "debuff"
+            for d in rows.get("debuffs") or [])
+        and all(b.get("name") and b.get("cost") and b.get("kind") == "buff"
+                for b in rows.get("buffs") or []))
+    # 正常开局：state.cc 快照 + money/mod 生效
+    _write_gate_state("ccr1", _sticker_ids()[:40])
+    h2 = _FakeHandler()
+    RG.rogue_new(h2, {"pass": "ccr1", "sig": sign("ccr1"),
+                      "cc": {"debuffs": ["cc_money_zero", "cc_hand_play_down"],
+                             "buffs": ["cc_free_reroll"], "specialty": ""}})
+    eq(h2.code, 200, "route 合约开局 200")
+    st = (h2.body or {}).get("state") or {}
+    cc = st.get("cc") or {}
+    eq(cc.get("risk"), 5, "state.cc.risk = 1+4 = 5（合约 Lv.5）")
+    eq([d.get("id") for d in cc.get("debuffs") or []],
+       ["cc_money_zero", "cc_hand_play_down"], "state.cc.debuffs 下发")
+    eq([b.get("id") for b in cc.get("buffs") or []], ["cc_free_reroll"],
+       "state.cc.buffs 下发")
+    eq(st.get("money"), 0, "开局 $0 生效")
+    eq(st.get("hands"), 3, "每关 3 手生效")
+    eq(cc.get("left"), 4, "剩余合约点 left = 5 点收入 - 1 点花费 = 4")
+    rec("state.cc 条目带 name/icon/kind/points",
+        all(d.get("name") and d.get("icon") and d.get("kind") == "debuff"
+            for d in cc.get("debuffs") or []))
+    # 非法组合 400 全家族
+    def err_of(payload):
+        hx = _FakeHandler()
+        RG.rogue_new(hx, dict({"pass": "ccr1", "sig": sign("ccr1")}, **payload))
+        return hx.code, str((hx.body or {}).get("error"))
+    code, msg = err_of({"cc": {"debuffs": ["cc_nope"], "buffs": []}})
+    eq(code, 400, "未知 id 400")
+    rec("未知 id 文案", "未知合约" in msg, msg)
+    code, msg = err_of({"cc": {"debuffs": ["cc_shop_up"],
+                               "buffs": ["cc_specialty"], "specialty": "pair"}})
+    eq(code, 400, "点数透支 400")
+    rec("透支文案", "合约点不够" in msg, msg)
+    code, msg = err_of({"cc": {"debuffs": ["cc_discard_down"],
+                               "buffs": ["cc_discard_up"]}})
+    eq(code, 400, "同轴反向 400")
+    rec("同轴文案", "同轴冲突" in msg, msg)
+    code, msg = err_of({"cc": {"debuffs": ["cc_hand_down", "cc_discard_down"],
+                               "buffs": []}})
+    eq(code, 400, "同类重复 400")
+    code, msg = err_of({"cc": {"debuffs": ["cc_bias_tax"], "buffs": []}})
+    eq(code, 400, "偏科税缺专精 400")
+    code, msg = err_of({"cc": {"debuffs": ["cc_shop_up", "cc_boss_up",
+                                           "cc_hand_play_down"],
+                               "buffs": ["cc_specialty"], "specialty": ""}})
+    eq(code, 400, "专精缺牌型 400")
+    code, msg = err_of({"cc": "not-a-dict"})
+    eq(code, 400, "合约参数非 dict 400")
+    rec("合约参数文案", "合约参数不合法" in msg, msg)
+    # cc 参数缺省 = 普通开局零漂移
+    h3 = _FakeHandler()
+    RG.rogue_new(h3, {"pass": "ccr1", "sig": sign("ccr1")})
+    st3 = (h3.body or {}).get("state") or {}
+    eq(st3.get("cc"), None, "缺省无 cc → state.cc None")
+    eq(st3.get("money"), 4, "缺省开局 $4")
+
+
+def t_cc_over_marks():
+    """合约局标记：终局战报带「合约 Lv.X」、log_play extra 带 cc_risk/
+    cc_specialty；非合约局不带标记。"""
+    if _need_cc():
+        return
+    playlog_path = os.environ.get("GQ_PLAYLOG") or ""
+    _write_gate_state("cco1", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "cco1", "sig": sign("cco1"),
+                     "cc": {"debuffs": ["cc_money_zero", "cc_boss_up"],
+                            "buffs": [], "specialty": ""}})
+    st = (h.body or {}).get("state") or {}
+    tok = st.get("token")
+    eq(st.get("cc", {}).get("risk"), 4, "合约 Lv.4 开局下发")
+    with LOCK:
+        data = load_state()
+        s = RG._sessions(data).get(tok)
+        s["phase"] = "over"
+        s["over"] = True
+        RG._settle_over(data, s)
+        save_state(data)
+    rec("终局战报带合约标记",
+        any(r.get("pid") == "cco1" and "合约 Lv.4" in str(r.get("txt") or "")
+            for r in load_state().get("reports", [])),
+        repr([r.get("txt") for r in load_state().get("reports", [])
+              if r.get("pid") == "cco1"]))
+    rec("log_play extra 带 cc_risk/cc_specialty（合约局）",
+        _plays_row_has(playlog_path, "cco1", "cc_risk", 4)
+        and _plays_row_has(playlog_path, "cco1", "cc_specialty", ""))
+    # 非合约局：战报与 log 都不带合约标记
+    _write_gate_state("cco2", _sticker_ids()[:40])
+    h2 = _FakeHandler()
+    RG.rogue_new(h2, {"pass": "cco2", "sig": sign("cco2")})
+    tok2 = ((h2.body or {}).get("state") or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s2 = RG._sessions(data).get(tok2)
+        s2["phase"] = "over"
+        s2["over"] = True
+        RG._settle_over(data, s2)
+        save_state(data)
+    rec("非合约战报无合约标记",
+        all("合约 Lv" not in str(r.get("txt") or "")
+            for r in load_state().get("reports", []) if r.get("pid") == "cco2"),
+        repr([r.get("txt") for r in load_state().get("reports", [])
+              if r.get("pid") == "cco2"]))
+    rec("log_play 非合约局 cc_risk = 0",
+        _plays_row_has(playlog_path, "cco2", "cc_risk", 0))
+
+
+def _plays_row_has(db_path, pid, key, val):
+    """读隔离 plays.db 的最后一条该 pid 记录，检查 extra JSON 里 key == val。
+    DB 打不开 / 无记录 = False（让断言失败而不是静默跳过）。"""
+    if not db_path or not os.path.exists(db_path):
+        return False
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            cur = conn.execute(
+                "SELECT extra FROM plays WHERE pid=? ORDER BY rowid DESC LIMIT 1",
+                (pid,))
+            row = cur.fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        return False
+    if not row or not row[0]:
+        return False
+    try:
+        extra = json.loads(row[0])
+    except ValueError:
+        return False
+    return extra.get(key) == val
+
+
+def t_cc_compat():
+    """旧会话零漂移：无 cc* 字段的会话（存量存档形状）所有挂点原样；打分
+    黄金值与无 CC 完全一致。"""
+    if _need_cc():
+        return
+    s = mk([C(7, 0), C(7, 1)])
+    for k in ("ccDefs", "ccDebuffs", "ccBuffs", "ccRisk", "ccSpecialty",
+              "ccRerollFree", "ccLovePaid"):
+        s.pop(k, None)                            # 旧会话形状：连空字段都没有
+    res = RC.play_hand(s, {}, [0, 1])
+    eq(res["score"], 48, "旧会话对子 48 分（无税零漂移）")
+    eq(RC.effective_discards(s, {}), 3, "旧会话 3 弃牌")
+    eq(RC.effective_hands(s, {}), 4, "旧会话 4 手")
+    eq(RC.effective_joker_slots(s), 5, "旧会话 5 槽")
+    eq(RC.interest_cap_of(s), 5, "旧会话利息上限 $5")
+    eq(RC.discounted_cost(s, 10), 10, "旧会话无加价")
+    eq(RC.stake_blind_req(s, 1, 2), 480, "旧会话 Boss 目标分不变")
+    eq(RC.cc_risk(s), 0, "旧会话风险等级 0")
+    # 商店免费重掷计数缺字段也兜底
+    s["phase"] = "shop"
+    s["rerollCost"] = 5
+    s["money"] = 20
+    s["shopJokers"] = ["joker4"]
+    RC.shop_action(s, {}, "reroll")
+    eq(s["money"], 15, "旧会话重掷照常付费")
+
+
+def t_cc2_price_hooks():
+    """CC2 价格族挂点：重掷价 ±$（与 Stake 同一条链、夹 ≥0）、商店折扣（负
+    shop_price_pct，最低 $1）、补充包 ±%、货架消耗品 +%。"""
+    if _need_cc():
+        return
+    # 重掷税 +$2：起价 5 → 7；重掷降价 -$1：5 → 4（与挑战/Stake 同一条 max(0,…) 链）
+    s = mk_cc({"debuffs": ["cc_reroll_up"], "buffs": [], "specialty": ""})
+    eq(RC.reroll_base_cost(s), 7, "重掷税起价 $7")
+    s["rerollCost"] = RC.reroll_base_cost(s)
+    s["phase"] = "shop"
+    s["money"] = 20
+    s["shopJokers"] = ["joker4"]
+    RC.shop_action(s, {}, "reroll")
+    eq(s["money"], 13, "重掷税后重掷付 $7")
+    eq(s["rerollCost"], 8, "重掷步进仍 +$1")
+    s2 = mk_cc({"debuffs": [], "buffs": ["cc_reroll_down"], "specialty": ""})
+    eq(RC.reroll_base_cost(s2), 4, "重掷降价起价 $4")
+    # 商店折扣 -10%：$5 → $4、$3 → $2、$1 夹底 $1
+    s3 = mk_cc({"debuffs": [], "buffs": ["cc_shop_down"], "specialty": ""})
+    eq(RC.discounted_cost(s3, 5), 4, "商店折扣 5 → 4")
+    eq(RC.discounted_cost(s3, 3), 2, "商店折扣 3 → 2")
+    eq(RC.discounted_cost(s3, 1), 1, "折扣后夹 $1")
+    eq(RC.cc_shop_price_pct(s3), -10, "cc_shop_price_pct 可为负")
+    # 补充包 +25%：$4 → $5；货架消耗品 +40%：$3 → $4（整数取整后仍真实加价）
+    s4 = mk_cc({"debuffs": ["cc_pack_up25", "cc_cons_up40"], "buffs": [],
+                "specialty": ""})
+    eq(RC._pack_price(s4, {}, {"kind": "tarot", "cost": 4}), 5,
+       "补充包 4 → 5（+25%）")
+    eq(RC._consumable_price(s4, {}, "pluto"), 4,
+       "货架消耗品 3 → 4（+40%）")
+    # 两者都不能是负价/零价
+    rec("补充包/货架加价后价格 ≥1", RC._pack_price(s4, {}, {"cost": 1}) >= 1
+        and RC._consumable_price(s4, {}, "pluto") >= 1)
+
+
+def t_cc2_pack_half():
+    """首包半价：本局第一次买包打折、买完恢复原价；免费包不消耗次数。"""
+    if _need_cc():
+        return
+    s = mk_cc({"debuffs": [], "buffs": ["cc_pack_half"], "specialty": ""},
+              money=20)
+    eq(RC.cc_pack_half_pct(s), 50, "开局定格 50% 折扣在档")
+    eq(RC._pack_price(s, {}, {"kind": "tarot", "cost": 4}), 2,
+       "首包 4 → 2（半价）")
+    s["ccPackHalfUsed"] = True
+    eq(RC.cc_pack_half_pct(s), 0, "消费后折扣下线")
+    eq(RC._pack_price(s, {}, {"kind": "tarot", "cost": 4}), 4,
+       "第二包恢复原价 $4")
+    # 免费包（Astronomer 的 free_planets → 天界包 0 价）不打折不消耗
+    s2 = mk_cc({"debuffs": [], "buffs": ["cc_pack_half"], "specialty": ""},
+               money=20, jokers=["rg_astronomer"])
+    eq(RC._pack_price(s2, CFG, {"kind": "planet", "cost": 4}), 0,
+       "免费包 0 价（free_planets 优先于半价）")
+    eq(RC.cc_pack_half_pct(s2), 50, "免费包后折扣仍在档")
+    # 真实 buy_pack 流程：买一包后 ccPackHalfUsed 置位（第二包原价）
+    s3 = mk_cc({"debuffs": [], "buffs": ["cc_pack_half"], "specialty": ""},
+               money=20)
+    s3["phase"] = "shop"
+    s3["shopPacks"] = [{"key": "arcane", "items": []},
+                       {"key": "celestial", "items": []}]
+    s3["shopPacks"][0]["items"] = [{"cid": "joker4"}]
+    s3["shopPacks"][1]["items"] = [{"cid": "joker5"}]
+    s3["pendingPack"] = []
+    s3["pendingPackKind"] = ""
+    RC.shop_action(s3, {}, "buy_pack", 0)
+    eq(s3["ccPackHalfUsed"], True, "买第一包消耗半价机会")
+    eq(s3["money"], 18, "第一包半价扣 $2")
+    RC.open_pack(s3, 0, CFG)                 # 选完才能买下一包
+    RC.shop_action(s3, {}, "buy_pack", 1)
+    eq(s3["money"], 14, "第二包原价扣 $4")
+
+
+def t_cc2_start_enh():
+    """磐石/钢铁开局：整副牌随机 N 张贴增强（cardMods 持久化、重洗仍在）；
+    数量精确；无合约零漂移。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                       cc={"debuffs": ["cc_stone5"], "buffs": [],
+                           "specialty": ""})
+    n_stone = sum(1 for c in (s.get("deck") or []) + (s.get("hand") or [])
+                  if (c.get("enh") or "") == "stone")
+    eq(n_stone, 5, "开局恰 5 张石头（牌组+手牌合计）")
+    n_mod = sum(1 for m in (s.get("cardMods") or {}).values()
+                if (m.get("enh") or "") == "stone")
+    eq(n_mod, 5, "cardMods 记 5 张（跨关持久）")
+    eq(len(s["deck"]) + len(s["hand"]), 52, "牌组组成不变（只动牌面与顺序）")
+    s2 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_start_steel"],
+                            "specialty": ""})
+    n_steel = sum(1 for c in (s2.get("deck") or []) + (s2.get("hand") or [])
+                  if (c.get("enh") or "") == "steel")
+    eq(n_steel, 2, "开局恰 2 张钢铁（牌组+手牌合计）")
+    # 同 seed 同配置可重放（同一批牌被改造）
+    s3 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_stone5"], "buffs": [],
+                            "specialty": ""})
+    eq(sorted(c["cid"] for c in (s3["deck"] + s3["hand"])
+              if (c.get("enh") or "") == "stone"),
+       sorted(c["cid"] for c in (s["deck"] + s["hand"])
+              if (c.get("enh") or "") == "stone"),
+       "同 seed 选牌逐位一致（可重放）")
+    s4 = RC.new_session(12345, "t", {}, kcfg=KCFG, cc=None)
+    eq(sum(1 for c in s4["deck"] if c.get("enh")), 0, "无合约开局无增强（零漂移）")
+
+
+def t_cc2_start_consumable():
+    """开局补给：随机 1 张消耗品进槽（塔罗/星球池；幻灵不进 any 池）；
+    槽满/池空静默兜底。"""
+    if _need_cc() or not CCFG:
+        skip("CC2 开局补给", "消耗品池缺失")
+        return
+    s = RC.new_session(12345, "t", CFG, ccfg=CCFG, kcfg=KCFG,
+                       cc={"debuffs": [], "buffs": ["cc_start_cons"],
+                           "specialty": ""})
+    eq(len(s.get("consumables") or []), 1, "开局注入 1 张消耗品")
+    kind = (RC._cdefs(s).get(s["consumables"][0]["id"]) or {}).get("kind")
+    rec("注入的是塔罗或星球（any 池不含幻灵）", kind in ("tarot", "planet"),
+        "kind=%r" % kind)
+    # 同 seed 可重放
+    s2 = RC.new_session(12345, "t", CFG, ccfg=CCFG, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_start_cons"],
+                            "specialty": ""})
+    eq([c["id"] for c in s2["consumables"]],
+       [c["id"] for c in s["consumables"]], "同 seed 注入同一张（可重放）")
+    # 槽满即停：预填消耗品槽
+    s3 = RC.new_session(12345, "t", CFG, ccfg=CCFG, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_start_cons"],
+                            "specialty": ""})
+    s3["consumables"] = [{"uid": 1, "id": "pluto"}, {"uid": 2, "id": "mercury"}]
+    s3["consumableSeq"] = 3
+    RC._cc_start_inject(s3, CFG)
+    eq(len(s3["consumables"]), 2, "槽满注入即停")
+    # 显式 kind=spectral 才会出幻灵
+    k = RC.cc_defs(KCFG)
+    syn = {"meta": {"limits": {"debuffs": 3, "buffs": 2}},
+           "debuffs": [],
+           "buffs": [dict(k["cc_start_cons"], id="sc2", effect="start_consumable",
+                          param={"kind": "spectral", "count": 1})]}
+    s4 = RC.new_session(12345, "t", CFG, ccfg=CCFG, kcfg=syn,
+                        cc={"debuffs": [], "buffs": ["sc2"], "specialty": ""})
+    eq(len(s4.get("consumables") or []), 1, "显式 kind=spectral 注入 1 张")
+    kind4 = (RC._cdefs(s4).get(s4["consumables"][0]["id"]) or {}).get("kind")
+    eq(kind4, "spectral", "显式 spectral 注入的是幻灵")
+
+
+def t_cc2_fd_start():
+    """迷眼：每关开始随机 n 张手牌面朝下（fd 标记；信息税不改计分）；
+    每关重掷；无合约零漂移。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                       cc={"debuffs": ["cc_fd_start"], "buffs": [],
+                           "specialty": ""})
+    eq(sum(1 for c in s["hand"] if c.get("fd")), 1, "开局手牌 1 张面朝下")
+    # 同 seed 可重放
+    s2 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_fd_start"], "buffs": [],
+                            "specialty": ""})
+    eq([i for i, c in enumerate(s2["hand"]) if c.get("fd")],
+       [i for i, c in enumerate(s["hand"]) if c.get("fd")],
+       "同 seed 同一张面朝下（可重放）")
+    # 每关重掷：推进下一关后仍然恰 1 张 fd（锚点换 blindIndex）
+    s3 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_fd_start"], "buffs": [],
+                            "specialty": ""})
+    s3["money"] = 10 ** 6
+    s3["blindReq"] = 1                       # 打一手必过，只为推进关卡
+    RC.play_hand(s3, {}, list(range(5)))
+    eq(s3.get("phase"), "shop", "过关进店")
+    RC._advance_blind(s3, {})
+    eq(sum(1 for c in s3["hand"] if c.get("fd")), 1, "下一关开始仍 1 张面朝下")
+    # 面朝下不改计分：fd 牌照常算分（与 Boss fd 词条同语义）
+    s4 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_fd_start"], "buffs": [],
+                            "specialty": ""})
+    fd_idx = next(i for i, c in enumerate(s4["hand"]) if c.get("fd"))
+    s5 = RC.new_session(12345, "t", {}, kcfg=KCFG, cc=None)
+    hand5 = [dict(c) for c in s5["hand"]]
+    sc_fd, _, _, _ = RC.score_play(s4, {}, [s4["hand"][fd_idx]], {0})
+    sc_plain, _, _, _ = RC.score_play(s5, {}, [hand5[fd_idx]], {0})
+    eq(sc_fd, sc_plain, "面朝下只藏牌面，计分逐位一致")
+    s6 = RC.new_session(12345, "t", {}, kcfg=KCFG, cc=None)
+    eq(sum(1 for c in s6["hand"] if c.get("fd")), 0, "无合约无面朝下（零漂移）")
+
+
+def t_cc2_first_play():
+    """首手失手：每关首次出牌得分 ×0.9（分数级乘区）；第二手不再罚；
+    新关重置；无合约零漂移。"""
+    if _need_cc():
+        return
+    cards = [C(7, 0), C(7, 1), C(8, 0), C(8, 1), C(9, 2), C(10, 3),
+             C(11, 0), C(12, 1)]
+    s = mk_cc({"debuffs": ["cc_first_play_tax"], "buffs": [], "specialty": ""},
+              hand=cards, hands=4)
+    base = mk(cards, hands=4)
+    r1 = RC.play_hand(s, {}, [0, 1])
+    b1 = RC.play_hand(base, {}, [0, 1])
+    eq(r1["score"], b1["score"] * 9000 // 10000,
+       "首手分 = 无合约 ×0.9（score_bp 9000）")
+    eq(s["ccFirstPlayed"], True, "首手标记置位")
+    s["hand"] = [C(8, 0), C(8, 1)]
+    base["hand"] = [C(8, 0), C(8, 1)]
+    r2 = RC.play_hand(s, {}, [0, 1])
+    b2 = RC.play_hand(base, {}, [0, 1])
+    eq(r2["score"], b2["score"], "第二手不再罚（逐位一致）")
+    # 新关重置：ccFirstPlayed 复位、首手又吃税
+    s["money"] = 10 ** 6
+    RC._advance_blind(s, {})
+    eq(s.get("ccFirstPlayed"), False, "新关复位")
+    rec("breakdown 带 cc 乘区事件",
+        any(ev.get("kind") == "cc" and ev.get("xmult") == 0.9
+            for ev in (r1.get("breakdown") or [])),
+        "kind=cc xmult=0.9")
+
+
+def t_cc2_money_buffs():
+    """CC2 奖金族：击破赏金（Boss 结算）/ 里程碑（每 3 关）/ 首跳 / 首用 /
+    专型过关奖 / 连击。"""
+    if _need_cc():
+        return
+    # 击破赏金：Boss 关结算 +$3；非 Boss 关不发
+    s = mk_cc({"debuffs": [], "buffs": ["cc_boss_money"], "specialty": ""},
+              money=0, blindNo=2, hands=0)
+    g = RC._settle_blind(s, {})
+    eq(s["lastGain"].get("ccBoss"), 3, "Boss 结算 gain.ccBoss = 3")
+    eq(s["lastGain"]["total"], 5 + 3, "Boss 过关 $5 + 赏金 $3 = $8")
+    s2 = mk_cc({"debuffs": [], "buffs": ["cc_boss_money"], "specialty": ""},
+               money=0, blindNo=0)
+    RC._settle_blind(s2, {})
+    eq(s2["lastGain"].get("ccBoss"), None, "小盲结算无击破赏金")
+    # 里程碑：第 3/6 关打完各 +$5，其余关不发
+    s3 = mk_cc({"debuffs": [], "buffs": ["cc_ante_money"], "specialty": ""},
+               money=0, blindNo=2, blindIndex=3)
+    RC._settle_blind(s3, {})
+    eq(s3["lastGain"].get("ccAnte"), 5, "第 3 关打完 +$5")
+    s4 = mk_cc({"debuffs": [], "buffs": ["cc_ante_money"], "specialty": ""},
+               money=0, blindNo=0, blindIndex=4)
+    RC._settle_blind(s4, {})
+    eq(s4["lastGain"].get("ccAnte"), None, "第 4 关不发")
+    # 专型过关奖：过关牌型 ∈ types → 本关 +$2
+    s5 = mk_cc({"debuffs": [], "buffs": ["cc_type_reward"], "specialty": ""},
+               money=0, blindNo=0, hands=0, lastHandType="pair")
+    g5 = RC._payout(s5, {})
+    eq(g5.get("ccTypeReward"), 2, "对子过关 +$2")
+    eq(g5["total"], 3 + 2, "小盲 $3 + 专型奖 $2")
+    s6 = mk_cc({"debuffs": [], "buffs": ["cc_type_reward"], "specialty": ""},
+               money=0, blindNo=0, lastHandType="flush")
+    eq(RC._payout(s6, {}).get("ccTypeReward"), 0, "同花过关不发")
+    # 首用奖金：第一次用消耗品 +$5，第二次不再发
+    if CCFG:
+        s7 = mk_cc({"debuffs": [], "buffs": ["cc_first_use_money"],
+                    "specialty": ""}, money=0)
+        s7["cdefs"] = RC.consumable_defs(CCFG)   # mk_cc 不带 ccfg，手动定格池
+        s7["consumables"] = [{"uid": 1, "id": "mercury"}]
+        s7["hand"] = [C(7, 0)]
+        RC.use_consumable(s7, {}, 1)
+        eq(s7["money"], 5, "首用 +$5")
+        eq(s7.get("ccUsePaid"), True, "首用标记置位")
+        s7["consumables"] = [{"uid": 2, "id": "mercury"}]
+        RC.use_consumable(s7, {}, 2)
+        eq(s7["money"], 5, "第二次使用不再发")
+    # 连击奖金：连续两手同牌型 +$2，换牌型不发
+    cards = [C(7, 0), C(7, 1), C(8, 0), C(8, 1), C(9, 2), C(10, 3)]
+    s8 = mk_cc({"debuffs": [], "buffs": ["cc_streak_money"], "specialty": ""},
+               hand=cards, hands=4, money=0)
+    RC.play_hand(s8, {}, [0, 1])            # 第一手：对子 7
+    eq(s8["money"], 0, "第一手无连击（没有上一手）")
+    eq(s8.get("ccLastType"), "pair", "ccLastType 记对子")
+    s8["hand"] = [C(8, 0), C(8, 1)]
+    RC.play_hand(s8, {}, [0, 1])            # 第二手：对子 8 → 连击
+    eq(s8["money"], 2, "连续两手同牌型 +$2")
+    s8["hand"] = [C(9, 2), C(10, 3), C(11, 0), C(12, 1), C(13, 2)]
+    RC.play_hand(s8, {}, [0, 1, 2, 3, 4])   # 第三手：顺子 → 换型不发
+    eq(s8["money"], 2, "换牌型不发")
+    eq(s8.get("ccLastType"), "straight", "ccLastType 更新")
+
+
+def t_cc2_skip_money():
+    """首跳奖金：本局第一次跳关额外 +$5，第二次不再发；无标签池拒绝照旧。"""
+    if _need_cc() or not TCFG:
+        skip("CC2 首跳", "标签池缺失")
+        return
+    s = mk_cc({"debuffs": [], "buffs": ["cc_first_skip_money"],
+               "specialty": ""}, money=0, tcfg=TCFG)
+    s["phase"] = "blind"
+    s["blindNo"] = 0
+    res = RC.skip_blind(s, {}, None)
+    eq(s["money"], 5, "首跳 +$5")
+    eq(s.get("ccSkipPaid"), True, "首跳标记置位")
+    eq(len(res["tags"]), 1, "跳关照常抽标签")
+    s["phase"] = "blind"
+    s["blindNo"] = 0
+    RC.skip_blind(s, {}, None)
+    eq(s["money"], 5, "第二次跳关不再发")
+
+
+def t_cc2_high_risk():
+    """高档风险：出牌 -2 / Boss +30% / 低息 / 过关缩水 / 消耗品槽 -1 的挂点
+    与数值。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                       cc={"debuffs": ["cc_hands_down2"], "buffs": [],
+                           "specialty": ""})
+    eq(s["hands"], 2, "高压双锁：每关 2 手")
+    s2 = mk_cc({"debuffs": ["cc_boss_up30"], "buffs": [], "specialty": ""})
+    eq(RC.stake_blind_req(s2, 1, 2), 624, "Ante1 Boss 480×1.30 = 624")
+    eq(RC.stake_blind_req(s2, 1, 0), 240, "小盲不加压")
+    s3 = mk_cc({"debuffs": ["cc_interest_down"], "buffs": [], "specialty": ""},
+               money=20)
+    eq(RC.interest_cap_of(s3), 4, "低息：利息上限 $4")
+    g3 = RC._payout(s3, {})
+    eq(g3["interest"], 4, "利息照每 $5 $1 算，封顶 $4")
+    s4 = mk_cc({"debuffs": ["cc_reward_down"], "buffs": [], "specialty": ""},
+               money=20, blindNo=0)
+    eq(RC._payout(s4, {})["base"], 2, "过关缩水：小盲 $2")
+    s4b = mk_cc({"debuffs": ["cc_reward_down"], "buffs": [], "specialty": ""},
+                money=20, blindNo=2)
+    eq(RC._payout(s4b, {})["base"], 4, "过关缩水：Boss $4")
+    s5 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": ["cc_cons_slot_down"], "buffs": [],
+                            "specialty": ""})
+    eq(RC.effective_consumable_slots(s5), 1, "消耗品槽 -1：1 格")
+
+
+def t_cc2_validate_cc2():
+    """CC2 冲突面：新同轴反向对全部 400；新同类槽互斥；合法新组合放行；
+    重掷税可与商店加价/免费重掷同选（不同类）。"""
+    if _need_cc():
+        return
+    K = KCFG
+    pairs = [("cc_reroll_up", "cc_reroll_down"),
+             ("cc_shop_up", "cc_shop_down"),
+             ("cc_pack_up25", "cc_pack_half"),
+             ("cc_stone5", "cc_start_steel"),
+             ("cc_boss_up", "cc_boss_money"),
+             ("cc_cons_up40", "cc_first_use_money")]
+    for d, b in pairs:
+        rec("同轴反向拒（%s × %s）" % (d, b),
+            "同轴冲突" in str(RC.cc_check(
+                {"debuffs": [d], "buffs": [b]}, K)))
+    # 新同类槽互斥
+    rec("同类拒（slots：消耗品槽-1 × 小丑槽-1）",
+        "同类冲突" in str(RC.cc_check(
+            {"debuffs": ["cc_cons_slot_down", "cc_joker_slot_down"],
+             "buffs": []}, K)))
+    rec("同类拒（cards：双锁 × 少一次出牌）",
+        "同类冲突" in str(RC.cc_check(
+            {"debuffs": ["cc_hands_down2", "cc_hand_play_down"],
+             "buffs": []}, K)))
+    rec("同类拒（boss：重压 × 加压）",
+        "同类冲突" in str(RC.cc_check(
+            {"debuffs": ["cc_boss_up30", "cc_boss_up"], "buffs": []}, K)))
+    rec("同类拒（handtype：连击 × 博爱）",
+        "同类冲突" in str(RC.cc_check(
+            {"debuffs": [], "buffs": ["cc_streak_money", "cc_love_all"]}, K)))
+    rec("同类/同轴拒（pack：包价上浮 × 首包半价）",
+        RC.cc_check({"debuffs": ["cc_pack_up25"],
+                     "buffs": ["cc_pack_half"]}, K) != "")
+    # 合法新组合放行（节奏危机包：迷眼 + 首手 + 磐石 + 里程碑）
+    eq(RC.cc_check({"debuffs": ["cc_fd_start", "cc_first_play_tax",
+                                "cc_stone5"],
+                    "buffs": ["cc_ante_money"], "specialty": ""}, K), "",
+       "节奏危机包（6 点买 3 点）放行")
+    # 重掷税与免费重掷同选合法（category 分槽：reroll vs shop；轴也不同）
+    eq(RC.cc_check({"debuffs": ["cc_reroll_up"],
+                    "buffs": ["cc_free_reroll"], "specialty": ""}, K), "",
+       "重掷税+免费重掷放行（不同类不同轴）")
+    # 重掷税可与过关缩水同选（不同类不同轴）
+    eq(RC.cc_check({"debuffs": ["cc_reroll_up", "cc_reward_down"],
+                    "buffs": [], "specialty": ""}, K), "",
+       "重掷税+过关缩水放行")
+    # 稀客小丑与路人小丑同类 slots 互斥
+    rec("同类拒（slots buff：稀客 × 路人）",
+        "同类冲突" in str(RC.cc_check(
+            {"debuffs": ["cc_shop_up", "cc_boss_up", "cc_boss_up30"],
+             "buffs": ["cc_uncommon_joker", "cc_random_common"]}, K)))
+    # 稀客小丑合法组合放行（boss_up30 6 + reroll_up 1 = 7 点买 7 点）
+    eq(RC.cc_check({"debuffs": ["cc_boss_up30", "cc_reroll_up"],
+                    "buffs": ["cc_uncommon_joker"], "specialty": ""}, K), "",
+       "7 点买 7 点（稀客）放行")
+    # 稀客小丑开局注入规格走 start_joker 词表（uncommon ×1）
+    s_u = mk_cc({"debuffs": [], "buffs": ["cc_uncommon_joker"],
+                 "specialty": ""})
+    eq(RC.cc_start_spec(s_u), [("uncommon", 1)], "稀客注入规格 = uncommon ×1")
+
+
+def t_cc2_uncommon_joker():
+    """稀客小丑：开局注入 1 张 Uncommon；槽满/池空静默兜底（与路人小丑同管线）。"""
+    if _need_cc():
+        return
+    s = RC.new_session(12345, "t", CFG, kcfg=KCFG,
+                       cc={"debuffs": [], "buffs": ["cc_uncommon_joker"],
+                           "specialty": ""})
+    eq(len(s["jokers"]), 1, "开局注入 1 张小丑")
+    jd = CFG.get(s["jokers"][0]["id"], {})
+    eq(RC._rarity_of(jd), "uncommon", "注入的是 Uncommon 档")
+    s2 = RC.new_session(12345, "t", {}, kcfg=KCFG,
+                        cc={"debuffs": [], "buffs": ["cc_uncommon_joker"],
+                            "specialty": ""})
+    eq(s2["jokers"], [], "空池静默兜底")
+
+
+def t_cc2_compat_zero_drift():
+    """旧会话（无 cc* 字段）对新挂点全部中性：打分/商店价/结算/连击字段缺省
+    兜底，黄金值与无 CC 一致。"""
+    s = mk([C(7, 0), C(7, 1)])
+    for k in ("ccDefs", "ccDebuffs", "ccBuffs", "ccRisk", "ccSpecialty",
+              "ccRerollFree", "ccLovePaid", "ccFirstPlayed",
+              "ccPackHalfUsed", "ccSkipPaid", "ccUsePaid", "ccLastType"):
+        s.pop(k, None)
+    res = RC.play_hand(s, {}, [0, 1])
+    eq(res["score"], 48, "旧会话对子 48 分（新乘区不命中）")
+    eq(RC.reroll_base_cost(s), RC.REROLL_BASE, "旧会话重掷起价不变")
+    eq(RC._pack_price(s, {}, {"kind": "tarot", "cost": 4}), 4,
+       "旧会话包价不变")
+    eq(RC._consumable_price(s, {}, "pluto"), RC.CONSUMABLE_COST,
+       "旧会话货架价不变")
+    eq(RC.cc_pack_half_pct(s), 0, "旧会话无首包折扣")
+    eq(RC.cc_first_play_taxes(s), [], "旧会话无首手乘区")
+    eq(RC.cc_start_fd_n(s), 0, "旧会话无迷眼")
+    eq(RC.cc_start_enh_specs(s), [], "旧会话无牌面改造")
+    eq(RC.cc_start_cons_specs(s), [], "旧会话无开局补给")
+    eq(RC.cc_type_reward_money(s, "pair"), 0, "旧会话无专型奖")
+    eq(RC.cc_streak_money_pay(s, "pair"), 0, "旧会话无连击奖")
+    eq(RC.cc_ante_money_specs(s), [], "旧会话无里程碑")
+    eq(RC.cc_one_shot_money_sum(s, "first_skip_money"), 0, "旧会话无首跳奖")
+    g = RC._payout(s, {})
+    rec("旧会话结算形状兼容（ccTypeReward 键恒在且为 0）",
+        g.get("ccTypeReward") == 0, "gain=%r" % g)
+
+
+def t_cc_ui():
+    """前端最小入口的静态检查（同 t_challenge_ui 纪律）：开局页入口/弹层/
+    局内徽章/终局行/new 提交带 cc/挑战锁定/CSS。"""
+    if _need_cc():
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 开局页 CC 入口（pick + 弹层 + 列表加载）",
+        "act:'ccpick'" in src and "data-rgcc=" in src
+        and "rgPaintCC(" in src and "rgLoadCC(" in src)
+    rec("ui 弹层两列 + 预算条 + 专精 chips",
+        "cc-grid" in src and "cc-budget" in src
+        and "data-rgccsp=" in src and "rgCCProblem(" in src)
+    rec("ui 局内合约徽章 + 终局行",
+        "rgCCBadge(" in src and "合约 Lv." in src)
+    rec("ui new 提交带 cc 整包",
+        "specialty:ccs.specialty" in src and "debuffs:(ccs.debuffs||[]).slice()" in src)
+    rec("ui 选择存本地（gq-rogue-cc）", "gq-rogue-cc" in src)
+    rec("ui 挑战选中锁定 CC 入口", "lockTip:'挑战局不能选危机合约" in src
+        and "rgCCPickHtml(!!chd)" in src)
+    rec("ui CC2 提现屏合约奖金行（击破赏金/里程碑/专型过关奖，非零才显示）",
+        "合约 · 击破赏金" in src and "合约 · 里程碑" in src
+        and "合约 · 专型过关奖" in src and "g.ccTypeReward?" in src)
+    rec("ui 弹层点击白名单含 CC 卡片",
+        "[data-rgcc],[data-rgccsp]" in src)
+    rec("ui 互斥卡片提前灰化并写明原因",
+        "rgCCBlock(" in src and "is-locked" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("css CC 弹层样式",
+        ".cc-grid" in html and ".cc-budget" in html
+        and ".cc-spchip" in html and ".cc-warn" in html)
+
+
+# ==================== ITEM 道具系统（2026-11-18） ====================
+
+def mk_it(item, hand=None, jokers=(), seed=12345, jcfg=None, icfg=None,
+          kcfg=None, cc=None, dcfg=None, deck=None, **over):
+    """带道具的受控会话（ITEM 组）：new_session(icfg=…, item=…) 真开局
+    （快照/起始注入/全部挂点生效），再按 mk_cc 口径接管手牌/牌堆/槽位。
+    over 默认补 blindReq=10**9 隔离。cc/kcfg 可同时传（道具与 CC 独立计数用）。"""
+    s = RC.new_session(seed, "t", jcfg if jcfg is not None else CFG,
+                       bcfg=None, ccfg=None, ecfg=None, pool=None,
+                       dcfg=dcfg, deck=deck, vcfg=None, scfg=None, stake=None,
+                       pcfg=None, tcfg=None, kcfg=kcfg, cc=cc,
+                       icfg=icfg if icfg is not None else ICFG, item=item)
+    s["hand"] = [dict(c) for c in (hand if hand is not None else [C(7, 0)])]
+    s["deck"] = []
+    js = []
+    for n, j in enumerate(jokers, 1):
+        if isinstance(j, str):
+            g_n = len((jcfg or CFG).get(j, {}).get("growth") or [])
+            js.append({"uid": n, "id": j, "g": [0] * g_n})
+        else:
+            d = dict(j)
+            d.setdefault("uid", n)
+            js.append(d)
+    s["jokers"] = js
+    s["jokerSeq"] = len(js) + 1
+    over.setdefault("blindReq", 10 ** 9)
+    for k, v in over.items():
+        s[k] = v
+    for n, c in enumerate(s.get("extraCards") or [], 1):
+        c["cid"] = "x:%d" % n
+    return s
+
+
+def _need_it():
+    if not ICFG or not ICFG.get("items"):
+        skip("道具系统组", "data/rogue_items.json 尚未产出")
+        return True
+    return False
+
+
+# 任务拍板表（价格/掉落/稀有度逐条锁死）
+ITEM_SPEC = {
+    "item_recycle_bag":   {"price": 100, "droppable": True,  "rarity": "common",
+                           "effect": "sell_bonus",  "param": {"money": 8}},
+    "item_extra_discard": {"price": 80,  "droppable": True,  "rarity": "common",
+                           "effect": "mod",         "param": {"discards": 1}},
+    "item_free_reroll":   {"price": 100, "droppable": True,  "rarity": "common",
+                           "effect": "reroll_free", "param": {"n": 1}},
+    "item_random_common": {"price": 150, "droppable": True,  "rarity": "uncommon",
+                           "effect": "start_joker", "param": {"rarity": "common",
+                                                              "count": 1}},
+    "item_hand_size":     {"price": 180, "droppable": False, "rarity": "uncommon",
+                           "effect": "mod",         "param": {"hand_size": 1}},
+}
+
+
+def t_item_file():
+    """数据表（data/rogue_items.json）：5 行行序锁死、展示字段齐、effect 全在
+    引擎词表内、价格/掉落/稀有度与任务拍板表逐条一致、meta.cap=9 与引擎常量
+    互证、id 不与 CC 条目撞。"""
+    if _need_it():
+        return
+    rec("item 文件可读", True)
+    eq([d.get("id") for d in ICFG.get("items") or []], ITEM_IDS,
+       "items 5 行 ID 与顺序")
+    seen = set()
+    for d in ICFG.get("items") or []:
+        iid = d.get("id")
+        spec = ITEM_SPEC.get(iid) or {}
+        rec("item/%s 展示字段齐（name/desc/icon/rarity）" % iid,
+            bool(d.get("name")) and bool(d.get("desc")) and bool(d.get("icon"))
+            and d.get("rarity") in ("common", "uncommon"))
+        rec("item/%s price 是正整数且与拍板表一致" % iid,
+            isinstance(d.get("price"), int) and d["price"] > 0
+            and spec.get("price") == d["price"], repr(d.get("price")))
+        rec("item/%s effect 在引擎词表内" % iid,
+            d.get("effect") in ITEM_EFFECT_VOCAB, repr(d.get("effect")))
+        rec("item/%s effect/param 与拍板表一致" % iid,
+            d.get("effect") == spec.get("effect")
+            and dict(d.get("param") or {}) == dict(spec.get("param") or {}),
+            repr((d.get("effect"), d.get("param"))))
+        rec("item/%s droppable 与拍板表一致" % iid,
+            bool(d.get("droppable")) == spec.get("droppable"))
+        rec("item/%s id 不重复" % iid, iid not in seen)
+        seen.add(iid)
+    # meta.cap = 9 = 引擎侧 ITEM_CAP（rogue.py 唯一权威口径）
+    cap = (ICFG.get("meta") or {}).get("cap")
+    eq(cap, 9, "item meta.cap = 9")
+    eq(RG.ITEM_CAP, 9, "rogue.ITEM_CAP = 9（与 meta.cap 一致）")
+    rec("item id 与 CC 条目不撞",
+        not (set(ITEM_IDS) & (set(CC_DEBUFF_IDS) | set(CC_BUFF_IDS))))
+
+
+def t_item_parse():
+    """item_defs 归一化：坏行忽略（无 id/effect、非 dict）；快照字段齐。
+    旧会话（无 item* 字段）item_flag/item_sum/item_selected/item_reroll_spec/
+    item_start_spec/item_sell_bonus/item_drop_pick 全部中性（零漂移兜底）。"""
+    if _need_it():
+        return
+    cfg = {
+        "items": [
+            {"id": "ok", "name": "好的", "desc": "", "icon": "✦",
+             "rarity": "common", "price": 100, "effect": "mod",
+             "param": {"discards": 1}, "droppable": True},
+            {"id": "bad", "name": "无效果", "price": 1},
+            {"id": "badp", "name": "坏价格", "effect": "mod", "param": {},
+             "price": "x"},
+            "not-a-dict",
+        ],
+    }
+    defs = RC.item_defs(cfg)
+    eq(sorted(defs), ["badp", "ok"], "item_defs 坏行忽略（无 effect 的删）")
+    eq(defs["ok"]["price"], 100, "item_defs price 原样")
+    eq(defs["badp"]["price"], 0, "item_defs 坏价格兜 0")
+    eq(defs["ok"]["droppable"], True, "item_defs droppable 布尔化")
+    # 旧会话零漂移
+    s = mk([C(7, 0), C(7, 1)])
+    eq(RC.item_selected(s), False, "旧会话 item_selected False")
+    eq(RC.item_flag(s, "mod"), False, "旧会话 item_flag False")
+    eq(RC.item_sum(s, "discards"), 0, "旧会话 item_sum 0")
+    eq(RC.item_reroll_spec(s), 0, "旧会话 item_reroll_spec 0")
+    eq(RC.item_start_spec(s), ("", 0), "旧会话 item_start_spec 空")
+    eq(RC.item_sell_bonus(s), 0, "旧会话 item_sell_bonus 0")
+    eq(RC.item_drop_pick(s, defs), "", "旧会话无 seed 不掉落")
+    # 求值入口口径：flag=effect 命中、sum=param 键求和
+    s2 = mk_it("item_extra_discard", jcfg=CFG)
+    eq(RC.item_selected(s2), True, "带道具会话 item_selected True")
+    eq(s2["itemId"], "item_extra_discard", "快照 itemId 开局定格")
+    eq(RC.item_flag(s2, "mod"), True, "item_flag 命中 mod")
+    eq(RC.item_flag(s2, "reroll_free"), False, "item_flag 未命中 effect")
+    eq(RC.item_sum(s2, "discards"), 1, "item_sum discards")
+    eq(RC.item_sum(s2, "hand_size"), 0, "item_sum 未带键 = 0")
+
+
+def t_item_mods():
+    """备用计划 +1 弃牌 / 手牌夹 +1 手牌：走与牌组/赌注/挑战/CC 同一条加算链，
+    开局首关即生效（起手 9 张 / 每关 4 弃）。"""
+    if _need_it():
+        return
+    s = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_extra_discard")
+    eq(s["discards"], 4, "备用计划：开局 4 弃")
+    eq(RC.effective_discards(s, CFG), 4, "备用计划：effective_discards 4")
+    s2 = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_hand_size")
+    eq(RC.effective_hand_size(s2, CFG), 9, "手牌夹：手牌上限 9")
+    eq(len(s2["hand"]), 9, "手牌夹：开局起手 9 张")
+    # 无道具对照（同 seed）：零漂移
+    s3 = RC.new_session(12345, "t", CFG)
+    eq(s3["discards"], 3, "无道具开局 3 弃（对照）")
+    eq(len(s3["hand"]), 8, "无道具起手 8 张（对照）")
+    # 与 CC 同链叠加（手牌夹 + CC 手牌+1 = +2）
+    if KCFG and KCFG.get("buffs"):
+        s4 = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_hand_size",
+                            kcfg=KCFG,
+                            cc={"debuffs": [], "buffs": ["cc_hand_up"],
+                                "specialty": ""})
+        eq(RC.effective_hand_size(s4, CFG), 10, "手牌夹 + CC 手牌+1 = 10（同链加算）")
+
+
+def t_item_reroll_free():
+    """免费重掷券：本局第一次商店重掷免费且不推高价；第二次照常付费。
+    与 CC 免费重掷各自独立计数（不共享运行时状态）：同时持有可各免一次。"""
+    if _need_it():
+        return
+    s = mk_it("item_free_reroll", hand=[C(7, 0)])
+    force_shop(s, CFG)
+    s["money"] = 50
+    eq(s["itemRerollFree"], 1, "开局定格免费次数 1")
+    RC.shop_action(s, CFG, "reroll")
+    eq(s["money"], 50, "第一次重掷免费（不扣钱）")
+    eq(s["rerollCost"], RC.REROLL_BASE, "免费重掷不推高重掷价")
+    eq(s["itemRerollFree"], 0, "免费次数扣减")
+    RC.shop_action(s, CFG, "reroll")
+    eq(s["money"], 50 - RC.REROLL_BASE, "第二次重掷照常付费 $5")
+    eq(s["rerollCost"], RC.REROLL_BASE + RC.REROLL_STEP, "付费重掷照常 +$1")
+    # 与 CC 独立：同时持有各免一次（先吃道具、再吃 CC，第三次才付费）
+    if KCFG and KCFG.get("buffs"):
+        s2 = mk_it("item_free_reroll", hand=[C(7, 0)], kcfg=KCFG,
+                   cc={"debuffs": [], "buffs": ["cc_free_reroll"],
+                       "specialty": ""})
+        force_shop(s2, CFG)
+        s2["money"] = 50
+        eq(s2["itemRerollFree"], 1, "道具免费次数独立定格")
+        eq(s2["ccRerollFree"], 1, "CC 免费次数独立定格")
+        RC.shop_action(s2, CFG, "reroll")
+        eq((s2["itemRerollFree"], s2["ccRerollFree"], s2["money"]),
+           (0, 1, 50), "第 1 次重掷吃道具券（CC 不动）")
+        RC.shop_action(s2, CFG, "reroll")
+        eq((s2["itemRerollFree"], s2["ccRerollFree"], s2["money"]),
+           (0, 0, 50), "第 2 次重掷吃 CC 券（道具不动）")
+        RC.shop_action(s2, CFG, "reroll")
+        eq(s2["money"], 50 - RC.REROLL_BASE, "第 3 次重掷才付费")
+
+
+def t_item_recycle_bag():
+    """回收购物袋：本局第一次卖小丑额外 +$8（卖价照常）；第二次不再发。
+    jokersSold 被 Campfire 在 Boss 关清零不影响去重（itemSellPaid 独立标记）。"""
+    if _need_it():
+        return
+    s = mk_it("item_recycle_bag", hand=[C(7, 0)],
+              jokers=[{"uid": 1, "id": "rg_jolly"}, {"uid": 2, "id": "rg_sly"}])
+    force_shop(s, CFG)
+    s["money"] = 10
+    jk1 = s["jokers"][0]
+    v1 = RC.sell_value_for(s, CFG.get(jk1["id"], {}), jk1)
+    RC.shop_action(s, CFG, "sell", jk1["uid"])
+    eq(s["money"], 10 + v1 + 8, "第一次卖小丑额外 +$8")
+    eq(s["itemSellPaid"], True, "首卖加成已发标记")
+    jk2 = s["jokers"][0]
+    v2 = RC.sell_value_for(s, CFG.get(jk2["id"], {}), jk2)
+    RC.shop_action(s, CFG, "sell", jk2["uid"])
+    eq(s["money"], 10 + v1 + 8 + v2, "第二次卖小丑只拿卖价（不加 $8）")
+    # Campfire 口径：Boss 关把 jokersSold 清零，也不重发（itemSellPaid 独立去重）
+    s["jokersSold"] = 0
+    s["jokers"] = [{"uid": 3, "id": "rg_jolly"}]
+    v3 = RC.sell_value_for(s, CFG.get("rg_jolly", {}), s["jokers"][0])
+    RC.shop_action(s, CFG, "sell", 3)
+    eq(s["money"], 10 + v1 + 8 + v2 + v3, "jokersSold 清零后仍不重发首卖加成")
+    # 无道具对照：卖小丑只拿卖价
+    s2 = mk(hand=[C(7, 0)], jokers=[{"uid": 1, "id": "rg_jolly"}])
+    force_shop(s2, CFG)
+    s2["money"] = 10
+    v0 = RC.sell_value_for(s2, CFG.get("rg_jolly", {}), s2["jokers"][0])
+    RC.shop_action(s2, CFG, "sell", 1)
+    eq(s2["money"], 10 + v0, "无道具卖小丑只拿卖价（零漂移对照）")
+
+
+def t_item_random_common():
+    """路人小丑：开局随机注入 1 张 Common 小丑（占正常槽位、走本局池同一管线；
+    槽满/池空即停不报错）。"""
+    if _need_it():
+        return
+    s = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_random_common")
+    eq(len(s["jokers"]), 1, "路人小丑：开局 1 张小丑")
+    eq(RC._rarity_of(CFG.get(s["jokers"][0]["id"], {})), "common",
+       "注入的是 Common 档")
+    # 池空：不注入不报错
+    s2 = RC.new_session(12345, "t", CFG, icfg=ICFG, item="item_random_common",
+                        pool=[])
+    eq(s2["jokers"], [], "池空开局不注入")
+    # 槽满：不硬塞（引擎 _item_start_inject 走 _can_add_joker 同一口径）
+    s3 = RC.new_session(12345, "t", CFG)
+    s3["itemId"] = "item_random_common"
+    s3["itemDefs"] = RC.item_defs(ICFG)
+    for n in range(RC.MAX_JOKERS):
+        s3["jokers"].append({"uid": n + 1, "id": "rg_jolly", "g": [0] * 0})
+        s3["jokerSeq"] = n + 2
+    RC._item_start_inject(s3, CFG)
+    eq(len(s3["jokers"]), RC.MAX_JOKERS, "槽满不注入")
+
+
+def t_item_route():
+    """路由层：/api/rogue/items 列表（匿名 403）、/api/rogue/items/buy 全家族
+    （成功 / 积分不足 / 未知道具 / 库存满，扣分与库存同事务）、/api/rogue/new
+    带 item（携带成功消耗库存 / 库存不够 400 / 挑战局禁带 400 / 缺省零漂移）。"""
+    if _need_it():
+        return
+    # 列表（匿名 403 + 正常 200）
+    h0 = _FakeHandler()
+    RG.rogue_items(h0, {})
+    eq(h0.code, 403, "items 匿名 403")
+    _write_gate_state("itr1", _sticker_ids()[:40])
+    with LOCK:
+        data = load_state()
+        data["passes"]["itr1"]["pts"] = 500
+        save_state(data)
+    h = _FakeHandler()
+    RG.rogue_items(h, {"pass": "itr1", "sig": sign("itr1")})
+    eq(h.code, 200, "route /api/rogue/items 200")
+    eq([x.get("id") for x in h.body.get("items") or []], ITEM_IDS,
+       "route 列表按文件行序")
+    rec("route 列表行带展示字段（name/price/rarity/droppable/kind）",
+        all(x.get("name") and isinstance(x.get("price"), int)
+            and x.get("rarity") in ("common", "uncommon")
+            and isinstance(x.get("droppable"), bool) and x.get("kind") == "item"
+            for x in h.body.get("items") or []))
+    eq(h.body.get("owned"), {}, "route owned 初始空")
+    eq(h.body.get("pts"), 500, "route pts 下发")
+    # 购买成功：扣分 + 库存 +1 同事务（economyLedger 同步记账）
+    hb = _FakeHandler()
+    RG.rogue_items_buy(hb, {"pass": "itr1", "sig": sign("itr1"),
+                            "id": "item_extra_discard"})
+    eq(hb.code, 200, "buy 成功 200")
+    eq((hb.body or {}).get("owned"), {"item_extra_discard": 1}, "buy 库存 +1")
+    eq((hb.body or {}).get("pts"), 420, "buy 扣分 500-80=420")
+    eq((hb.body or {}).get("count"), 1, "buy count 回包")
+    from gq.store import today
+    led = load_state().get("economyLedger", {}).get("Days", {}).get(today(), {})
+    eq(led.get("rogue_items", {}).get("Recovered"), 80,
+       "economyLedger rogue_items Recovered=80")
+    # 积分不足 / 未知道具 / 库存满
+    def buy_err(iid, pts=None):
+        if pts is not None:
+            with LOCK:
+                d2 = load_state()
+                d2["passes"]["itr1"]["pts"] = pts
+                save_state(d2)
+        hx = _FakeHandler()
+        RG.rogue_items_buy(hx, {"pass": "itr1", "sig": sign("itr1"), "id": iid})
+        return hx.code, str((hx.body or {}).get("error"))
+    code, msg = buy_err("item_hand_size", pts=10)
+    eq(code, 400, "积分不足 400")
+    rec("积分不足文案带价格", "积分不够" in msg and "180" in msg, msg)
+    code, msg = buy_err("item_nope")
+    eq(code, 400, "未知道具 400")
+    rec("未知道具文案", "未知道具" in msg, msg)
+    with LOCK:
+        d3 = load_state()
+        d3["passes"]["itr1"]["pts"] = 5000
+        d3["passes"]["itr1"]["rogue_items"] = {"item_hand_size": 9}
+        save_state(d3)
+    code, msg = buy_err("item_hand_size")
+    eq(code, 400, "库存满 400")
+    rec("库存满文案带上限", "库存已满" in msg and "9" in msg, msg)
+    rec("库存满不扣分", load_state()["passes"]["itr1"]["pts"] == 5000)
+    # 开局携带：成功消耗库存（2→1→0→400）
+    with LOCK:
+        d4 = load_state()
+        d4["passes"]["itr1"]["pts"] = 500
+        d4["passes"]["itr1"]["rogue_items"] = {"item_free_reroll": 2}
+        save_state(d4)
+    h4 = _FakeHandler()
+    RG.rogue_new(h4, {"pass": "itr1", "sig": sign("itr1"),
+                      "item": "item_free_reroll"})
+    eq(h4.code, 200, "携带开局 200")
+    st = (h4.body or {}).get("state") or {}
+    eq((st.get("item") or {}).get("id"), "item_free_reroll", "state.item 下发")
+    rec("state.item 带展示字段",
+        bool((st.get("item") or {}).get("name"))
+        and bool((st.get("item") or {}).get("icon")))
+    eq(st.get("drop"), None, "state.drop 初始 None")
+    eq(load_state()["passes"]["itr1"]["rogue_items"], {"item_free_reroll": 1},
+       "开局成功库存 -1（2→1）")
+    h5 = _FakeHandler()
+    RG.rogue_new(h5, {"pass": "itr1", "sig": sign("itr1"),
+                      "item": "item_free_reroll"})
+    eq(h5.code, 200, "携带开局 200（1→0）")
+    eq(load_state()["passes"]["itr1"]["rogue_items"], {"item_free_reroll": 0},
+       "开局成功库存 -1（1→0）")
+    h6 = _FakeHandler()
+    RG.rogue_new(h6, {"pass": "itr1", "sig": sign("itr1"),
+                      "item": "item_free_reroll"})
+    eq(h6.code, 400, "库存不够 400")
+    rec("库存不够文案", "库存不够" in str((h6.body or {}).get("error")),
+        repr(h6.body))
+    # 挑战局禁带 / 未知道具开局
+    h7 = _FakeHandler()
+    RG.rogue_new(h7, {"pass": "itr1", "sig": sign("itr1"),
+                      "challenge": "cruelty", "item": "item_free_reroll"})
+    eq(h7.code, 400, "挑战局带道具 400")
+    rec("挑战局文案", "挑战局不能携带道具" in str((h7.body or {}).get("error")),
+        repr(h7.body))
+    h8 = _FakeHandler()
+    RG.rogue_new(h8, {"pass": "itr1", "sig": sign("itr1"), "item": "item_nope"})
+    eq(h8.code, 400, "开局未知道具 400")
+    # 缺省开局零漂移
+    h9 = _FakeHandler()
+    RG.rogue_new(h9, {"pass": "itr1", "sig": sign("itr1")})
+    st9 = (h9.body or {}).get("state") or {}
+    eq(h9.code, 200, "缺省开局 200")
+    eq(st9.get("item"), None, "缺省开局 state.item None")
+    eq(st9.get("drop"), None, "缺省开局 state.drop None")
+
+
+def t_item_drop():
+    """掉落：确定性（seed 派生、同局重算一致）、掉落池只含 droppable、
+    主局掉率高于普通局、终局结算写入库存 + 战报「掉落：xxx」+ log extra、
+    认输不掉落、库存满不掉、弃局（不结算）不掉。"""
+    if _need_it():
+        return
+    defs = RC.item_defs(ICFG)
+    droppable = {i for i, d in defs.items() if d.get("droppable")}
+    # 确定性
+    sd = 424242
+    eq(RC.item_drop_pick({"seed": sd}, defs),
+       RC.item_drop_pick({"seed": sd}, defs), "同 seed 重算一致（确定性）")
+    eq(RC.item_drop_pick({"seed": sd, "cleared3": True}, defs),
+       RC.item_drop_pick({"seed": sd, "cleared3": True}, defs),
+       "cleared3 同 seed 重算一致")
+    # 掉落池只含 droppable（手牌夹不掉）；无 seed / 空池不掉
+    got = {RC.item_drop_pick({"seed": x}, defs) for x in range(1, 4001)}
+    rec("掉落池 = droppable 集合（手牌夹不掉）",
+        got - {""} and (got - {""}) <= droppable, repr(got - {""}))
+    eq(RC.item_drop_pick({"seed": sd}, {}), "", "空池不掉")
+    # 主局掉率更高：存在「普通不掉、打穿掉」的 seed，且 4000 seed 统计掉率
+    # 明显高于 15% 档（派生 35% 档）
+    sd2 = _scan_seed(lambda x: not RC.item_drop_pick({"seed": x}, defs)
+                     and RC.item_drop_pick({"seed": x, "cleared3": True}, defs))
+    rec("存在普通不掉 / 打穿掉的 seed（sd=%d）" % sd2, True)
+    plain = sum(1 for x in range(1, 4001) if RC.item_drop_pick({"seed": x}, defs))
+    clear = sum(1 for x in range(1, 4001)
+                if RC.item_drop_pick({"seed": x, "cleared3": True}, defs))
+    rec("打穿主局掉率显著更高（%d/4000 vs %d/4000）" % (clear, plain),
+        clear > plain and plain > 400 and clear > plain * 1.8,
+        "plain=%.1f%% clear=%.1f%%" % (plain / 40.0, clear / 40.0))
+    # 终局结算（play over 路径）：掉落写库存 + 战报 + log extra
+    playlog_path = os.environ.get("GQ_PLAYLOG") or ""
+    drop_sd = _scan_seed(lambda x: RC.item_drop_pick({"seed": x}, defs)
+                         == "item_recycle_bag")
+    _write_gate_state("itd1", _sticker_ids()[:40])
+    h1 = _call_new("itd1")
+    tok1 = (h1.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s = RG._sessions(data).get(tok1)
+        s["seed"] = drop_sd
+        s["phase"] = "over"
+        s["over"] = True
+        RG._settle_over(data, s)
+        save_state(data)
+    data = load_state()
+    eq((data["passes"]["itd1"].get("rogue_items") or {})
+       .get("item_recycle_bag"), 1, "终局掉落写入账号库存")
+    rec("战报带「掉落：回收购物袋」",
+        any(r.get("pid") == "itd1" and "掉落：回收购物袋" in str(r.get("txt") or "")
+            for r in data.get("reports", [])),
+        repr([r.get("txt") for r in data.get("reports", [])
+              if r.get("pid") == "itd1"]))
+    rec("log_play extra drop=item_recycle_bag",
+        _plays_row_has(playlog_path, "itd1", "drop", "item_recycle_bag"))
+    # 终局回包形状：public_state.drop 下发（断线恢复可重画掉落行）
+    with LOCK:
+        data = load_state()
+        st = RG.public_state(RG._sessions(data).get(tok1))
+    eq((st.get("drop") or {}).get("name"), "回收购物袋",
+       "public_state.drop 终局掉落行下发")
+    eq((st.get("item")), None, "public_state.item 没带道具 = None")
+    # 幂等：重复结算不再掉（settled 护栏）
+    n_before = (load_state()["passes"]["itd1"].get("rogue_items") or {}) \
+        .get("item_recycle_bag")
+    with LOCK:
+        data = load_state()
+        s = RG._sessions(data).get(tok1)
+        RG._settle_over(data, s)
+        save_state(data)
+    eq((load_state()["passes"]["itd1"].get("rogue_items") or {})
+       .get("item_recycle_bag"), n_before, "重复结算不掉（幂等护栏）")
+    # 认输不掉落：同一个必掉 seed，conceded=True 无库存无 drop 标记
+    _write_gate_state("itd2", _sticker_ids()[:40])
+    h2 = _call_new("itd2")
+    tok2 = (h2.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s2 = RG._sessions(data).get(tok2)
+        s2["seed"] = drop_sd
+        s2["phase"] = "over"
+        s2["over"] = True
+        RG._settle_over(data, s2, conceded=True)
+        save_state(data)
+    eq(load_state()["passes"]["itd2"].get("rogue_items"), None,
+       "认输不掉落（库存不动）")
+    rec("log_play 认输局 drop 为空",
+        _plays_row_has(playlog_path, "itd2", "drop", ""))
+    # 主局掉率更高（走真实结算路径）：普通局必不掉的 seed，cleared3 后必掉
+    _write_gate_state("itd3", _sticker_ids()[:40])
+    h3 = _call_new("itd3")
+    tok3 = (h3.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s3 = RG._sessions(data).get(tok3)
+        s3["seed"] = sd2                     # 普通不掉 / cleared3 掉
+        s3["phase"] = "over"
+        s3["over"] = True
+        RG._settle_over(data, s3)            # 未打穿 → 不掉
+        save_state(data)
+    eq(load_state()["passes"]["itd3"].get("rogue_items"), None,
+       "同 seed 未打穿主局不掉")
+    with LOCK:
+        data = load_state()
+        s3 = RG._sessions(data).get(tok3)
+        s3["settled"] = False                # 重开结算（仅测试推演 cleared3 分支）
+        s3["cleared3"] = True
+        RG._settle_over(data, s3)
+        save_state(data)
+    rec("打穿主局后结算掉落（35% 档）",
+        any(n for n in (load_state()["passes"]["itd3"].get("rogue_items")
+                        or {}).values()),
+        repr(load_state()["passes"]["itd3"].get("rogue_items")))
+    # 库存满不掉：9 个同类道具占满后结算不超上限
+    drop_sd2 = _scan_seed(lambda x: RC.item_drop_pick({"seed": x}, defs)
+                          == "item_extra_discard")
+    _write_gate_state("itd4", _sticker_ids()[:40])
+    h4 = _call_new("itd4")
+    tok4 = (h4.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        d4 = data["passes"]["itd4"]
+        d4["rogue_items"] = {"item_extra_discard": 9}
+        s4 = RG._sessions(data).get(tok4)
+        s4["seed"] = drop_sd2
+        s4["phase"] = "over"
+        s4["over"] = True
+        RG._settle_over(data, s4)
+        save_state(data)
+    eq(load_state()["passes"]["itd4"].get("rogue_items"),
+       {"item_extra_discard": 9}, "库存满不掉（不超上限）")
+    # 路由级：play 打到自然终局，回包 state 直接带 drop（2026-11-18 实测修复：
+    # 终局回包 state 若是结算前快照会漏掉落行，前端终局屏拿不到）
+    _write_gate_state("itd5", _sticker_ids()[:40])
+    h5 = _call_new("itd5")
+    tok5 = (h5.body or {}).get("token")
+    with LOCK:
+        data = load_state()
+        s5 = RG._sessions(data).get(tok5)
+        s5["seed"] = drop_sd                   # 普通局必掉 seed
+        s5["blindReq"] = 10 ** 12              # 打不穿：4 手用完即终局
+        save_state(data)
+    last = None
+    for _ in range(4):
+        last = _FakeHandler()
+        RG.rogue_play(last, {"token": tok5, "cards": [0, 1, 2, 3, 4]})
+        if (last.body or {}).get("over"):
+            break
+    eq(last.code, 200, "play 打到终局 200")
+    drop_pub = ((last.body or {}).get("state") or {}).get("drop") or {}
+    eq(drop_pub.get("name"), "回收购物袋",
+       "终局 play 回包 state.drop 下发（结算后重算）")
+    rec("终局回包 top-level over=true",
+        bool((last.body or {}).get("over")))
+
+
+def t_item_compat():
+    """旧会话零漂移：无 item* 字段的会话全部挂点原样；带道具会话与同 seed
+    无道具会话只差挂点。"""
+    if _need_it():
+        return
+    s = mk([C(7, 0)])
+    eq(RC.effective_discards(s, CFG), 3, "旧会话弃牌 3（零漂移）")
+    eq(RC.effective_hand_size(s, CFG), 8, "旧会话手牌 8（零漂移）")
+    eq(RC.item_sell_bonus(s), 0, "旧会话卖小丑无加成")
+    s2 = RC.new_session(12345, "t", CFG)   # 引擎单测口径（不传 icfg）
+    eq(s2.get("itemId"), "", "引擎单测开局 itemId 空")
+    eq(s2["discards"], 3, "引擎单测开局弃牌 3")
+    eq(RC.item_reroll_spec(s2), 0, "引擎单测无免费重掷")
+    s2["itemRerollFree"] = 0               # 与 shop_action 读法一致兜底
+    force_shop(s2, CFG)
+    s2["money"] = 50
+    RC.shop_action(s2, CFG, "reroll")
+    eq(s2["money"], 50 - RC.REROLL_BASE, "旧会话重掷照常付费")
+
+
+def t_item_ui():
+    """前端最小入口的静态检查（同 t_cc_ui 纪律）：开局页入口/商城弹层/购买
+    loading/局内徽章/终局掉落行/new 提交带 item/挑战锁定/CSS。"""
+    if _need_it():
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 开局页道具入口（pick + 商城弹层 + 列表加载）",
+        "act:'itempick'" in src and "rgPaintItems(" in src
+        and "rgLoadItems(" in src and "rgItemPickHtml(!!chd)" in src)
+    rec("ui 商城弹层（购买/携带/取消携带/库存上限）",
+        'data-rgact="itembuy"' in src and 'data-rgact="itemtake"' in src
+        and "取消携带" in src and "RG_ITEM_CAP" in src)
+    rec("ui 购买 loading/禁用态（itemBusy 防连点重复扣分）",
+        "itemBusy" in src and "购买中…" in src)
+    rec("ui 局内徽章 + 终局掉落行",
+        "rgItemBadge(st.item)" in src and "st.drop" in src and "掉落" in src)
+    rec("ui new 提交带 item（挑战选中不传）",
+        "item:(RG.challengeSel?'':(RG.itemSel||''))" in src)
+    rec("ui 携带选择存本地（gq-rogue-item）", "gq-rogue-item" in src)
+    rec("ui 挑战选中锁定道具入口", "lockTip:'挑战局不能携带道具" in src
+        and "挑战局不能携带道具" in src)
+    rec("ui mock 商城离线可用", "MOCK_ITEMS" in src and "items/buy" in src)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("css 道具商城样式",
+        ".rg2-itemgrid" in html and ".rg2-itemcard" in html
+        and ".rg2-itemops" in html and ".rg2-itemrar" in html)
+
+
+# ---------- RW 难度奖励层（2026-11-18）：首通积分 / 成就 / 掉落稀有度权重 /
+# 纯净局标记。口径：首通只在自然终局（非认输）结算，一次性不进曲线；发放与
+# 记 key（passes.pid.rogue_rewards）同一事务；重复通关只展示不发。 ----------
+
+RW_TIER = {"the_omelette": 150, "fifteen_minute_city": 60, "rich_get_richer": 100,
+           "on_a_knifes_edge": 60, "x_ray_vision": 60, "mad_world": 100,
+           "luxury_tax": 60, "non_perishable": 100, "medusa": 100,
+           "double_or_nothing": 100, "typecast": 150, "inflation": 100,
+           "bram_poker": 100, "fragile": 100, "monolith": 60, "blast_off": 150,
+           "five_card_draw": 60, "golden_needle": 150, "cruelty": 100,
+           "jokerless": 150, "long_night": 150}
+RW_STAKE_PTS = {1: 20, 2: 50, 3: 70, 4: 90, 5: 120, 6: 160, 7: 220}
+
+
+def _rw_settle(pid, token, conceded=False, **over):
+    """取会话 → 按 over 补字段 → 走真实 _settle_over（与线上同一结算路径）。
+    返回结算后的 session（锁内已结算，state 需重开锁读）。"""
+    with LOCK:
+        data = load_state()
+        s = RG._sessions(data).get(token)
+        s["phase"] = "over"
+        s["over"] = True
+        for k, v in over.items():
+            s[k] = v
+        gain = RG._settle_over(data, s, conceded=conceded)
+        save_state(data)
+    return s, gain
+
+
+def _rw_pub(token):
+    with LOCK:
+        data = load_state()
+        return RG.public_state(RG._sessions(data).get(token))
+
+
+def _rw_ledger_issued(pid_day=None):
+    """当日 economyLedger 'rogue_rewards' Issued（无记账 = 0）。"""
+    from gq.store import today
+    with LOCK:
+        data = load_state()
+    days = (data.get("economyLedger") or {}).get("Days") or {}
+    row = (days.get(today()) or {}).get("rogue_rewards") or {}
+    return int(row.get("Issued") or 0)
+
+
+def _need_rw():
+    if not FILE_CH or not any("reward_pts" in c for c in FILE_CH):
+        skip("难度奖励层组", "data/rogue_challenges.json 尚无 reward_pts")
+        return True
+    return False
+
+
+def t_rw_data():
+    """RW 数据口径：21 个挑战全部带 reward_pts ∈ {60,100,150}（分档 6/9/6，
+    与任务拍板表一致）、challenge_defs 快照透传、/api/rogue/challenges 行带
+    reward_pts（开局页「首通 +N」的数据源）。"""
+    if _need_rw():
+        return
+    eq([c.get("id") for c in FILE_CH], CH_IDS, "RW/挑战 21 行 id 顺序不变")
+    for c in FILE_CH:
+        eq(c.get("reward_pts"), RW_TIER[c["id"]],
+           "RW/challenge %s reward_pts=%s" % (c["id"], RW_TIER[c["id"]]))
+    dist = {p: sum(1 for c in FILE_CH if c.get("reward_pts") == p)
+            for p in (60, 100, 150)}
+    eq(dist, {60: 6, 100: 9, 150: 6}, "RW/分档 6 简单 / 9 中等 / 6 高难")
+    # 引擎快照透传（reward_pts 不在 rules 词表内，走独立键）
+    snap = RC.challenge_defs(CHCFG)
+    for cid, pts in RW_TIER.items():
+        eq(snap[cid].get("reward_pts"), pts,
+           "RW/challenge_defs 快照透传 %s" % cid)
+    # 坏值兜 0（宁缺勿假，不给首通分）
+    bad = RC.challenge_defs({"x": {"id": "x", "reward_pts": "bad"}})
+    eq(bad["x"]["reward_pts"], 0, "RW/reward_pts 坏值兜 0")
+    # 会话快照与 route 列表
+    s = RC.new_session(42, "t", CFG, chcfg=CHCFG, challenge="blast_off")
+    eq(RC.challenge_info(s).get("reward_pts"), 150, "RW/会话 challenge_info 带 reward_pts")
+    h = _FakeHandler()
+    RG.rogue_challenges(h, {})
+    rows = (h.body or {}).get("challenges") or []
+    eq(len(rows), len(CH_IDS), "RW/route 列表 21 行")
+    rec("RW/route 行带 reward_pts",
+        all(r.get("reward_pts") == RW_TIER[r.get("id")] for r in rows))
+
+
+def t_rw_stake_first():
+    """赌注首通（真实结算路径）：红/绿/紫/金一次性 +20/+50/+120/+220 + 记
+    key + economyLedger；白色不发不建账；重复通关只展示（first=False）不发；
+    认输不发不记 st；st rogue_stake_clear 只认打穿主局且认输不写。"""
+    if _need_rw():
+        return
+    _write_gate_state("rw1", _sticker_ids()[:40])
+    led0 = _rw_ledger_issued()
+    got = {}
+    for sid, num in (("red", 1), ("green", 2), ("purple", 5), ("gold", 7)):
+        h = _FakeHandler()
+        RG.rogue_new(h, {"pass": "rw1", "sig": sign("rw1"), "stake": sid})
+        eq(h.code, 200, "RW/stake %s 开局 200" % sid)
+        tok = ((h.body or {}).get("state") or {}).get("token")
+        s, gain = _rw_settle("rw1", tok, cleared3=True, ante=8, blindNo=2)
+        key = "stake:%d" % num
+        got[key] = 1
+        eq((s.get("rewards") or []),
+           [{"key": key, "pts": RW_STAKE_PTS[num], "first": True}],
+           "RW/stake %s 首通行 first=True" % sid)
+        rec("RW/stake %s 战报带「首通+%d」" % (sid, RW_STAKE_PTS[num]),
+            any(r.get("pid") == "rw1" and ("首通+%d" % RW_STAKE_PTS[num]) in str(r.get("txt") or "")
+                for r in load_state().get("reports", [])))
+        rec("RW/stake %s 战报带高难局标记[赌注]" % sid,
+            any(r.get("pid") == "rw1" and "高难局[赌注%s]" % RC.stake_short_name(num)
+                in str(r.get("txt") or "")
+                for r in load_state().get("reports", [])))
+    with LOCK:
+        data = load_state()
+        rec1 = data["passes"]["rw1"]
+    eq(rec1.get("rogue_rewards"), got, "RW/首通 key 全记账（stake:1/2/5/7）")
+    eq(rec1.get("pts"), 410, "RW/首通积分一次性到账（20+50+120+220）")
+    eq(_rw_ledger_issued() - led0, 410,
+       "RW/economyLedger rogue_rewards Issued 同步记账")
+    st1 = rec1.get("st") or {}
+    eq(st1.get("rogue_stake_clear"), 7, "RW/st rogue_stake_clear=7（打穿主局最高赌注）")
+    eq(st1.get("rogue_max_hand_pure"), None, "RW/高难局不写 rogue_max_hand_pure")
+    # 重复通关（同 key 再结算）：只展示不发
+    led1 = _rw_ledger_issued()
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw1", "sig": sign("rw1"), "stake": "gold"})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _g = _rw_settle("rw1", tok, cleared3=True, ante=8, blindNo=2)
+    eq((s.get("rewards") or []), [{"key": "stake:7", "pts": 220, "first": False}],
+       "RW/重复通关 first=False 只展示")
+    eq(_rw_ledger_issued() - led1, 0, "RW/重复通关不发分（账本不动）")
+    eq(_rw_pub(tok).get("rewards"), s.get("rewards"), "RW/state.rewards 下发")
+    # 白色赌注：打穿也不发、不建 rogue_rewards、纯净局标记
+    _write_gate_state("rw0", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw0", "sig": sign("rw0")})
+    tok0 = ((h.body or {}).get("state") or {}).get("token")
+    eq(_rw_pub(tok0).get("pure"), True, "RW/白赌注+无挑战+无合约+无道具 = 纯净局")
+    s0, _ = _rw_settle("rw0", tok0, cleared3=True, ante=8, blindNo=2, maxHand=99999)
+    with LOCK:
+        data = load_state()
+        rec0 = data["passes"]["rw0"]
+    eq(s0.get("rewards") or [], [], "RW/白色无首通行")
+    rec("RW/白色不建 rogue_rewards 账", "rogue_rewards" not in rec0,
+        repr(rec0.get("rogue_rewards")))
+    rec("RW/白色战报无高难标记、无首通字样",
+        all("高难局" not in str(r.get("txt") or "") and "首通" not in str(r.get("txt") or "")
+            for r in data.get("reports", []) if r.get("pid") == "rw0"))
+    eq((rec0.get("st") or {}).get("rogue_max_hand_pure"), 99999,
+       "RW/纯净局写 rogue_max_hand_pure")
+    eq((rec0.get("st") or {}).get("rogue_stake_clear"), 0,
+       "RW/白色打穿 rogue_stake_clear=0（真实记录，成就判定 >=2 不触发）")
+    # 认输：金色打穿 + 认输 → 不发不记（separate pid 保证账面干净）
+    _write_gate_state("rw1c", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw1c", "sig": sign("rw1c"), "stake": "gold"})
+    tokc = ((h.body or {}).get("state") or {}).get("token")
+    sc, _ = _rw_settle("rw1c", tokc, conceded=True, cleared3=True, ante=8, blindNo=2)
+    with LOCK:
+        data = load_state()
+        recc = data["passes"]["rw1c"]
+    eq(sc.get("rewards") or [], [], "RW/认输无首通行")
+    rec("RW/认输不建 rogue_rewards", "rogue_rewards" not in recc)
+    eq((recc.get("st") or {}).get("rogue_stake_clear"), None,
+       "RW/认输不写 rogue_stake_clear（认输不算打穿）")
+
+
+def t_rw_challenge_first():
+    """挑战首通：blast_off（clear3 目标 150）达成发 +150 + key + done 统计；
+    重复不发；未达成（目标没到）不发；depth 目标（long_night）同口径；
+    认输不发。"""
+    if _need_rw():
+        return
+    _write_gate_state("rw2", _sticker_ids()[:40])
+    led0 = _rw_ledger_issued()
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw2", "sig": sign("rw2"), "challenge": "blast_off"})
+    eq(h.code, 200, "RW/challenge 开局 200")
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw2", tok, cleared3=True, ante=8, blindNo=2)
+    eq((s.get("rewards") or []), [{"key": "challenge:blast_off", "pts": 150, "first": True}],
+       "RW/blast_off 首通 +150")
+    with LOCK:
+        data = load_state()
+        rec2 = data["passes"]["rw2"]
+    eq(rec2.get("rogue_rewards"), {"challenge:blast_off": 1}, "RW/挑战首通 key 记账")
+    eq(_rw_ledger_issued() - led0, 150, "RW/挑战首通积分记账")
+    st2 = rec2.get("st") or {}
+    eq(st2.get("rogue_challenge_done"), ["blast_off"], "RW/done 列表记 blast_off")
+    eq(st2.get("rogue_challenge_done_n"), 1, "RW/done_n=1")
+    rec("RW/挑战首通战报带高难标记[挑战·名]",
+        any("高难局[挑战·冲出大气层]" in str(r.get("txt") or "")
+            for r in data.get("reports", []) if r.get("pid") == "rw2"))
+    # depth 目标：long_night depth>=12 算赢（目标达成即可，无需打穿主局）
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw2", "sig": sign("rw2"), "challenge": "long_night"})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw2", tok, depth=12)
+    eq((s.get("rewards") or []),
+       [{"key": "challenge:long_night", "pts": 150, "first": True}],
+       "RW/long_night depth 目标达成发首通")
+    with LOCK:
+        data = load_state()
+        st2 = data["passes"]["rw2"].get("st") or {}
+    eq(st2.get("rogue_challenge_done"), ["blast_off", "long_night"],
+       "RW/done 列表去重并集")
+    eq(st2.get("rogue_challenge_done_n"), 2, "RW/done_n=2")
+    # 未达成不发（blast_off 没打穿主局）
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw2", "sig": sign("rw2"), "challenge": "blast_off"})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw2", tok)          # 自然终局但 cleared3=False → chWon=False
+    eq(s.get("rewards") or [], [], "RW/挑战未达成无首通行")
+    eq(_rw_pub(tok).get("chWon"), False, "RW/未达成 chWon=False")
+    # depth 没到也不发
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw2", "sig": sign("rw2"), "challenge": "long_night"})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw2", tok, depth=11)
+    eq(s.get("rewards") or [], [], "RW/depth 目标未到不发")
+    # 重复完成同挑战：done 列表不重复、积分不发、首通行 first=False
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw2", "sig": sign("rw2"), "challenge": "blast_off"})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    led1 = _rw_ledger_issued()
+    s, _ = _rw_settle("rw2", tok, cleared3=True, ante=8, blindNo=2)
+    eq((s.get("rewards") or []),
+       [{"key": "challenge:blast_off", "pts": 150, "first": False}],
+       "RW/重复挑战 first=False")
+    eq(_rw_ledger_issued() - led1, 0, "RW/重复挑战不发分")
+    with LOCK:
+        data = load_state()
+        st2 = data["passes"]["rw2"].get("st") or {}
+    eq((st2.get("rogue_challenge_done"), st2.get("rogue_challenge_done_n")),
+       (["blast_off", "long_night"], 2), "RW/done 列表去重不涨")
+    # 认输不发
+    _write_gate_state("rw2c", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw2c", "sig": sign("rw2c"), "challenge": "blast_off"})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    sc, _ = _rw_settle("rw2c", tok, conceded=True, cleared3=True, ante=8, blindNo=2)
+    with LOCK:
+        data = load_state()
+        recc = data["passes"]["rw2c"]
+    eq(sc.get("rewards") or [], [], "RW/认输无挑战首通")
+    rec("RW/认输不建 rogue_rewards / 不写 done",
+        "rogue_rewards" not in recc
+        and not ((recc.get("st") or {}).get("rogue_challenge_done_n")))
+
+
+def t_rw_cc_first():
+    """合约首通：Lv3 +80（depth>=4）；Lv4 +120；Lv5+ 统一 key cc:5 +200 且
+    不重复；depth<4 不发；认输不发；st rogue_cc_risk_best 只认自然终局。"""
+    if _need_rw():
+        return
+    _write_gate_state("rw3", _sticker_ids()[:40])
+    led0 = _rw_ledger_issued()
+    # Lv3（cc_money_zero 1 + cc_discard_down 2）depth=4 → +80, key cc:3
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
+                     "cc": {"debuffs": ["cc_money_zero", "cc_discard_down"],
+                            "buffs": [], "specialty": ""}})
+    eq(((h.body or {}).get("state") or {}).get("cc", {}).get("risk"), 3,
+       "RW/合约 Lv.3 开局")
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw3", tok, depth=4)
+    eq((s.get("rewards") or []), [{"key": "cc:3", "pts": 80, "first": True}],
+       "RW/Lv3 首通 +80")
+    # depth<4 不发（同 pid 新局 Lv4 depth=3）
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
+                     "cc": {"debuffs": ["cc_money_zero", "cc_boss_up"],
+                            "buffs": [], "specialty": ""}})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw3", tok, depth=3)
+    eq(s.get("rewards") or [], [], "RW/depth<4 不发（Lv4 depth3）")
+    # Lv4 depth=4 → +120, key cc:4
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
+                     "cc": {"debuffs": ["cc_money_zero", "cc_boss_up"],
+                            "buffs": [], "specialty": ""}})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw3", tok, depth=4)
+    eq((s.get("rewards") or []), [{"key": "cc:4", "pts": 120, "first": True}],
+       "RW/Lv4 首通 +120")
+    # Lv6 → 统一 key cc:5、+200
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
+                     "cc": {"debuffs": ["cc_joker_slot_down", "cc_discard_down"],
+                            "buffs": [], "specialty": ""}})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw3", tok, depth=6)
+    eq((s.get("rewards") or []), [{"key": "cc:5", "pts": 200, "first": True}],
+       "RW/Lv6 统一记 cc:5 +200")
+    # Lv5 再来：key cc:5 已领 → first=False 不发
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw3", "sig": sign("rw3"),
+                     "cc": {"debuffs": ["cc_boss_up", "cc_discard_down"],
+                            "buffs": [], "specialty": ""}})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    led1 = _rw_ledger_issued()
+    s, _ = _rw_settle("rw3", tok, depth=9)
+    eq((s.get("rewards") or []), [{"key": "cc:5", "pts": 200, "first": False}],
+       "RW/Lv5 统一 key 已领 first=False")
+    eq(_rw_ledger_issued() - led1, 0, "RW/Lv5 重复不发")
+    with LOCK:
+        data = load_state()
+        rec3 = data["passes"]["rw3"]
+        st3 = rec3.get("st") or {}
+    eq(rec3.get("rogue_rewards"),
+       {"cc:3": 1, "cc:4": 1, "cc:5": 1}, "RW/合约首通 key 记账（3/4/5）")
+    eq(_rw_ledger_issued() - led0, 80 + 120 + 200, "RW/合约首通积分合计 +400")
+    eq(st3.get("rogue_cc_risk_best"), 6, "RW/st rogue_cc_risk_best=6")
+    # 认输：不发不记、不写 risk_best
+    _write_gate_state("rw3c", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw3c", "sig": sign("rw3c"),
+                     "cc": {"debuffs": ["cc_boss_up", "cc_discard_down"],
+                            "buffs": [], "specialty": ""}})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    sc, _ = _rw_settle("rw3c", tok, conceded=True, depth=9)
+    with LOCK:
+        data = load_state()
+        recc = data["passes"]["rw3c"]
+    eq(sc.get("rewards") or [], [], "RW/认输无合约首通")
+    rec("RW/认输不建 rogue_rewards / 不写 risk_best",
+        "rogue_rewards" not in recc
+        and (recc.get("st") or {}).get("rogue_cc_risk_best") is None)
+
+
+def t_rw_stake_combo():
+    """组合局：金色赌注 + 挑战（blast_off 自带 clear3 目标）一局两笔首通
+    （stake:7 + challenge:blast_off 各自独立）；战报「首通+370」；掉落与
+    首通互不干扰。"""
+    if _need_rw():
+        return
+    _write_gate_state("rw4", _sticker_ids()[:40])
+    led0 = _rw_ledger_issued()
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rw4", "sig": sign("rw4"),
+                     "stake": "gold", "challenge": "blast_off"})
+    eq(h.code, 200, "RW/赌注+挑战组合开局 200")
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    s, _ = _rw_settle("rw4", tok, cleared3=True, ante=8, blindNo=2)
+    eq([x["key"] for x in (s.get("rewards") or [])],
+       ["stake:7", "challenge:blast_off"], "RW/一局两笔首通（赌注+挑战）")
+    eq(sum(x["pts"] for x in (s.get("rewards") or [])), 370, "RW/组合首通合计 +370")
+    rec("RW/组合局战报带「首通+370」与高难标记",
+        any("首通+370" in str(r.get("txt") or "")
+            and "高难局[赌注金·挑战·冲出大气层]" in str(r.get("txt") or "")
+            for r in load_state().get("reports", []) if r.get("pid") == "rw4"))
+    eq(_rw_ledger_issued() - led0, 370, "RW/组合局积分合计记账")
+    rec("RW/log_play extra 带 stake/challenge/pure",
+        _plays_row_has(os.environ.get("GQ_PLAYLOG") or "", "rw4", "challenge", "blast_off")
+        and _plays_row_has(os.environ.get("GQ_PLAYLOG") or "", "rw4", "stake", 7)
+        and _plays_row_has(os.environ.get("GQ_PLAYLOG") or "", "rw4", "pure", False))
+
+
+def t_rw_achievements():
+    """成就触发：赌注绿/紫/金（rogue_stake_clear ≥2/5/7）、挑战 5/10/20
+    （done_n）、合约 3/5（risk_best）；低阈值不提前触发、check_ach 幂等。"""
+    if _need_rw():
+        return
+    data = {"users": {"u_rwa": {"pass": "rwa"}}}
+    rec_a = pass_record(data, "rwa")
+
+    def unlocked(st_over):
+        rec_a.setdefault("st", {}).update(st_over)
+        got = check_ach(data, "rwa", rec_a)
+        return got
+
+    # 里程碑精确触发（一次把三个 st 全拉到顶 → 8 枚全开）
+    got = unlocked({"rogue_stake_clear": 7, "rogue_challenge_done_n": 20,
+                    "rogue_cc_risk_best": 5})
+    for name in ("加档起步", "紫到发光", "金光护体", "挑战常客", "挑战专业户",
+                 "挑战全制霸", "合约接单", "合约顶配"):
+        rec("RW/成就「%s」触发" % name, name in got, repr(got))
+    # 幂等：再跑不重复播报
+    eq(unlocked({}), [], "RW/成就幂等（重复 check 不再播报）")
+    # 低阈值不提前：只到绿（2）不触发紫/金
+    data2 = {"users": {"u_rwb": {"pass": "rwb"}}}
+    rec_b = pass_record(data2, "rwb")
+    rec_b.setdefault("st", {}).update({"rogue_stake_clear": 2,
+                                       "rogue_challenge_done_n": 4,
+                                       "rogue_cc_risk_best": 2})
+    got = check_ach(data2, "rwb", rec_b)
+    eq(got, ["加档起步"], "RW/绿赌注只触发「加档起步」")
+    # 边界：恰在阈值上触发（挑战 5 / 合约 3）
+    rec_b.setdefault("st", {}).update({"rogue_challenge_done_n": 5,
+                                       "rogue_cc_risk_best": 3})
+    got = check_ach(data2, "rwb", rec_b)
+    eq(got, ["挑战常客", "合约接单"], "RW/挑战 5 与合约 3 边界触发")
+
+
+def t_rw_drop_weight():
+    """掉落稀有度权重：难度 0 = 旧等权 uncommon≈25%（零漂移）；难度升 →
+    uncommon 占比升（gold stake+合约 → 65% 封顶）；掉「率」不随难度变；
+    两级抽取确定性（同 seed 重算一致）。"""
+    if _need_rw():
+        return
+    defs = RC.item_defs(ICFG)
+    s0 = RC.new_session(7, "w0", CFG, scfg=SCFG, stake="white")
+    s7 = RC.new_session(7, "w7", CFG, scfg=SCFG, stake="gold")
+    eq(RC.difficulty_of(s0), 0, "RW/白赌注 difficulty=0")
+    eq(RC.difficulty_of(s7), 7, "RW/金赌注 difficulty=7")
+    # 挑战局按 reward_pts 档位折算（blast_off 150 → 3）
+    sch = RC.new_session(7, "wc", CFG, chcfg=CHCFG, challenge="blast_off")
+    eq(RC.difficulty_of(sch), 3, "RW/挑战局 difficulty=reward_pts 档位")
+    eq(RC.drop_uncommon_pct(0), 25, "RW/难度 0 uncommon 占比 25%（旧等权口径）")
+    eq(RC.drop_uncommon_pct(7), 65, "RW/难度 7 uncommon 占比 65（封顶）")
+    # 确定性：同 seed 同会话形状重算一致
+    probe0 = dict(s0, seed=424242)
+    eq(RC.item_drop_pick(probe0, defs), RC.item_drop_pick(probe0, defs),
+       "RW/稀有度抽取确定性（同 seed 重算一致）")
+    # 统计：4000 seed 内掉落总数与难度无关（率不变）；uncommon 占比随难度升
+    def stats(sess):
+        unc = com = 0
+        for x in range(1, 4001):
+            d = RC.item_drop_pick(dict(sess, seed=x), defs)
+            if not d:
+                continue
+            if (defs.get(d) or {}).get("rarity") == "uncommon":
+                unc += 1
+            else:
+                com += 1
+        return com + unc, unc
+    n0, u0 = stats(s0)
+    n7, u7 = stats(s7)
+    rec("RW/掉落总数不随难度变（率不变）", n0 == n7,
+        "n0=%d n7=%d" % (n0, n7))
+    p0 = u0 / max(1, n0)
+    p7 = u7 / max(1, n7)
+    rec("RW/难度 0 uncommon 占比 ≈25%%（旧等权零漂移）", 0.20 <= p0 <= 0.30,
+        "p0=%.3f" % p0)
+    rec("RW/难度 7 uncommon 占比 ≈65%%（封顶）", 0.58 <= p7 <= 0.72,
+        "p7=%.3f" % p7)
+    rec("RW/难度升 → uncommon 占比单调升", p7 > p0 + 0.2,
+        "p0=%.3f p7=%.3f" % (p0, p7))
+    # 挑战局（difficulty 3 → 49%）介于两者之间
+    nc, uc = stats(sch)
+    pc = uc / max(1, nc)
+    rec("RW/挑战局（档位 3）uncommon 占比 ≈49%%", 0.40 <= pc <= 0.58,
+        "pc=%.3f" % pc)
+
+
+def t_rw_compat():
+    """旧档零漂移：旧会话（无 rewards/pure 字段、旧 chDefs 快照无 reward_pts）
+    求值中性；旧档案结算纯白局不建 rogue_rewards、不写 RW st 键；
+    points/st 成就判定对旧档（无 RW 键）恒不触发。"""
+    if _need_rw():
+        return
+    # 旧 chDefs 快照无 reward_pts：挑战达成也不发（pts 0 不进表）
+    s = RC.new_session(42, "old", CFG, chcfg=CHCFG, challenge="blast_off")
+    s["chDefs"]["blast_off"].pop("reward_pts", None)
+    s["cleared3"] = True
+    eq(RC.challenge_reward_pts_of(s), 0, "RW/旧快照 reward_pts 兜 0")
+    eq(RC.difficulty_of(s), 0, "RW/旧快照 difficulty=0（挑战档位 0）")
+    eq(RC.difficulty_reward_keys(s), [], "RW/旧快照挑战达成无首通 key")
+    # 旧会话形状：无 rewards/pure → public_state 兜底
+    _write_gate_state("rwold", _sticker_ids()[:40])
+    h = _FakeHandler()
+    RG.rogue_new(h, {"pass": "rwold", "sig": sign("rwold")})
+    tok = ((h.body or {}).get("state") or {}).get("token")
+    with LOCK:
+        data = load_state()
+        sold = RG._sessions(data).get(tok)
+        sold.pop("rewards", None)
+        save_state(data)
+    pub = _rw_pub(tok)
+    eq(pub.get("rewards"), [], "RW/旧会话 public_state.rewards 兜空表")
+    eq(pub.get("pure"), True, "RW/旧会话 pure 兜底按字段现值")
+    # 旧档案（无 rogue_rewards / 无 RW st 键）：纯白局结算零漂移
+    with LOCK:
+        data = load_state()
+        data["passes"]["rwold"].pop("rogue_rewards", None)
+        data["passes"]["rwold"]["st"] = {"rogue_best_depth": 3}
+        save_state(data)
+    _rw_settle("rwold", tok, maxHand=50)
+    with LOCK:
+        data = load_state()
+        recold = data["passes"]["rwold"]
+    rec("RW/旧档案纯白局结算不建 rogue_rewards", "rogue_rewards" not in recold)
+    eq((recold.get("st") or {}).get("rogue_challenge_done_n"), None,
+       "RW/旧档案不写挑战 done_n")
+    # 旧 st 键不触发新成就（全 0/缺失 = 无解锁）
+    from gq.points import check_ach as _ck
+    recold["st"]["rogue_max_hand"] = 50
+    eq(_ck(data, "rwold", recold), [], "RW/旧档无 RW st 键不触发新成就")
+
+
+def t_rw_ui():
+    """前端静态检查（同 t_cc_ui/t_item_ui 纪律）：终局首通行 + 纯净局行 +
+    挑战卡「首通 +N」展示。"""
+    if _need_rw():
+        return
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 终局首通行（rewards 渲染 + first 已领标注）",
+        "rgRewardLabel(" in src and "st.rewards" in src
+        and "首通奖励" in src and "（已领）" in src)
+    rec("ui 纯净局标记", "st.pure" in src and "纯净局" in src)
+    rec("ui 挑战卡首通展示（选择弹层 + 入口卡）",
+        src.count("首通 +") >= 2 and "d.reward_pts" in src)
 
 
 def t_engine_purity():
@@ -9828,6 +12190,54 @@ def t_j2_landing_effects():
        "J2 落地 Chicot 禁用 Boss 词条")
 
 
+
+def t_v3_decor_ui():
+    """v4：5 张设置卡各带一枚 64×90 装饰牌背 + 动词按状态分化（静态契约检查）。"""
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    keys = ("flag", "cards", "steps", "stamp", "bag")
+    rec("v4 5 张卡各配一枚装饰（decor key 齐全）",
+        all(("decor:'%s'" % k) in src for k in keys)
+        and src.count("setup-card--decor") >= 1)
+    rec("v4 sprite 含 5 枚 decor-* 纹章（80×112，独立不复用 20×20）",
+        all(('id="decor-%s"' % k) in html for k in keys)
+        and html.count('viewBox="0 0 80 112"') >= 5
+        and "icon-deck-decor" not in html)
+    rec("v4 装饰不参与交互（aria-hidden + pointer-events:none + opacity .20）",
+        "pointer-events:none" in html and "opacity:.20" in html
+        and 'class="decor" aria-hidden="true"' in src)
+    rec("v4 装饰几何避开动词列（right:120 + 单层 mask，无双层 intersect）",
+        "right:120px" in html and "mask-composite" not in html.split("setup-card--decor")[1][:1200])
+    rec("v4 移动端 5 张统一隐藏装饰",
+        "@media(max-width:767px){.setup-card--decor .decor{display:none}}" in html)
+    rec("v4 动词按状态分化（idle=选择 / 已配置=更换）",
+        "(st==='idle')?'选择':'更换'" in src)
+
+    # v5：身份色（data-tone 五色）+ 明确不染色的三处
+    tones = {"flag": "#5B9CF0", "cards": "#9AAFA2", "steps": "#E6EFE9",
+             "stamp": "#E5645C", "bag": "#E8C24A"}
+    rec("v5 5 个 data-tone 齐全且色值与赌注色阶同源",
+        all(('data-tone="%s"' % k) in html and ('--tone:%s;' % v) in html
+            for k, v in tones.items()))
+    rec("v5 动词未被身份色染色（仍是 accent）",
+        ".setup-card--decor .action { color:var(--rgp-accent); }" in html)
+    rec("v5 纹章未被身份色染色（仍是 muted + opacity .20）",
+        ".setup-card--decor .decor  { color:var(--rgp-muted); opacity:.20; }" in html)
+    rec("v5 data-state 不再给图标容器/左边框改色相",
+        '[data-state="done"] .setup-ico' not in html
+        and '[data-state="risk"] .setup-ico' not in html
+        and '[data-state="done"]{border-left:3px solid' not in html)
+    rec("竖屏配置卡沿用 112px 等高和 20px 主值",
+        '.rg2-start .setup-card{min-height:112px;' in html
+        and '.rg2-start .setup-card .value{font-size:20px}' in html)
+    rec("合约预算和标签在滚动区之前，确认条在滚动区之后",
+        "+budget+tabs+'</div><div class=\"cc-body\">'" in src
+        and "+'</div>'+foot+'</div></div>'" in src)
+    rec("竖屏选牌和结算共用同一个计分区",
+        src.count('id="rgCount"') == 1 and 'calcHome.appendChild(calc)' in src
+        and '.rg2-stage:not(:has(.rg-pcard,.rg2-usepv)){display:none}' in html)
+
+
 def main():
     t_hand_types()
     t_order()
@@ -9925,6 +12335,7 @@ def main():
     t_rogue_gold_nameplate()
     t_rogue_tarot_targets()
     t_boss_decisions()
+    t_v3_decor_ui()
     t_owned_filter()
     t_shop_chrome()
     t_hand_levels_compat()
@@ -10023,6 +12434,61 @@ def main():
     t_j2_copy()
     t_j2_data()
     t_j2_landing_effects()
+    # CC 危机合约（2026-11-17）
+    t_cc_file()
+    t_cc_parse()
+    t_cc_validate()
+    t_cc_specialty()
+    t_cc_taxes()
+    t_cc_love_all()
+    t_cc_random_common()
+    t_cc_reroll_free()
+    t_cc_pack_reroll()
+    t_cc_shop_price()
+    t_cc_boss_up()
+    t_cc_blind_reward()
+    t_cc_money_start()
+    t_cc_mods()
+    t_cc_interest()
+    t_cc_challenge_ban()
+    t_cc_route()
+    t_cc_over_marks()
+    t_cc_compat()
+    # CC2 第二批词条（2026-11-18）
+    t_cc2_price_hooks()
+    t_cc2_pack_half()
+    t_cc2_start_enh()
+    t_cc2_start_consumable()
+    t_cc2_fd_start()
+    t_cc2_first_play()
+    t_cc2_money_buffs()
+    t_cc2_skip_money()
+    t_cc2_high_risk()
+    t_cc2_validate_cc2()
+    t_cc2_uncommon_joker()
+    t_cc2_compat_zero_drift()
+    t_cc_ui()
+    # ITEM 道具系统（2026-11-18）
+    t_item_file()
+    t_item_parse()
+    t_item_mods()
+    t_item_reroll_free()
+    t_item_recycle_bag()
+    t_item_random_common()
+    t_item_route()
+    t_item_drop()
+    t_item_compat()
+    t_item_ui()
+    # RW 难度奖励层（2026-11-18）：赌注/挑战/合约首通积分 + 成就 + 掉落稀有度
+    t_rw_data()
+    t_rw_stake_first()
+    t_rw_challenge_first()
+    t_rw_cc_first()
+    t_rw_stake_combo()
+    t_rw_achievements()
+    t_rw_drop_weight()
+    t_rw_compat()
+    t_rw_ui()
     n_pass = sum(1 for _, ok in RESULTS if ok)
     n_fail = len(RESULTS) - n_pass
     print("\n==== rogue_tests: PASS %d / FAIL %d / total %d ====" % (

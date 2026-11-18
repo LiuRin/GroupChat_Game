@@ -114,6 +114,7 @@
 | `tools/stock_demo.py` | **游戏股演示数据注入**（本地看效果用，正式盘别跑）：造 72h 假游玩日志（傍晚峰+异动场次）+ 回拨行情桶，下次轮询一次性重放出 K 线/异动/浮盈亏；pid 带 `demo-` 前缀且 score=NULL 不进榜单；`--apply` 跑前自动备份 `_backup/`，`--clean` 清演示记录 | 市场刚开张全是面值 10.00 时看效果；停服务后跑 |
 | `tools/pack.sh` | **本机打包**（Git Bash）：按 DEPLOY 第二节清单生成最小运行包，自动排除 docs/线上数据/日志/缓存/compat；包内清单自检（含违禁项即失败）；产物 + `.md5` 落 `_backup/deploy/`，`--encrypt` 可选 openssl 加密（临时口令只打印一次） | 每次部署前在本机跑，产出交给中转上传 |
 | `tools/deploy.sh` | **服务器侧部署**（bash）：staging 解包 + 目标 python 语法预检 → 备份 `state.json`/`plays.db`（sqlite backup API）+ 代码快照 → 解包安装 → 测试服还原并校验 `gq/auth.py` → 静态文件 md5 确认 → `systemctl restart` → 健康检查（401/303/api-state 200）→ 失败打印回滚指令。**默认只动测试服（8788）；`--prod` 才动正式服且需输入 `PROD` 二次确认** | 服务器上跑：先测试服彩排，再 `--prod`；首次使用前按 DEPLOY 第五/五·附二核对目录、单元、口令 |
+| `tools/cc_audit.py` | **危机合约（CC）组合平衡审计**（2026-11-18；**CC2 流式化**）：按 `cc_check` 同规则枚举合法组合（当前 150052，CC2 后）× 9 个代表流派固定场（固定 seed/手牌/小丑/牌型等级），评估单手分变化 + 资源/经济压力增益，输出每流派 Top3 / 高频组合 / 单条 debuff 边际损失（白送点数检测）/ 统治级组合 / 低风险高收益检查；`--combo 'd1,d2+b1,b2'` 单组合查询、`--json` 机器可读、`--out` 保留行落盘（流式口径：低风险全量 + 每流派 Top3）、`--seed` 稳健性对照。结论与建议调价见 ROGUE-PLAN §8.2.3 / §8.2.3b | 调整 `data/rogue_cc.json` 点数/效果前后对比；新增 debuff/buff 后重跑（CC2 口径全量约 7 分钟/seed） |
 
 ### 顶层其他
 
@@ -150,7 +151,9 @@
 | `data/rogue_vouchers.json` | 肉鸽牌局 Voucher 信物 32 张（V1，Balatro 16 对全表；effect 词表见 `rogue_core.py`「Voucher」段，见 `docs/ROGUE-PLAN.md` V1） | ✅ | 重启 |
 | `data/rogue_stakes.json` | 肉鸽牌局赌注难度 8 档（S1，White..Gold 累积式全表；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段，见 `docs/ROGUE-PLAN.md` S1） | ✅ | 重启 |
 | `data/rogue_packs.json` | 肉鸽牌局补充包 15 包 = 5 类 × 3 尺寸（PC，Balatro 全表；cost/size/choose/weight/family 字段词表见 `rogue_core.py`「Pack 补充包」段，见 `docs/ROGUE-PLAN.md` PC） | ✅ | 重启 |
-| `data/rogue_challenges.json` | 肉鸽牌局挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2；deck/stake/start/rules/goal 字段词表 + C2 新规则键见 `rogue_core.py`「Challenge 挑战牌组」段，见 `docs/ROGUE-PLAN.md` C1/C2；后续新增挑战只改本文件） | ✅ | 重启 |
+| `data/rogue_challenges.json` | 肉鸽牌局挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2；deck/stake/start/rules/goal 字段词表 + C2 新规则键见 `rogue_core.py`「Challenge 挑战牌组」段，见 `docs/ROGUE-PLAN.md` C1/C2；**RW 每行 `reward_pts` 首通积分 60/100/150**，见 `docs/ROGUE-PLAN.md` §8.2.5；后续新增挑战只改本文件） | ✅ | 重启 |
+| `data/rogue_cc.json` | 肉鸽牌局危机合约：debuffs 25 行 + buffs 21 行（CC1 11+9 + CC2 14+12，词条表见 `docs/ROGUE-PLAN.md` §8.2.3b；effect 词表 25 个 + 点数经济见 `rogue_core.py`「危机合约 CC」段；后续新增/调整合约只改本文件，新 effect 先补词表） | ✅ | 重启 |
+| `data/rogue_items.json` | 肉鸽牌局道具系统 5 条（IT；一次性消耗品：积分商城 + 局后掉落 + 开局携带；effect 词表 + 库存上限/掉落口径见 `rogue_core.py`「道具 ITEM」段，见 `docs/ROGUE-PLAN.md` §8.2.4；后续新增/调整道具只改本文件） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |
