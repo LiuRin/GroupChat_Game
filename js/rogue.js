@@ -3324,17 +3324,30 @@ function rgSellConsumable(uid){
   if(RG.pending||RG.anim||!RG.st) return;
   var c=rgConsByUid(uid);
   if(!c) return;
+  /* 2026-11-19 用户拍板：卖消耗品同样二次确认（与小丑牌/跳关一致），防手机误触 */
+  var price=Number(c.sellV)||1;
+  confirmAction({
+    title:'卖掉「'+c.name+'」？',
+    body:'卖出后获得 $'+price+'。这是一次性消耗品，卖出后不能找回，不能撤销。',
+    okText:'卖掉并 +$'+price, cancelText:'先留着', danger:true,
+    onConfirm:function(){ return rgSellConsumableNow(uid); }
+  });
+}
+function rgSellConsumableNow(uid){
   RG.pending=true; rgPaint(); rgPaintModal();
-  rgPost('use',{token:RG.token,uid:uid,sell:true},function(err,d){
-    RG.pending=false;
-    if(err){ rgMsg(String(err.error||err),true); rgPaint(); rgPaintModal(); return; }
-    if(d.state&&d.state.token!==RG.token){ rgPaint(); rgPaintModal(); return; }
-    RG.st=d.state;
-    if(d.shop) RG.shop=d.shop;
-    RG.modal=null; RG.consUid=null;
-    rgSave(); rgPaint();
-    var det=d.detail||{};
-    rgMsg('已卖出 '+(d.sold?d.sold.name:'消耗品')+' · +$'+(det.gain||0));
+  return new Promise(function(resolve){
+    rgPost('use',{token:RG.token,uid:uid,sell:true},function(err,d){
+      RG.pending=false;
+      if(err){ rgMsg(String(err.error||err),true); rgPaint(); rgPaintModal(); resolve(true); return; }
+      if(d.state&&d.state.token!==RG.token){ rgPaint(); rgPaintModal(); resolve(true); return; }
+      RG.st=d.state;
+      if(d.shop) RG.shop=d.shop;
+      RG.modal=null; RG.consUid=null;
+      rgSave(); rgPaint();
+      var det=d.detail||{};
+      rgMsg('已卖出 '+(d.sold?d.sold.name:'消耗品')+' · +$'+(det.gain||0));
+      resolve(true);
+    });
   });
 }
 function rgStartUse(uid){
@@ -3479,8 +3492,26 @@ function rgPackTake(){
   });
 }
 
-function rgShopAct(action,arg,anchor){
+function rgShopAct(action,arg,anchor,confirmed){
   if(RG.pending||!RG.st) return;
+  /* 2026-11-19 用户拍板：卖小丑要二次确认（跳关同款），手机误触卖掉是永久损失。
+     确认弹窗只拦一次；确认后走 confirmed 分支直接执行，避免递归再弹。 */
+  if(action==='sell'&&!confirmed){
+    var sold=(RG.st.jokers||[]).filter(function(x){ return String(x.uid)===String(arg); })[0];
+    if(sold){
+      var price=Number(sold.sellV)||1;
+      confirmAction({
+        title:'卖掉「'+sold.name+'」？',
+        body:'卖出后获得 $'+price+'。这张小丑会永久离开本局，不能撤销。',
+        okText:'卖掉并 +$'+price, cancelText:'先留着', danger:true,
+        onConfirm:function(){ return rgShopActNow(action,arg,anchor); }
+      });
+      return;
+    }
+  }
+  return rgShopActNow(action,arg,anchor);
+}
+function rgShopActNow(action,arg,anchor){
   /* sell 在**盲注关内**也放行：Verdant Leaf 的「卖 1 张小丑解除全牌削弱」按钮就
      画在关内小丑槽上，服务端 shop_action 的 sell 分支本来就允许 blind
      （B8 口径）。旧守卫只认 phase==='shop'，于是按钮在、点了没反应
@@ -3506,9 +3537,10 @@ function rgShopAct(action,arg,anchor){
     document.querySelectorAll('#rgHost [data-rgact],#rgHost [data-rgup]'),
     function(b){ b.disabled=true; });
   var prev=RG.st;
+  return new Promise(function(resolve){
   rgPost('shop',{token:RG.token,action:action,arg:arg||null},function(err,d){
     RG.pending=false;
-    if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
+    if(err){ rgMsg(String(err.error||err),true); rgPaint(); resolve(true); return; }
     RG.st=d.state;
     RG.shop=(action==='next')?null:(d.shop||RG.shop);           /* next = 离店（B.7.4）；sell 留在店 */
     if(action==='buy_pack'){
@@ -3530,6 +3562,8 @@ function rgShopAct(action,arg,anchor){
       var m=$('rgMoney');
       if(m&&!rgReduce()){ m.classList.remove('rg-pop'); void m.offsetWidth; m.classList.add('rg-pop'); }
     }
+    resolve(true);
+  });
   });
 }
 
