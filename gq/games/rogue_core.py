@@ -4649,6 +4649,15 @@ def reorder_joker(sess, frm, to):
     js.insert(to, j)
 
 
+def reorder_jokers(sess, order):
+    """按实例 uid 批量调整顺序，保留每张牌的成长、版本和贴纸"""
+    by_uid = {j["uid"]: j for j in sess["jokers"]}
+    if (not isinstance(order, list) or len(order) != len(by_uid)
+            or any(type(uid) is not int for uid in order) or set(order) != by_uid.keys()):
+        raise ValueError("小丑列表已变动或顺序无效，请重进牌局后再排序")
+    sess["jokers"][:] = [by_uid[uid] for uid in order]
+
+
 def _play_once_hooks(sess, jcfg, played, first_hand):
     """J2 首手触发（Sixth Sense / DNA）：
       play_once:{once_per_blind?,single?,rank?,destroy?,copy_card?,make?}

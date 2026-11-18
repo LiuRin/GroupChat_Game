@@ -151,6 +151,8 @@
 | breakout | `gq/games/breakout.py` | new end | 计数和分数服务端重算；前端 `secs` 为整局用时，掉命再次发球不重置 |
 | stocks | `gq/games/stocks.py` | trade | **游戏股**：股价=游玩热度驱动（每小时收盘、信号=去重真实玩家数）；`side = buy/sell/short/cover` 积分直连、盈利过全站收益曲线、做空全额保证金涨破 2×p0 惰性爆仓；池子白名单 `data/stocks.json`，GET state 匿名可看盘，轮询即推进 |
 
+肉鸽 `POST /api/rogue/reorder` 在盲注和商店可用，带本局 `token` 和 `pass/sig`。批量保存时传 `Order`（按触发顺序排列的全部小丑实例 `uid`），要求与当前持有实例一一对应；缺少、重复或含未知实例时返回 400，牌序不变。旧版 `{from, to}` 下标移位照常可用，成功仍返回 `{state, shop}`。
+
 农场 `GET /api/farm/state` 可匿名查看公开规则，注册账号带 `pass/sig` 可获取本人地块与 `RequestId`；四个写接口必须携带该令牌及目标地块版本，重复相同请求返回原结果。`GET /api/leaderboard?board=farm` 返回 `Rows` 与认证用户的 `MyRank`。详情、排干和配置故障行为见 [FARM-PLAN.md](FARM-PLAN.md) 第 5 节。
 
 共享牌桌 `ddz/mj/liar` 的 join：原 token 或验签后的相同 pass 均续原座，局中沿用手牌，大厅继续按既有换 token/房主规则处理。终局 `phase=over` 且原座已离场、宽限已过时，优先补回自己的空位并换发 token，不降为观战或占用另一空位；仅凭原 token 重进也保留该座位的账号绑定。
