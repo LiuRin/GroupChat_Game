@@ -3214,8 +3214,8 @@ def t_joker_pool():
     rec("pool 未拥有小丑重掷 30 次不出现", not (set(shown) - set(pool)))
     eq(RC.joker_pool_left(s, JCFG), 0, "poolLeft 池耗尽归 0")
     eq(len(s["jokerSeen"]), len(pool), "jokerSeen 记录全池")
-    # 无放回：池 30 张，前 10 次重掷（22 个上架）无重复
-    pool = names[:30]
+    # 无放回：池 30 张可上架牌，前 10 次重掷（22 个上架）无重复
+    pool = [jid for jid in names if JCFG[jid]["rarity"] != "legendary"][:30]
     s = mk([C(7, 0)], money=100000, seed=778)
     s["jokerPool"], s["jokerSeen"] = list(pool), []
     force_shop(s, JCFG)
@@ -3279,6 +3279,39 @@ def t_joker_pool():
     force_shop(s, JCFG)
     eq(s["shopJokers"], [], "pool 空池货架无小丑")
     eq(RC.joker_pool_left(s, JCFG), 0, "pool 空池 poolLeft=0")
+
+
+def t_shop_joker_weighted_exhaustion():
+    """最后一张可上架牌仍独占货架，下一次重掷才允许已见牌补货"""
+    pool = ["rg_jolly", "rg_joker", "rg_canio"]
+    cfg = {jid: dict(JCFG[jid]) for jid in pool}
+    cfg["disabled"] = {"id": "disabled", "rarity": "common", "weight": 0}
+    pool.append("disabled")
+    s = mk([C(7, 0)], money=100, seed=779)
+    s["jokerPool"] = pool
+    s["jokerSeen"] = ["rg_jolly"]
+    eq(RC.joker_pool_left(s, cfg), 1, "shop 未出现计数排除传奇和卡级 0 权重")
+    force_shop(s, cfg)
+    eq(s["shopJokers"], ["rg_joker"], "shop 最后一张可上架牌仍保持无放回")
+    eq(RC.joker_pool_left(s, cfg), 0, "shop 只剩零权重牌时可上架池计为耗尽")
+    for _ in range(2):
+        out = RC.shop_action(s, cfg, "reroll")
+        eq(sorted(j["id"] for j in out["shop"]["jokers"]), ["rg_joker", "rg_jolly"],
+           "shop 可上架牌耗尽后重掷正常补货")
+    force_shop(s, cfg)
+    eq(sorted(s["shopJokers"]), ["rg_joker", "rg_jolly"], "shop 下一家也从可上架牌补货")
+
+    RC.shop_action(s, cfg, "buy", "rg_jolly")
+    RC.shop_action(s, cfg, "reroll")
+    eq(s["shopJokers"], ["rg_joker"], "shop 补货仍排除持有的小丑")
+    RC.shop_action(s, cfg, "buy", "rg_joker")
+    RC.shop_action(s, cfg, "reroll")
+    eq(s["shopJokers"], [], "shop 可上架牌全部持有时留空")
+
+    s["rarityW"] = {"legendary": 1}
+    eq(RC.joker_pool_left(s, cfg), 1, "shop 传奇是否计入取决于会话稀有度权重")
+    RC.shop_action(s, cfg, "reroll")
+    eq(s["shopJokers"], ["rg_canio"], "shop 显式正权重的传奇可上架")
 
 
 class _FakeHandler(object):
@@ -9932,6 +9965,7 @@ def main():
     t_glass_copies()
     t_pack_kinds()
     t_joker_pool()
+    t_shop_joker_weighted_exhaustion()
     t_rogue_gate()
     t_rogue_concede()
     t_rogue_hand_highlight()

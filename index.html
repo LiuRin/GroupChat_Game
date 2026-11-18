@@ -4740,28 +4740,50 @@ body.ui-lock{overflow:hidden}
 #farmPanel .farm-result{color:var(--mint);line-height:1.6;margin:8px 0}
 #farmPanel .farm-warning{border-left:3px solid var(--amber);padding:8px 12px;background:var(--bg2);line-height:1.6}
 @media(max-width:600px){#farmPanel .farm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#farmPanel .farm-plot{padding:10px}}
-/* 手机竖屏：先看当前盲注和出牌，预告及构筑详情按需展开 */
-.rg2-mobile-meta,.rg2-discards-left{display:none}
+/* 手机竖屏：盲注并排展示当前分与目标，预览和操作靠近手牌 */
+.rg2-mobile-meta,.rg2-discards-left,.rg2-score-slot,.rg2-calc-slot,.rg2-detail-slot{display:none}
+.rg2-targetline,.rg2-blind-tool-slot,.rg2-hand-tools{display:contents}
 @media (max-width:759px) and (orientation:portrait){
+  .rg2-home{padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
+  .rg2-home .rg2-homehead,.rg2-home .rg2-lede{text-align:left}
+  .rg2-home .rg2-start{max-width:none;flex-direction:column}
+  .rg2-home .rg2-start .rg2-deckpick{display:grid;grid-template-columns:24px minmax(0,1fr) auto;
+    flex:none;max-width:none;min-height:88px;padding:12px;gap:4px 8px;background:var(--rg2-glass)}
+  .rg2-home .rg2-deckpick :is(.rg2-deckdot,.rg2-chicon){justify-self:center}
+  .rg2-home .rg2-deckpick .rg2-chicon{width:24px;height:24px}
+  .rg2-home .rg2-deckpicktxt{min-width:0}
+  .rg2-home .rg2-deckpicktxt b{font-size:18px;white-space:normal;overflow-wrap:anywhere}
+  .rg2-home .rg2-start .rg2-deckpick em{grid-column:2;grid-row:2;margin:0;color:var(--rg2-dim);font-size:12px}
+  .rg2-home .rg2-deckpick i{grid-column:3;grid-row:1 / span 2;align-self:center}
+  .rg2-home .rg2-homebtns{position:fixed;inset:auto 0 0;z-index:6;gap:8px;flex-wrap:nowrap;
+    padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+    background:var(--rg2-felt2);border-top:1px solid var(--rg2-line)}
+  .rg2-home .rg2-homebtns .btn{flex:1 1 auto;min-width:0;min-height:48px;font-size:16px}
+  .rg2-home .rg2-homebtns .btn.primary{flex-grow:2}
+  #view-rogue:has(.rg-modal) .rg2-homebtns{visibility:hidden}
+  body:has(#view-rogue:not([hidden]) .rg2-home) #toastWrap{top:calc(8px + env(safe-area-inset-top,0px));bottom:auto}
   .rg2-wrap{min-height:var(--rg2-avail,calc(100dvh - 168px));
     grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(min-content,1fr);gap:8px}
   .rg2-wrap .rg2-rail,.rg2-wrap .rg2-rail-core{gap:4px}
-  .rg2-wrap .rg2-rail-core{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
-  .rg2-wrap .rg2-blind{grid-column:1 / -1;padding:8px}
+  .rg2-wrap .rg2-targetline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .rg2-wrap :is(.rg2-score-slot,.rg2-calc-slot,.rg2-detail-slot){display:block;min-width:0}
+  .rg2-wrap .rg2-blind{padding:8px 12px}
   .rg2-wrap .rg2-blind-badges,.rg2-wrap .rg2-blind-preview,.rg2-wrap .rg2-blind .rg2-reward,
   .rg2-wrap .rg2-blind .rg2-kicker{display:none}
   .rg2-wrap .rg2-blind-name{font-size:16px;margin:0 0 4px}
   .rg2-wrap .rg2-bossfx{margin-bottom:4px}
-  .rg2-wrap .rg2-req{padding:4px 8px;margin-bottom:4px}
+  .rg2-wrap .rg2-scorebox,.rg2-wrap .rg2-req{display:flex;flex-direction:column;align-items:flex-start;
+    justify-content:flex-start;gap:2px;margin:0;padding:4px 0;border:0;background:none;box-shadow:none}
+  .rg2-wrap .rg2-scorebox b,.rg2-wrap .rg2-req b{font-size:24px;line-height:1.2;overflow-wrap:anywhere}
+  .rg2-wrap .rg2-scorebox b::before{content:none}
   .rg2-wrap .rg2-need{margin-top:4px}
   .rg2-discards-left{display:inline}
-  .rg2-blind-tools{display:flex;align-items:center;gap:8px;justify-content:flex-end}
-  .rg2-blind-tools .rg2-skiprow{flex:1;margin-top:4px}
-  .rg2-blind-tools .rg2-quitrow{margin-top:4px}
+  .rg2-blind-tools{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:4px}
+  .rg2-blind-tools .rg2-skiprow,.rg2-blind-tools .rg2-quitrow{margin-top:0}
+  .rg2-blind-tools .rg2-quitrow{margin-left:auto}
   .rg2-blind-tools button,.rg2-blind-tools .rg2-quitrow .rg2-link{min-height:44px}
-  .rg2-wrap .rg2-scorebox{padding:4px 8px}
-  .rg2-wrap .rg2-scorebox b{font-size:20px;overflow-wrap:anywhere}
-  .rg2-wrap .rg2-calc{padding:4px 8px}
+  .rg2-wrap .rg2-calc{padding:8px 12px;border-color:var(--rg2-line)}
+  .rg2-wrap .rg2-calc:not(:has(.rg2-fcscore)) .rg2-eq{display:none}
   .rg2-wrap .rg2-handtype{font-size:12px;min-height:0;margin-bottom:4px}
   .rg2-wrap .rg2-eq b{height:28px}
   .rg2-wrap .rg2-eqtotal{margin-top:4px;white-space:normal}
@@ -4770,7 +4792,7 @@ body.ui-lock{overflow:hidden}
   .rg2-wrap .rg2-rail-morehead{font-size:14px}
   .rg2-mobile-meta{display:block}
   .rg2-mobile-meta .rg2-bossnext{margin:4px 0 0}
-  .rg2-wrap .rg2-main{grid-template-rows:auto minmax(min-content,1fr) auto auto;gap:8px}
+  .rg2-wrap .rg2-main{grid-template-rows:auto;align-content:start;gap:8px}
   .rg2-wrap .rg2-jtop{gap:4px}
   .rg2-wrap .rg2-jtop:not(:has([data-rgj])){display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
   .rg2-wrap .rg2-jrow:not(:has(.rg2-jmove)){padding-bottom:0}
@@ -4778,19 +4800,25 @@ body.ui-lock{overflow:hidden}
   .rg2-wrap .rg2-jrow:not(:has([data-rgj])) .rg2-jph{height:40px;min-height:0}
   .rg2-wrap .rg2-crow,.rg2-wrap .rg2-cph,.rg2-wrap .rg2-cbtn{height:44px;min-height:44px}
   .rg2-wrap .rg2-stage{min-height:36px;padding:4px;text-align:center}
+  .rg2-wrap .rg2-stage:not(:has(.rg-pcard,.rg2-usepv)){display:none}
+  .rg2-wrap .rg2-stage::after{content:none}
   .rg2-wrap .rg2-stageinfo,.rg2-wrap .rg2-usebar{display:none}
   .rg2-wrap .rg2-played{min-height:0;min-width:0}
   .rg2-wrap .rg2-preview{padding:4px 8px}
   .rg2-wrap .rg2-bottom{flex-direction:column;align-items:stretch;gap:0}
+  .rg2-wrap .rg2-hand-tools{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .rg2-wrap .rg2-hand-tools .sort{min-width:44px;min-height:44px;padding:0 8px;
+    background:transparent;border:0;color:var(--rg2-dim);font-size:12px}
   .rg2-wrap .rg2-deck{flex-direction:row;justify-content:flex-end;align-items:center;gap:8px;
-    align-self:flex-end;min-height:44px;font-size:12px}
+    margin-left:auto;min-height:44px;font-size:12px}
   .rg2-wrap .rg2-deckcard{width:24px;height:28px;border-width:2px}
   .rg2-wrap .rg2-hand{padding-left:6px;padding-right:6px;padding-bottom:8px}
   .rg2-wrap .rg2-hand .rg2-card{margin:0 1px}
   .rg2-wrap .rg2-actions .rg2-btn{min-height:44px;font-size:14px}
   .rg2-wrap .rg2-actions .play{background:var(--amber);color:var(--bg);box-shadow:none;font-size:16px}
   .rg2-wrap .rg2-actions .discard{background:var(--surface);border-color:var(--line2);box-shadow:none}
-  .rg2-wrap .rg2-actions:has([data-rgact="useconfirm"]){grid-template-columns:2fr 1fr}
+  .rg2-wrap .rg2-actions{grid-template-columns:2fr 1fr}
+  .rg2-wrap .rg2-rail-morehead{min-height:44px}
   .rg2-wrap .rg2-actions:has([data-rgact="useconfirm"]) button:not([data-rgact]){display:none}
   .rg2-wrap button:focus-visible,.rg2-wrap [role="button"]:focus-visible{
     outline:2px solid var(--amber);outline-offset:2px}
