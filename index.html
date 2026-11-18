@@ -4901,7 +4901,22 @@ body.ui-lock{overflow:hidden}
   width:min(1000px,96vw);max-height:88dvh;overflow:hidden;
   display:flex;flex-direction:column;padding:18px 20px 16px;
 }
-.cc-card-shell>.rg-modal-head{flex:0 0 auto}
+/* 2026-11-18 用户反馈：sticky 头底部那条 margin 是纯透明，滚动时内容像被硬切 → 毛玻璃，并把
+   原来的 14px margin 间距折进 padding，让磨砂面一直铺到边框线，底边不再漏出透明缝。 */
+.cc-card-shell>.rg-modal-head{
+  flex:0 0 auto;margin-bottom:0;padding-bottom:25px;
+  background:rgba(16,39,34,.82);
+  -webkit-backdrop-filter:blur(16px) saturate(1.08);
+  backdrop-filter:blur(16px) saturate(1.08);
+  box-shadow:0 8px 22px rgba(0,0,0,.18);
+}
+/* 两个矮/窄断点的原始 margin 是 8px，这里按各自 padding 补齐，保持标题到内容的绝对间距不变 */
+@media (orientation:landscape) and (max-height:500px){
+  .cc-card-shell>.rg-modal-head{padding-bottom:14px}
+}
+@media (max-width:759px) and (orientation:portrait){
+  .cc-card-shell>.rg-modal-head{padding-bottom:15px}
+}
 .cc-body{
   flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
   padding:16px 6px 4px 0;
