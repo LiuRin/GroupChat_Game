@@ -1194,6 +1194,10 @@ def stake_blind_req(sess, ante, blind_no, boss_x=None):
     bpct = cc_sum(sess, "boss_scale", "pct")
     if bpct and blind_no == 2:
         req = req * (100 + bpct) // 100
+    # CC3「盲注加码」：所有盲注（小盲/大盲/Boss）目标分统一加码，与 Boss 加压可叠乘
+    apct = cc_sum(sess, "all_blind_scale", "pct")
+    if apct:
+        req = req * (100 + apct) // 100
     return req
 
 
@@ -1644,6 +1648,14 @@ def _ch_start_inject(sess, jcfg):
 #                         额外 +$（_payout 读 lastHandType = 过关那一手）
 #   streak_type_money   param={money} 连续两手打出同牌型 +$（跨关也算连续；
 #                         ccLastType 由 play_hand 每手更新）
+#   ---- CC3（2026-11-18，替换一次性词条）----
+#   all_blind_scale     param={pct}  所有盲注目标分 ×(100+pct)/100（排 boss_scale
+#                         之后，Boss 关两者叠乘）
+#   pack_choose_plus    param={n}    所有补充包可选张数 +n（展示/开包校验同源，
+#                         不超过包内容张数）
+#   skip_money_each     param={money} 每次跳关 +$（直发，不参与利息）
+#   use_money_each      param={money} 每次成功使用消耗品 +$（愚者复制也算用过）
+#   money_start 的正值 = 开局现金 buff（CC3 启动资金；与旧 debuff 负值同一条链）
 #
 # 校验（服务端 400 的唯一口径在 cc_check；引擎 new_session 对坏选择静默兜底）：
 #   未知 id / debuff-buff kind 混用 / 超数量（meta.limits，缺省 3 debuff + 2 buff）/
@@ -1932,9 +1944,15 @@ def cc_first_play_taxes(sess):
     return [best] if best else []
 
 
+def cc_pack_choose_bonus(sess):
+    """CC3「开包多选」：所有补充包可选张数加算（pack_choose_plus param.n 求和，
+    负数夹 0）。每个包独立生效，不消耗次数。"""
+    return max(0, cc_sum(sess, "pack_choose_plus", "n"))
+
+
 def cc_pack_half_pct(sess):
     """首包半价折扣 %（pack_discount_once 词表取最大；本局已消费过 = 0）。
-    0 = 不打折。"""
+    0 = 不打折。旧词条，保留给旧会话快照。"""
     if sess.get("ccPackHalfUsed"):
         return 0
     best = 0
@@ -2011,12 +2029,16 @@ def cc_one_shot_money_sum(sess, effect):
 
 
 def _cc_first_use_pay(sess):
-    """CC2 首用消耗品奖金（first_use_money）：本局第一次成功使用消耗品（含
-    愚者复制）额外 +$，ccUsePaid 去重。由 use_consumable 两条成功路径调用。"""
+    """消耗品使用奖金：旧词条 first_use_money（本局第一次，ccUsePaid 去重）
+    + CC3 新词条 use_money_each（每次成功使用都发）。由 use_consumable 两条
+    成功路径调用；愚者复制也算用过。"""
     pay = cc_one_shot_money_sum(sess, "first_use_money")
     if pay and not sess.get("ccUsePaid"):
         sess["money"] += pay
         sess["ccUsePaid"] = True
+    each = max(0, cc_sum(sess, "use_money_each", "money"))
+    if each:
+        sess["money"] += each
 
 
 def _cc_start_inject(sess, jcfg):
@@ -2279,12 +2301,18 @@ def item_start_spec(sess):
 
 
 def item_sell_bonus(sess):
-    """回收购物袋：本局第一次卖小丑额外 +$（sell_bonus 词表 param.money；
-    去重由调用方写 itemSellPaid 标记——jokersSold 会被 Campfire 在 Boss 关清零，
-    不能当「第一次」的判据）。"""
-    if not item_flag(sess, "sell_bonus") or sess.get("itemSellPaid"):
+    """回收购物袋：本局每次卖小丑都额外 +$（sell_bonus 词表 param.money）。
+    2026-11-18 CC3 批：由「仅第一次」改为每次（旧道具快照一并生效，旧会话
+    itemSellPaid 字段不再读取/写入，兼容保留）。"""
+    if not item_flag(sess, "sell_bonus"):
         return 0
     return max(0, _int_or((_item_carried(sess).get("param") or {}).get("money"), 0))
+
+
+def item_shop_reroll_free(sess):
+    """每店免单券（reroll_free_shop）：每个商店第一次重掷免费。开店时由
+    _open_shop 把 itemRerollFree 重置为 1；这里只做开关判断。"""
+    return item_flag(sess, "reroll_free_shop")
 
 
 def _item_start_inject(sess, jcfg):
@@ -6588,6 +6616,9 @@ def _open_shop(sess, jcfg):
     if tid:
         sess["rerollCost"] = 0               # D6：首次重掷免费，之后每次 +$1
     sess["freeRerolls"] = _free_rerolls_of(sess, jcfg)
+    # 道具「每店免单券」：每开一家店补给 1 次免费重掷（reroll_free_shop）
+    if item_shop_reroll_free(sess):
+        sess["itemRerollFree"] = 1
 
 
 def _cons_entry(sess, cid):
@@ -6728,7 +6759,9 @@ def shop_view(sess, jcfg):
                       "cost": 0 if ps.get("free")
                       else _pack_price(sess, jcfg, d),
                       "size": len(ps.get("items") or []),
-                      "choose": max(1, int(d.get("choose") or 1))})
+                      "choose": min(len(ps.get("items") or []),
+                                    max(1, int(d.get("choose") or 1))
+                                    + cc_pack_choose_bonus(sess))})
         if ps.get("free"):
             packs[-1]["free"] = True
     pack = dict(packs[0]) if packs else None
@@ -6769,7 +6802,10 @@ def shop_view(sess, jcfg):
             "pendingPack": pending,
             "pendingPackKind": pkey,
             "pendingPackName": (pd.get("name") or "") if pd else "",
-            "pendingPackChoose": max(1, int(pd.get("choose") or 1)) if pd else 1,
+            "pendingPackChoose": (min(len(_pending_pack_items(sess)),
+                                      max(1, int(pd.get("choose") or 1))
+                                      + cc_pack_choose_bonus(sess)))
+                                 if pd else 1,
             "rerollCost": sess["rerollCost"],
             "rerollBase": reroll_base_cost(sess),
             "upgradeCost": upgrade, "gain": dict(gain), "free": free}
@@ -7219,12 +7255,9 @@ def shop_action(sess, jcfg, action, arg=None):
         if "eternal" in (slot.get("stk") or []):
             raise ValueError("永恒贴纸的小丑不能卖出")   # S1 Black 档
         # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）
-        # 道具回收购物袋：本局第一次卖小丑额外 +$（itemSellPaid 去重；
-        # jokersSold 会被 Campfire 在 Boss 关清零，不能当「第一次」判据）
+        # 道具回收购物袋：本局每次卖小丑都额外 +$（sell_bonus）
         gain = sell_value_for(sess, jcfg.get(slot["id"], {}), slot)
         bonus = item_sell_bonus(sess)
-        if bonus:
-            sess["itemSellPaid"] = True
         sess["money"] += gain + bonus
         sess["jokers"].remove(slot)
         _on_sell_joker(sess, jcfg, slot)
@@ -7671,7 +7704,8 @@ def use_consumable(sess, jcfg, uid, cards=None):
 
 def open_pack(sess, idx=None, jcfg=None):
     """开已购补充包：从待选内容里选 1 张（Normal/Jumbo）或最多 2 张（Mega），
-    其余弃掉（不留存）。idx = 内容下标：
+    其余弃掉（不留存）；CC3「开包多选」在基础 choose 上再加（最多不超过包内容
+    张数）。idx = 内容下标：
       None / -1 / "skip"          → 跳过这包（packsSkipped+1，槽满也能跳）；
       int                         → 选 1 张（旧口径）；
       list/tuple                  → 多选（去重、0..len-1、张数 ≤ choose）。
@@ -7686,7 +7720,8 @@ def open_pack(sess, idx=None, jcfg=None):
         raise ValueError("没有待选的补充包")
     pid = str(sess.get("pendingPackKind") or "")
     pd = _pack_def_of(sess, pid)
-    choose = max(1, int(pd.get("choose") or 1)) if pd else 1
+    choose = (min(len(pending), max(1, int(pd.get("choose") or 1))
+                  + cc_pack_choose_bonus(sess))) if pd else 1
     if idx is None or idx == -1 or idx == "skip" or idx == "skip_pack" or (
             isinstance(idx, str) and idx.lower() in ("skip", "-1")):
         idxs = []
@@ -8266,11 +8301,15 @@ def skip_blind(sess, jcfg, bcfg=None):
         extra = _draw_tag(sess, 1)
         if extra:
             gained.append(gain_tag(sess, extra, 1, jcfg))
-    # CC2 首跳奖金：本局首次成功跳关额外 +$（ccSkipPaid 去重；跳关本身没有
-    # 结算流程，奖金在此直发，不参与任何利息）
+    # CC2 首跳奖金（旧词条，旧会话快照用；ccSkipPaid 去重；跳关本身没有结算
+    # 流程，奖金在此直发，不参与任何利息）
     fsm = cc_one_shot_money_sum(sess, "first_skip_money")
     if fsm and not sess.get("ccSkipPaid"):
         sess["money"] += fsm
         sess["ccSkipPaid"] = True
+    # CC3 跳关津贴：每次成功跳关都 +$（skip_money_each）
+    sm = max(0, cc_sum(sess, "skip_money_each", "money"))
+    if sm:
+        sess["money"] += sm
     _advance_blind(sess, jcfg)               # 只推进，不跑 _settle_blind
     return {"tags": gained, "skipped": skipped, "state": sess}

@@ -2641,15 +2641,15 @@
   "body": {
    "buffs": {
     "list": {
-     "axis": "shop",
-     "category": "shop",
+     "axis": "money",
+     "category": "economy",
      "cost": "num",
-     "desc": "本局第一次商店重掷免费（不推高重掷价）",
-     "effect": "reroll_free",
-     "icon": "↻",
-     "id": "cc_free_reroll",
+     "desc": "long",
+     "effect": "money_start",
+     "icon": "💰",
+     "id": "cc_start_money",
      "kind": "buff",
-     "name": "免费重掷",
+     "name": "启动资金",
      "param": {
       "n": "num"
      }

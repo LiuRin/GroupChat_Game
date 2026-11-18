@@ -91,9 +91,15 @@ BENEFIT_LOVE = 1.2             # hand_type_money 每 $1
 BENEFIT_REROLL_PRICE = 3.0     # reroll_price 每 -$1（重掷降价）
 BENEFIT_START_ENH = {"steel": 6.0}    # start_enh 每张（buff 侧增强）
 BENEFIT_START_CONS = 4.0       # start_consumable 每张（≈$3 货价 + 节奏）
-BENEFIT_PACK_HALF = 0.06       # pack_discount_once 每 1%（50% ≈ 省 $2×1.5）
+BENEFIT_PACK_HALF = 0.06       # pack_discount_once 每 1%（50% ≈ 省 $2×1.5；旧词条）
 BENEFIT_CASH = 1.2             # 各类过关/触发型奖金（boss_kill/ante/first_skip/
                                # first_use/hand_type_reward/streak）每 $1
+# ---- CC3 一次性词条替换批（2026-11-18）----
+PRESSURE_ALL_BLIND = 1.2       # all_blind_scale 每 1%（全盲注，权重 = Boss 的 2 倍）
+BENEFIT_START_MONEY = 1.5      # 正向 money_start 每 $1（与压力同价，即时到账）
+BENEFIT_PACK_CHOOSE = 6.0      # pack_choose_plus 每 +1 张/包（整局灵活度，按包数折算）
+BENEFIT_SKIP_EACH = 1.8        # skip_money_each 每 $1 × 预期 1.5 次跳关 × 1.2
+BENEFIT_USE_EACH = 4.8         # use_money_each 每 $1 × 预期 4 次消耗品 × 1.2
 
 # ---------- 结论阈值 ----------
 FREE_LOSS = 1.0                # 单条 debuff 流派损失 ≤ 此值 = 该流派「白送」
@@ -337,6 +343,8 @@ def pressure_benefit(combo, kdefs, sess):
         except (TypeError, ValueError):
             pass
     pressure += money_cut * PRESSURE_MONEY
+    money_gain = max(0, RC.cc_sum(sess, "money_start", "n"))
+    benefit += money_gain * BENEFIT_START_MONEY          # CC3 启动资金
     rewards = {}
     for i, key in enumerate(RC._STAKE_BLIND_KEYS):
         base = RC.BLIND_REWARD[i]
@@ -353,6 +361,8 @@ def pressure_benefit(combo, kdefs, sess):
         benefit += -shop_pct * PRESSURE_SHOP      # CC2 商店折扣 buff
     boss_pct = RC.cc_sum(sess, "boss_scale", "pct")
     pressure += max(0, boss_pct) * PRESSURE_BOSS
+    blind_pct = RC.cc_sum(sess, "all_blind_scale", "pct")
+    pressure += max(0, blind_pct) * PRESSURE_ALL_BLIND   # CC3 盲注加码
     reroll = RC.cc_sum(sess, "reroll_free", "n")
     benefit += max(0, reroll) * BENEFIT_REROLL
     icap = RC.cc_sum(sess, "interest_cap", "n")
@@ -390,6 +400,12 @@ def pressure_benefit(combo, kdefs, sess):
     benefit += cons_n * BENEFIT_START_CONS
     half = RC.cc_pack_half_pct(sess) or 0
     benefit += half * BENEFIT_PACK_HALF
+    choose = RC.cc_pack_choose_bonus(sess)               # CC3 开包多选
+    benefit += choose * BENEFIT_PACK_CHOOSE
+    skip_each = RC.cc_sum(sess, "skip_money_each", "money")   # CC3 跳关津贴
+    benefit += max(0, skip_each) * BENEFIT_SKIP_EACH
+    use_each = RC.cc_sum(sess, "use_money_each", "money")     # CC3 消耗品回扣
+    benefit += max(0, use_each) * BENEFIT_USE_EACH
     boss_money = RC.cc_sum(sess, "boss_kill_money", "money")
     benefit += max(0, boss_money) * BENEFIT_CASH
     ante_money = sum(m for _, m in RC.cc_ante_money_specs(sess))
@@ -417,7 +433,10 @@ def pressure_benefit(combo, kdefs, sess):
             "start_consumable": cons_n, "pack_half_pct": half,
             "boss_kill_money": boss_money, "ante_money": ante_money,
             "first_skip_money": fs, "first_use_money": fu,
-            "type_reward_money": tr, "streak_money": streak}
+            "type_reward_money": tr, "streak_money": streak,
+            "start_money": money_gain, "all_blind_scale_pct": blind_pct,
+            "pack_choose": choose, "skip_money_each": skip_each,
+            "use_money_each": use_each}
     return round(pressure, 2), round(benefit, 2), econ
 
 
@@ -461,7 +480,9 @@ def baseline(arc, jcfg):
             "start_fd": 0, "start_enh": {}, "start_consumable": 0,
             "pack_half_pct": 0, "boss_kill_money": 0, "ante_money": 0,
             "first_skip_money": 0, "first_use_money": 0,
-            "type_reward_money": 0, "streak_money": 0}
+            "type_reward_money": 0, "streak_money": 0,
+            "start_money": 0, "all_blind_scale_pct": 0, "pack_choose": 0,
+            "skip_money_each": 0, "use_money_each": 0}
     return {"score": sc, "hand_type": htype, "resources": res, "economy": econ}
 
 
