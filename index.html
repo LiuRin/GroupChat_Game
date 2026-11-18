@@ -1899,6 +1899,8 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .sk-hold th:first-child,.sk-hold td:first-child{text-align:left}
 .sk-top .d-item{display:flex;gap:8px;align-items:baseline}
 .sk-top .d-item .mono:last-child{margin-left:auto}
+/* 赚爆榜 + 亏爆榜（2026-11-19）：宽屏并排两列，窄屏自动上下堆叠 */
+.sk-ranks{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px}
 .sk-learn{margin:10px 0;border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px}
 .sk-learn summary{cursor:pointer;font-weight:600}
 .sk-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px}

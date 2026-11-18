@@ -426,10 +426,21 @@ def stocks_view(data, pid):
         rows.append({"pid": p, "name": pass_display(data, p), "net": net,
                      "pct": round(net / invested * 100, 2) if invested > 0 else None})
     rows.sort(key=lambda r: -r["net"])
+    # 2026-11-19 用户要求加亏爆榜：赚/亏两榜按符号对称——赚爆榜只收净盈利 >0
+    # （亏钱的人挂"赚爆榜"名不副实），亏爆榜只收净亏 <0 且最亏在前；
+    # 百分比同为净盈亏/累计投入本金。
     top = [{"name": r["name"], "np": nameplate_of(data, r["pid"]),
             "h": honor_of(data, r["pid"]),
-            "net": r["net"], "pct": r["pct"]} for r in rows[:10]]
-    return {"market": market, "me": me, "top": top,
+            "net": r["net"], "pct": r["pct"]}
+           for r in (r for r in rows if r["net"] > 0)][:10]
+    # 亏爆榜（2026-11-19 用户要求）：只收净盈亏 < 0 的账户，最亏在前（净盈亏升序）；
+    # 不拿「盈利最少」凑数——没有真亏的人就是空榜，这样榜才不误导。
+    flop = [{"name": r["name"], "np": nameplate_of(data, r["pid"]),
+             "h": honor_of(data, r["pid"]),
+             "net": r["net"], "pct": r["pct"]}
+            for r in sorted((r for r in rows if r["net"] < 0),
+                            key=lambda r: r["net"])[:10]]
+    return {"market": market, "me": me, "top": top, "flop": flop,
             "feeRate": E("feeRate"), "feeMin": E("feeMin"),
             "bucketSecs": BUCKET, "face": E("face"), "cap": E("cap"),
             "serverNow": int(time.time() * 1000)}
