@@ -61,6 +61,8 @@
 
 # 三、等验证 / 等在途落地
 
+**肉鸽小丑批量排序（2026-11-18，待真机）**：盲注或商店持有 20 张小丑时，点「调整顺序」，把最后一张移到首位，再移一张，最后一次保存。真机复核重点是竖屏网格滚动、目标位点选，以及返回牌桌后预览是否跟上。
+
 **肉鸽竖屏界面（2026-11-18，待 Safari 真机）**：开局保留挑战、牌组、赌注三张配置卡，底部可开局或打开图鉴。对局并排展示当前分和目标分，计分预览在手牌上方，出牌和弃牌并排。危机合约融合版留在 `feat/rogue-mobile-ui`，原合并记录另存于 `backup/dev_yf-before-rogue-cc-rollback`。
 
 **肉鸽手机牌桌与玩法复审（基于 `e2d7364`，本地验证，待真机）**：竖屏牌桌按内容撑开，详情按需展开，跳过改站内确认。真机重点看 375×667 下滚到出牌/塔罗确认、iOS 地址栏变化时的牌桌滚动。五项问题修复及手机计分复核见第七节。待确认的玩法提案：跳过后赢紧接的一关才领奖。
@@ -374,6 +376,7 @@ D4 20%、执白 0-18**（难度阶梯必须以人类数据为准，自对弈只�
 
 | 编号 | 一句话 | 代码位置（原 commit 号已因历史重写失效） |
 |---|---|---|
+| 肉鸽小丑批量排序（2026-11-18） | 盲注与商店的 20 张牌构筑可批量调整，移动时零请求，点保存才提交。浏览器验证五档视口、关内预览随槽序更新、商店失败后保留草稿并可重试。肉鸽 2561 项、场景 141 项、接口回归 205 项通过 | `js/rogue.js`、`gq/games/rogue.py`、`tests/rogue_tests.py` |
 | 肉鸽商店不刷小丑（2026-11-18） | 可上架的新牌露面前维持无放回。新牌耗尽后，开店或重掷可从已见、未持有的可上架牌中补货。肉鸽 2555 项、HTTP 场景 141 项、接口回归 205 项通过 | `gq/games/rogue_core.py`、`tests/rogue_tests.py` |
 | 肉鸽手机计分与玩法复审 | 修复 The Pillar 按物理牌记录和预览削弱、挑战禁跳服务端校验、骨头保命记录主线通关、经济标签高余额倒扣、盲注奖励按服务端计算。手机达标倍数最多显示两位小数，算式（含钢铁等额外乘区）、明细与得分同步，骨头保命保留真实进度。玩法、接口、计分向量及隔离 Chromium 验证通过，独立复核无阻断项 | `gq/games/rogue_core.py`、`gq/games/rogue.py`、`js/rogue.js`、`js/rogue_preview.js`、`tests/rogue_tests.py` |
 | 肉鸽出牌限制改「0 分空过」+ Boss 重骰收紧 | **两条玩法口径改动（2026-11-17 用户拍板；本地验证通过、未部署、未提交）**：① **The Eye / The Mouth 不再硬拒绝异型/重复牌型**，改成「打出＝本手 0 分」空过（`play_hand` → `_void_hand`，回包 `voided/voidReason`）。空过**照扣手数**、牌进弃牌堆、补牌同正常出牌，但**不结算、不触发任何小丑/牌面/标签/词条、不计 handTypeCounts/blindTypes/lastHandType** —— 否则等于白送弃牌 + 每手成长型小丑的成长（0 分空过会被拿去刷 Ride the Bus 类）。C1 挑战 `ban_hand_types` 仍硬拒绝（挑战约束不放松）。前端：`rg2Pv` 遇 `rgHandVoid` 直接返回 0 分预览、`rgPvChipHtml` 换成原因 chip、`rgPlay` 收 `voided` 跳过算分动画只出提示；`noPlay`（死局提示）随之收窄到「Psychic 手牌<5 / 挑战禁用牌型 / 手牌空」，文案补「还有改牌类消耗品先试试」。② **Boss 重骰只能在进关前**（`can_reroll_boss` 只认 `phase=='shop'` 且有 `bossNext`，`reroll_boss` 换的是**预告** `bossNext`，不再重算 `blindReq`）。根因：关内换骰只重算目标分，手数/弃牌/已发手牌是进关时按旧词条定格的（实测 The Needle 换掉仍只剩 1 手、The Water 换掉弃牌仍 0、The Manacle 换掉手牌上限 8 却只发 7 张），群友实报「两个词条都生效」。顺带发现旧 shop 口径其实是**死门**：打完大盲的商店 `blindNo` 仍是 1（不是 2）、`roundScore>0`，所以 can 恒 false —— 真能换的时机只有关内。现在改成换预告后进关 `_advance_blind` 一次性按新词条定格，零残留。门禁：rogue 2536（改 8 条老用例 + 新增空过/预告回归）/ scenario 141 / regress 205 / validate 全绿 | `gq/games/rogue_core.py`（`play_hand`/`_void_hand`/`no_legal_play`/`can_reroll_boss`/`reroll_boss`）、`gq/games/rogue.py`（play 回包 `voided/voidReason`、reroll 文案与注释）、`js/rogue.js`（`rg2Pv`/`rgPvChipHtml`/`rgCalcInner`/`rgPlay`/`rgRerollBoss`/noPlay 文案）、`js/rogue_preview.js`（`rgHandVoid`、`rgBossBlocked` 去掉 eye/mouth）、`tests/rogue_tests.py`、`docs/API.md` |

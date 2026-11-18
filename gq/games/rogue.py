@@ -1142,19 +1142,20 @@ def rogue_discard(h, payload):
 
 
 def rogue_reorder(h, payload):
-    """POST /api/rogue/reorder {token, from, to}：小丑槽邻位/任意位移动。
-    盲注与商店阶段可用；结算动画期间的拦截由前端做。"""
+    """盲注和商店都可移动单张（from/to）或一次保存全部小丑槽顺序（Order）"""
     pid = pass_id(payload)
     if not pid:
         h._json({"error": "先登录再操作"}, 403)
         return
     tok = str(payload.get("token", ""))
-    try:
-        frm = int(payload.get("from"))
-        to = int(payload.get("to"))
-    except (TypeError, ValueError):
-        h._json({"error": "位置必须是整数"}, 400)
-        return
+    batch = "Order" in payload
+    if not batch:
+        try:
+            frm = int(payload.get("from"))
+            to = int(payload.get("to"))
+        except (TypeError, ValueError):
+            h._json({"error": "位置必须是整数"}, 400)
+            return
     with LOCK:
         data = load_state()
         sess = _sessions(data).get(tok)
@@ -1169,7 +1170,10 @@ def rogue_reorder(h, payload):
             h._json({"error": "当前阶段不能调整小丑"}, 400)
             return
         try:
-            rogue_core.reorder_joker(sess, frm, to)
+            if batch:
+                rogue_core.reorder_jokers(sess, payload["Order"])
+            else:
+                rogue_core.reorder_joker(sess, frm, to)
         except ValueError as e:
             h._json({"error": str(e)}, 400)
             return

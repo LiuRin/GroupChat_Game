@@ -985,6 +985,20 @@ def t_reorder():
     eq(g["jokers"][1]["id"], "rg_ride_the_bus", "reorder growth 卡随实例移动")
     eq(g["jokers"][1]["g"], [7], "reorder growth 计数保留")
 
+    slots = [{"id": "rg_ride_the_bus", "ed": "negative", "g": [i]} for i in range(20)]
+    s = mk(H, jokers=slots)
+    order = [20, *range(2, 20), 1]
+    RC.reorder_jokers(s, order)
+    eq([j["uid"] for j in s["jokers"]], order, "reorder 批量移动 20 张同名负片")
+    eq([j["g"][0] for j in s["jokers"]], [uid - 1 for uid in order], "reorder 批量移动保留实例成长")
+    for invalid in (order[:-1], order[:-1] + [20], order[:-1] + [21], order[:-1] + [True]):
+        try:
+            RC.reorder_jokers(s, invalid)
+        except ValueError:
+            eq([j["uid"] for j in s["jokers"]], order, "reorder 无效批量顺序不修改牌局")
+        else:
+            rec("reorder 拒绝无效批量顺序", False, str(invalid))
+
 
 def t_shop():
     s1 = RC.new_session(99, "a", CFG)

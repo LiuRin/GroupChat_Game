@@ -176,7 +176,8 @@ function closeDialog(result) {
  *   title      必填，可访问标题
  *   body       正文（纯文本，自动 esc；允许换行）
  *   detail     正文下方的补充块（可选，纯文本）
- *   okText / cancelText / closeText
+ *   content    正文后的交互 DOM 节点（可选，提交时暂停交互）
+ *   okText / cancelText / closeText / busyText
  *   danger     true = 危险操作用红色确认键，默认焦点在「取消」
  *   onConfirm  可选，返回 Promise：确认时先进入 busy（防重复提交），
  *              失败（throw / resolve false）就留在弹窗里显示行内错误，不关闭。
@@ -220,7 +221,8 @@ export function confirmAction(opts) {
     }
     if (!opts.body && !opts.detail) bodyEl.hidden = true;
     /* 有正文时让读屏读「标题 + 后果」；body 隐藏时不给 describedby，免指到空节点 */
-    if (!bodyEl.hidden) card.setAttribute('aria-describedby', 'uiDlgBody');
+    if (!bodyEl.hidden) card.setAttribute('aria-describedby', bodyEl.id);
+    if (opts.content) bodyEl.after(opts.content);
     btnCancel.textContent = opts.cancelText || '取消';
     btnOk.textContent = opts.okText || '确认';
     /* 只追加语义类，别整体覆盖 className——否则 .ui-modal-ok 这个钩子会被洗掉 */
@@ -238,6 +240,8 @@ export function confirmAction(opts) {
         if (on && p[1]) p[0].setAttribute('aria-busy', 'true');
         else p[0].removeAttribute('aria-busy');
       });
+      if (opts.content) opts.content.inert = on;
+      if (opts.busyText) btnOk.textContent = on ? opts.busyText : opts.okText;
       card.classList.toggle('ui-busy', on);
       el.classList.toggle('ui-busy', on);
     }
@@ -291,7 +295,7 @@ export function confirmAction(opts) {
     /* 默认焦点：危险操作落在安全按钮（取消），普通确认落在确认键。
        danger + showCancel:false 时取消键是 hidden 的（focus() 静默无效），回退到确认键。 */
     setTimeout(function () {
-      var safe = (danger && opts.showCancel !== false) ? btnCancel : btnOk;
+      var safe = opts.content ? btnX : ((danger && opts.showCancel !== false) ? btnCancel : btnOk);
       try { safe.focus(); } catch (e) {}
       if (document.activeElement !== safe) { try { btnOk.focus(); } catch (e) {} }
     }, 0);
