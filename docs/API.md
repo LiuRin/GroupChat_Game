@@ -184,6 +184,8 @@
 
 肉鸽难度奖励层（RW，2026-11-18）：**无新路由**。终局结算（`play`/`concede` 的 `over` 回包与 `GET /api/rogue/state`）`state` 增量 `rewards`（本局达成的首通行 `[{key, pts, first}]`：`first=true` = 本次首通已发分、`first=false` = 重复通关只展示不发；没达成/旧会话 = `[]`）与 `pure`（纯净局布尔：白赌注 + 无挑战 + 无合约 + 无道具）。首通口径（服务端 `_settle_over`，只在自然终局结算，认输与弃局不发）：赌注打穿主局且 num≥1 发 `stake:<num>`（红+20/绿+50/黑+70/蓝+90/紫+120/橙+160/金+220，白色不发）；挑战目标达成发 `challenge:<id>`（按 `data/rogue_challenges.json` 每行 `reward_pts`：60/100/150 三档）；危机合约 risk≥1 且 depth≥4 发 `cc:<risk>`（Lv1 +20 / Lv2 +40 / Lv3 +80 / Lv4 +120 / Lv5+ 统一 +200 记 `cc:5`）。首通为一次性积分**不进收益曲线**（同迎新口径），账本 `passes.pid.rogue_rewards={key:1}` 与发分同一事务，`economyLedger 'rogue_rewards' Issued` 记账；重复通关只拿基础 earned 曲线结算。`POST /api/rogue/challenges` 行与 `state.challenge` 增 `reward_pts`（开局页「首通 +N」）。掉落（IT）掉率不变，uncommon 占比 = 25% + difficulty×8%（封顶 65%），difficulty = stake_num + cc_risk（挑战局按 reward_pts 档位 60→1/100→2/150→3）。终局战报高难局带「高难局[赌注X·挑战·名·道具]」与「首通+N / 首通已领」标记，纯净局不带标记；`log_play` extra 增 `stake/challenge/pure`。奖励表/成就/统计键见 `rogue_core.py`「难度奖励层 RW」段与 `docs/ROGUE-PLAN.md` §8.2.5。
 
+肉鸽 `state.poolLeft` 统计普通商店候选中尚未上架且未持有的小丑。稀有度或单卡权重为 0 的牌不计入，禁止普通货架售出小丑的挑战返回 0。可上架的新牌耗尽后，下一次开店或重掷可从已见但未持有的可上架小丑中补货。
+
 肉鸽 `state.BlindReward` 是服务端结算同源的基础过关现金，不含利息、剩余手数等奖励。The Pillar 当前已削弱的明牌在 `state.hand[]` 带 `Debuffed:true`，面朝下仍只下发 `{fd:true}`。挑战启用 `no_skip` 时，`POST /api/rogue/skip` 返回 400，局面保持原样。
 
 肉鸽 state 只读计数补记（2026-11-17）：`state` 增 `cardsAdded`（本局 `extraCards` 张数，Hologram 的 `xgrowth.on=cards_added` 计数；前端小丑气泡「本局 · 牌组新增 N」只读展示，不参与算分，也不改变既有字段）。

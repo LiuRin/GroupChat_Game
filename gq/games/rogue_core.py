@@ -6162,14 +6162,6 @@ def joker_pool_ids(sess, jcfg):
     return ids
 
 
-def joker_pool_left(sess, jcfg):
-    """池内既没在商店出现过、也没被持有的小丑数（state.poolLeft）。"""
-    seen = {str(x) for x in (sess.get("jokerSeen") or [])}
-    owned = {j["id"] for j in (sess.get("jokers") or [])}
-    return sum(1 for x in joker_pool_ids(sess, jcfg)
-               if x not in seen and x not in owned)
-
-
 def _rarity_of(jdef):
     return str((jdef or {}).get("rarity") or "common")
 
@@ -6207,6 +6199,27 @@ def _card_pick_weight(jdef):
         return 1
 
 
+def _weighted_joker_ids(jcfg, ids, weights):
+    return [jid for jid in ids
+            if weights.get(_rarity_of(jcfg.get(jid)), 0) > 0
+            and _card_pick_weight(jcfg.get(jid)) > 0]
+
+
+def _shop_joker_pool(sess, jcfg):
+    if challenge_flag(sess, "no_shop_jokers"):
+        return []
+    return _weighted_joker_ids(jcfg, joker_pool_ids(sess, jcfg),
+                               _rarity_weights_of(sess))
+
+
+def joker_pool_left(sess, jcfg):
+    """普通货架候选中未上架、未持有的小丑数（state.poolLeft）"""
+    seen = {str(x) for x in (sess.get("jokerSeen") or [])}
+    owned = {j["id"] for j in (sess.get("jokers") or [])}
+    return sum(1 for jid in _shop_joker_pool(sess, jcfg)
+               if jid not in seen and jid not in owned)
+
+
 def _pick_weighted_ids(sess, jcfg, ids, salt, *parts):
     """池内按卡级 weight 加权取 1 个 id（seed 派生）。全 0/空池 → ""（优雅退化）。"""
     ids = [str(x) for x in (ids or []) if x]
@@ -6242,12 +6255,8 @@ def _pick_joker_weighted(sess, jcfg, ids, salt, *parts, rarity=None):
         return _pick_weighted_ids(sess, jcfg, pool, salt, *parts)
     rw = _rarity_weights_of(sess)
     groups = {}
-    for jid in ids:
+    for jid in _weighted_joker_ids(jcfg, ids, rw):
         r = _rarity_of(jcfg.get(jid))
-        if rw.get(r, 0) <= 0:
-            continue
-        if _card_pick_weight(jcfg.get(jid) or {}) <= 0:
-            continue
         groups.setdefault(r, []).append(jid)
     if not groups:
         return ""
@@ -6354,41 +6363,24 @@ def _shop_pair(sess, jcfg):
     **本局无放回**——先取池内没见过且未持有的，池耗尽回退到「池内未持有」
     （允许重复，避免空货架）；上架即记入 jokerSeen（买没买/重掷都算，卖出不
     回收）。候选少于货架位时有多少上多少（不硬凑）。"""
-    owned = {j["id"] for j in (sess.get("jokers") or [])}
-    if challenge_flag(sess, "no_shop_jokers"):
-        return []                    # C2：挑战禁商店售小丑（Bram Poker/Jokerless）
-    dupe = _allow_dupes(sess, jcfg)  # J2 Showman：可重复上架已持有/见过
-    pool = [x for x in joker_pool_ids(sess, jcfg) if dupe or x not in owned]
+    pool = _shop_joker_pool(sess, jcfg)
     if not pool:
         return []
-    target = shop_joker_slots(sess)
-    seen = {str(x) for x in (sess.get("jokerSeen") or [])}
-    avail = list(pool) if dupe else [x for x in pool if x not in seen]
+    candidates, salt = pool, "shop"
+    if not _allow_dupes(sess, jcfg):  # J2 Showman：可重复上架已持有/见过
+        owned = {j["id"] for j in (sess.get("jokers") or [])}
+        seen = {str(x) for x in (sess.get("jokerSeen") or [])}
+        pool = [jid for jid in pool if jid not in owned]
+        candidates = [jid for jid in pool if jid not in seen]
+        # 按可上架牌判断是否耗尽，最后一批未见牌仍不混入重复牌
+        if not candidates:
+            candidates, salt = pool, "shopfb"
     picks = []
-    # J1：每上架一张都走「稀有度档权重 → 档内卡级权重」两级抽取（种子派生）。
-    # 空池/权重全 0 时本店少上或不上，不抛异常。
-    for k in range(target):
-        cand = [x for x in avail if x not in picks]
-        if not cand:
-            break
-        jid = _pick_joker_weighted(sess, jcfg, cand, ("shop",),
+    for k in range(min(shop_joker_slots(sess), len(candidates))):
+        jid = _pick_joker_weighted(sess, jcfg, candidates, (salt,),
                                    sess["shopNo"], k)
-        if not jid:
-            break
+        candidates.remove(jid)
         picks.append(jid)
-    # 只有「池真正耗尽（无未见）」才回退重复；若候选不足货架位，本店就只上
-    # 这几张——保证「同一小丑一局至多出现一次」不在最后一次上架前被打破。
-    if not picks and not avail:
-        fb = [x for x in pool if x not in picks]
-        k = 0
-        while len(picks) < target and fb:
-            jid = _pick_joker_weighted(sess, jcfg, fb, ("shopfb",),
-                                       sess["shopNo"], k)
-            if not jid:
-                break
-            fb.remove(jid)
-            picks.append(jid)
-            k += 1
     seen_list = sess.setdefault("jokerSeen", [])
     for x in picks:
         if x not in seen_list:
