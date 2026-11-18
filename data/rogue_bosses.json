@@ -7,7 +7,7 @@
     "min_ante": "param.min_ante = 词条最早出现的 Ante（wiki 原表：Ox=6 / Serpent=5 / Plant=4 / Eye=Tooth=3 / House·Wall·Wheel·Arm·Fish·Water·Mouth·Needle·Flint·Mark=2；标 Any 的不设键）",
     "reward_note": "终局词条 param.reward=8（wiki：Showdown 奖励 $8、普通 Boss $5）；引擎 blind_reward_of 读 param 覆盖常量，Stake / 挑战的 blind_reward 覆盖仍在其后生效",
     "fd_note": "面朝下（facedown）家族共用一个 effect，param.fd 选规则：first=The House 本关首手全翻 / chance+denom=The Wheel 每张抽牌 1/7 / face=The Mark 人头牌 / after_play=The Fish 出牌后补牌。面朝下的牌只是看不见，照样能出、照常计分、不被削弱（wiki 口径）",
-    "deviations": "① Ante 9+ 基数沿用本站既有 ×2.5/章（锚点 Ante 8），不抄原版 Ante 9+ 公式——原版 Ante 12 即 3 亿、Ante 16 即 8.6e20，远超本站卡池的算分天花板（单手上限 ~百万级），沿用 2.5 才能保住无尽层可玩性与「不下班的人」等深度成就；② The Pillar 的「打过的牌」按 cid 粒度记录：自然同面牌（两张 A♠）共享 cid，打过一张同面全部被削（原版按物理牌逐张，本站牌堆身份方案的自然推论）；③ Crimson Heart 的禁用只作用于每一手的出牌/小丑/held 三段，关底 round_end 结算（黄金小丑类）不受禁用影响；④ The Ox 的「最常打牌型」在关初定格、并列取 TYPE_KEYS 固定序第一个（原版 Lua pairs 序不可复现，本站保证同局面可重放）；⑤ Amber Acorn 的面朝下小丑在关底（过关进店）即翻回；原版 wiki 未记载关内解除时机，不做额外发明；⑥ 挑战 force_boss 在终局位也让强制词条生效（不分池）——挑战是整套规则包，「每个 Ante 同词条」的承诺优先于终局结构",
+    "deviations": "① Ante 9+ 基数沿用本站既有 ×2.5/章（锚点 Ante 8），不抄原版 Ante 9+ 公式——原版 Ante 12 即 3 亿、Ante 16 即 8.6e20，远超本站卡池的算分天花板（单手上限 ~百万级），沿用 2.5 才能保住无尽层可玩性与「不下班的人」等深度成就；② The Pillar 按物理牌 cid 记录本 Ante 此前打过的牌，同面副本各自判定；③ Crimson Heart 的禁用只作用于每一手的出牌/小丑/held 三段，关底 round_end 结算（黄金小丑类）不受禁用影响；④ The Ox 的「最常打牌型」在关初定格、并列取 TYPE_KEYS 固定序第一个（原版 Lua pairs 序不可复现，本站保证同局面可重放）；⑤ Amber Acorn 的面朝下小丑在关底（过关进店）即翻回；原版 wiki 未记载关内解除时机，不做额外发明；⑥ 挑战 force_boss 在终局位也让强制词条生效（不分池）——挑战是整套规则包，「每个 Ante 同词条」的承诺优先于终局结构",
     "version": "B8（Ante 8 终局结构 + Balatro 全量 28 Boss）",
     "date": "2026-11-17"
   },

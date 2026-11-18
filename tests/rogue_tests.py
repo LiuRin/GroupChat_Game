@@ -1715,6 +1715,10 @@ def t_tag_economy():
     s["money"] = 40
     RC.gain_tag(s, "economy")
     eq(s["money"], 40, "economy $40 封顶不再涨")
+    for balance in (65, -5):
+        s["money"] = balance
+        RC.gain_tag(s, "economy")
+        eq(s["money"], balance, "economy 不减少原有余额 $%d" % balance)
 
 
 def t_tag_double():
@@ -7212,6 +7216,14 @@ def t_challenge_route():
     eq((st2.get("deck") or {}).get("id"), "blue", "route/挑战自带牌组覆盖玩家选择")
     eq((st2.get("bossNext") or {}).get("id"), "the_wall", "route/强制 Boss 随 state 下发")
     eq(st2.get("canSkip"), False, "route/no_skip 经 canSkip 下发")
+    token = h2.body["token"]
+    before = load_state()["rogue"]["sessions"][token]
+    denied = _FakeHandler()
+    RG.rogue_skip(denied, {"token": token})
+    eq((denied.code, denied.body.get("error")), (400, "本挑战不能跳过盲注"),
+       "route/no_skip 服务端拒绝跳过")
+    eq(load_state()["rogue"]["sessions"][token], before,
+       "route/no_skip 拒绝后盲注、标签、余额均不变")
     h3 = _FakeHandler()
     RG.rogue_new(h3, {"pass": "ch1", "sig": sign("ch1"), "challenge": "bogus"})
     eq(h3.code, 400, "route/未知挑战 400")
@@ -8667,36 +8679,34 @@ def t_b8_window_club():
 
 
 def t_b8_pillar():
-    """The Pillar：本 Ante 打过的牌全被削（cid 粒度），进新 Ante 清零。"""
-    s = _b8_sess("the_pillar")
-    full = _b8_inventory(s)
-    s["hand"] = [dict(c) for c in full[:8]]
-    s["deck"] = [dict(c) for c in full[8:]]
-    play(s, [0, 1])                          # 打两张（真实 dealt 手牌）
-    eq(len(s["antePlayed"]) >= 2, True, "pillar 记录本 Ante 打过的牌（cid）")
-    s3 = _b8_sess("the_pillar")
-    s3["hand"] = [dict(c) for c in full[:8]]
-    s3["deck"] = [dict(c) for c in full[8:]]
-    r3 = play(s3, [0, 1])                    # 真实 cid 记入 antePlayed
-    eq(len(s3["antePlayed"]) >= 2, True, "pillar 记录本 Ante 打过的牌（cid）")
-    # 刚打过的两张物理牌（同 cid）再上手 → 被削成裸牌型分（无面值）
-    ctl = _b8_sess(None)
-    ctl["hand"] = [dict(c) for c in r3["played"]]
-    ctl["deck"] = []
-    base2 = play(ctl, [0, 1])["score"]
-    s3["hand"] = [dict(c) for c in r3["played"]]
-    s3["deck"] = []
-    got = play(s3, [0, 1])["score"]
-    lv = s3["handLevels"][r3["handType"]]
-    eq(got, lv["chips"] * lv["mult"],
-       "pillar 打过的牌再打 = 裸牌型分（%d×%d，面值全削）"
-       % (lv["chips"], lv["mult"]))
-    rec("pillar 削后分数低于无词条同手", got < base2, "%d vs %d" % (got, base2))
-    # 进新 Ante（blindNo 2 → 0）清零：blindIndex 24 推进到 25（Ante 9 小盲）
-    s3["blindNo"] = 2
-    s3["blindIndex"] = 24
-    RC._advance_blind(s3, CFG)
-    eq((s3["blindNo"], s3["antePlayed"]), (0, []), "pillar 进新 Ante 清零")
+    """The Pillar 跨盲注记出牌，按物理牌削弱，进新章清零"""
+    s = _b8_sess(None)
+
+    def deal_ids(*ids):
+        pool = {c["cid"]: c for c in _b8_inventory(s)}
+        s["hand"] = [pool.pop(cid) for cid in ids]
+        s["deck"] = list(pool.values())
+        s["blindReq"] = 10 ** 9
+
+    deal_ids("7:0", "7:3")
+    play(s, [0])
+    discard(s, [0])
+    RC._advance_blind(s, CFG)
+    deal_ids("7:1")
+    play(s, [0])
+    eq(s["antePlayed"], ["7:0", "7:1"], "pillar 记小盲和大盲出牌，不记弃牌")
+
+    s["bossNext"] = "the_pillar"
+    RC._advance_blind(s, CFG)
+    deal_ids("7:0", "7:1", "7:2", "7:3")
+    st = RG.public_state(s)
+    eq([bool(c.get("Debuffed")) for c in st["hand"]], [True, True, False, False],
+       "pillar Boss 发牌只削此前打过的牌")
+    eq(play(s, [2])["score"], 12, "pillar Boss 首手打新牌，牌面照常计分")
+    eq(play(s, [0, 1])["score"], 20, "pillar 两张旧牌保留牌型分，牌面不计分")
+    eq(s["antePlayed"], ["7:0", "7:1", "7:2"], "pillar 计分后记新牌且不重复记录")
+    RC._advance_blind(s, CFG)
+    eq((s["blindNo"], s["antePlayed"]), (0, []), "pillar 进新 Ante 清零")
 
 
 def t_b8_serpent():
@@ -8839,6 +8849,27 @@ def t_b8_bell():
     msg3 = raises_ve(RC.discard_cards, s, CFG, five)
     rec("bell 选满 5 张不含强制牌被拒",
         msg3 is not None and "最多弃 5 张" in msg3, repr(msg3))
+
+
+def t_b8_bones_clear():
+    """骨头保命和正常达标同样记录主线通关，含 0 分空过路径"""
+    for voided in (False, True):
+        extra = {"boss": "the_eye", "bossDefs": BCFG_T,
+                 "blindTypes": ["high_card"], "roundScore": 12} if voided else {}
+        s = mk([C(7, 0)], jokers=("rg_mr_bones",), jcfg=JCFG, ante=8,
+               blindNo=2, hands=1, blindReq=48, **extra)
+        r = play(s, [0], jcfg=JCFG)
+        eq((r["blindCleared"], r["over"], s["phase"], s["cleared3"], s["jokers"]),
+           (True, False, "shop", True, []), "bones 保命过主线末关（空过=%r）" % voided)
+    beaten = mk([C(7, 0)], jokers=("rg_mr_bones",), jcfg=JCFG, ante=8,
+                blindNo=2, hands=1, blindReq=12)
+    play(beaten, [0], jcfg=JCFG)
+    eq((beaten["cleared3"], len(beaten["jokers"])), (True, 1),
+       "bones 正常达标不消耗小丑")
+    before_finale = mk([C(7, 0)], jokers=("rg_mr_bones",), jcfg=JCFG, ante=7,
+                       blindNo=2, hands=1, blindReq=48)
+    eq((play(before_finale, [0], jcfg=JCFG)["blindCleared"], bool(before_finale.get("cleared3"))),
+       (True, False), "bones 保命过普通 Boss 不记主线通关")
 
 
 def t_b8_showdown_ante():
@@ -9855,6 +9886,7 @@ def main():
     t_b8_crimson()
     t_b8_bell()
     t_b8_showdown_ante()
+    t_b8_bones_clear()
     t_b8_endless_loop()
     t_b8_no_conflict()
     t_b8_compat()
