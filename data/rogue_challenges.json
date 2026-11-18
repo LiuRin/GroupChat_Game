@@ -4,9 +4,8 @@
     "discipline": "引擎零知识：rogue_core 只认 rules 词表（见 vocab 与 docs/ROGUE-PLAN.md C1/C2 段）；id/name/desc/icon/color 是给人看的。后续新增/调整挑战只改本文件——引擎已实现的键直接生效，新键补引擎词表即亮。引用的牌组/赌注/小丑/消耗品/Voucher/Boss/标签/补充包 id 必须真实存在；本站未实现的机制写进 note，不写坏引用",
     "vocab": "deck/stake = 开局锁定牌组/赌注 id（缺省 normal/white；指定即覆盖玩家的开局选择）｜start.jokers = 起始小丑 [{id,ed?,stk?,pr?}]（stk 固定生效不走赌注掷骰；槽容量按 _can_add_joker 同一口径校验，放不下忽略）｜start.consumables = 起始消耗品 id 列表（按消耗品槽容量夹紧）｜start.vouchers = 起始 Voucher id 列表（买了即持有语义）｜rules 加算：hands/discards/hand_size/joker_slots/money_start/reroll_base/hand_size_base/hand_size_money_div/hand_size_money_step/discard_cost/price_step/face_down_chance/joker_lock_ante（与牌组/赌注/Voucher 同一条加算链）｜rules.interest_cap = 每关利息上限绝对覆盖（与 Voucher/Stake 取 min）｜rules.blind_reward = {small/big/boss} 过关奖励绝对覆盖（晚于 Stake 阶梯生效：挑战压过赌注）｜rules.no_hand_money = 剩手不出钱｜rules.no_shop_jokers = 商店不卖小丑｜rules.all_jokers_eternal = 所有小丑带永恒贴纸｜rules.debuff_played = 打过的牌永久削弱（本手照常计分）｜rules.chips_cap_money = 筹码在乘倍率前不得超过当前现金｜rules.card_enh / card_seal = 整副牌增强/蜡封｜rules.card_enh_face = 人头牌增强（Medusa）｜rules.ban_hand_types / ban_jokers / ban_vouchers / ban_bosses / ban_tags / ban_packs / ban_consumables = 各类禁用（池/货架/开包/抽标签/生成前过滤）｜rules.force_boss = 强制每个 Ante 的 Boss 词条｜rules.no_skip/no_sell/no_reroll = 禁跳关/禁卖/禁重掷｜goal = {type,n}：clear3 打穿主局（Ante 8）｜depth 到达第 n 层｜hand_score 单手 ≥n 分",
     "deviations": "① 挑战局积分/成就照常（Balatro 原版挑战局不给解锁；本站单人积分不区分模式）；② 原版解锁链（打赢上一个解锁下一个）不做，全部直接可选（同 Stake 八档口径）；③ 起始金统一用 rules.money_start 加算表达（与牌组/赌注同链），不单设覆盖键；④ 本站未实现的卡/机制一律写进该行 note、不写坏引用：Egg、Credit Card、Ceremonial Dagger/Pinned、Rocket、Burglar、Card Sharp、Turtle Bean、Marble Joker、Obelisk、Vampire、The Emperor、Judgement、Ramen/Diet Cola/Seltzer/Mr. Bones/Invisible Joker/Luchador 等；补卡后只需把真实 id 补进对应 start/ban 列表，引擎零改动。⑤ 依赖牌堆构成的挑战（15 Minute City 双人头/无 A23、Mad World 2–9 共 32 张、Medusa 人头全石头、Double or Nothing 全员红封、Fragile 全员玻璃）本站用 rules.card_enh* / card_seal 表达能表达的部分；15 Minute City 与 Mad World 的牌堆构成未实现，暂用标准 52 张，行内 note 已标注。⑥ 部分机制按本站口径降级：Fragile 的两张 Oops! All 6s 本站不叠乘概率（玻璃破碎 1/2，而非原版必碎）；Inflation 的涨价只作用于小丑/消耗品/补充包/Voucher 与卖价，「升级牌型」按钮价格不涨；Typecast 的槽位锁在击败指定 Ante Boss 后的一次结算生效（本局永久）；Jokerless 的 0 槽同时阻止负片小丑入场。⑦ Rich get Richer 的筹码上限在本站算分的最后一步（乘倍率前）执行；Luxury Tax 的手牌上限按「10 - floor(现金/5)」逐手实时计算，夹到 ≥1。",
-    "version": "C2+RW",
-    "date": "2026-11-18",
-    "reward": "难度奖励层（RW，2026-11-18）：每个挑战带 reward_pts = 首通积分，完成口径 = 目标达成(chWon)且自然终局非认输；分三档 60/100/150（分档理由见 docs/ROGUE-PLAN.md §8.2.5 RW1）——60 简单/普通规则挑战（规则轻改或本站未实现机制的空壳局：fifteen_minute_city/on_a_knifes_edge/monolith/x_ray_vision/luxury_tax/five_card_draw）；100 中等（实打实的规则约束但有补偿：rich_get_richer/mad_world/non_perishable/medusa/double_or_nothing/inflation/bram_poker/fragile/cruelty）；150 高难/特殊开局（the_omelette/typecast/blast_off/golden_needle/jokerless/long_night）。reward_pts 同时折算掉落稀有度难度（60=1 / 100=2 / 150=3）"
+    "version": "C2",
+    "date": "2026-11-17"
   },
   "challenges": [
     {
@@ -23,7 +22,6 @@
         "ban_jokers": ["rg_golden_joker"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 150,
       "note": "wiki #1 The Omelette：All Blinds give no reward money / Extra Hands no longer earn money / Earn no Interest；start 5x Egg（rg_egg 本站未实现，起始小丑留空）；wiki 还禁 Seed Money、Money Tree、To the Moon、Rocket、Golden Joker、Satellite——本站只实现了 Seed Money/Money Tree/Golden Joker，其余补卡后补 id"
     },
     {
@@ -40,7 +38,6 @@
       },
       "rules": {},
       "goal": { "type": "clear3" },
-      "reward_pts": 60,
       "note": "wiki #2 15 Minute City：Two of every face card, no Aces, 3s or 2s；start Eternal Ride the Bus + Eternal Shortcut；无其他规则。本站牌堆构成改造（双人头/去 2/3/A）未实现，暂用标准 52 张；起始双小丑照原表"
     },
     {
@@ -57,7 +54,6 @@
         "chips_cap_money": true
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #3 Rich get Richer：chips capped by current cash；start $100 + Seed Money + Money Tree。本站用 money_start:96 叠加基础 $4 = $100；chips_cap_money 在算分最后一步夹筹码"
     },
     {
@@ -68,7 +64,6 @@
       "color": "#F0736F",
       "rules": {},
       "goal": { "type": "clear3" },
-      "reward_pts": 60,
       "note": "wiki #4 On a Knife's Edge：start Eternal Pinned Ceremonial Dagger，stays leftmost；无其他规则。Ceremonial Dagger（rg_ceremonial_dagger）与 Pinned 本站未实现，本行只保留标准开局；补卡后加 start.jokers 并补 pinned 引擎位"
     },
     {
@@ -81,7 +76,6 @@
         "face_down_chance": 4
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 60,
       "note": "wiki #5 X-ray Vision：1 in 4 cards are drawn face down；无其他规则。本站走挑战 face_down_chance:4（与 Boss 面朝下同一套 fd 标记，每关重置）"
     },
     {
@@ -102,7 +96,6 @@
         "ban_bosses": ["the_plant"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #6 Mad World：ranks 2–9 only (32 cards)；start Eternal Negative Pareidolia + Eternal Business Card；Extra Hands no money / no Interest；ban The Plant。牌堆 32 张未实现，暂用标准 52 张（起始 Pareidolia 会把所有牌当人头）；ban_bosses 已实现"
     },
     {
@@ -117,7 +110,6 @@
         "hand_size_money_step": -1
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 60,
       "note": "wiki #7 Luxury Tax：Hold -1 cards in hand for every $5 you have；10 hand size。本站 hand_size_base:10 + hand_size_money_div:5/hand_size_money_step:-1，按当前现金逐手实时计算并夹到 ≥1"
     },
     {
@@ -132,7 +124,6 @@
         "ban_bosses": ["verdant_leaf"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #8 Non-Perishable：All Jokers are Eternal；ban Gros Michel / Cavendish / Ice Cream / Turtle Bean / Ramen / Diet Cola / Seltzer / Popcorn / Mr. Bones / Invisible Joker / Luchador；ban Verdant Leaf。本站实现了 Gros Michel/Cavendish/Ice Cream/Popcorn 的禁用与 Verdant Leaf；其余补卡后补 id"
     },
     {
@@ -145,7 +136,6 @@
         "card_enh_face": "stone"
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #9 Medusa：Standard 52; all 12 face cards are Stone（原点数/花色保留在下面）；start Eternal Marble Joker。Marble Joker（rg_marble）本站未实现；card_enh_face:stone 已实现，石头牌无点数无花色但强化照常"
     },
     {
@@ -159,7 +149,6 @@
         "debuff_played": true
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #10 Double or Nothing：Standard 52 all Red Seal；All Played cards become debuffed after scoring。本站 card_seal:red + debuff_played（本手照常计分，之后 cid 粒度永久削弱、跨关重洗保留）"
     },
     {
@@ -173,7 +162,6 @@
         "ban_bosses": ["verdant_leaf"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 150,
       "note": "wiki #11 Typecast：after defeating Ante 4 Boss, all current Jokers become Eternal and Joker slots set to 0；ban Verdant Leaf。本站 joker_lock_ante:4 在 Boss 结算时锁槽并把现有小丑补永恒；此后任何来源的小丑都收不进来"
     },
     {
@@ -187,7 +175,6 @@
         "ban_vouchers": ["clearance_sale", "liquidation"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #12 Inflation：permanently raise prices by $1 on every purchase（reroll 不涨）；start Credit Card（rg_credit_card 本站未实现，负债系统未做）；ban Clearance Sale / Liquidation。本站 price_step:1：小丑/消耗品/补充包/Voucher 的购入价与卖价逐次上涨；「升级牌型」按钮价不涨（本站抽象）"
     },
     {
@@ -204,7 +191,6 @@
         "no_shop_jokers": true
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #13 Bram Poker：Jokers no longer appear in the shop（仍可从 Judgement/补充包/标签获得）；start Eternal Vampire + The Emperor + The Empress tarots；start Magic Trick + Illusion vouchers。rg_vampire 与 The Emperor（the_emperor）本站未实现；Magic Trick/Illusion 信物本站休眠（持有无效果）；no_shop_jokers 已实现"
     },
     {
@@ -238,7 +224,6 @@
         "ban_tags": ["standard"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #14 Fragile：Standard 52 all Glass；start 2x Eternal Negative Oops! All 6s；ban Marble Joker/Vampire/Midas Mask/Certificate（本站均未实现）、7 张增强塔罗、Incantation/Grim/Familiar 幻灵、Magic Trick/Illusion 信物、所有 Standard 包、Standard 标签。本站两张 Oops 不叠乘概率，玻璃破碎 1/2 而非必碎；card_enh:glass + ban_consumables/ban_packs/ban_tags 已实现"
     },
     {
@@ -249,7 +234,6 @@
       "color": "#8B998F",
       "rules": {},
       "goal": { "type": "clear3" },
-      "reward_pts": 60,
       "note": "wiki #15 Monolith：start Eternal Obelisk + Eternal Negative Marble Joker；无其他规则。rg_obelisk / rg_marble 本站未实现，本行只保留标准开局；补卡后加 start.jokers"
     },
     {
@@ -269,7 +253,6 @@
         "ban_vouchers": ["grabber", "nacho_tong"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 150,
       "note": "wiki #16 Blast Off：2 hands / 2 discards / 4 joker slots；start Eternal Constellation + Eternal Rocket；Planet Merchant/Tycoon；ban Grabber/Nacho Tong/Burglar。Rocket（rg_rocket）与 Burglar（rg_burglar）本站未实现，已从 start/ban 中省略；补卡后补 id"
     },
     {
@@ -288,7 +271,6 @@
         "ban_jokers": ["rg_juggler", "rg_troubadour"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 60,
       "note": "wiki #17 Five-Card Draw：6 discards / 5 hand size / 7 joker slots；start Card Sharp + Joker；ban Juggler/Troubadour/Turtle Bean。Card Sharp（rg_card_sharp）与 Turtle Bean 本站未实现；起始只带 Joker（rg_joker），禁 Juggler/Troubadour 已实现"
     },
     {
@@ -305,7 +287,6 @@
         "ban_vouchers": ["grabber", "nacho_tong"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 150,
       "note": "wiki #18 Golden Needle：1 hand / 6 discards / each discard costs $1；start Credit Card + $10；ban Burglar / Grabber / Nacho Tong。Credit Card（rg_credit_card）与 Burglar（rg_burglar）本站未实现；money_start:6 叠加基础 $4 = $10；ban Grabber/Nacho Tong 已实现"
     },
     {
@@ -319,7 +300,6 @@
         "joker_slots": -2
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 100,
       "note": "wiki #19 Cruelty：Small and Big Blinds give no reward money + 3 Joker slots；Boss 奖励照旧"
     },
     {
@@ -338,7 +318,6 @@
         "ban_packs": ["buffoon", "buffoon_jumbo", "buffoon_mega"]
       },
       "goal": { "type": "clear3" },
-      "reward_pts": 150,
       "note": "wiki #20 Jokerless：Jokers no longer appear in the shop；0 Joker Slots；ban Judgement、Wraith/The Soul、Uncommon/Rare/Negative/Foil/Holo/Poly/Buffoon/Top-up tags、Crimson Heart/Verdant Leaf/Amber Acorn、Antimatter、所有 Buffoon 包。Judgement 塔罗本站未实现；其余 ban 均已实现，joker_slots:-5 锁 0 槽并挡负片入场"
     },
     {
@@ -354,7 +333,6 @@
         "ban_hand_types": ["flush"]
       },
       "goal": { "type": "depth", "n": 12 },
-      "reward_pts": 150,
       "note": "本站自创样例（非 wiki 表）：一次演示 force_boss / no_skip / ban_hand_types 三个规则位与 depth 目标——后续新挑战照这个形状只写 JSON"
     }
   ]
