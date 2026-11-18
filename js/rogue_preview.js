@@ -199,6 +199,7 @@ function rgIsFace(c, faceAll){
  * 人头牌；石头永不削、万能视为任意花色被削。只影响数值/触发，不影响牌型。
  * P10b：Pareidolia 在场时 Plant 按「所有人头」削。 */
 function rgDebuffed(st, c){
+  if (c.Debuffed) return true;
   var boss = rgBossEff(st);
   if (!boss) return false;
   if (boss.effect === 'debuff_face')

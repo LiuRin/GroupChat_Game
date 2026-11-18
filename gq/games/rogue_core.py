@@ -2111,8 +2111,7 @@ def _is_debuffed(sess, c, jcfg=None):
     if eff == "leaf":
         return _leaf_active(sess)
     if eff == "pillar":
-        # 本 Ante 之前打过的牌全被削（cid 粒度；自然同面牌共享 cid = 本站口径，
-        # 见 data/rogue_bosses.json meta.deviations）
+        # 只削弱本 Ante 此前打过的物理牌，同面副本各有 cid
         return str(c.get("cid") or "") in set(sess.get("antePlayed") or [])
     return False
 
@@ -2852,14 +2851,21 @@ def _blind_touched(sess):
     return bool(v)
 
 
+def _skip_block(sess):
+    if sess.get("phase") != "blind":
+        return "当前不在盲注阶段"
+    if sess.get("blindNo") not in (0, 1):
+        return "Boss 盲注不能跳过"
+    if _blind_touched(sess):
+        return "本关已经出过牌或弃过牌，不能跳过"
+    if challenge_flag(sess, "no_skip"):
+        return "本挑战不能跳过盲注"
+    return ""
+
+
 def can_skip(sess):
-    """跳过可用性（P7-1 唯一口径）：盲注阶段、小盲/大盲、本关还没出/弃过牌；
-    C1 起挑战 rules.no_skip 一票否决（长夜漫漫类「不许跳关」）。
-    Boss 关不可跳（Balatro 原版），已操作也不可跳（盲注开始前才给选择）。"""
-    return (sess.get("phase") == "blind"
-            and sess.get("blindNo") in (0, 1)
-            and not _blind_touched(sess)
-            and not challenge_flag(sess, "no_skip"))
+    """牌桌与跳过动作共用门禁"""
+    return not _skip_block(sess)
 
 
 def _tag_param(sess, tid, key, default):
@@ -2951,7 +2957,8 @@ def gain_tag(sess, tid, salt=0, jcfg=None):
         mult = _tag_param(sess, tid, "mult", UPGRADE_MULT * 3)
         _gain_hand_level(sess, t, chips, mult, 3)   # 轨道 = 升 3 级（P7-1 契约）
     elif eff == "money_double":
-        sess["money"] = min(sess["money"] * 2, _tag_param(sess, tid, "cap", 40))
+        money = sess["money"]
+        sess["money"] = max(money, min(money * 2, _tag_param(sess, tid, "cap", 40)))
     elif eff == "money_speed":
         n = _tag_param(sess, tid, "per", 5) * int(sess.get("skipCount") or 0)
         sess["money"] += max(_tag_param(sess, tid, "min", 5), n)
@@ -4734,11 +4741,6 @@ def play_hand(sess, jcfg, cards):
         return _void_hand(sess, jcfg, played, played_hand_idx, htype, void_why)
     sess["handTypeCounts"][htype] = sess["handTypeCounts"].get(htype, 0) + 1
     blind_types.append(htype)
-    # B8 The Pillar：本 Ante 打过的牌（cid 粒度）全部记录，进新 Ante 才清零
-    if eff == "pillar":
-        ap = sess.setdefault("antePlayed", [])
-        ap.extend(str(c.get("cid") or "") for c in played)
-
     score, br, htype, scoring = score_play(sess, jcfg, played, played_hand_idx)
     sess["roundScore"] += score
     sess["lastHandType"] = htype          # P7-4 蓝封：本关最终出牌牌型
@@ -4780,28 +4782,14 @@ def play_hand(sess, jcfg, cards):
     for i in sorted(played_hand_idx, reverse=True):
         sess["hand"].pop(i)
     _push_bottom(sess, kept)
+    # The Pillar 按物理牌追踪本章的出牌，本手计分后才记入
+    ante_played = sess["antePlayed"]
+    for c in played:
+        if c["cid"] not in ante_played:
+            ante_played.append(c["cid"])
 
-    cleared = sess["roundScore"] >= sess["blindReq"]
-    over = False
-    if cleared:
-        # 成就「第一次掀桌」：主局末章 Boss（ante8 / blindNo2，B8 八章口径）
-        # 打穿即记；进商店后即使玩家不再继续，也算打穿主局（终局结算落 st）
-        if sess.get("ante") == MAIN_ANTES and sess.get("blindNo") == 2:
-            sess["cleared3"] = True
-        sess["phase"] = "shop"
-        _settle_blind(sess, jcfg)          # 领钱再开商店（用户拍板 2026-11-14）
-        _open_shop(sess, jcfg)
-    elif sess["hands"] <= 0:
-        if _death_save(sess, jcfg):
-            cleared = True                   # J2 Mr. Bones：保命过关
-            sess["phase"] = "shop"
-            _settle_blind(sess, jcfg)
-            _open_shop(sess, jcfg)
-        else:
-            sess["phase"] = "over"
-            sess["over"] = True
-            over = True
-    else:
+    cleared, over = _finish_blind(sess, jcfg)
+    if not cleared and not over:
         if eff == "hook":
             # The Hook：每打过一手，随机把手里 2 张弃进弃牌堆（不足 2 张弃光；
             # 之后统一补牌。弃掉的牌不打分、按弃牌堆语义可被洗回）
@@ -4838,23 +4826,8 @@ def _void_hand(sess, jcfg, played, played_hand_idx, htype, why):
     for i in sorted(played_hand_idx, reverse=True):
         sess["hand"].pop(i)
     _push_bottom(sess, list(played))
-    cleared = sess["roundScore"] >= sess["blindReq"]
-    over = False
-    if cleared:                       # 理论上到不了（0 分不会达标），兜底同正常出牌
-        sess["phase"] = "shop"
-        _settle_blind(sess, jcfg)
-        _open_shop(sess, jcfg)
-    elif sess["hands"] <= 0:
-        if _death_save(sess, jcfg):
-            cleared = True
-            sess["phase"] = "shop"
-            _settle_blind(sess, jcfg)
-            _open_shop(sess, jcfg)
-        else:
-            sess["phase"] = "over"
-            sess["over"] = True
-            over = True
-    else:
+    cleared, over = _finish_blind(sess, jcfg)
+    if not cleared and not over:
         _refill(sess, jcfg, after_play=True)
         _bell_ensure(sess)
     return {"score": 0, "handType": htype, "breakdown": [], "state": sess,
@@ -5717,6 +5690,15 @@ def shop_view(sess, jcfg):
             "upgradeCost": upgrade, "gain": dict(gain), "free": free}
 
 
+def effective_blind_reward(sess):
+    """盲注基础现金，挑战覆盖赌注，赌注覆盖 Boss 或普通基础值"""
+    blind_no = sess["blindNo"]
+    override = challenge_blind_reward(sess, blind_no)
+    if override is not None:
+        return override
+    return stake_blind_reward(sess, blind_no, base=blind_reward_of(sess, blind_no))
+
+
 def _payout(sess, jcfg=None):
     """本关入账明细：过关奖励（S1：blind_reward 可被赌注覆盖——红档小盲 0；
     C1：挑战 blind_reward 晚于赌注生效——挑战压过赌注）+ 剩余出牌每手 $1 +
@@ -5725,11 +5707,7 @@ def _payout(sess, jcfg=None):
     利息按结账当时手上的钱计（含 round_end 小丑刚进的钱与已扣的租借费，
     与 Balatro 同序）。B8：终局 Boss 的过关奖励 $8（数据 param.reward），
     覆盖层级 = 词条 param → Stake 阶梯 → 挑战 rules。"""
-    base = stake_blind_reward(sess, sess["blindNo"],
-                              base=blind_reward_of(sess, sess["blindNo"]))
-    chb = challenge_blind_reward(sess, sess["blindNo"])
-    if chb is not None:
-        base = chb                   # 挑战规则包覆盖赌注档（晚生效者赢）
+    base = effective_blind_reward(sess)
     hands_pay = 0 if challenge_flag(sess, "no_hand_money") else sess["hands"]
     if deck_flag(sess, "no_interest"):
         # D2 绿牌组（wiki）：没有利息；每剩 1 手 +$2、每剩 1 次弃牌 +$1。
@@ -5902,6 +5880,23 @@ def _can_pay(sess, jcfg, cost):
     except (TypeError, ValueError):
         cost = 0
     return int(sess.get("money") or 0) - cost >= -_debt_floor(sess, jcfg)
+
+
+def _finish_blind(sess, jcfg):
+    """正常达标与保命过关共用结算，返回 (cleared, over)"""
+    cleared = sess["roundScore"] >= sess["blindReq"]
+    if not cleared and sess["hands"] > 0:
+        return False, False
+    if cleared or _death_save(sess, jcfg):
+        if sess["ante"] == MAIN_ANTES and sess["blindNo"] == 2:
+            sess["cleared3"] = True
+        sess["phase"] = "shop"
+        _settle_blind(sess, jcfg)
+        _open_shop(sess, jcfg)
+        return True, False
+    sess["phase"] = "over"
+    sess["over"] = True
+    return False, True
 
 
 def _settle_blind(sess, jcfg):
@@ -7108,18 +7103,14 @@ def _advance_blind(sess, jcfg):
 
 def skip_blind(sess, jcfg, bcfg=None):
     """跳过当前小盲/大盲：不结算、不打牌、不拿过关奖励，抽一个标签并直接
-    推进到下一关。门禁（can_skip）：phase=='blind'、blindNo∈{0,1}、本关未出/
-    弃过牌；Boss 关拒绝。
+    推进到下一关，是否允许跳过与 can_skip 共用门禁。
 
     返回 {"tags":[本次获得的标签 id...], "skipped":{ante,blindNo,blindIndex},
           "state": sess}。bcfg 参数保留与 _advance_blind 同签名（当前不用：
     Boss 词条池已在会话 bossDefs 快照里）。"""
-    if sess.get("phase") != "blind":
-        raise ValueError("当前不在盲注阶段")
-    if sess.get("blindNo") not in (0, 1):
-        raise ValueError("Boss 盲注不能跳过")
-    if _blind_touched(sess):
-        raise ValueError("本关已经出过牌或弃过牌，不能跳过")
+    blocked = _skip_block(sess)
+    if blocked:
+        raise ValueError(blocked)
     tid = _draw_tag(sess, 0)
     if not tid:
         raise ValueError("本局没有可用的标签池")

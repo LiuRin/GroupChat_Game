@@ -43,7 +43,7 @@ JCFG = {j["id"]: j for j in _JDATA["jokers"]}
 with open(os.path.join(ROOT, "data", "rogue_tags.json"), encoding="utf-8") as f:
     _TDATA = json.load(f)
 TCFG = {t["id"]: t for t in _TDATA["tags"]}
-TAG_POOL = sorted(TCFG)
+TAG_DEFS = RC.tag_defs(TCFG)
 
 with open(os.path.join(ROOT, "data", "rogue_consumables.json"), encoding="utf-8") as f:
     _CDATA = json.load(f)
@@ -201,22 +201,35 @@ def run_case(name, hand, sel, jokers=None, hands=4, discards=3, money=10,
     return vec
 
 
-def run_block_case(name, hand, sel, boss, blind_types, blocked):
-    """P7-2 入口拒绝向量：词条 eye/mouth/psychic 的「当前选中组合是否可出」，
-    走 rgBossBlocked 判定（score_play 不做入口校验，这里不算分）。"""
+def run_gate_case(name, hand, sel, boss, blind_types, expected):
+    """对拍真实出牌入口的三种结果：拒绝、0 分空过、正常计分"""
+    sess = RC.new_session(99, "g7", JCFG, bcfg={boss["id"]: boss})
+    sess.update(hand=[dict(c, cid="g7:%d" % i) for i, c in enumerate(hand)],
+                boss=boss["id"], blindNo=2, blindReq=100000,
+                blindTypes=list(blind_types))
+    try:
+        reply = RC.play_hand(sess, JCFG, sel)
+    except ValueError as exc:
+        assert expected == "blocked", str(exc)
+        gate = {"blocked": str(exc), "voidReason": None}
+    else:
+        assert expected == ("void" if reply.get("voided") else "normal"), name
+        gate = {"blocked": None, "voidReason": reply.get("voidReason")}
+        if reply.get("voided"):
+            assert reply["score"] == 0
+            gate["handType"] = reply["handType"]
     return {"name": name, "hand": hand, "sel": list(sel), "jokers": [],
             "hands": 4, "discards": 3, "money": 10, "deckLeft": 30,
             "boss": dict(boss), "blindTypes": list(blind_types),
-            "want": {"blocked": bool(blocked)}}
+            "want": {"gate": gate}}
 
 
 def tag_seed(tid, htype, limit=500000):
     """扫 seed：跳过时抽到 tid，且轨道随机到 htype（全部走引擎同一 rand 流）。"""
-    want_pool = TAG_POOL.index(tid)
-    want_type = RC.TYPE_KEYS.index(htype)
+    want_type = RC.BASE_TYPE_KEYS.index(htype)
     for sd in range(limit):
-        if (RC.rand(sd, "tag", 1, 0) % len(TAG_POOL) == want_pool
-                and RC.rand(sd, "tag_level", 1, 0) % 9 == want_type):
+        if (RC.draw_tag(sd, 1, 1, TAG_DEFS) == tid
+                and RC.rand(sd, "tag_level", 1, 0) % len(RC.BASE_TYPE_KEYS) == want_type):
             return sd
     raise AssertionError("tag_seed: %d 个 seed 内没找到 %s/%s" % (limit, tid, htype))
 
@@ -225,8 +238,9 @@ def run_tag_case(name, tid, htype, hand, sel):
     """P7-1 标签后状态向量：真引擎 skip_blind 抽到 tid（轨道 +3 级），
     把生成后的 handLevels 原样喂给预览对拍——证明标签改的牌型等级影响预览。"""
     sess = RC.new_session(tag_seed(tid, htype), "g7", JCFG, tcfg=TCFG)
-    RC.skip_blind(sess, JCFG)
+    assert RC.skip_blind(sess, JCFG)["tags"] == [tid]
     levels = {t: dict(v) for t, v in sess["handLevels"].items()}
+    assert levels[htype] != RC.hand_levels_initial()[htype]
     vec = run_case(name, hand, sel, [], levels=levels)
     vec["tagState"] = {"tag": tid, "tags": list(sess["tags"]),
                        "skipCount": sess["skipCount"]}
@@ -558,16 +572,16 @@ def main():
                   "effect": "mouth", "param": {}}
     boss_psy = {"id": "the_psychic", "name": "The Psychic", "desc": "",
                 "effect": "psychic", "param": {}}
-    V.append(run_block_case("Boss·Eye 拒绝（对子本关已打过）",
-                            pair_h, [0, 1], boss_eye, ["pair", "high_card"], True))
-    V.append(run_block_case("Boss·Eye 异型可出（两对未打过）",
-                            twopair_h, [0, 1, 2, 3], boss_eye, ["pair"], False))
-    V.append(run_block_case("Boss·Psychic 拒绝（只选 2 张）",
-                            pair_h, [0, 1], boss_psy, [], True))
-    V.append(run_block_case("Boss·Mouth 拒绝（首手已定对子，出三条）",
-                            trips_h, [0, 1, 2], boss_mouth, ["pair"], True))
-    V.append(run_block_case("Boss·Mouth 同型可出",
-                            pair_h, [0, 1], boss_mouth, ["pair"], False))
+    V.append(run_gate_case("Boss·Eye 重复对子空过 0 分",
+                           pair_h, [0, 1], boss_eye, ["pair", "high_card"], "void"))
+    V.append(run_gate_case("Boss·Eye 异型可出（两对未打过）",
+                           twopair_h, [0, 1, 2, 3], boss_eye, ["pair"], "normal"))
+    V.append(run_gate_case("Boss·Psychic 拒绝（只选 2 张）",
+                           pair_h, [0, 1], boss_psy, [], "blocked"))
+    V.append(run_gate_case("Boss·Mouth 已定对子，三条空过 0 分",
+                           trips_h, [0, 1, 2], boss_mouth, ["pair"], "void"))
+    V.append(run_gate_case("Boss·Mouth 同型可出",
+                           pair_h, [0, 1], boss_mouth, ["pair"], "normal"))
 
     # ---------- 五、P7-1 标签后状态向量（≥2 条；轨道 +3 级改 handLevels） ----------
     V.append(run_tag_case("标签后·轨道把对子升到 L4（40×5）预览",
