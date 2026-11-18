@@ -4885,20 +4885,12 @@ body.ui-lock{overflow:hidden}
   min-height:44px;padding:0 2px;color:var(--rgp-accent);font-size:13px;white-space:nowrap;
 }
 .setup-card:hover{border-color:rgba(232,163,61,.45);background:var(--rgp-float)}
-.setup-card:hover .setup-ico{background:rgba(232,163,61,.12);color:var(--rgp-accent)}
 .setup-card:active{transform:translateY(1px)}
 .setup-card:focus-visible{outline:2px solid var(--rgp-accent);outline-offset:2px}
-/* 四态：idle 灰 / done 青 / risk 红 / editable 橙；非 idle 再加 3px 纯色左边框 */
-.setup-card[data-state="done"]{border-left:3px solid var(--rgp-gain)}
-.setup-card[data-state="done"] .setup-ico{background:rgba(63,209,166,.12);color:var(--rgp-gain)}
-.setup-card[data-state="risk"]{border-left:3px solid var(--rgp-risk)}
-.setup-card[data-state="risk"] .setup-ico{background:rgba(229,100,92,.12);color:var(--rgp-risk)}
-.setup-card[data-state="editable"]{border-left:3px solid var(--rgp-accent)}
-.setup-card[data-state="editable"] .setup-ico{background:rgba(232,163,61,.12);color:var(--rgp-accent)}
+/* v5：图标容器/左边框/渐晕一律由身份色 data-tone 决定；data-state 只管动词文案 */
 .setup-card:disabled{opacity:.55;cursor:not-allowed}
 .setup-card:disabled .action{color:var(--rgp-muted)}
 .setup-card:disabled:hover{background:var(--rgp-card);border-color:var(--rgp-border)}
-.setup-card:disabled:hover .setup-ico{background:rgba(138,154,144,.08);color:var(--rgp-muted)}
 @media(prefers-reduced-motion:reduce){.setup-card,.setup-ico{transition:none}.setup-card:active{transform:none}}
 @media(prefers-reduced-motion:reduce){.setup-card{transition:none}.setup-card:active{transform:none}}
 
@@ -5049,6 +5041,45 @@ body.ui-lock{overflow:hidden}
 .setup-card--decor:hover .decor,
 .setup-card--decor:focus-visible .decor{opacity:.20}
 @media(max-width:767px){.setup-card--decor .decor{display:none}}
+
+/* ---- 身份色（v5）：与 8 档赌注色阶同源，只落在图标容器 / 左边框 / 右下渐晕三层 ---- */
+.setup-card--decor { --tone: var(--rgp-muted); --tone-bg: rgba(138,154,144,.16); --tone-veil: rgba(138,154,144,.09); }
+.setup-card--decor[data-tone="flag"]  { --tone:#5B9CF0; --tone-bg:rgba(91,156,240,.16);  --tone-veil:rgba(91,156,240,.09); }
+.setup-card--decor[data-tone="cards"] { --tone:#9AAFA2; --tone-bg:rgba(154,162,162,.16); --tone-veil:rgba(154,162,162,.09); }
+.setup-card--decor[data-tone="steps"] { --tone:#E6EFE9; --tone-bg:rgba(230,239,233,.16); --tone-veil:rgba(230,239,233,.09); }
+.setup-card--decor[data-tone="stamp"] { --tone:#E5645C; --tone-bg:rgba(229,100,92,.16);  --tone-veil:rgba(229,100,92,.09); }
+.setup-card--decor[data-tone="bag"]   { --tone:#E8C24A; --tone-bg:rgba(232,194,74,.16);  --tone-veil:rgba(232,194,74,.09); }
+
+/* ① 图标容器：替代原版实心彩色圆点 */
+.setup-card--decor .ico-box {
+  background: var(--tone-bg);
+  background: color-mix(in srgb, var(--tone) 16%, var(--rgp-float));
+  color: var(--tone);
+}
+/* ② 左边框 3px，上实下淡 */
+.setup-card--decor::before {
+  content:""; position:absolute; z-index:0; left:0; top:0; bottom:0; width:3px;
+  background: linear-gradient(to bottom, var(--tone), transparent 88%);
+  border-radius:3px 0 0 3px; pointer-events:none;
+}
+/* ③ 右下径向渐晕，与纹章同层、都在文字之下 */
+.setup-card--decor::after {
+  content:""; position:absolute; z-index:0; right:-40px; bottom:-60px;
+  width:260px; height:180px; pointer-events:none;
+  background: radial-gradient(ellipse at center, var(--tone-veil) 0%, transparent 70%);
+  background: radial-gradient(ellipse at center,
+    color-mix(in srgb, var(--tone) 9%, transparent) 0%, transparent 70%);
+}
+.setup-card--decor > *:not(.decor) { position:relative; z-index:1; }
+
+/* 明确不染色：纹章 / 动词 / 主值 / 说明 / 右栏速查保持原样 */
+.setup-card--decor .decor  { color:var(--rgp-muted); opacity:.20; }
+.setup-card--decor .action { color:var(--rgp-accent); }
+
+@media (max-width:767px) {
+  .setup-card--decor::after { opacity:.45; }
+  .setup-card--decor .decor { display:none; }
+}
 
 .rg2-typeformula code{font-family:var(--mono);font-size:12px;color:var(--rgp-accent);
   background:rgba(232,163,61,.1);border:1px solid rgba(232,163,61,.28);

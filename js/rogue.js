@@ -1674,9 +1674,10 @@ function rgSetupCard(o){
   var verb=(st==='idle')?'选择':'更换';
   return '<button type="button" class="setup-card'+(o.decor?' setup-card--decor':'')+'" data-rgact="'+o.act+'"'
     +' aria-haspopup="dialog" data-state="'+st+'"'
+    +(o.decor?' data-tone="'+o.decor+'"':'')
     +(o.locked?' disabled title="'+esc(o.lockTip||'')+'"':'')
     +'>'
-    +'<span class="setup-ico"><svg class="ico" aria-hidden="true" focusable="false"><use href="#icon-'+o.icon+'"/></svg></span>'
+    +'<span class="setup-ico ico-box"><svg class="ico" aria-hidden="true" focusable="false"><use href="#icon-'+o.icon+'"/></svg></span>'
     +'<span class="setup-body">'
     +'<span class="label">'+esc(o.label)+'</span>'
     +'<span class="value">'+esc(o.value)+'</span>'
