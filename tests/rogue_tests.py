@@ -248,7 +248,7 @@ CC_DEBUFF_IDS = ["cc_blind_small_zero", "cc_money_zero", "cc_discard_down",
                  "cc_reward_down", "cc_pack_up25", "cc_cons_up40",
                  "cc_fd_start", "cc_first_play_tax", "cc_stone5",
                  "cc_straight_tax", "cc_full_house_tax", "cc_trips_tax",
-                 "cc_hands_down2", "cc_boss_up30"]
+                 "cc_hands_down2", "cc_boss_up30", "cc_pack_clear"]
 CC_BUFF_IDS = ["cc_free_reroll", "cc_interest_up", "cc_love_all",
                "cc_discard_up", "cc_hand_up", "cc_random_common",
                "cc_consumable_slot", "cc_joker_slot_up", "cc_specialty",
@@ -256,7 +256,8 @@ CC_BUFF_IDS = ["cc_free_reroll", "cc_interest_up", "cc_love_all",
                "cc_start_cons", "cc_pack_half", "cc_reroll_down",
                "cc_shop_down", "cc_boss_money", "cc_ante_money",
                "cc_first_skip_money", "cc_first_use_money", "cc_type_reward",
-               "cc_streak_money", "cc_uncommon_joker", "cc_start_steel"]
+               "cc_streak_money", "cc_uncommon_joker", "cc_start_steel",
+               "cc_pack_refresh"]
 # CC effect 词表（与 rogue_core「危机合约 CC」段注释一致；数据先行，词表外
 # effect 的条目照常入选但挂点全部忽略——t_cc_file 校验当前表全部在词表内）
 CC_EFFECT_VOCAB = {"mod", "money_start", "blind_reward", "shop_price_pct",
@@ -268,6 +269,7 @@ CC_EFFECT_VOCAB = {"mod", "money_start", "blind_reward", "shop_price_pct",
                    "start_fd", "first_play_mult", "start_enh",
                    "start_consumable", "pack_discount_once",
                    "boss_kill_money", "ante_money", "first_skip_money",
+                   "pack_reroll",
                    "first_use_money", "hand_type_reward", "streak_type_money"}
 
 
@@ -8015,7 +8017,7 @@ def _need_cc():
 
 
 def t_cc_file():
-    """数据表（data/rogue_cc.json）：25 debuff + 21 buff（CC1 11+9 + CC2 14+12）
+    """数据表（data/rogue_cc.json）：26 debuff + 22 buff（CC1 11+9 + CC2 14+12 + pack_reroll 1+1）
     行序锁死、展示字段齐、effect 全在引擎词表内、点数与拍板表逐条一致、
     axis/category 非空、同轴反向对的价格纪律（直接反向对必须 buff 花费 ≥
     debuff 收益 + 同轴互斥；CC2 例外见下方 white-list 注释）。"""
@@ -8023,9 +8025,9 @@ def t_cc_file():
         return
     rec("cc 文件可读", True)
     eq([d.get("id") for d in KCFG.get("debuffs") or []], CC_DEBUFF_IDS,
-       "cc debuffs 25 行 ID 与顺序")
+       "cc debuffs 26 行 ID 与顺序")
     eq([b.get("id") for b in KCFG.get("buffs") or []], CC_BUFF_IDS,
-       "cc buffs 21 行 ID 与顺序")
+       "cc buffs 22 行 ID 与顺序")
     pts = {"cc_blind_small_zero": 1, "cc_money_zero": 1, "cc_discard_down": 2,
            "cc_hand_down": 2, "cc_shop_up": 2, "cc_boss_up": 3,
            "cc_hand_play_down": 4, "cc_joker_slot_down": 4, "cc_bias_tax": 3,
@@ -8034,7 +8036,7 @@ def t_cc_file():
            "cc_reward_down": 1, "cc_pack_up25": 1, "cc_cons_up40": 1,
            "cc_fd_start": 1, "cc_first_play_tax": 2, "cc_stone5": 3,
            "cc_straight_tax": 2, "cc_full_house_tax": 2, "cc_trips_tax": 2,
-           "cc_hands_down2": 7, "cc_boss_up30": 6}
+           "cc_hands_down2": 7, "cc_boss_up30": 6, "cc_pack_clear": 2}
     cost = {"cc_free_reroll": 1, "cc_interest_up": 2, "cc_love_all": 2,
             "cc_discard_up": 3, "cc_hand_up": 3, "cc_random_common": 5,
             "cc_consumable_slot": 3, "cc_joker_slot_up": 4, "cc_specialty": 4,
@@ -8042,7 +8044,7 @@ def t_cc_file():
             "cc_shop_down": 2, "cc_boss_money": 4, "cc_ante_money": 3,
             "cc_first_skip_money": 2, "cc_first_use_money": 2,
             "cc_type_reward": 3, "cc_streak_money": 3, "cc_uncommon_joker": 7,
-            "cc_start_steel": 4}
+            "cc_start_steel": 4, "cc_pack_refresh": 2}
     seen = set()
     for d in KCFG.get("debuffs") or []:
         cid = d.get("id")
@@ -8084,7 +8086,8 @@ def t_cc_file():
                  ("cc_pack_up25", "cc_pack_half"),
                  ("cc_stone5", "cc_start_steel"),
                  ("cc_boss_up", "cc_boss_money"),
-                 ("cc_cons_up40", "cc_first_use_money")):
+                 ("cc_cons_up40", "cc_first_use_money"),
+                 ("cc_pack_clear", "cc_pack_refresh")):
         rec("cc 反向对 %s/%s 同轴且互斥" % (a, b),
             ndefs[a]["axis"] == ndefs[b]["axis"]
             and ndefs[a]["kind"] != ndefs[b]["kind"])
@@ -8362,6 +8365,32 @@ def t_cc_reroll_free():
         rec("没钱的第二次重掷拒绝", False, "本应 ValueError")
     except ValueError as e:
         rec("没钱的第二次重掷拒绝", "钱不够" in str(e), str(e))
+
+
+def t_cc_pack_reroll():
+    """CC pack_reroll：refresh 刷新未售出包位、已售出保持空；clear 下架未售出包位。"""
+    if _need_cc() or _need_cons("CC pack_reroll"):
+        return
+    s = mk_cc({"debuffs": [], "buffs": ["cc_pack_refresh"], "specialty": ""},
+              pcfg=PCFG)
+    force_shop(s, JCFG)
+    s["money"] = 100
+    s["shopPacks"][1] = {"key": "__old__", "items": [{"cid": "__old__"}]}
+    RC.shop_action(s, JCFG, "buy_pack", 0)
+    RC.shop_action(s, JCFG, "reroll")
+    eq(s["shopPacks"][0], {"key": "", "items": []},
+       "CC refresh：已售出的包位保持空")
+    rec("CC refresh：未售出的包位被刷新",
+        s["shopPacks"][1].get("key") != "__old__",
+        repr(s["shopPacks"][1]))
+    s2 = mk_cc({"debuffs": ["cc_pack_clear"], "buffs": [], "specialty": ""},
+               pcfg=PCFG)
+    force_shop(s2, JCFG)
+    s2["money"] = 100
+    _force_slot(s2, "spectral", 1, JCFG)
+    RC.shop_action(s2, JCFG, "reroll")
+    eq([p.get("key") for p in s2["shopPacks"]], ["", ""],
+       "CC clear：未售出的包位全部下架")
 
 
 def t_cc_shop_price():
@@ -12316,6 +12345,7 @@ def main():
     t_cc_love_all()
     t_cc_random_common()
     t_cc_reroll_free()
+    t_cc_pack_reroll()
     t_cc_shop_price()
     t_cc_boss_up()
     t_cc_blind_reward()
