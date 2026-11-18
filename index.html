@@ -4976,6 +4976,10 @@ body.ui-lock{overflow:hidden}
 .cc-card.is-on .cc-pick::before{content:"✓ "}
 .cc-card.is-poor{opacity:.55;cursor:not-allowed}
 .cc-card.is-poor .cc-pick{color:var(--rgp-muted)}
+/* 互斥锁定：同轴反向 / 同 category 的卡片提前灰化，点仍给具体原因 */
+.cc-card.is-locked{opacity:.46;cursor:not-allowed;filter:saturate(.55)}
+.cc-card.is-locked .cc-pick{color:var(--rgp-risk);font-weight:600}
+.cc-card.is-locked .cc-pick::before{content:"⛔ "}
 
 .cc-foot .cc-sum{flex:1 1 auto;min-width:0;font-size:12px;color:var(--rgp-muted)}
 .cc-foot .cc-sum b{font-family:var(--mono);color:var(--rgp-text);margin:0 2px}
