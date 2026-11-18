@@ -4845,9 +4845,9 @@ body.ui-lock{overflow:hidden}
   --rgp-bg:#0B1410; --rgp-card:#0F1C16; --rgp-float:#15251D;
   --rgp-accent:#E8A33D; --rgp-gain:#3FD1A6; --rgp-risk:#E5645C;
   --rgp-text:#E6EFE9; --rgp-muted:#8A9A90; --rgp-border:#23382C;
-  /* 吸顶列头毛玻璃（2026-11-18）：0.92 深底 + blur(10px)。实测纯透明 / 0.72 / 0.88 都会
-     让滚到列头下的卡片标题透出一团灰字（0.88 残余 Δ15/255），0.92 起像素级干净。 */
-  --rgp-glass:rgba(15,28,22,.92); --rgp-glass-line:rgba(35,56,44,.92);
+  /* 吸顶列头（2026-11-18）：用户指定要「透字」观感 → 纯透明底 + blur(3px)，
+     滚到列头下的卡片标题会透出来，这是要的效果，不是 bug。--rgp-glass-line 只给下边线。 */
+  --rgp-glass-line:rgba(35,56,44,.92);
 }
 
 /* ---- 图标：20×20 / stroke 由 symbol 自带 / 颜色只继承容器 ---- */
@@ -4956,8 +4956,9 @@ body.ui-lock{overflow:hidden}
 .cc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
 .cc-col{display:flex;flex-direction:column;min-width:0}
 /* 2026-11-18 吸顶列头：滚动到中段/底部时列头跟着内容滚走，两列之间露出背景形成「漏光带」。
-   深色毛玻璃 + 负 inline margin 把 debuff/buff 两块拼成整条；8px 行距折进 padding-bottom，
-   卡片滚到玻璃下沿即被 1px 线 + 下沿阴影切住，不再从透明缝里透出来。
+   用户选的观感是「透字」：底色纯透明 + blur(3px)，卡片文字从列头下滚过时透出来、被柔化一层。
+   负 inline margin 把 debuff/buff 两块拼成整条（吃掉 14px 列间距），列缝不再漏卡片线；
+   下沿留 1px 线 + 下沿阴影切住卡片，8px 行距折进 padding-bottom。
    红/青竖条是 flex 首个子项，padding-inline 内缩 8px → 竖条仍贴在列左缘原位置。
    注意：全站 `header{position:sticky;height:56px;background:var(--bg)}` 也会命中这个 <header>，
    height:auto 是显式复位（原本靠它撑出 56px 空玻璃，标签被顶在上沿）；sticky/z-index 同理由此接管。
@@ -4967,16 +4968,16 @@ body.ui-lock{overflow:hidden}
   position:sticky;top:18px;z-index:3;height:auto;
   display:flex;align-items:center;gap:8px;
   margin:0 -8px;padding:4px 8px 8px;
-  background:var(--rgp-glass);
-  -webkit-backdrop-filter:blur(10px) saturate(1.08);
-  backdrop-filter:blur(10px) saturate(1.08);
+  background:transparent;
+  -webkit-backdrop-filter:blur(3px);
+  backdrop-filter:blur(3px);
   border-bottom:1px solid var(--rgp-glass-line);
   box-shadow:0 6px 16px -12px rgba(0,0,0,.9);
   transform:translateZ(0);
   font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:#A9B8AE;
   white-space:nowrap;overflow:hidden;
 }
-/* 不支持 backdrop-filter 的内核：整条换不透明底，至少不会让卡片从列头里穿出来 */
+/* 不支持 backdrop-filter 的内核：透明底会让字叠字糊成一片，整条换不透明底兜底 */
 @supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){
   .cc-h{background:#0F1C16;-webkit-backdrop-filter:none;backdrop-filter:none}
 }
