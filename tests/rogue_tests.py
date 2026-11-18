@@ -12076,19 +12076,26 @@ def t_j2_landing_effects():
 
 
 def t_v3_decor_ui():
-    """v3：牌组卡装饰牌背 + 动词按状态分化（只做静态契约检查）。"""
+    """v4：5 张设置卡各带一枚 64×90 装饰牌背 + 动词按状态分化（静态契约检查）。"""
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
-    rec("v3 牌组卡带装饰牌背（decor 只传一次）",
-        src.count("decor:true") == 1 and "setup-card--deck" in src)
-    rec("v3 sprite 含独立装饰图形 #icon-deck-decor（80×112，不复用 20×20）",
-        'id="icon-deck-decor"' in html and 'viewBox="0 0 80 112"' in html)
-    rec("v3 装饰不参与交互（aria-hidden + pointer-events:none + opacity≤.18）",
-        "pointer-events:none" in html and "opacity:.12" in html
-        and 'class="deck-decor" aria-hidden="true"' in src)
-    rec("v3 动词按状态分化（idle=选择 / 已配置=更换）",
+    keys = ("flag", "cards", "steps", "stamp", "bag")
+    rec("v4 5 张卡各配一枚装饰（decor key 齐全）",
+        all(("decor:'%s'" % k) in src for k in keys)
+        and src.count("setup-card--decor") >= 1)
+    rec("v4 sprite 含 5 枚 decor-* 纹章（80×112，独立不复用 20×20）",
+        all(('id="decor-%s"' % k) in html for k in keys)
+        and html.count('viewBox="0 0 80 112"') >= 5
+        and "icon-deck-decor" not in html)
+    rec("v4 装饰不参与交互（aria-hidden + pointer-events:none + opacity .20）",
+        "pointer-events:none" in html and "opacity:.20" in html
+        and 'class="decor" aria-hidden="true"' in src)
+    rec("v4 装饰几何避开动词列（right:120 + 单层 mask，无双层 intersect）",
+        "right:120px" in html and "mask-composite" not in html.split("setup-card--decor")[1][:1200])
+    rec("v4 移动端 5 张统一隐藏装饰",
+        "@media(max-width:767px){.setup-card--decor .decor{display:none}}" in html)
+    rec("v4 动词按状态分化（idle=选择 / 已配置=更换）",
         "(st==='idle')?'选择':'更换'" in src)
-
 
 def main():
     t_hand_types()

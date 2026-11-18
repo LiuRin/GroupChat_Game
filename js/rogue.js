@@ -1672,7 +1672,7 @@ function rgSetupCard(o){
   var st=o.state||'idle';
   /* v3：动词按状态分化——idle（未配置）显示「选择」，已配置/已更换显示「更换」 */
   var verb=(st==='idle')?'选择':'更换';
-  return '<button type="button" class="setup-card'+(o.decor?' setup-card--deck':'')+'" data-rgact="'+o.act+'"'
+  return '<button type="button" class="setup-card'+(o.decor?' setup-card--decor':'')+'" data-rgact="'+o.act+'"'
     +' aria-haspopup="dialog" data-state="'+st+'"'
     +(o.locked?' disabled title="'+esc(o.lockTip||'')+'"':'')
     +'>'
@@ -1685,7 +1685,7 @@ function rgSetupCard(o){
     +'<span class="action">'+verb
     +(o.locked?'':'<svg class="ico ico--xs" aria-hidden="true" focusable="false"><use href="#icon-chevron"/></svg>')
     +'</span>'
-    +(o.decor?'<svg class="deck-decor" aria-hidden="true" focusable="false"><use href="#icon-deck-decor"/></svg>':'')
+    +(o.decor?'<svg class="decor" aria-hidden="true" focusable="false"><use href="#decor-'+o.decor+'"/></svg>':'')
     +'</button>';
 }
 
@@ -1693,7 +1693,7 @@ function rgDeckPickHtml(locked){
   var d=rgDeckById(RG.deckSel);
   var plain=String((d&&d.id)||'normal')==='normal';
   return rgSetupCard({
-    act:'deckpick', icon:'cards', label:'牌组', value:(d&&d.name)||'普通牌组', decor:true,
+    act:'deckpick', icon:'cards', label:'牌组', value:(d&&d.name)||'普通牌组', decor:'cards',
     desc:rgDeckStats(d), tip:(d&&d.desc)||'', locked:locked,
     lockTip:'挑战自带牌组，开局由挑战决定',
     state:locked?'idle':(plain?'idle':'done')
@@ -1760,7 +1760,7 @@ function rgStakePickHtml(locked){
   var base=(rgDefaultStake()||{}).id;
   var harder=String((d||{}).id||base)!==String(base);
   return rgSetupCard({
-    act:'stakepick', icon:'steps', label:'赌注难度', value:(d&&d.name)||'白色赌注',
+    act:'stakepick', icon:'steps', label:'赌注难度', value:(d&&d.name)||'白色赌注', decor:'steps',
     desc:rgStakeStats(d), tip:(d&&d.desc)||'', locked:locked,
     lockTip:'挑战自带难度，开局由挑战决定',
     state:locked?'idle':(harder?'risk':'idle')
@@ -1864,12 +1864,12 @@ function rgChallengePickHtml(){
   var d=rgChallengeById(RG.challengeSel);
   if(!d){
     return rgSetupCard({
-      act:'challengepick', icon:'flag', label:'挑战牌组', value:'不用挑战',
+      act:'challengepick', icon:'flag', label:'挑战牌组', value:'不用挑战', decor:'flag',
       desc:'普通开局；挑一个挑战玩特殊规则', state:'idle'
     });
   }
   return rgSetupCard({
-    act:'challengepick', icon:'flag', label:'挑战牌组', value:d.name,
+    act:'challengepick', icon:'flag', label:'挑战牌组', value:d.name, decor:'flag',
     desc:rgChallengeSummary(d)+(Number(d.reward_pts)>0?(' · 首通 +'+Number(d.reward_pts)+' 分'):''),
     tip:d.desc||'', state:'risk'
   });
@@ -1966,13 +1966,13 @@ function rgCCPickHtml(locked){
   var has=((sel.debuffs||[]).length||(sel.buffs||[]).length)>0;
   if(!has){
     return rgSetupCard({
-      act:'ccpick', icon:'stamp', label:'危机合约', value:'不选合约',
+      act:'ccpick', icon:'stamp', label:'危机合约', value:'不选合约', decor:'stamp',
       desc:'普通开局；选 debuff 挣合约点，再拿点买 buff', locked:locked,
       lockTip:'挑战局不能选危机合约', state:'idle'
     });
   }
   return rgSetupCard({
-    act:'ccpick', icon:'stamp', label:'危机合约', value:'合约 Lv.'+earn,
+    act:'ccpick', icon:'stamp', label:'危机合约', value:'合约 Lv.'+earn, decor:'stamp',
     desc:rgCCSummary(sel)||'已选合约', tip:rgCCSummary(sel)||'', locked:locked,
     lockTip:'挑战局不能选危机合约；先取消挑战再改合约',
     state:locked?'idle':'risk'
@@ -2166,13 +2166,13 @@ function rgItemPickHtml(locked){
   var d=RG.itemSel?rgItemById(RG.itemSel):null;
   if(!d){
     return rgSetupCard({
-      act:'itempick', icon:'bag', label:'道具', value:'未携带',
+      act:'itempick', icon:'bag', label:'道具', value:'未携带', decor:'bag',
       desc:'积分购买 · 局后有概率掉落；开局最多带 1 个', locked:locked,
       lockTip:'挑战局不能携带道具', state:'idle'
     });
   }
   return rgSetupCard({
-    act:'itempick', icon:'bag', label:'道具 · 已携带', value:d.name,
+    act:'itempick', icon:'bag', label:'道具 · 已携带', value:d.name, decor:'bag',
     desc:d.desc||'', tip:d.desc||'', locked:locked,
     lockTip:'挑战局不能携带道具；先取消挑战再改道具',
     state:locked?'idle':'done'
