@@ -187,6 +187,12 @@ GQ_RAPFI_BIN=/opt/group_quiz/vendor/rapfi/run-rapfi.sh \
 
 ## 五·附二、测试服（8788）
 
+> **2026-11-18 测试服已下线**：`/opt/group_quiz_test`、systemd 单元 `group-quiz-test`、防火墙 8788 规则、以及散落在 `/opt` 的 `gq_test_*` 旧备份全部删除（删前 state.json 已 4 天半没写过）。唯一留底 `root@/opt/gq_test_final_20261118.tgz`（18M，含代码 + state + plays）。
+>
+> 本节保留作**恢复步骤参考**：解归档回 `/opt/group_quiz_test` → 按下面三条配好 → 加回 8788 防火墙 → `systemctl enable --now`。
+>
+> ⚠️ 注意 `tools/deploy.sh` **不带 `--prod` 时默认目标就是这套测试服**。测试服没了以后，裸跑会因「目标目录不存在」直接 die——这是安全的（不会误伤正式服），但正式部署必须显式 `--prod`。
+
 2026-11-09 起同一台机器上跑第二套，用于试新功能与验证部署流程，**数据与正式服完全隔离**（空库起步）。两套的对照表见 [SERVER.md](SERVER.md) 第二节，这里只列部署时**必须做对的三件事**：
 
 1. **目录 / 端口 / 单元名全换**：`/opt/group_quiz_test`、`PORT=8788`、`group-quiz-test.service`。
