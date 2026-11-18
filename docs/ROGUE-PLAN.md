@@ -591,7 +591,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 - 限制（建议首版）：一局最多 3 条 debuff、2 条 buff；同 category 最多 1 条；未知 id/超支/同轴非法组合 400；合约局在战报/排行榜标记「合约 Lv.X」；**1e14/1e20/1e24 等纯净成就只认无合约局**。
 - 技术：`new_session(..., cc=...)` 定格 `ccDefs/ccDebuffs/ccBuffs/ccRisk`；新增 `cc_sum(sess,key)` 与牌组/赌注/挑战/Voucher 同一条加算链；`POST /api/rogue/cc` 列表；`POST /api/rogue/new {cc:{debuffs,buffs}}`；前端开局页两列选择 + 点数预算条 + 局内徽章/终局风险行；旧会话无 `cc` = 零漂移。预计 2–3 天。
 
-**配套「难度奖励层」设计（记录，不随 CC 首批实现）**
+**配套「难度奖励层」设计（✅ 已随 RW1 落地，见 §8.2.5；下面留当时设计稿存档）**
 
 - 用户指出：赌注/挑战没有 meta 回报就没有选择动机；奖励不要塞进各系统，加独立一层。
 - 三层：局内奖励（CC 的 buff 本身就是奖励）/ 首通奖励（积分+道具）/ 声望奖励（成就、铭牌、独立榜）。
@@ -600,6 +600,170 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 - 顺序建议：先 CC → 再道具库存/掉落 → 最后难度奖励层。
 
 状态：**仅记录设计，未开工、未排期**；等用户拍板点数经济与限制后按独立批次施工。
+
+### 8.2.3 危机合约（CC）落地（CC1，2026-11-17 开工，§8.2.2 拍板设计全量实现）
+
+> 实现范围 = §8.2.2 的首批 debuff/buff 全表 + 点数经济 + 交互规则；「配套难度奖励层」仍留后续批次。改动文件：`data/rogue_cc.json`（新）、`rogue_core.py`（「危机合约 CC」段）、`rogue.py`（路由/校验/state）、`js/rogue.js` + `index.html`（入口卡/弹层/徽章/终局行）、`tests/rogue_tests.py`（CC 组 19 个测试）、`regress.py`（flows + API_PATHS 补 `/api/rogue/cc`，基线重存）。
+
+**数据（data/rogue_cc.json，20 条）**
+
+- debuffs 11 行（任务拍板表逐条）：小盲无奖励 +1（blind_reward small=0）/ 手头紧 +1（money_start -4，开局 $0）/ 少一次弃牌 +2 / 牌少两张 +2 / 商店加价 +2（购入价 +20%）/ Boss 加压 +3（Boss 目标分 +15%）/ 少一次出牌 +4 / 尺寸紧凑 +4（小丑槽 -1）/ 偏科税 +3（非专精牌型 ×0.9，`param.requires_buff=cc_specialty`）/ 对子税 +2（pair/two_pair ×0.85）/ 同花税 +2（flush/straight_flush ×0.85）。
+- buffs 9 行：免费重掷 1（本局第一次商店重掷免费，不推高价）/ 利息上限+2 花 2 / 博爱 2（每种牌型首次打出 +$3）/ 多一次弃牌 3 / 手牌+1 3 / 路人小丑 5（开局从本局池随机注入 1 张 Common；2026-11-18 审计后由 3 上调，避免低风险高净值）/ 多一格 3（消耗品槽 +1）/ 小丑槽+1 4 / 专精 4（选一种基础牌型开局 +1 级）。
+- 每条字段 `id/name/desc/icon/axis/category/points|cost/effect/param`；`meta.limits` = {debuffs:3, buffs:2}。引擎对具体条目零知识，只认 kind 与 effect 词表（数据先行，补词表即亮）。
+
+**effect 词表（引擎「危机合约 CC」段全文）**：`mod`（hands/discards/hand_size/joker_slots/consumable_slots，加算链）｜`money_start`｜`blind_reward`（过关奖励绝对覆盖，晚于 Stake 阶梯与挑战 rules）｜`shop_price_pct`（与 Stake 加算后同乘一次，先加价后折扣）｜`boss_scale`（仅 blindNo==2）｜`hand_type_mult`（types / mode=not_specialty，score_play 分数级乘区，breakdown kind="cc"）｜`reroll_free`｜`interest_cap`（加算，晚于 Stake/挑战 min 覆盖）｜`hand_type_money`｜`start_joker`｜`start_hand_level`。
+
+**挂点（全部走既有加算/覆盖链，与牌组/赌注/挑战/Voucher 兼容）**：`effective_hands/hand_size/discards/joker_slots/_can_add_joker/effective_consumable_slots`（mod）；`new_session` 起始金（money_start）+ `_cc_start_inject`（专精升档走 `_planet_step` 与商店升级同源 → `start_joker` 走 `_give_random_joker` 同管线、槽满即停）；`interest_cap_of`；`discounted_cost`；`stake_blind_req`（boss_scale）；`_payout`（blind_reward）；`score_play`（hand_type_mult 税）；`play_hand`（博爱首打给钱）；`shop_action reroll`（免费重掷先于 Chaos the Clown 消耗）。
+
+**限制/校验（服务端 `cc_check` 是 400 唯一口径，前端只是预检）**：一局最多 3 debuff + 2 buff；`sum(debuff.points) >= sum(buff.cost)`（透支 400；剩余点数不返还不换钱，只展示）；同 `axis` 的 debuff/buff 不能同选（反向互斥防左右手互倒）；同 `category` 全程最多 1 条；`param.requires_buff` 依赖缺失 400（偏科税→专精）；专精牌型必须 ∈ 基础 8 型（pair/two_pair/trips/straight/flush/full_house/quads/straight_flush，**不含高牌**）；start_joker 无空槽（slot_base = MAX_JOKERS + 牌组修正 + CC mod ≤ 0）400；**挑战局禁选 CC**（400 + UI 锁定）。本批数据里同轴对同时同类别（如 -1/+1 弃牌都是 cards 类），category 规则与 axis 规则互为冗余防线。
+
+**会话/state**：快照 `ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty`（+ 派生 `ccRerollFree/ccLovePaid`）；求值入口 `cc_sum(sess, effect, key)` / `cc_flag` / `cc_risk` / `cc_specialty` / `cc_hand_taxes` / `cc_blind_reward`；`state.cc = {risk, debuffs, buffs, specialty, left}`（没打合约/旧会话 = None）。终局战报带「（合约 Lv.X）」后缀（X = risk），`log_play` extra 增 `cc_risk/cc_specialty`；「1e14/1e20/1e24 纯净成就只认无合约局」属 §8.2.2 配套奖励层，本批未动成就语义（现有 rg_ 三成就不判 CC）。
+
+**前端**：开局页第四张入口卡（`data-rgact="ccpick"`，选中显示「合约 Lv.X」+摘要，挑战选中时 disabled「挑战局禁用」）；CC 弹层 = 顶部预算条（风险等级/已用/剩余）+ 左 debuff 右 buff 两列（≤520px 单列）+ 专精 8 型 chips + 完成（不可行组合时禁用并带原因文案）；点选时拦截数量/同轴/同类（rgMsg），预算/依赖/专精在完成时统一检查（可修组合不拦点选）；选择存 `localStorage gq-rogue-cc`（确认才落盘，关弹层即弃）；局内左栏「合约 Lv.X」徽章（title 带全部条目与剩余点）；终局屏加「危机合约」行。
+
+**验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（2799 PASS，CC 组 19 测试覆盖数据表合法性/点数经济/数量上限/同轴/同类/挑战禁选/偏科税依赖/专精开局+1 级/博爱首打给钱/随机 Common 注入/免费重掷/商店加价/Boss 加压/小盲无奖励/手头紧/mods/利息/路由 400 全家族/终局标记/旧会话零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（207 条全对；新增 GET/POST `/api/rogue/cc` 进基线，已 `--save --force` 重存）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。浏览器隔离实例（GQ_STATE/GQ_PLAYLOG 指临时文件）人工过一遍：选合约（3 debuff + 2 buff + 专精对子）→ 开局徽章 Lv.9 / 手数 3 / 对子 L2 → 认输终局行「危机合约 合约 Lv.9 · 剩 3 点」→ 战报带（合约 Lv.9）→ 挑战锁 CC / 同轴与数量点击拦截 / 专精未选时完成禁用。
+
+状态：**CC1 已落地**（2026-11-17）；后续新增/调整 debuff 与 buff 只改 `data/rogue_cc.json`（新 effect 需先补引擎词表）。
+
+**平衡审计工具（2026-11-18 追加，tools/cc_audit.py + tests/cc_audit_tests.py）**
+
+> 临时立项的长期工具：快速回答「固定最优解 / 白送点数 debuff / 过强组合 / 单组合影响」。纯离线只读（引擎纯函数 + 两份 data json），不接 UI、不动线上接口（regress 211 条零漂移已验）。改动文件：`tools/cc_audit.py`（新）、`tests/cc_audit_tests.py`（新，69 测试）、`docs/INDEX.md`（tools 表登记）。
+
+**用法**：`python tools/cc_audit.py` 全量审计（1524 合法组合 × 9 流派，约 5s；路人小丑 cost 5 后）；`--combo 'cc_boss_up,cc_pair_tax+cc_free_reroll,cc_joker_slot_up'` 单组合逐流派影响（'+' 前 debuff 后 buff，非法组合直接给 cc_check 文案）；`--json` 机器可读结论；`--out 路径` 全组合×全流派矩阵落盘；`--seed` 换 seed 做稳健性对照（换 seed 结论可能微动，拍板前建议至少两个 seed）。测试 `python tests/cc_audit_tests.py`（69 PASS，覆盖枚举数量锚定/非法排除/9 流派基线/组合评估挂点/审计检测函数合成数据/--combo 与 --json 路径）。
+
+**口径**（文件头同文）：每流派 = 固定 seed(20261118) + 固定 8 张手牌（按有效手牌上限截断，核心牌型排最前）+ 固定小丑（超有效槽位截断；CC 随机注入的小丑排后面）+ 固定核心牌型等级（专精 buff 的 +1 级另加）。单手分走引擎 score_play 全管线（税/专精升档/注入小丑真实生效）；压力分/增益分只折算**不进计分公式**的资源经济效果（mod：hands ±1→30 / discards ±1→12 / hand_size ±1→8 / joker_slots ±1→25 / consumable_slots ±1→6；money_start $1→1.5；blind_reward $1→2；shop 1%→0.4；boss 1%→0.6；reroll_free 1→5；interest_cap $1→3；hand_type_money $1→1.2），进分数的效果（税/专精/路人小丑）由分数变化率体现不重复折算；综合净值 = 分数变化% + 增益 − 压力（排序启发，勿当强度结论——% 与点数分纲不同，混排是有意的「值不值」口径）。流派：对子/三条四条/顺子/同花/同花顺/葫芦/高牌钢铁/玻璃多彩爆发/经济 9 个。
+
+**审计结论（2026-11-18，默认 seed 20261118 + seed 777 对照）**
+
+- **白送点数 debuff（单条边际损失 ≤1 的流派数）**：三条税类全线命中——偏科税 7/9 流派损失 0（专精主牌型被豁免；只对高牌/多彩两流派有 ≈10 损失，因其专精保不了高牌）、对子税 7/9、同花税 7/9（未命中的流派完全免费）。这是「定向税」设计的直接后果：玩家永远选不打自己牌型的税，11 条 debuff 里 3 条对多数流派是免费点。其余 8 条（小盲无奖励/手头紧/少弃牌/牌少两张/商店加价/Boss 加压/少出牌/尺寸紧凑）单手分口径损失与流派无关，压力分恒定 6/6/12/16/8/9/30/25。
+- **固定最优解模式**：非命中税流派的最优解高度收敛为「Boss 加压 + 对子税(或同花税) → 免费重掷 + 小丑槽+1」（Lv.5，压力 9 / 增益 30）——默认 seed 5/9 流派 Top3，seed 777 升到 7/9 成统治级（78%，唯一过 60% 阈值的组合）。专精流派（对子/三条/顺子/同花/同花顺/葫芦/经济 7 个）最优解全是「偏科税+专精」套利（Lv.7–8）：分数不降反升（+11~65%，专精开局 +1 级盖过被豁免的税），偏科税的 3 点等于倒贴买最强 buff 的起步金。
+- **点数经济**：默认 seed 下存在一批 Lv≤3 低风险高净值组合，全部由「路人小丑」驱动（该 seed 抽到 rg_sly，含对子手 +50 筹码，小基线流派分数 +83%）；seed 777 下无低风险高收益组合。→ 路人小丑（cost 3）价值随 seed 方差大，是唯一「时强时白送」的 buff。**2026-11-18 处理：cost 3 → 5**，压掉 Lv≤3 低风险高净值档；多 seed 复测仍建议保留在观察名单。
+- **建议调价（供拍板，本批未改数据）**：① 偏科税建议让专精牌型也吃微税（如 ×0.95）或降低点数，把「偏科税+专精 = 净赚」收敛到净 0——这是当前最明显的套利位；② 对子税/同花税白送面 7/9，若不希望免费点可给非命中流派留一点全局代价，或接受「定向税」定位（3-debuff 上限与同类限 1 已压住免费点总量，白拿 2 点最多推进到免费重掷档）；③ Boss 加压 +3 在单手分口径 0 损失，真实成本在通关率——后续可用 deck_sim 挂 CC 组合跑通关率对照再定；④ 路人小丑先观察，调价前多 seed 对照（工具 --seed 即为此准备）。
+
+### 8.2.3b CC 词条第二批落地（CC2，2026-11-18 开工，任务拍板表逐条落地 + 多 seed 审计）
+
+> 实现范围 = 第二批 14 debuff + 12 buff（数据驱动，词表扩到 25 个 effect）+ 13 个新引擎挂点 + 审计工具流式化 + CC 组 12 个新测试。改动文件：`data/rogue_cc.json`（26 debuff + 22 buff，含 pack_reroll 1+1）、`gq/games/rogue_core.py`（「危机合约 CC」段词表与挂点扩展）、`tools/cc_audit.py`（新权重 + 流式评估 + 枚举剪枝）、`tests/rogue_tests.py`（CC2 组 12 测试）、`tests/cc_audit_tests.py`（99 测试）、`docs/DATA.md` / `docs/INDEX.md`、`regress_baseline.json`（`/api/rogue/cc` 列表随词条变化，已 `--save --force` 重存）。
+
+**词条全表（CC2 新增 26 条，定价 = 审计口径校准后拍板）**
+
+debuff 14 条：
+
+| id | 名称 | 点数 | effect / param | 定位 |
+|---|---|---|---|---|
+| cc_cons_slot_down | 格子紧张 | 2 | mod consumable_slots:-1 | 资源（slots 类与小丑槽-1 互斥） |
+| cc_reroll_up | 重掷税 | 1 | reroll_price n:2（cat=reroll，可与商店加价/免费重掷同选） | 经济细税 |
+| cc_interest_down | 低息 | 1 | interest_cap n:-1 | 经济（economy 类槽位） |
+| cc_reward_down | 过关缩水 | 1 | blind_reward {small:2,big:3,boss:4} | 经济（每关 -$1，全期 ≈-$24） |
+| cc_pack_up25 | 包价上浮 | 1 | pack_price_pct 25 | 经济（独立 pack 类，可与 shop 类叠加） |
+| cc_cons_up40 | 货架加价 | 1 | consumable_price_pct 40（$3→$4） | 经济（独立 cons 类） |
+| cc_fd_start | 迷眼 | 1 | start_fd n:1（每关 1 张手牌面朝下，信息税不改计分） | 节奏 |
+| cc_first_play_tax | 首手失手 | 2 | first_play_mult 90（每关首手 ×0.9，丢垃圾手可对冲） | 节奏 |
+| cc_stone5 | 磐石开局 | 3 | start_enh {stone,5}（牌组 5 张变石头，跨关持久） | 牌组构成 |
+| cc_straight_tax | 顺子税 | 2 | hand_type_mult [straight] 85 | 定向税（同花顺归同花税） |
+| cc_full_house_tax | 葫芦税 | 2 | hand_type_mult [full_house] 85 | 定向税 |
+| cc_trips_tax | 三条税 | 2 | hand_type_mult [trips,quads] 85 | 定向税 |
+| cc_hands_down2 | 高压双锁 | 7 | mod hands:-2 | 高档风险（cards 类与 -1 变体互斥） |
+| cc_boss_up30 | Boss 重压 | 6 | boss_scale 30 | 高档风险（boss 类与 +15% 互斥） |
+
+buff 12 条：
+
+| id | 名称 | 花费 | effect / param | 定位 |
+|---|---|---|---|---|
+| cc_start_cons | 开局补给 | 2 | start_consumable {any,1}（塔罗/星球等权，幻灵不进 any 池） | 资源 |
+| cc_pack_half | 首包半价 | 1 | pack_discount_once 50（免费包不消耗；本局一次） | 资源 |
+| cc_reroll_down | 重掷降价 | 2 | reroll_price n:-1 | 资源（shop 类与免费重掷/商店折扣互斥） |
+| cc_shop_down | 商店折扣 | 2 | shop_price_pct -10（词表首见负加价；与商店加价同轴互斥） | 资源 |
+| cc_boss_money | 击破赏金 | 4 | boss_kill_money 3（每 Boss +$3） | 节奏（boss 类与 Boss 加压/重压互斥——防「自加压自领赏」混淆） |
+| cc_ante_money | 里程碑 | 3 | ante_money {every:3,money:5}（每 Boss 关打完 +$5） | 节奏（economy 类槽位） |
+| cc_first_skip_money | 首跳奖金 | 2 | first_skip_money 5 | 节奏（skip 类独占） |
+| cc_first_use_money | 首用奖金 | 2 | first_use_money 5（愚者也算用过） | 节奏（cons 类与货架加价互斥） |
+| cc_type_reward | 专型过关奖 | 3 | hand_type_reward {[pair,two_pair],2}（重复过关 +$2，补最强打击面最弱的 build） | 牌型（handtype 类与博爱互斥） |
+| cc_streak_money | 连击奖金 | 3 | streak_type_money 2（连续两手同型 +$2，跨关也算连续） | 牌型 |
+| cc_uncommon_joker | 稀客小丑 | 7 | start_joker {uncommon,1} | 高档资源（slots 类与路人小丑互斥） |
+| cc_start_steel | 钢铁开局 | 4 | start_enh {steel,2} | 高档资源（deck 轴与磐石互斥） |
+
+**新 effect 词表（14 个，全部数据驱动、旧会话零漂移）**：`reroll_price`（重掷起价 ±$，与 Stake/挑战同一条 max(0,…) 链）｜`pack_price_pct`｜`consumable_price_pct`｜`start_fd`（每关随机 n 张手牌 fd，复用 Boss fd 语义，不改计分）｜`first_play_mult`（每关首手 ×pct，score_bp 分数级乘区，`ccFirstPlayed` 每关重置；score_play 保持只读、标记由 play_hand 写）｜`start_enh`（开局整副牌随机 N 张贴增强，cardMods 持久化，选牌先离池防重复、压回牌尾不动牌组组成）｜`start_consumable`（kind=tarot/planet/spectral/any，any=塔罗+星球等权；`_give_random_kind` 走 `_give_consumable` 同管线，槽满/池空/休眠即停）｜`pack_discount_once`（本局首包 (100-pct)% 折，`ccPackHalfUsed` 去重，免费包 cost=0 不消耗）｜`boss_kill_money`｜`ante_money`（blindIndex 取模）｜`first_skip_money`｜`first_use_money`（愚者复制也算用过）｜`hand_type_reward`（过关牌型 ∈ types → 本关奖励 +$，`_payout` 读 lastHandType，gain 明细加 `ccTypeReward` 键）｜`streak_type_money`（连续两手同型 +$，`ccLastType` 跨关持续）。另有 `shop_price_pct` 支持负值 = 折扣（`cc_shop_price_pct` 去掉 max(0,…) 夹，`discounted_cost` 负 pct 打折且结果夹 ≥$1——现行数据只有 +20%，语义零漂移）。
+
+**会话新增运行时字段（全走 .get 兜底）**：`ccFirstPlayed`（首手标记，每关重置）/ `ccPackHalfUsed` / `ccSkipPaid` / `ccUsePaid` / `ccLastType`。
+
+**任务表逐条交代（含未落地项与理由，全部不静默跳过）**
+
+- debuff：资源类 7 条全落（重掷价/利息/过关奖励/商店/包/货架/消耗品槽）；节奏类落 3（面朝下/首手/石头），**「每关结束弃 1 张手牌」未做**——本引擎每关开始整副牌重洗 + 手牌补满（`_advance_blind` → `_new_deck` → `_deal`），关底弃牌是严格 no-op，等价效果已被「手牌上限 -2」覆盖；牌型类落 3（顺子/葫芦/三条），**「四条税」未做**——四条在 9 流派审计口径里几乎无人打出，是「全流派白送」的极端形状（比定向税更糟），不做；高档风险落 2（出牌 -2 / Boss +30%），**「-2 弃牌 / -2 手牌 / 小丑槽 -2 / 商店 +40%」未做**——全是既有 1 档变体（cards/slots/shop 类槽互斥），只加深菜单不新增机制，后续有需要各是一条 JSON。
+- buff：资源类 4 条全落；节奏类落 4（击破赏金/里程碑/首跳/首用），**「首次击败 Boss +$10」未做**——与击破赏金同槽位（boss 类）且全期收益严格劣于后者，二选一没有信息量；牌型类落 2（专型过关奖/连击），**「指定牌型首次打出 +$」未做**——博爱（hand_type_money）的子集变体，且 handtype 类槽已 3 选 1；高档资源落 2（稀客/钢铁），**「消耗品槽 +2 / 小丑槽 +2」未做**——同上，纯菜单深度，slots 类槽已 6 选 1。
+
+**审计工具升级（CC2 同批）**：组合空间从 1524 涨到 150052，全量×9 流派约 135 万行——`run_audit` 改**流式**（每流派 Top3 堆 + 低风险行全留，检测输入与全量排序口径逐位一致，内存从 ~2GB 降到 ~20MB，`res["rows"]` 只含保留行）；`enumerate_combos` 加 category/axis/点数增量剪枝（18s→5s，结果与逐个 cc_check 逐位一致）；压力/增益权重补 CC2 全部 effect（reroll_price $1→3、pack 1%→0.12、货架 1%→0.15、start_fd 1→4、石头 1→3、钢铁 1→6、开局补给 1→4、首包 1%→0.06、触发型奖金 $1→1.2 面值折算）。**已知口径盲区**：击破赏金/里程碑/连击这类复发性收益按 param 面值折算（不含触发次数），审计系统性低估它们——真实验证靠多 seed Top 表 + 玩家实测，不在单手分口径里。
+
+**审计结论（4 seed：20261118 / 777 / 1234 / 8888）与调价记录**（数字见下方审计快照与结论段；调价过程共 5 处：① 货架加价 30%→40% 并改名 `cc_cons_up40`——$3 货价 ×1.3 整数取整后仍 $3，debuff 完全不生效，40% 才是真实 +$1；② `cc_reroll_up` category shop→reroll——原设计与免费重掷同类互斥，与 desc「可与免费重掷同选」矛盾，分槽后轴冲突仍挡反向对；③ `cc_reward_down` 参数按真实基线 $3/$4/$5 各 -$1 → $2/$3/$4（初版误把小盲当 $4）；④ **首跳奖金 / 首用奖金 cost 1→2（seed 20261118 首轮审计后）**——定向税白拿的 2 点原本能直换两个 $5 一次性奖金（798 行 loose），调价后收口到「免费重掷+首包半价」（342 行），恢复 CC1「白拿 2 点最多到免费重掷档」的接受边界；⑤ 其余词条一次定价到位，未在审计后回调）
+
+**deck_sim 完整局模拟（CC2 同批：`tools/deck_sim.py` 加 `--cc 'd1,d2+b1,b2'`，与 cc_audit 同语法、开局前 cc_check 把关、消耗品池一并挂载；无 `--cc` 路径零漂移）**
+
+对照口径：同 seed0（20261114 起、步长 7919 配对）各 300 局，贪心 bot，mult 0.8：
+
+| 组合 | 合约 Lv | 三章通过率（9/12/15 关） | 到达率（6/9/12） | 单关收入 | 局时长 |
+|---|---|---|---|---|---|
+| 无合约基线 | – | 65.3 / 44.7 / 39.3 | 88.7 / 48.7 / 42.7 | $8.4 | 6.4 min |
+| 磐石开局+重掷税 → 击破赏金 | 4 | 28.3 / 21.3 / 17.7 | 51.0 / 23.0 / 20.0 | $8.6 | 4.1 min |
+| 迷眼+首手失手+磐石开局 → 里程碑 | 6 | 25.7 / 20.7 / 15.7 | 47.3 / 21.0 / 17.7 | $8.8 | 3.9 min |
+| 高压双锁+Boss 重压 → 里程碑+首跳奖金 | 13 | 12.7 / 5.3 / 4.0 | 50.0 / 8.7 / 5.0 | $5.8 | 1.6 min |
+
+结论：CC2 词条在完整局口径下有真实牙齿——Lv4 就把三章通过率砍到基线一半以下，Lv13 近乎劝退但到达率仍 50%（对齐 RW 首通层「深度的价值」）；击破赏金/里程碑的经济补偿在 bot 口径下没有把收入抬高（提前死 = Boss 少 = 赏金少），不存在「合约越凶赚越多」的口子。贪心 bot 不会针对合约调整构筑，人类玩家通过针对选卡可以把曲线拉回一部分，所以上表是「上界损失」不是「预期损失」。
+
+**审计结论（2026-11-18，4 seed 全量：20261118 / 777 / 1234 / 8888，每 seed 184335 组合 × 9 流派 ≈ 8 分钟）**
+
+- **跨 seed 稳定结构**（4 seed 全部一致）：① 非专精流派最优解仍是 CC1 记录的「Boss 加压 + 定向税 → 免费重掷 + 小丑槽+1」家族（Lv.5 净值 21），只是税位从 3 选 1 变 5 选 1（顺子/葫芦/三条税加入同一 handtype 槽），seed 777 下该家族最优成员「Boss 加压+葫芦税」6/9 成统治级（67%）——**比 CC1 记录的 7/9（78%）反而扩散了一档**，不是 CC2 引入的新统治；② 专精流派最优解仍是「偏科税 + 专精」套利（CC1 建议① 待拍板），CC2 的磐石开局/稀客小丑作为高位填充与它同框（偏科税+磐石+Boss 重压+专精+稀客，Lv.11）。
+- **白送点数（free 判定）**：6 条定向税全部命中（偏科/对子/同花 7/9 流派白送，顺子/葫芦/三条 8/9——每条新税恰好 1 个流派真交税，与 CC1 同一设计定位）。CC2 新增的非税 debuff 无一命中 free 判定（迷眼 4/首手 -10% 分数/磐石 15/货架 6/包 3.75/重掷税 6/低息 3/过关缩水 6/双锁 60/Boss 重压 18，压力分均 >1）。
+- **低风险高收益（loose）**：4 seed 逐位一致——342 行 / 45 个不同组合，全部同构：「1 点真税（低息/包价上浮/重掷税，压力 3~6）+ 2 点定向税 → 3 点 buff（多一次弃牌 benefit 12 为最大档）」，Lv.3 净值 9。首跳/首用奖金最初定价 1 点时曾出现「定向税(2) → 首跳+首用 = $10 白拿」的更差形状（798 行），**2026-11-18 调价 1→2 后收口**：现在 2 点白拿最多推进到「免费重掷 + 首包半价（净值 8）」或「多一次弃牌（差 1 点由真税补）」，与 CC1「白拿 2 点最多推进到免费重掷档」的接受口径一致且边界略有外溢（$2），余量可接受、不再回调。
+- **CC2 新 buff 全部缺席 Top/高频**（首跳/首用/里程碑/首包/击破赏金/连击/专型奖/开局补给）：审计单手分口径看不见复发性收益与开局资源（已知盲区，见上），它们的真实价值由 deck_sim 完整局对照与玩家实测补位——模拟显示击破赏金/里程碑不构成「合约越凶赚越多」的口子。
+- **观察名单（不调价，等玩家实测）**：① 稀客小丑（cost 7）：注入随机流的 seed 方差大（4 seed 单手 delta +18%~+265%，flower_pot/seeing_double 这类条件乘区被固定场高估、constellation/throwback 这类成长卡被低估），与 CC1 路人小丑同款问题；若实测过强，先调 7→9。② 首跳奖金（cost 2）：跳关的机会成本（放弃过关奖励 + 节奏）bot 口径低估，人类玩家跳关更克制，实际可能偏贵。③ 里程碑/击破赏金：多 seed 均未进 Top，纯看玩家经济流实测。
+
+**2026-11-18 追加 `pack_reroll`**：新增一对同轴词条——buff「整架重排」（cost 2，重掷时刷新未售出的补充包位，已售出的包位保持空）与 debuff「空架」（points 2，重掷时把未售出的包位直接下架）。挂点 `shop_action("reroll")`：`refresh` 只替换 `shopPacks` 中 `key` 非空且非 `free` 的位，`clear` 清空同样条件；已售出位 `key=""` 永不补、免费包不参与。无该词条时保持 Balatro 原版「重掷不刷新包位」零漂移。测试：`t_cc_pack_reroll`（refresh 未售出/已售出保持空 + clear 全部下架）。
+
+### 8.2.4 道具系统落地（IT1，2026-11-18 开工，§8.2.1 首批 5 条全量实现）
+
+> 实现范围 = 任务拍板表 5 条道具全量 + 账号库存 + 积分商城 + 开局携带 + 局后随机掉落；「开局携带指定小丑 / reroll 刷新卡包」两个 §8.2.1 待拍板想法本批不做（start_joker 词表已铺好管线，指定小丑只差 param.id 语义）。改动文件：`data/rogue_items.json`（新）、`rogue_core.py`（「道具 ITEM」段）、`rogue.py`（路由/校验/库存事务/掉落结算）、`js/rogue.js` + `index.html`（入口卡/商城弹层/徽章/终局掉落行）、`tests/rogue_tests.py`（ITEM 组 10 个测试）、`regress.py`（flows + API_PATHS 补 `/api/rogue/items` 与 `/api/rogue/items/buy`，基线重存 211 条）。
+
+**数据（data/rogue_items.json，5 条）**：回收购物袋 $100 可掉（sell_bonus，首卖 +$8）/ 备用计划 $80 可掉（mod discards +1）/ 免费重掷券 $100 可掉（reroll_free，首次重掷免费）/ 路人小丑 $150 可掉（start_joker，开局随机 Common ×1）/ 手牌夹 $180 仅商城（mod hand_size +1）。每条字段 `id/name/desc/icon/rarity/price/effect/param/droppable`；`meta.cap=9`（每种库存上限）、`meta.drop`（掉落口径）。rarity 字段本批只留档不参与权重（高风险模式提高稀有度权重留后续批次）。引擎对条目零知识，只认 effect 词表与 param 键。
+
+**effect 词表（引擎「道具 ITEM」段全文）**：`mod`（discards/hand_size，加算，与牌组/赌注/挑战/CC 同一条加算链）｜`sell_bonus`（param.money，本局第一次卖小丑额外 +$，`itemSellPaid` 独立去重——jokersSold 会被 Campfire 在 Boss 关清零，不能当「第一次」判据）｜`reroll_free`（param.n，本局商店免费重掷 n 次、不推高价，与 CC 的 cc_free_reroll **各自独立计数、不共享运行时状态**）｜`start_joker`（param {rarity,count}，开局随机注入，走 `_give_random_joker` 与 CC/Riff-Raff 同一管线，槽满/池空即停）。求值统一入口：`item_flag(sess, effect)`（开关）/ `item_sum(sess, key)`（携带道具 param[key] 求和；开局最多带 1 个 = 单值，代码按多带形状写，后续放开槽位零改动）。
+
+**账号库存与事务**：`passes[pid]["rogue_items"] = {item_id: count}`，每种上限 9（`rogue.ITEM_CAP`，唯一权威口径）；不可交易、不可赠送。购买 `POST /api/rogue/items/buy`：扣积分（现有积分账本语义：pts 直接扣 + `economyLedger 'rogue_items' Recovered` 记账，不允许负积分）与库存 +1 在同一 `LOCK + save_state` 事务；积分不足 / 未知 id / 库存满一律 400。开局携带 `POST /api/rogue/new {item}`：单次最多 1 个；未知 id / 挑战局带道具 / 库存为 0 一律 400；**开局成功才扣库存**（校验 + 扣减 + 建会话同一 LOCK 块、一次 save_state，不存在会话开了库存没扣的中间态）。
+
+**掉落（服务端判定，seed 派生不读系统随机）**：终局结算 `_settle_over` 里 `item_drop_pick(sess, defs)`——打穿主局（cleared3，Ante 8 Boss 击破后的局）35%、普通打完一局（手牌耗尽自然终局）15%；**认输（concede 路径，`conceded=True`）与弃局（会话 TTL 过期不结算）不掉落**。掉落池 = `droppable:true` 条目按 id 序等权；库存满（≥9）不掉（防御，不补发）。掉落写账号库存（与结算同事务）+ 终局回包 `state.drop` / `play` 回包 `drop` + 战报带「掉落：xxx」+ `log_play` extra 增 `item/drop`。掉落与是否携带道具无关（没带也能掉）。
+
+**会话/state**：快照 `itemDefs/itemId`（+ 派生 `itemRerollFree/itemSellPaid`）；`state.item` = 携带道具展开（`{id,name,desc,icon,rarity}`，没带/旧会话 = None）、`state.drop` = 终局掉落展开（没掉 = None）。旧会话零迁移：无 itemId 字段 = 全部道具挂点原样、state.item/state.drop = None。**不直接改计分公式，不加伤害倍率**——5 个挂点全部落在弃牌数/手牌数/重掷价/卖钱/起始注入这类节奏资源位。
+
+**前端**：开局页第五张入口卡（`data-rgact="itempick"`，显示未携带/已携带 + 道具名，挑战选中时 disabled「挑战局禁用」）；道具商城弹层 = 顶部积分/携带状态条 + 道具卡列表（icon/名称/稀有度 tag/价格/效果/库存 N/9/可掉落标注）+ 每卡「购买」「携带 / 取消携带」；购买按钮带禁用原因（积分差多少/库存已满）与请求中 loading 禁用态（`itemBusy` 防连点重复扣分），成功 toast + 就地刷新；携带写 `localStorage gq-rogue-item`，回开局页入口卡更新；局内左栏「道具」徽章（title 带效果说明）；终局屏加「携带道具」与「掉落」两行。开局页道具数据随弹层懒加载（rgLoadItems），未开商城不发请求之外的额外开销。
+
+**验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（2944 PASS，ITEM 组 10 测试覆盖数据表合法性/词表/坏行归一/旧会话求值中性/+1 弃牌/+1 手牌与 CC 同链/免费重掷与 CC 独立计数/首卖 +$8 与 jokersSold 清零不重发/随机 Common 注入与槽满池空/路由 400 全家族与库存事务/掉落确定性与掉落池/主局掉率统计/结算落账与战报 log/认输不掉/库存满不掉/幂等/旧会话零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（211 条全对；新增 GET/POST `/api/rogue/items` 与 `/api/rogue/items/buy` 进基线，已 `--save --force` 重存）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。浏览器隔离实例（GQ_STATE/GQ_PLAYLOG 指临时文件）人工过一遍：购买道具 → 携带开局（入口卡更新 + 局内徽章）→ 库存 -1 → 局内效果生效（弃牌 4 / 手牌 9）→ 自然终局结算掉落行与战报 → 挑战选中道具入口锁定。
+
+状态：**IT1 已落地**（2026-11-18）；后续新增/调整道具只改 `data/rogue_items.json`（新 effect 需先补引擎词表）；「指定小丑进局 / reroll 刷新卡包」留后续拍板。
+
+### 8.2.5 难度奖励层落地（RW1，2026-11-18 开工，§8.2.2 配套奖励层全量实现）
+
+> 实现范围 = §8.2.2「配套难度奖励层」三类首通（赌注/挑战/危机合约）+ 成就 8 枚 + 掉落稀有度权重 + 纯净局/高难局标记。改动文件：`data/rogue_challenges.json`（21 行全加 `reward_pts` + meta.reward 分档口径）、`rogue_core.py`（「难度奖励层 RW」段：奖励表/难度折算/掉落权重纯函数 + `challenge_defs` 快照透传 `reward_pts` + `item_drop_pick` 两级抽取）、`rogue.py`（`_settle_over` 首通发放与统计埋点/战报标记/`state.rewards`+`state.pure`、挑战列表行带 reward_pts）、`gq/points.py`（ACH_DEFS + conds 加 8 枚）、`js/rogue.js`（终局首通行/纯净局行/挑战卡「首通 +N」）、`tests/rogue_tests.py`（RW 组 9 个测试）。**无新路由、无新数据文件**。
+
+**首通口径（全在终局结算 `_settle_over`，同一 LOCK+save_state 事务内查 key → 发分 → 记 key）**
+
+- 认输（`conceded=True`）与弃局（TTL 不结算）一律不发、不记 key、不写 RW st 统计——「认输不算打穿/完成」与首通同一口径；自然终局（手牌耗尽 or 打穿主局后继续打到终局）才结算。
+- **赌注**：打穿主局（`cleared3`，Ante 8 Boss 击破后的局）且 stake num ≥ 1 → 红 +20 / 绿 +50 / 黑 +70 / 蓝 +90 / 紫 +120 / 橙 +160 / 金 +220；白色不发也没有 key；key `stake:<num>`。
+- **挑战**：目标达成（`chWon`，clear3/depth/hand_score 目标纯派生）→ 按 `data/rogue_challenges.json` 每行 `reward_pts` 发放；key `challenge:<id>`。分档 60（简单/普通规则：fifteen_minute_city、on_a_knifes_edge、monolith 三条因本站未实现核心机制=准普通局，x_ray_vision、luxury_tax、five_card_draw）/ 100（中等：rich_get_richer、mad_world、non_perishable、medusa、double_or_nothing、inflation、bram_poker、fragile、cruelty）/ 150（高难/特殊开局：the_omelette、typecast、blast_off、golden_needle、jokerless、long_night）——分档理由逐条写进数据文件 `meta.reward`。
+- **危机合约**：`ccRisk ≥ 1` 且 `depth ≥ 4`（撑过 Ante 2 Boss 位）→ Lv1 +20 / Lv2 +40 / Lv3 +80 / Lv4 +120 / **Lv5+ 统一 +200 记 `cc:5`**；key `cc:<risk>`。合约 buff 本身已是局内奖励，不加局内伤害加成。
+- **一次性、不进收益曲线**：同「迎新 +180」一次性口径（曲线是防刷每日重复收入的，首通一人一份总量有界），`rec["pts"] +=` + `economyLedger 'rogue_rewards' Issued` 记账；R1 匿名不发由 `registered_pass` 兜住。**重复通关只给基础 earned 曲线结算，不再发首通**；不发每周/赛季倍率。
+- 账本 `passes[pid]["rogue_rewards"] = {key: 1}`：查 key、发分、记 key 三步同一事务，不存在「分发了 key 没记」或「key 记了分没发」；发放前 key 不存在才发，重复 = 展示不发。
+
+**统计 / 成就支撑（st 键，写入侧认输全挡）**：`rogue_stake_clear`（打穿主局的最高赌注 num，st_max）/ `rogue_challenge_done`（已完成挑战 id 去重并集）+ `rogue_challenge_done_n`（数量）/ `rogue_cc_risk_best`（自然终局最高风险，st_max）/ `rogue_max_hand_pure`（纯净局最高一手——为 1e14/1e20/1e24 三枚铭牌预留的「非纯净局可排除」口径：**当前成就判定暂读 `rogue_max_hand` 不改逻辑**，后续切换只改 points.py 三行）。
+
+**成就 8 枚（只按里程碑给，不每个难度一枚；文案带群味）**：`rg_stake_green` 加档起步（打穿主局赌注 ≥ 绿）/ `rg_stake_purple` 紫到发光（≥ 紫）/ `rg_stake_gold` 金光护体（≥ 金）/ `rg_challenge_5` 挑战常客 / `rg_challenge_10` 挑战专业户 / `rg_challenge_20` 挑战全制霸（累计完成 5/10/20 个不同挑战）/ `rg_cc_risk3` 合约接单 / `rg_cc_risk5` 合约顶配（自然终局风险 ≥3/≥5）。
+
+**掉落稀有度权重**：掉「率」不变（普通打完一局 15% / 打穿主局 35% / 认输不掉），只调「掉哪一档」——`uncommon 占比 = 25% + difficulty × 8%`（封顶 65%）；`difficulty = stake_num + cc_risk`，挑战局按 `reward_pts` 档位折算（60→1 / 100→2 / 150→3）。**难度 0 = 25% 恰好是旧等权池（3 common + 1 uncommon）的 uncommon 份额，旧口径零漂移**；抽取仍全 seed 派生（两级：`itemdrop_rarity` 掷档、`itemdrop_pick` 档内等权），不保证必出稀有。
+
+**纯净局 / 高难局标记**：纯净局 = 白赌注 + 无挑战 + 无合约 + 无道具（`state.pure`）；高难局 = 非纯净。终局战报：高难局带「高难局[赌注金·挑战·冲出大气层·道具]」标记 +「首通+N」（本局有首通入账）或「首通已领」（达成但 key 已领过），纯净局不带任何标记（不标 = 纯净，一眼可分）；`log_play` extra 增 `stake/challenge/pure`。
+
+**state / 前端**：`state.rewards = [{key, pts, first}]`（本局达成的首通行，first=false = 重复通关只展示不发；空 = 没达成）、`state.pure`；挑战列表行与 `state.challenge` 带 `reward_pts`（开局页挑战卡「首通 +N」）；终局屏新增「首通奖励」行（key 转中文：赌注X / 挑战·名 / 合约 Lv.X，已领标注）与「纯净局」行；旧会话无 `rewards` 字段 = 兜空表，旧 chDefs 快照无 `reward_pts` = 兜 0（不发首通分）。
+
+**验收（全绿）**：`python validate.py` / `python tests/rogue_tests.py`（**3097 PASS**，RW 组 9 测试覆盖数据分档/挑战首通 150+depth 目标/重复不发/未达成不发/认输不发/赌注红绿紫金首通与白色不发/组合局双首通/合约 Lv3·Lv4·Lv5+ 统一 key·depth<4·重复不发/成就 8 枚触发与边界/掉落权重难度 0=旧等权且率不变/旧档零漂移/前端静态检查）/ `python tests/scenario_tests.py`（141/141）/ `python regress.py --check`（211 条全对，**基线无需重存**——rogue 流程全是错误面，state 形状未进基线）/ `node tools/preview_conformance.js`（194/194）/ `node --check js/rogue.js`。
+
+状态：**RW1 已落地**（2026-11-18）；后续调奖励数值改 `rogue_core.py` RW 常量段，挑战分档调 `data/rogue_challenges.json` 的 `reward_pts`；「铭牌/独立榜、纯净局排除 1e14 系成就」留后续拍板（埋点已备好）。
 
 ### 8.3 实施顺序建议（若用户拍板做完整版）
 

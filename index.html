@@ -2642,7 +2642,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-railtools{display:flex;gap:7px}
 .rg2-link{flex:1;min-height:38px;background:transparent;border:1px solid var(--rg2-line);
   border-radius:9px;color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.18s ease}
-.rg2-link:hover{border-color:var(--rg2-blue);color:var(--rg2-ink);background:rgba(78,168,240,.08)}
+.rg2-link:hover{border-color:var(--rgp-accent);color:var(--rgp-text);background:rgba(232,163,61,.08)}
 /* 2026-11-15：认输入口（The Mouth/The Eye 等限制可能让手牌无解） */
 .rg2-quitrow{display:flex;justify-content:flex-end;margin-top:5px}
 .rg2-quitrow .rg2-link{flex:0 0 auto;min-height:34px;padding:0 10px;font-size:12px;
@@ -2668,7 +2668,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-skipbtn{width:100%;min-height:38px;border-radius:9px;border:1px dashed rgba(190,222,205,.32);
   background:rgba(255,255,255,.03);color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.16s ease;
   touch-action:manipulation}
-@media(hover:hover){.rg2-skipbtn:hover{border-color:var(--rg2-blue);color:var(--rg2-ink)}}
+@media(hover:hover){.rg2-skipbtn:hover{border-color:var(--rgp-accent);color:var(--rgp-text)}}
 .rg2-tagactive{margin:0 0 8px;padding:7px 10px;border-radius:9px;
   border:1px solid rgba(98,214,168,.45);background:rgba(98,214,168,.1);
   color:#CFF3E3;font-size:12px;line-height:1.45}
@@ -2922,7 +2922,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-btn{min-height:48px;border-radius:11px;border:1px solid transparent;cursor:pointer;
   font-size:14.5px;font-weight:700;letter-spacing:.04em;color:#fff;transition:.16s ease}
 .rg2-btn kbd{font-family:var(--mono);font-size:11px;opacity:.7;margin-left:6px;font-weight:400}
-.rg2-btn.play{background:linear-gradient(160deg,#3D9BE8,#1F6BAC);box-shadow:0 4px 0 #164E80}
+.rg2-btn.play{background:linear-gradient(160deg,#F2BC5E,#D08A22);box-shadow:0 4px 0 #8A5A12;color:#1A1207;font-weight:600}
 .rg2-btn.discard{background:linear-gradient(160deg,#EE746E,#B4433F);box-shadow:0 4px 0 #89312E}
 .rg2-btn.sort{flex:none;min-width:110px;background:rgba(255,255,255,.05);
   border-color:var(--rg2-line);color:var(--rg2-dim);font-size:12.5px;font-weight:500;min-height:44px}
@@ -2984,6 +2984,43 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-deckpick:disabled em{color:var(--rg2-dim)}
 .rg2-chwon{margin:-2px 0 7px;font-family:var(--mono);font-size:11px;
   color:var(--mint);letter-spacing:.04em}
+/* 2026-11-17 危机合约：选择弹层两列 + 点数预算条 + 专精 chips（入口卡/局内
+   徽章/终局行复用 deckpick/deckbadge，只补弹层内的四块新样式） */
+.rg2-ccgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rg2-cccol>small{display:block;margin:0 0 6px;font-family:var(--mono);font-size:11px;
+  letter-spacing:.12em;color:var(--rg2-dim)}
+.rg2-ccpts{font-style:normal;font-family:var(--mono);font-size:11px;font-weight:400;
+  color:var(--rg2-amber);margin-left:auto;white-space:nowrap}
+.rg2-ccbudget{display:flex;gap:8px 18px;flex-wrap:wrap;margin:0 0 12px;padding:9px 12px;
+  border:1px solid var(--rg2-line);border-radius:10px;background:rgba(255,255,255,.03);
+  font-size:13px;color:var(--rg2-dim)}
+.rg2-ccbudget b{color:var(--rg2-ink);font-family:var(--mono)}
+.rg2-ccsp{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--rg2-line)}
+.rg2-ccsp>small{display:block;margin:0 0 8px;font-size:13px;color:var(--rg2-dim)}
+.rg2-ccspchip{min-height:44px;padding:8px 14px;margin:0 6px 6px 0;border-radius:9px;
+  border:1px solid var(--rg2-line);background:transparent;color:var(--rg2-dim);
+  font-size:14px;cursor:pointer}
+@media(hover:hover){.rg2-ccspchip:hover{border-color:var(--rg2-amber);color:var(--rg2-ink)}}
+.rg2-ccspchip.sel{border-color:var(--rg2-amber);color:var(--rg2-amber);
+  background:rgba(242,181,68,.09)}
+.rg2-ccwarn{margin:12px 0 0;font-size:14px;color:var(--rg2-red)}
+@media(max-width:520px){.rg2-ccgrid{grid-template-columns:1fr}}
+/* 道具商城（ITEM，2026-11-18）：道具卡复用 deckopt 的观感（非按钮元素自成
+   .rg2-itemcard）；购买/携带操作行 44px 触控目标，禁用态写明原因 */
+.rg2-itemgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rg2-itemcard{display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+  min-height:108px;padding:13px 13px 11px 17px;border:1px solid var(--line2);
+  border-left:5px solid var(--dc,#8B998F);border-radius:10px;
+  background:rgba(255,255,255,.025);color:var(--rg2-ink);text-align:left}
+.rg2-itemcard.sel{border-color:var(--rg2-amber);background:rgba(242,181,68,.09)}
+.rg2-itemcard b{font-size:15px;color:#FDFDFB}
+.rg2-itemcard span{font-size:12px;line-height:1.55;color:var(--rg2-dim)}
+.rg2-itemcard em{margin-top:auto;font-style:normal;font-size:12px;color:var(--rg2-dim)}
+.rg2-itemrar{font-style:normal;font-family:var(--mono);font-size:11px;font-weight:400;
+  margin-left:8px;letter-spacing:.08em}
+.rg2-itemops{display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-top:2px}
+.rg2-itemops .btn{min-height:44px}
+@media(max-width:520px){.rg2-itemgrid{grid-template-columns:1fr}}
 /* 2026-11-15：肉鸽局外排行榜（复用全站 .lb-row；只换 rg2 暗绿底色与分隔线） */
 .rg2-homemeta{max-width:560px;margin:0 auto}
 .rg2-lb{max-width:560px;margin:24px auto 0;padding-top:18px;border-top:1px solid var(--rg2-line)}
@@ -3124,7 +3161,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   background:var(--rg2-glass);border:1px solid var(--rg2-line);color:var(--rg2-ink);
   font-size:12.5px;cursor:pointer;text-align:left}
 .rg2-uprow b{flex:none;color:var(--rg2-ink)}
-.rg2-uplv{font-family:var(--mono);color:var(--rg2-blue)}
+.rg2-uplv{font-family:var(--mono);color:var(--rgp-accent)}
 .rg2-upnote{font-size:12px;color:var(--rg2-dim);flex:1}
 .rg2-upprice{font-family:var(--mono);color:var(--rg2-amber)}
 .rg2-uprow:disabled{opacity:.45;cursor:not-allowed}
@@ -3151,7 +3188,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-trow.up .rg2-trowbtn{background:linear-gradient(90deg,rgba(242,181,68,.16),rgba(255,255,255,.04));
   border-color:rgba(242,181,68,.52)}
 .rg2-trow.up .rg2-trowbtn b{color:#FFD98A}
-.rg2-tval{font-family:var(--mono);color:var(--rg2-blue);flex:1;font-size:14px}
+.rg2-tval{font-family:var(--mono);color:var(--rgp-accent);flex:1;font-size:14px}
 .rg2-tdetail{padding:10px 13px;border:1px solid var(--rg2-line);border-top:0;
   border-radius:0 0 11px 11px;background:rgba(0,0,0,.2)}
 .rg2-tdetail p{font-size:12.5px;color:var(--rg2-dim);line-height:1.7;margin:0 0 8px}
@@ -4521,7 +4558,7 @@ body.ui-lock{overflow:hidden}
 .rg2-home .rg2-link{min-height:44px;display:inline-flex;align-items:center;padding:0 10px}
 .rg2-deckstat{display:block;font-family:var(--mono);font-size:11px;color:var(--rg2-amber);line-height:1.35}
 .rg2-types{max-width:560px;margin:14px auto;text-align:left;font-size:13px;color:var(--rg2-dim)}
-.rg2-types summary{cursor:pointer;color:var(--rg2-blue);min-height:44px;display:flex;align-items:center;
+.rg2-types summary{cursor:pointer;color:#CFDDD5;min-height:44px;display:flex;align-items:center;
   font-size:13px;font-weight:600}
 .rg2-typegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:2px 0 8px}
 .rg2-typecell{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:36px;
@@ -4838,9 +4875,430 @@ body.ui-lock{overflow:hidden}
     grid-template-rows:auto auto minmax(36px,1fr) auto auto}
   .rg2-stage{min-height:36px}
 }
+/* ==========================================================================
+   2026-11-18 危机合约视觉批（P0-A / P0-C / P1-F）
+   色板 token 统一用 rgp- 前缀：本文件既有全站 --muted/--text/--accent 在别处
+   广泛使用，直接覆盖会把全站配色一起改掉（那是另一个批次的风险），所以只新增。
+   ========================================================================== */
+:root{
+  --rgp-bg:#0B1410; --rgp-card:#0F1C16; --rgp-float:#15251D;
+  --rgp-accent:#E8A33D; --rgp-gain:#3FD1A6; --rgp-risk:#E5645C;
+  --rgp-text:#E6EFE9; --rgp-muted:#8A9A90; --rgp-border:#23382C;
+}
+
+/* ---- 图标：20×20 / stroke 由 symbol 自带 / 颜色只继承容器 ---- */
+.ico{width:20px;height:20px;flex:0 0 20px;display:inline-block;vertical-align:-4px;transition:color .15s ease}
+.ico--sm{width:16px;height:16px;flex-basis:16px}
+.ico--xs{width:14px;height:14px;flex-basis:14px}
+.ico--accent{color:var(--rgp-accent)}
+.ico--gain{color:var(--rgp-gain)}
+.ico--risk{color:var(--rgp-risk)}
+.ico--muted{color:var(--rgp-muted)}
+
+/* ---- 开局页 5 张设置卡（v2 三行结构：图标容器 / 左对齐文字 / 右对齐动词） ----
+   对齐基准是三条竖线：图标容器左缘、文字左缘、动词右缘。
+   min-height 112px：内容自然撑高，等高由 .rg2-start 的 grid stretch 保证。 */
+.rg2-start{display:grid;grid-template-columns:1fr;gap:12px;align-items:stretch;max-width:560px}
+.setup-card{
+  min-height:112px;width:100%;padding:16px 20px;box-sizing:border-box;
+  display:grid;grid-template-columns:36px minmax(0,1fr) 88px;column-gap:14px;
+  align-items:center;text-align:left;font-family:inherit;
+  background:var(--rgp-card);color:var(--rgp-text);cursor:pointer;
+  border:1px solid var(--rgp-border);border-left:1px solid var(--rgp-border);border-radius:10px;
+  transition:border-color .15s ease,background .15s ease,transform .12s ease;
+}
+/* 图标容器：36×36 圆角 10，底色与图标色按 data-state 联动 */
+.setup-ico{
+  width:36px;height:36px;border-radius:10px;flex:0 0 36px;
+  display:grid;place-items:center;align-self:start;margin-top:2px;
+  background:rgba(138,154,144,.08);color:var(--rgp-muted);
+  transition:background .15s ease,color .15s ease;
+}
+.setup-ico .ico{width:20px;height:20px}
+.setup-body{display:flex;flex-direction:column;gap:1px;min-width:0}
+.setup-body .label{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--rgp-muted);line-height:1.4}
+.setup-body .value{font-size:20px;font-weight:600;line-height:1.25;color:var(--rgp-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setup-body .desc{font-size:12px;line-height:1.4;color:var(--rgp-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setup-card .action{
+  justify-self:end;align-self:center;display:inline-flex;align-items:center;gap:2px;
+  min-height:44px;padding:0 2px;color:var(--rgp-accent);font-size:13px;white-space:nowrap;
+}
+.setup-card:hover{border-color:rgba(232,163,61,.45);background:var(--rgp-float)}
+.setup-card:active{transform:translateY(1px)}
+.setup-card:focus-visible{outline:2px solid var(--rgp-accent);outline-offset:2px}
+/* v5：图标容器/左边框/渐晕一律由身份色 data-tone 决定；data-state 只管动词文案 */
+.setup-card:disabled{opacity:.55;cursor:not-allowed}
+.setup-card:disabled .action{color:var(--rgp-muted)}
+.setup-card:disabled:hover{background:var(--rgp-card);border-color:var(--rgp-border)}
+@media(prefers-reduced-motion:reduce){.setup-card,.setup-ico{transition:none}.setup-card:active{transform:none}}
+@media(prefers-reduced-motion:reduce){.setup-card{transition:none}.setup-card:active{transform:none}}
+
+/* ---- 危机合约弹窗（P0-A）：两列等宽等高 / 点数 chip / 三态 / sticky 底栏 ---- */
+/* 危机合约弹窗 = 三段 flex：头固定 / 中部独立滚动 / 确认条固定在弹窗底边（v2） */
+.rg2-modal .rg-modal-card{max-width:96vw}
+.rg-modal-card.cc-card-shell{
+  width:min(1000px,96vw);max-height:88dvh;overflow:hidden;
+  display:flex;flex-direction:column;padding:18px 20px 16px;
+}
+/* 2026-11-18 用户反馈：sticky 头底部那条 margin 是纯透明，滚动时内容像被硬切 → 毛玻璃，并把
+   原来的 14px margin 间距折进 padding，让磨砂面一直铺到边框线，底边不再漏出透明缝。 */
+.cc-card-shell>.rg-modal-head{
+  flex:0 0 auto;margin-bottom:0;padding-bottom:25px;
+  background:rgba(16,39,34,.82);
+  -webkit-backdrop-filter:blur(16px) saturate(1.08);
+  backdrop-filter:blur(16px) saturate(1.08);
+  box-shadow:0 8px 22px rgba(0,0,0,.18);
+}
+/* 两个矮/窄断点的原始 margin 是 8px，这里按各自 padding 补齐，保持标题到内容的绝对间距不变 */
+@media (orientation:landscape) and (max-height:500px){
+  .cc-card-shell>.rg-modal-head{padding-bottom:14px}
+}
+@media (max-width:759px) and (orientation:portrait){
+  .cc-card-shell>.rg-modal-head{padding-bottom:15px}
+}
+.cc-body{
+  flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:16px 6px 4px 0;
+  scrollbar-width:thin;scrollbar-color:#23382C transparent;
+}
+.cc-body::-webkit-scrollbar{width:10px;height:10px}
+.cc-body::-webkit-scrollbar-track{background:transparent}
+.cc-body::-webkit-scrollbar-thumb{background:#23382C;border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+.cc-body::-webkit-scrollbar-thumb:hover{background:#355243;background-clip:padding-box}
+.cc-foot{
+  flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+  margin:12px -20px -16px;padding:12px 20px calc(12px + env(safe-area-inset-bottom,0px));
+  border-top:1px solid var(--rgp-border);background:var(--rgp-card);
+}
+.cc-intro{margin:0 0 12px;font-size:13px;line-height:1.6;color:var(--rgp-muted)}
+.cc-budget{
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;
+  margin:0 0 14px;padding:10px 14px;border-radius:10px;
+  background:var(--rgp-card);border:1px solid var(--rgp-border);
+  font-size:12px;color:var(--rgp-muted);
+}
+.cc-budget b{font-family:var(--mono);font-size:15px;color:var(--rgp-text);margin-left:2px}
+.cc-budget .gain b{color:var(--rgp-gain)}
+.cc-budget .spent b{color:var(--rgp-risk)}
+.cc-budget .risk b{color:var(--rgp-accent)}
+.cc-sep{width:1px;height:14px;background:var(--rgp-border);display:inline-block}
+
+.cc-tabs{display:none;gap:8px;margin:0 0 12px}
+.cc-tab{flex:1 1 0;min-height:44px;border-radius:9px;border:1px solid var(--rgp-border);
+  background:var(--rgp-card);color:var(--rgp-muted);font:inherit;font-size:13px;cursor:pointer}
+.cc-tab.on{color:var(--rgp-text);border-color:rgba(232,163,61,.5);background:rgba(232,163,61,.1)}
+.cc-tab .n{font-family:var(--mono);font-size:12px;opacity:.85;margin-left:6px}
+
+.cc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
+.cc-col{display:flex;flex-direction:column;min-width:0}
+/* 列头：灰字提亮 + 左侧类型点（不只靠颜色区分 DEBUFF/BUFF），背景显式透明防继承 */
+.cc-h{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;padding:0;background:transparent;
+  font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:#CFDDD5;
+  white-space:nowrap;overflow:hidden}
+.cc-h::before{content:"";width:3px;height:12px;border-radius:2px;flex:0 0 3px;align-self:center}
+.cc-h.debuff::before{background:var(--rgp-risk)}
+.cc-h.buff::before{background:var(--rgp-gain)}
+.cc-h span{font-family:var(--sans);letter-spacing:0;font-size:12px;color:var(--rgp-muted);opacity:.9;
+  min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cc-list{display:flex;flex-direction:column;gap:10px}
+.cc-card{
+  position:relative;display:flex;flex-direction:column;gap:5px;text-align:left;
+  min-height:96px;padding:12px 14px 11px;border-radius:10px;box-sizing:border-box;
+  background:var(--rgp-card);border:1px solid var(--rgp-border);border-left:3px solid var(--rgp-border);
+  color:var(--rgp-text);font-family:inherit;cursor:pointer;
+  transition:border-color .15s ease,background .15s ease,box-shadow .15s ease;
+}
+.cc-card:hover{background:var(--rgp-float);border-color:#33503F}
+.cc-card:focus-visible{outline:2px solid var(--rgp-accent);outline-offset:2px}
+.cc-card .cc-name{font-size:14px;font-weight:600;line-height:1.35;padding-right:56px}
+.cc-card .cc-desc{font-size:12px;line-height:1.45;color:var(--rgp-muted);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cc-card .cc-pick{display:inline-flex;align-items:center;gap:4px;margin-top:auto;font-size:12px;color:var(--rgp-accent)}
+.cc-card .cc-pts{
+  position:absolute;top:10px;right:10px;padding:1px 8px;border-radius:999px;
+  font-family:var(--mono);font-size:12px;font-weight:600;line-height:1.6;
+  border:1px solid currentColor;background:rgba(0,0,0,.25);
+}
+.cc-card.debuff{border-left-color:rgba(229,100,92,.5)}
+.cc-card.debuff .cc-pts{color:var(--rgp-risk)}
+.cc-card.buff{border-left-color:rgba(63,209,166,.5)}
+.cc-card.buff .cc-pts{color:var(--rgp-gain)}
+.cc-card.is-on{border-color:rgba(63,209,166,.55);box-shadow:inset 0 0 22px rgba(63,209,166,.1)}
+.cc-card.debuff.is-on{border-color:rgba(229,100,92,.6);box-shadow:inset 0 0 22px rgba(229,100,92,.12)}
+.cc-card.is-on .cc-pick{color:var(--rgp-gain)}
+.cc-card.debuff.is-on .cc-pick{color:var(--rgp-risk)}
+.cc-card.is-on .cc-pick::before{content:"✓ "}
+.cc-card.is-poor{opacity:.55;cursor:not-allowed}
+.cc-card.is-poor .cc-pick{color:var(--rgp-muted)}
+/* 互斥锁定：同轴反向 / 同 category 的卡片提前灰化，点仍给具体原因 */
+.cc-card.is-locked{opacity:.46;cursor:not-allowed;filter:saturate(.55)}
+.cc-card.is-locked .cc-pick{color:var(--rgp-risk);font-weight:600}
+.cc-card.is-locked .cc-pick::before{content:"⛔ "}
+
+.cc-foot .cc-sum{flex:1 1 auto;min-width:0;font-size:12px;color:var(--rgp-muted)}
+.cc-foot .cc-sum b{font-family:var(--mono);color:var(--rgp-text);margin:0 2px}
+.cc-foot .cc-sum .risk{color:var(--rgp-risk)}
+.cc-foot .cc-sum .gain{color:var(--rgp-gain)}
+.cc-foot .cc-sum .spent{color:var(--rgp-risk)}
+.cc-foot .btn{min-height:44px}
+.cc-foot .btn.primary{background:var(--rgp-accent);border-color:var(--rgp-accent);color:#1A1207}
+.cc-foot .btn.primary:disabled{opacity:.45}
+.cc-clear{min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--rgp-border);
+  background:transparent;color:var(--rgp-muted);font:inherit;font-size:13px;cursor:pointer}
+.cc-clear:hover{color:var(--rgp-text);border-color:#33503F}
+.cc-warn{margin:10px 0 0;font-size:13px;color:var(--rgp-risk)}
+.cc-sp{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--rgp-border)}
+.cc-sp>small{display:block;margin:0 0 8px;font-size:13px;color:var(--rgp-muted)}
+.cc-spchip{min-height:44px;padding:0 14px;margin:0 6px 8px 0;border-radius:9px;
+  border:1px solid var(--rgp-border);background:var(--rgp-card);color:var(--rgp-muted);
+  font:inherit;font-size:13px;cursor:pointer}
+.cc-spchip.sel{border-color:rgba(232,163,61,.5);background:rgba(232,163,61,.1);color:var(--rgp-accent)}
+
+@media(prefers-reduced-motion:reduce){
+  .cc-card,.cc-tab,.cc-clear{transition:none}
+}
+
+/* ---- 首页右栏连带（P1-F 一部分） ---- */
+.rg2-types{position:relative}
+.rg2-types-q{position:absolute;top:-6px;right:0;min-height:32px;padding:0 10px;border-radius:8px;
+  border:1px solid var(--rgp-border);background:transparent;color:var(--rgp-muted);
+  font:inherit;font-size:12px;cursor:pointer}
+.rg2-types-q:hover{color:var(--rgp-accent);border-color:rgba(232,163,61,.45)}
+.rg2-lb #rgLbRows>.hint{min-height:104px;display:flex;align-items:center;justify-content:center;margin:0}
+.rg2-textbtn{min-height:44px;padding:0 14px;border-radius:9px;border:1px solid transparent;
+  background:transparent;color:var(--rgp-muted);font:inherit;font-size:13px;cursor:pointer}
+.rg2-textbtn:hover{color:var(--rgp-text);border-color:var(--rgp-border)}
+.rg2-typeswrap{position:relative}
+.rg2-rulespanel{margin:10px 0 0;padding:12px 14px;border-radius:10px;
+  background:var(--rgp-card);border:1px solid var(--rgp-border)}
+.rg2-rulespanel ol{margin:0;padding-left:18px;font-size:13px;line-height:1.75;color:var(--rgp-muted)}
+.rg2-rulespanel li+li{margin-top:4px}
+/* 伤害公式：等宽高亮条（2026-11-18 v2） */
+.rg2-typeformula{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:6px 0 0}
+.rg2-typehead{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
+  margin:0 0 4px;padding:0 9px;font-family:var(--mono);font-size:10px;letter-spacing:.1em;
+  color:var(--rgp-muted);opacity:.85}
+.rg2-typehead span:nth-child(2),.rg2-typehead span:nth-child(3){text-align:right}
+.rg2-quicktips{list-style:none;margin:12px 0 0;padding:12px 14px;border-radius:10px;
+  background:var(--rgp-card);border:1px solid var(--rgp-border);display:flex;flex-direction:column;gap:10px;
+  padding:14px 14px}
+.rg2-quicktips li{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.6;color:var(--rgp-muted)}
+.rg2-quicktips .ico{color:var(--rgp-accent);margin-top:1px}
+
+/* ---- 右侧装饰牌背（v4）：5 张卡各一枚 64×90 纹章，几何上避开动词列 ---- */
+.setup-card--decor{position:relative;overflow:hidden}
+.setup-card--decor .decor{
+  position:absolute;width:64px;height:90px;
+  right:120px;bottom:-14px;           /* 右缘距卡右 120px，动词区左缘约 108px → 天然错开 */
+  color:var(--rgp-muted);opacity:.20; /* 允许 .18~.22，禁止 <.18 */
+  pointer-events:none;
+  -webkit-mask-image:linear-gradient(to left,#000 60%,transparent 100%);
+          mask-image:linear-gradient(to left,#000 60%,transparent 100%);
+}
+.setup-card--decor > *:not(.decor){position:relative;z-index:1}
+.setup-card--decor:hover .decor,
+.setup-card--decor:focus-visible .decor{opacity:.20}
+@media(max-width:767px){.setup-card--decor .decor{display:none}}
+
+/* ---- 身份色（v5）：与 8 档赌注色阶同源，只落在图标容器 / 左边框 / 右下渐晕三层 ---- */
+.setup-card--decor { --tone: var(--rgp-muted); --tone-bg: rgba(138,154,144,.16); --tone-veil: rgba(138,154,144,.09); }
+.setup-card--decor[data-tone="flag"]  { --tone:#5B9CF0; --tone-bg:rgba(91,156,240,.16);  --tone-veil:rgba(91,156,240,.09); }
+.setup-card--decor[data-tone="cards"] { --tone:#9AAFA2; --tone-bg:rgba(154,162,162,.16); --tone-veil:rgba(154,162,162,.09); }
+.setup-card--decor[data-tone="steps"] { --tone:#E6EFE9; --tone-bg:rgba(230,239,233,.16); --tone-veil:rgba(230,239,233,.09); }
+.setup-card--decor[data-tone="stamp"] { --tone:#E5645C; --tone-bg:rgba(229,100,92,.16);  --tone-veil:rgba(229,100,92,.09); }
+.setup-card--decor[data-tone="bag"]   { --tone:#E8C24A; --tone-bg:rgba(232,194,74,.16);  --tone-veil:rgba(232,194,74,.09); }
+
+/* ① 图标容器：替代原版实心彩色圆点 */
+.setup-card--decor .ico-box {
+  background: var(--tone-bg);
+  background: color-mix(in srgb, var(--tone) 16%, var(--rgp-float));
+  color: var(--tone);
+}
+/* ② 左边框 3px，上实下淡 */
+.setup-card--decor::before {
+  content:""; position:absolute; z-index:0; left:0; top:0; bottom:0; width:3px;
+  background: linear-gradient(to bottom, var(--tone), transparent 88%);
+  border-radius:3px 0 0 3px; pointer-events:none;
+}
+/* ③ 右下径向渐晕，与纹章同层、都在文字之下 */
+.setup-card--decor::after {
+  content:""; position:absolute; z-index:0; right:-40px; bottom:-60px;
+  width:260px; height:180px; pointer-events:none;
+  background: radial-gradient(ellipse at center, var(--tone-veil) 0%, transparent 70%);
+  background: radial-gradient(ellipse at center,
+    color-mix(in srgb, var(--tone) 9%, transparent) 0%, transparent 70%);
+}
+.setup-card--decor > *:not(.decor) { position:relative; z-index:1; }
+
+/* 明确不染色：纹章 / 动词 / 主值 / 说明 / 右栏速查保持原样 */
+.setup-card--decor .decor  { color:var(--rgp-muted); opacity:.20; }
+.setup-card--decor .action { color:var(--rgp-accent); }
+
+@media (max-width:767px) {
+  .setup-card--decor::after { opacity:.45; }
+  .setup-card--decor .decor { display:none; }
+}
+
+.rg2-typeformula code{font-family:var(--mono);font-size:12px;color:var(--rgp-accent);
+  background:rgba(232,163,61,.1);border:1px solid rgba(232,163,61,.28);
+  border-radius:6px;padding:3px 8px;white-space:nowrap}
+.rg2-typeformula span{font-size:11px;color:var(--rgp-muted)}
+/* 表情包收藏移右栏后：不再占左栏高度，右栏底部与左栏接近 */
+.rg2-homeright .rg2-homemeta{margin-top:12px}
+.rg2-homeright .rg2-homemeta .mycard,
+.rg2-homeright .rg2-homemeta .rg2-dexbox{margin:0}
+.rg2-homebtns .btn.primary{background:var(--rgp-accent);border-color:var(--rgp-accent);color:#1A1207;font-weight:600}
+
+/* 竖屏配置桌、合约与牌桌使用同一组肉鸽色板 */
+.rg2-targetline,.rg2-blind-tool-slot,.rg2-hand-tools{display:contents}
+.rg2-score-slot,.rg2-calc-slot,.rg2-detail-slot{display:none}
+.rg2-home-dex{min-height:44px;justify-self:start}
+.cc-controls{flex:none}
+@media(max-width:767px){
+  .rg-modal-card.cc-card-shell{max-height:90dvh;padding:12px;background:var(--rgp-bg)}
+  .cc-card-shell>.rg-modal-head{padding-bottom:8px;background:var(--rgp-bg);box-shadow:none;backdrop-filter:none}
+  .cc-card-shell .rg-modal-x{min-width:44px;min-height:44px}
+  .cc-tabs{display:flex;margin-bottom:0}
+  .cc-grid{grid-template-columns:1fr;gap:0}
+  .cc-grid[data-tab="debuff"] .cc-col[data-kind="buff"]{display:none}
+  .cc-grid[data-tab="buff"] .cc-col[data-kind="debuff"]{display:none}
+  .cc-budget{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;
+    margin-bottom:8px;padding:8px 12px}
+  .cc-budget span{display:flex;justify-content:space-between;align-items:baseline}
+  .cc-budget .cc-sep{display:none}
+  .cc-body{padding:12px 4px 4px 0;scrollbar-color:var(--rgp-border) transparent}
+  .cc-controls{padding-top:8px}
+  .cc-intro{margin:0 0 8px;font-size:12px;line-height:1.5}
+  .cc-card-shell .cc-h{display:flex;align-items:center;font-size:12px}
+  .cc-foot{margin:8px -12px -12px;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px))}
+  .cc-foot .cc-sum{flex:1 1 100%;order:-1}
+  .cc-foot .cc-clear{min-height:44px}
+  .cc-foot .btn.primary{flex:1 1 auto;background:var(--rgp-card);color:var(--rgp-accent)}
+  .cc-card{min-height:44px}
+}
+@media(max-width:759px) and (orientation:portrait){
+  .rg2-home{background:var(--rgp-bg);border-color:var(--rgp-border);
+    padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+  body:has(#view-rogue:not([hidden]) #rgHost :is(.rg2-home,.rg2-wrap)) #toastWrap{
+    top:calc(8px + env(safe-area-inset-top,0px));bottom:auto}
+  .rg2-home .rg2-start{grid-template-columns:minmax(0,1fr);max-width:none}
+  .rg2-home .rg2-homehead,.rg2-home .rg2-lede{text-align:left}
+  .rg2-start .setup-card{min-height:112px;padding:12px;column-gap:8px}
+  .rg2-start .setup-card .value{font-size:20px}
+  .rg2-start .rg2-homebtns{position:fixed;inset:auto 0 0;z-index:6;
+    padding:8px max(16px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+    background:var(--rgp-bg);border-top:1px solid var(--rgp-border)}
+  .rg2-start .rg2-homebtns .btn{min-height:48px;font-size:16px}
+  #view-rogue:has(.rg-modal) .rg2-homebtns{visibility:hidden}
+  .rg2-home :is(.rg2-types summary,.rg2-types-q){min-height:44px}
+  .rg2-home .rg2-typeformula code{white-space:normal}
+
+  #rgTable.rg2-tbl:has(.rg2-wrap){padding:8px;border-color:var(--rgp-border);background:var(--rgp-bg)}
+  .rg2-wrap{--rg2-ink:var(--rgp-text);--rg2-dim:var(--rgp-muted);--rg2-line:var(--rgp-border);
+    --rg2-amber:var(--rgp-accent);--rg2-mint:var(--rgp-gain);--rg2-red:var(--rgp-risk);
+    padding:8px;border:1px solid var(--rgp-border);border-radius:12px;
+    background:repeating-linear-gradient(135deg,transparent 0 3px,var(--rgp-card) 3px 4px),var(--rgp-bg)}
+  .rg2-wrap .rg2-targetline{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+  .rg2-wrap :is(.rg2-score-slot,.rg2-calc-slot,.rg2-detail-slot){display:block;min-width:0}
+  .rg2-wrap .rg2-blind{padding:12px;background:var(--rgp-card);border-color:var(--rgp-border)}
+  .rg2-wrap .rg2-blind-name{font-size:18px}
+  .rg2-wrap .rg2-scorebox,.rg2-wrap .rg2-req{display:flex;flex-direction:column;align-items:flex-start;
+    gap:0;margin:0;padding:4px 0;border:0;border-radius:0;background:none;box-shadow:none}
+  .rg2-wrap .rg2-scorebox b{font-size:24px;color:var(--rgp-text)}
+  .rg2-wrap .rg2-scorebox b::before{content:none}
+  .rg2-wrap .rg2-req b{font-size:20px;overflow-wrap:anywhere}
+  .rg2-wrap .rg2-progress{background:var(--rgp-border)}
+  .rg2-wrap .rg2-progress i{background:var(--rgp-gain)}
+  .rg2-wrap .rg2-blind-tools{justify-content:space-between;margin-bottom:4px}
+  .rg2-wrap .rg2-hand-tools{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .rg2-wrap .rg2-hand-tools [data-rgact="sort"]{min-width:44px;min-height:44px;background:none;
+    padding:0 8px;border:0;color:var(--rgp-muted);font-size:12px}
+  .rg2-wrap .rg2-hand-tools .rg2-deck{margin-left:auto}
+  .rg2-wrap .rg2-blind-tools .rg2-skiprow{flex:0 1 auto}
+  .rg2-wrap .rg2-blind-tools .rg2-skipbtn{padding-inline:12px}
+  .rg2-wrap .rg2-main{grid-template-rows:auto auto auto auto auto auto;align-content:start}
+  .rg2-wrap .rg2-stage:not(:has(.rg-pcard,.rg2-usepv)){display:none}
+  .rg2-wrap .rg2-stage::after{content:none}
+  .rg2-wrap .rg2-calc{padding:8px 12px;border-color:var(--rgp-border);background:var(--rgp-card)}
+  .rg2-wrap .rg2-calc:not(:has(.rg2-fcscore)) .rg2-eq{display:none}
+  .rg2-wrap .rg2-eq .rg-chips{background:var(--rgp-float);color:var(--rgp-accent);box-shadow:none}
+  .rg2-wrap .rg2-eq .rg-mult{background:var(--rgp-float);color:var(--rgp-gain);box-shadow:none}
+  .rg2-wrap .rg2-deckcard{background:none;border-color:var(--rgp-border);color:var(--rgp-accent)}
+  .rg2-wrap .rg2-card.sel{border-color:var(--rgp-accent);box-shadow:0 0 0 2px var(--rgp-accent)}
+  .rg2-wrap .rg2-actions .rg2-btn{border-radius:10px;background:var(--rgp-card);border-color:var(--rgp-border);color:var(--rgp-text)}
+  .rg2-wrap .rg2-actions:has([data-rgact="play"]){grid-template-columns:2fr 1fr}
+  .rg2-wrap .rg2-actions [data-rgact="play"]{background:var(--rgp-accent);border-color:var(--rgp-accent);color:var(--rgp-bg)}
+  .rg2-wrap .rg2-rail-morehead{min-height:44px;background:var(--rgp-card);border-color:var(--rgp-border);color:var(--rgp-text)}
+}
+
 </style>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true" focusable="false">
+  <symbol id="icon-flag" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 17.2V3.2"/><path d="M4.6 4.4h10.8l-2.4 3.3 2.4 3.3H4.6z"/><path d="M3.2 17.2h2.8"/></symbol>
+  <symbol id="icon-cards" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 3.6h7.7a1.7 1.7 0 0 1 1.7 1.7v9.6"/><rect x="3.2" y="5.4" width="10.4" height="12.2" rx="1.8"/><path d="M8.4 8.4l1.7 2-1.7 2-1.7-2z"/></symbol>
+  <symbol id="icon-steps" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 16.8h14.4"/><rect x="3.4" y="12" width="3.1" height="4.8" rx=".7"/><rect x="8.45" y="8.6" width="3.1" height="8.2" rx=".7"/><rect x="13.5" y="4.4" width="3.1" height="12.4" rx=".7"/></symbol>
+  <symbol id="icon-stamp" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 9.4V7.7a2.8 2.8 0 0 1 5.6 0v1.7"/><rect x="5.2" y="9.4" width="9.6" height="4.4" rx="1.1"/><path d="M8 11.6h4"/><path d="M3.3 16.6h13.4"/></symbol>
+  <symbol id="icon-bag" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.3 6.6h11.4l-.9 9.6a1.1 1.1 0 0 1-1.1 1H6.3a1.1 1.1 0 0 1-1.1-1z"/><path d="M7.3 6.6V5a2.7 2.7 0 0 1 5.4 0v1.6"/></symbol>
+  <symbol id="icon-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.2 5.4l4.6 4.6-4.6 4.6"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 10.3l3.9 3.9 7.7-7.9"/></symbol>
+  <symbol id="icon-lock" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.6" y="9" width="10.8" height="8.2" rx="1.7"/><path d="M7.2 9V6.6a2.8 2.8 0 0 1 5.6 0V9"/><path d="M10 12.1v1.9"/></symbol>
+  <symbol id="icon-close" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 5.4l9.2 9.2M14.6 5.4l-9.2 9.2"/></symbol>
+  <symbol id="icon-gem" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.1l6.5 6.9-6.5 6.9L3.5 10z"/><path d="M3.5 10h13"/></symbol>
+  <symbol id="icon-info" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 9v4.2"/><path d="M10 6.4v.1"/></symbol>
+  <symbol id="icon-plus" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4.6v10.8M4.6 10h10.8"/></symbol>
+  <symbol id="icon-minus" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 10h10.8"/></symbol>
+  <symbol id="icon-refresh" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 8.6A6.4 6.4 0 1 0 15.8 13"/><path d="M16.2 4.6v4h-4"/></symbol>
+  <symbol id="icon-sparkle" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.9l1.6 4.6 4.6 1.6-4.6 1.6L10 15.3l-1.6-4.6L3.8 9.1l4.6-1.6z"/></symbol>
+  <symbol id="icon-trophy" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 3.5h6.4v4.6a3.2 3.2 0 0 1-6.4 0z"/><path d="M6.8 5.3H4.3v1.2a2.5 2.5 0 0 0 2.5 2.5M13.2 5.3h2.5v1.2a2.5 2.5 0 0 1-2.5 2.5"/><path d="M10 11.3v3M7 16.7h6"/></symbol>
+  <symbol id="icon-diamond" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2l6.8 6.8L10 16.8l-6.8-6.8z"/></symbol>
+  <!-- 右侧装饰位 · 5 枚成套牌桌纹章 | 80x112 / stroke 1.2 / currentColor -->
+  <symbol id="decor-flag" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <path d="M37 44v26"/><path d="M37 45h13l-3 5 3 5H37z"/><path d="M33 70h12"/>
+  </symbol>
+  <symbol id="decor-cards" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <path d="M40 42l9 14-9 14-9-14z" opacity=".85"/><circle cx="40" cy="56" r="2.2"/>
+  </symbol>
+  <symbol id="decor-steps" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <rect x="30" y="60" width="5" height="10" rx=".8"/>
+    <rect x="37.5" y="52" width="5" height="18" rx=".8"/>
+    <rect x="45" y="44" width="5" height="26" rx=".8"/>
+    <path d="M28 70h24" opacity=".8"/>
+  </symbol>
+  <symbol id="decor-stamp" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <circle cx="40" cy="53" r="7"/>
+    <path d="M40 46v-3"/><path d="M35 66h10"/><path d="M31 70h18" opacity=".8"/>
+  </symbol>
+  <symbol id="decor-bag" viewBox="0 0 80 112" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="1.5" width="77" height="109" rx="9"/>
+    <rect x="7.5" y="7.5" width="65" height="97" rx="5.5" opacity=".5"/>
+    <path d="M12 13h6M12 13v6M68 13h-6M68 13v6M12 99h6M12 99v-6M68 99h-6M68 99v-6" opacity=".6"/>
+    <path d="M32 22h16M32 90h16" opacity=".4"/>
+    <path d="M40 32l17 24-17 24-17-24z" opacity=".45"/>
+    <path d="M35 48v-2a5 5 0 0 1 10 0v2"/>
+    <path d="M32 48h16l-1.5 18a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2z"/>
+  </symbol>
+</svg>
 <div class="shell">
 
 <header>
