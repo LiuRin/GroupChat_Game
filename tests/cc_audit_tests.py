@@ -58,9 +58,9 @@ def t_enum_stable():
     eq([_key(c) for c in COMBOS], [_key(c) for c in again],
        "enum: 两次调用逐位一致")
     # 锚定当前数据表（debuff 25 / buff 21）的合法组合数；改数据表需同步改这里
-    eq(len(COMBOS), 144409,
-       "enum: 合法组合数 = 144409（当前 25+21 数据表口径，CC2 + 首跳/首用调价 2 后）")
-    eq(len(KDEFS), 46, "enum: 数据表 46 条（25 debuff + 21 buff）")
+    eq(len(COMBOS), 184335,
+       "enum: 合法组合数 = 184335（当前 26+22 数据表口径，CC2 + pack_reroll 1+1）")
+    eq(len(KDEFS), 48, "enum: 数据表 48 条（26 debuff + 22 buff）")
 
 
 def t_enum_legal():

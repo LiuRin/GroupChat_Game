@@ -1762,6 +1762,18 @@ def cc_flag(sess, effect):
     return bool(cc_defs_of_effect(sess, effect))
 
 
+def cc_pack_reroll_mode(sess):
+    """CC pack_reroll：重掷时补充包位的行为。
+    refresh = 刷新未售出的包位（已售出的 key="" 保持空）；
+    clear   = 把未售出的包位直接下架（已售出的保持空）。
+    无该词条返回 ""（Balatro 原版：重掷不刷新包位）。"""
+    for d in cc_defs_of_effect(sess, "pack_reroll"):
+        mode = str((d.get("param") or {}).get("mode") or "")
+        if mode in ("refresh", "clear"):
+            return mode
+    return ""
+
+
 def cc_blind_reward(sess, blind_no):
     """CC 过关奖励绝对覆盖（blind_reward {small/big/boss}，晚于 Stake/挑战生效
     ——CC 是玩家自选的最后覆盖层）；None = 不干预。多张命中后者生效。"""
@@ -7179,6 +7191,23 @@ def shop_action(sess, jcfg, action, arg=None):
         sess["shopEds"] = _shop_eds(sess, jcfg)
         sess["shopStickers"] = _shop_stickers(sess)   # S1：贴纸随重掷重掷
         sess["shopConsumable"] = _shop_consumable(sess)
+        # CC pack_reroll（2026-11-18）：refresh=未售出的包位一起刷新，
+        # clear=未售出的包位直接下架；已售出的 key="" 永远保持空。
+        # 免费包（标签/信物给的 free 位）不参与刷新/清空，避免吞掉既有奖励。
+        pr_mode = cc_pack_reroll_mode(sess)
+        if pr_mode:
+            slots = _shop_pack_slots(sess)
+            for i, slot in enumerate(slots):
+                if not slot.get("key") or slot.get("free"):
+                    continue
+                if pr_mode == "clear":
+                    slot["key"] = ""
+                    slot["items"] = []
+                else:
+                    pid = _pick_pack_id(sess, i, jcfg)
+                    slot["key"] = pid
+                    slot["items"] = _pack_items(sess, pid, i, jcfg) if pid else []
+            sess["shopPacks"] = slots
         # Balatro 同款：重掷只换商店卡牌，补充包不刷新（买掉就是空）。
         # 旧实现把 shopPack/shopPackKind 也重生，等于同一家店无限买幻灵包。
     elif action == "sell":
