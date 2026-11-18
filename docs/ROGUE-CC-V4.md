@@ -1,6 +1,6 @@
 # 肉鸽 v4 完整策划（危机合约 + 奖励层 + 无尽）
 
-> 状态：**2026-11-18 已拍板，尚未开工**。本文是执行前的唯一策划稿；实现时按本文的顺序和验收口径走，不再口头补设定。
+> 状态：**2026-11-18 拍板，2026-11-19 已实现（分支 `rogue-cc`，未合 main）**。实现与本文的差异见文末「实现记录」。
 >
 > 关联：`docs/ROGUE-PLAN.md` §8.2.2~§8.2.5（CC/道具/奖励层既有实现）、`gq/points.py`（成就与积分）、`gq/games/rogue_core.py`（引擎）、`data/rogue_*.json`（配置）。
 
@@ -252,3 +252,24 @@
 2. 出伤金/彩虹线：等 232 秭玩家打完最终峰值后定。
 3. 无尽原版曲线是否直接启用，还是 Ante 9–12 缓冲到 13。
 4. 牌组精通 / 纯净局 / 里程碑掉落是否全部进首发，还是分两批。
+
+## 16. 实现记录（2026-11-19，分支 `rogue-cc`）
+
+改动文件：`gq/games/rogue_core.py`、`gq/games/rogue.py`、`gq/points.py`、`data/rogue_bosses.json`、`data/rogue_challenges.json`、`js/rogue.js`、`index.html`、`regress.py`、`tests/rogue_tests.py` + 新增 `tests/rogue_v4_engine_tests.py`（122）/`tests/rogue_v4_reward_tests.py`（156）/`tests/rogue_v4_challenge_tests.py`（111）。
+
+与本文正文的差异/落定口径：
+
+1. **无尽曲线**：原版公式 `50000·f^n`（f = 1.6 + (0.75n)^(1+0.2n)）取整口径为 **保留 2 位有效数字且向下取整**——实测只有下取整能逐位对齐 wiki 表八档（115403→110000，四舍五入会得 120000）；与原版游戏（Talisman 镜像 vanilla `math.floor`）一致。大盲/默认 Boss 分别 `round2sig(1.5×/2×)`（原版不做二次取整，本站三同位槽统一取整，已记 deviations）。Ante 39 起 float 溢出封顶 `10^300`（wiki naneinf 口径），不造 NaN。`boss_x` 覆盖仍为 `基数×boss_x×BLIND_MULT` 不做二次取整。
+2. **无尽档成就重标**：正文的「总深度 14/18/22/26」作废（depth 是全局盲注序号，14=Ante 5）。落定：铜 = `rg_endless5` 阈值改 depth 27（无尽第 1 个 Boss，文案同步）、银 = `rg_endless10` depth 30（Ante 10 Boss）、金 = `rg_endless11` depth 33、彩虹 = `rg_endless12` depth 36（Ante 12 Boss，原版曲线下已极难）。已有 id 只改阈值/档位/文案不改 id。
+3. **挑战 tier 落定**（与 §3 表一致）：normal 3（十五分钟城市/刀尖上/巨石）、bronze 6（透视/奢侈税/五张抽牌/疯狂世界/永不过期/孤注一掷）、silver 5（越富越富/美杜莎/通货膨胀/无情挑战/布拉姆扑克）、gold 6（定型/易碎品/煎蛋卷/冲出大气层/长夜漫漫/金针）、rainbow 1（无小丑）。全清成就按各色档全清（铜 6/银 5/金 6/彩虹 21）。
+4. **空壳机制补齐**：刀尖上 = pinned 仪式匕首（引擎新增 `start.jokers[].pinned`：恒插最左、不可卖/移/被销毁类选中）；巨石 = 永恒方尖碑 + 永恒负片大理石小丑；十五分钟城市 = `rules.deck_ranks`（去 A/2/3、J/Q/K 各 8 张，**整副 52 张**——wiki 原表 52，正文「46 张」作废）；疯狂世界顺手补 deck_ranks 只留 2–9（32 张）；美杜莎补开局大理石小丑；金针 desc 按 rules 实际行为改写（money_start 是加算键，开局 $10 = $4+$6，欠债卡不复刻）。
+5. **首通拦截口径**：金/彩虹挑战与合约 Lv6+ 的首通取消在编排层实现（引擎 `difficulty_reward_keys` 不分档）——不发不记 key，之后降到可首通档仍可领。首通可领池 = 7 赌注 + 非 gold/rainbow 挑战 + cc:1..5（tier 补齐后 total=26）。
+6. **账本**：首通/精通/纯净/里程碑 key 仍记 `rogue_rewards`（state.rewards 行新增 `kind`：first/bounty/mastery/pure/phase）；津贴与多阶段迎战奖**不去重直接发**，合计走新账本分类 `rogue_bounty`。深度里程碑「到达即记 key」，每局限 1 个保底（普通随机掉落已出则本局不再保底）。
+7. **多阶段 Boss**：词条 `the_hydra`「三头蛇」（effect=phases，n=3，min_ante=9 只进无尽普通池）；总血量=blindReq（CC/Stake 乘区先乘总目标再拆段），ceil 均分，每手先扣当前段、溢出浪费、跨段不回满；段数夹在 2..max(2, effective_hands)；迎战奖励落定 **+30/次**（`phaseClears` 计数，直接发，§15 待拍板项 1 就此关闭）；战前「放弃阶段」走新路由 `POST /api/rogue/bossphase`。
+8. **新增 API**：`POST /api/rogue/rewards`（需身份：claimed 全量 + 首通进度 got/total/left）、`/api/rogue/challenges` 行加 `tier/first_pts/repeat_pts`、`/api/rogue/stakes` 行加 `first_pts/repeat_pts`。前端 chips/进度/色标按此消费。
+9. **流水聚合**：计分流水连续同 `(kind,ref,xmult,chips,mult)` 事件合并为一条（显示 ×N），动画时长封顶——Baron×Mime 上百条触发不再误读为「最后一步爆炸」。
+10. **外观（金/彩虹卡背/皮肤）未做**：等阈值与玩家数据落定后另批。
+
+验收：validate 全过 / rogue_tests 3360 / v4 三套件 122+156+111 / scenario 141 / regress 215（基线重存，新增 rewards 匿名 403 + bossphase 404 错误面）/ G7 194 / node --check；浏览器隔离实例抽查：登录态首通进度 0/26、蓝牌组入口卡 `--tone:#4EA8F0`（icon 计算色 rgb(78,168,240)）、挑战弹层五档色标+首通/重复 chips、合约弹窗「合约 Lv.1 · 首通 +20（未领）」。
+
+§15 待拍板余项：出伤金/彩虹线（等玩家峰值数据）；3/4 两项已按上面口径落地。
