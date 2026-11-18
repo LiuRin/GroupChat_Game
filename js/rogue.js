@@ -1962,6 +1962,16 @@ function rgCCSummary(sel){
 }
 /* 开局页入口卡（挑战选中时锁定：挑战局禁选危机合约，服务端也拦） */
 function rgCCPickHtml(locked){
+  /* 挑战选中 = 本局合约不生效（服务端也拒收）。入口卡必须显示「挑战局禁用」，
+     不能还挂着之前存的 Lv.X，否则玩家会以为合约照常生效。选择本身保留在
+     RG.ccSel / localStorage，取消挑战后原样回来。 */
+  if(locked){
+    return rgSetupCard({
+      act:'ccpick', icon:'stamp', label:'危机合约', value:'挑战局禁用', decor:'stamp',
+      desc:'挑战局不能选危机合约；先取消挑战再改合约', locked:true,
+      lockTip:'挑战局不能选危机合约；先取消挑战再改合约', state:'idle'
+    });
+  }
   var sel=RG.ccSel||{};
   var earn=rgCCCount(sel,'debuff')||0, spend=rgCCCount(sel,'buff')||0;
   var has=((sel.debuffs||[]).length||(sel.buffs||[]).length)>0;
@@ -2182,6 +2192,14 @@ function rgLoadItems(){
 }
 /* 开局页入口卡（挑战选中时锁定：挑战局禁带道具，服务端也拦） */
 function rgItemPickHtml(locked){
+  /* 挑战选中 = 本局不带道具（服务端也拒收）。同 CC：只锁展示，不清本地选择。 */
+  if(locked){
+    return rgSetupCard({
+      act:'itempick', icon:'bag', label:'道具', value:'挑战局禁用', decor:'bag',
+      desc:'挑战局不能携带道具；先取消挑战再改道具', locked:true,
+      lockTip:'挑战局不能携带道具；先取消挑战再改道具', state:'idle'
+    });
+  }
   var d=RG.itemSel?rgItemById(RG.itemSel):null;
   if(!d){
     return rgSetupCard({
@@ -3479,8 +3497,11 @@ function rgNew(){
   if((ccs.debuffs||[]).length||(ccs.buffs||[]).length)
     cc={debuffs:(ccs.debuffs||[]).slice(),buffs:(ccs.buffs||[]).slice(),
         specialty:ccs.specialty||''};
+  /* 挑战局：CC 与道具都不提交（服务端对两者都会 400；之前存的选择只保留
+     在本地，取消挑战后可继续用）。 */
   rgPost('new',{deck:RG.deckSel||'normal',stake:RG.stakeSel||'white',
-                challenge:RG.challengeSel||'',cc:cc,
+                challenge:RG.challengeSel||'',
+                cc:(RG.challengeSel?null:cc),
                 item:(RG.challengeSel?'':(RG.itemSel||''))},function(err,d){
     RG.pending=false;
     if(err){ rgMsg(String(err.error||err),true); rgPaintHome(); return; }

@@ -734,7 +734,9 @@ buff 12 条：
 
 **道具同批（用户同一条反馈）**：回收购物袋「本局第一次卖小丑 +$8」→「**每次卖小丑 +$4**」；免费重掷券「本局第一次重掷免费」→「**每个商店第一次重掷免费**」（`reroll_free_shop`，`_open_shop` 重置 `itemRerollFree=1`）。`itemSellPaid` 字段仅兼容保留，不再读写。
 
-**兼容/验收**：新 id 只影响新开局；旧会话 `ccDefs` 快照仍能命中旧 effect（first_play_mult/pack_discount_once/first_skip_money/first_use_money 的引擎语义与测试保留）；`python validate.py` / `rogue_tests` 3351 / `scenario_tests` 141 / `regress --check` 211（`/api/rogue/cc` 列表已重存基线）/ `cc_audit_tests` 100 全绿。平衡审计（172211 组合 × 9 流派）结论见下方。
+**挑战局锁定（同批修复，2026-11-18）**：选中挑战后，入口卡不再展示之前存的「合约 Lv.X / 已携带道具」，统一显示「挑战局禁用」；`rgNew` 的 `cc` 字段在挑战局传 `null`（道具原本就不传）。此前 CC 选择会照旧提交，服务端 `cc_check` 直接 400「挑战局不能选危机合约」，挑战局根本开不了；现在挑战局正常开局、合约与道具都不生效，本地选择保留，取消挑战后原样恢复。
+
+**兼容/验收**：新 id 只影响新开局；旧会话 `ccDefs` 快照仍能命中旧 effect（first_play_mult/pack_discount_once/first_skip_money/first_use_money 的引擎语义与测试保留）；`python validate.py` / `rogue_tests` 3352 / `scenario_tests` 141 / `regress --check` 211（`/api/rogue/cc` 列表已重存基线）/ `cc_audit_tests` 100 全绿。平衡审计（172211 组合 × 9 流派）结论见下方。
 
 **CC3 审计（seed 20261118，172211 合法组合 × 9 流派）**：无统治级组合（≥60% 流派 Top2 = 0）；新 buff 里「消耗品回扣」直接进三条/四条流 Top1（净值 +28.2，增益 9.6），「启动资金」进经济流 Top2/3（净值 +241，增益 9.0）；「开包多选 / 跳关津贴」未进 Top——审计固定单手看不见多选灵活度与跳关次数（已知盲区），留给玩家实测。新 debuff「盲注加码」压力分 9.6（正常，不再白送）。低风险高收益只剩 Lv.3 的「定向税 + 启动资金」8 行（同花/葫芦/顺子/三条/迷眼/空架 + 启动资金），属 CC2 已接受的「定向税拿点数」形状；启动资金初版 cost 2 时 Lv.2 就能白拿（145 行 loose），审计后上调 2→3，loose 收到 86 行且全部 Lv.3。`空架` 仍显示 pressure 0 = 审计不建模卡包位刷新（CC2 已知盲区，实战对买包流有真实成本）。
 

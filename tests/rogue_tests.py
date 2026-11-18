@@ -9136,6 +9136,8 @@ def t_cc_ui():
     rec("ui 选择存本地（gq-rogue-cc）", "gq-rogue-cc" in src)
     rec("ui 挑战选中锁定 CC 入口", "lockTip:'挑战局不能选危机合约" in src
         and "rgCCPickHtml(!!chd)" in src)
+    rec("ui 挑战选中 CC 卡显示「挑战局禁用」且不提交旧选择",
+        "value:'挑战局禁用'" in src and "cc:(RG.challengeSel?null:cc)" in src)
     rec("ui CC2 提现屏合约奖金行（击破赏金/里程碑/专型过关奖，非零才显示）",
         "合约 · 击破赏金" in src and "合约 · 里程碑" in src
         and "合约 · 专型过关奖" in src and "g.ccTypeReward?" in src)
