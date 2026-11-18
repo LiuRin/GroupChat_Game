@@ -12074,6 +12074,22 @@ def t_j2_landing_effects():
        "J2 落地 Chicot 禁用 Boss 词条")
 
 
+
+def t_v3_decor_ui():
+    """v3：牌组卡装饰牌背 + 动词按状态分化（只做静态契约检查）。"""
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    rec("v3 牌组卡带装饰牌背（decor 只传一次）",
+        src.count("decor:true") == 1 and "setup-card--deck" in src)
+    rec("v3 sprite 含独立装饰图形 #icon-deck-decor（80×112，不复用 20×20）",
+        'id="icon-deck-decor"' in html and 'viewBox="0 0 80 112"' in html)
+    rec("v3 装饰不参与交互（aria-hidden + pointer-events:none + opacity≤.18）",
+        "pointer-events:none" in html and "opacity:.12" in html
+        and 'class="deck-decor" aria-hidden="true"' in src)
+    rec("v3 动词按状态分化（idle=选择 / 已配置=更换）",
+        "(st==='idle')?'选择':'更换'" in src)
+
+
 def main():
     t_hand_types()
     t_order()
@@ -12170,6 +12186,7 @@ def main():
     t_rogue_gold_nameplate()
     t_rogue_tarot_targets()
     t_boss_decisions()
+    t_v3_decor_ui()
     t_owned_filter()
     t_shop_chrome()
     t_hand_levels_compat()

@@ -1670,8 +1670,10 @@ function rgDeckArt(){
    锁定（挑战局）走 disabled，动词变灰、不显示箭头后的可点暗示。 */
 function rgSetupCard(o){
   var st=o.state||'idle';
-  return '<button type="button" class="setup-card" data-rgact="'+o.act+'" aria-haspopup="dialog"'
-    +' data-state="'+st+'"'
+  /* v3：动词按状态分化——idle（未配置）显示「选择」，已配置/已更换显示「更换」 */
+  var verb=(st==='idle')?'选择':'更换';
+  return '<button type="button" class="setup-card'+(o.decor?' setup-card--deck':'')+'" data-rgact="'+o.act+'"'
+    +' aria-haspopup="dialog" data-state="'+st+'"'
     +(o.locked?' disabled title="'+esc(o.lockTip||'')+'"':'')
     +'>'
     +'<span class="setup-ico"><svg class="ico" aria-hidden="true" focusable="false"><use href="#icon-'+o.icon+'"/></svg></span>'
@@ -1680,16 +1682,18 @@ function rgSetupCard(o){
     +'<span class="value">'+esc(o.value)+'</span>'
     +'<span class="desc" title="'+esc(o.tip||o.desc||'')+'">'+esc(o.desc||'')+'</span>'
     +'</span>'
-    +'<span class="action">更换'
+    +'<span class="action">'+verb
     +(o.locked?'':'<svg class="ico ico--xs" aria-hidden="true" focusable="false"><use href="#icon-chevron"/></svg>')
-    +'</span></button>';
+    +'</span>'
+    +(o.decor?'<svg class="deck-decor" aria-hidden="true" focusable="false"><use href="#icon-deck-decor"/></svg>':'')
+    +'</button>';
 }
 
 function rgDeckPickHtml(locked){
   var d=rgDeckById(RG.deckSel);
   var plain=String((d&&d.id)||'normal')==='normal';
   return rgSetupCard({
-    act:'deckpick', icon:'cards', label:'牌组', value:(d&&d.name)||'普通牌组',
+    act:'deckpick', icon:'cards', label:'牌组', value:(d&&d.name)||'普通牌组', decor:true,
     desc:rgDeckStats(d), tip:(d&&d.desc)||'', locked:locked,
     lockTip:'挑战自带牌组，开局由挑战决定',
     state:locked?'idle':(plain?'idle':'done')
