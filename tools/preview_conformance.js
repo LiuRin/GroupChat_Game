@@ -75,18 +75,16 @@ async function main() {
       blindTypes: v.blindTypes || []
     };
     const diff = [];
-    if (v.want && v.want.blocked != null) {
-      /* P7-2 block 向量：不算分，对拍 rgBossBlocked（The Eye/Mouth/Psychic） */
-      if (typeof mod.rgBossBlocked !== 'function') {
-        diff.push('rogue_preview.js 未导出 rgBossBlocked');
-      } else {
-        let blk = null, err = null;
-        try { blk = mod.rgBossBlocked(st, v.sel); }
-        catch (e) { err = e && e.message; }
-        if (err) diff.push('rgBossBlocked 抛错: ' + err);
-        else if (v.want.blocked && !blk) diff.push('应被词条拒绝但未拒绝');
-        else if (!v.want.blocked && blk) diff.push('不应拒绝却报: ' + blk);
-      }
+    if (v.want.gate) {
+      const gate = v.want.gate;
+      const blocked = mod.rgBossBlocked(st, v.sel);
+      const voided = mod.rgHandVoid(st, v.sel);
+      if (blocked !== gate.blocked)
+        diff.push('拒绝文案: 出 ' + blocked + ' / 期望 ' + gate.blocked);
+      if ((voided && voided.why) !== gate.voidReason)
+        diff.push('空过原因: 出 ' + (voided && voided.why) + ' / 期望 ' + gate.voidReason);
+      if (voided && voided.htype !== gate.handType)
+        diff.push('空过牌型: 出 ' + voided.htype + ' / 期望 ' + gate.handType);
       if (!diff.length) pass++;
       else fails.push({ name: v.name, sel: v.sel, diff: diff });
       continue;

@@ -5270,7 +5270,7 @@
    "blindTypes": []
   },
   {
-   "name": "Boss·Eye 拒绝（对子本关已打过）",
+   "name": "Boss·Eye 重复对子空过 0 分",
    "hand": [
     {
      "r": 6,
@@ -5314,7 +5314,11 @@
     "high_card"
    ],
    "want": {
-    "blocked": true
+    "gate": {
+     "blocked": null,
+     "voidReason": "The Eye：本关每种牌型只能打一次（对子 已打过）—— 本手 0 分",
+     "handType": "pair"
+    }
    }
   },
   {
@@ -5363,7 +5367,10 @@
     "pair"
    ],
    "want": {
-    "blocked": false
+    "gate": {
+     "blocked": null,
+     "voidReason": null
+    }
    }
   },
   {
@@ -5408,11 +5415,14 @@
    },
    "blindTypes": [],
    "want": {
-    "blocked": true
+    "gate": {
+     "blocked": "The Psychic：必须打满 5 张牌",
+     "voidReason": null
+    }
    }
   },
   {
-   "name": "Boss·Mouth 拒绝（首手已定对子，出三条）",
+   "name": "Boss·Mouth 已定对子，三条空过 0 分",
    "hand": [
     {
      "r": 8,
@@ -5456,7 +5466,11 @@
     "pair"
    ],
    "want": {
-    "blocked": true
+    "gate": {
+     "blocked": null,
+     "voidReason": "The Mouth：本关只许打一种牌型（已定 对子）—— 本手 0 分",
+     "handType": "trips"
+    }
    }
   },
   {
@@ -5503,7 +5517,10 @@
     "pair"
    ],
    "want": {
-    "blocked": false
+    "gate": {
+     "blocked": null,
+     "voidReason": null
+    }
    }
   },
   {

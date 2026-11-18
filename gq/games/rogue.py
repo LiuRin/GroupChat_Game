@@ -614,13 +614,17 @@ def _deck_mx(s):
 def _hand_pub(s):
     """手牌下发（B8）：面朝下的牌只发 {fd:true}——隐藏点数/花色/增强/版本/
     蜡封与 cid，防止从角标或身份倒推；Cerulean Bell 的 bell 标记原样带
-    （前端锁定选中）。其余牌原样。"""
+    （前端锁定选中）。The Pillar 额外下发当关削弱状态。"""
     out = []
+    pillar = rogue_core._boss_fx(s).get("effect") == "pillar"
     for c in (s.get("hand") or []):
         if isinstance(c, dict) and c.get("fd"):
             out.append({"fd": True})
         else:
-            out.append(dict(c))
+            card = dict(c)
+            if pillar and rogue_core._is_debuffed(s, c):
+                card["Debuffed"] = True
+            out.append(card)
     return out
 
 
@@ -779,6 +783,7 @@ def public_state(s):
         "blindNo": s["blindNo"],
         "blindName": BLIND_NAMES[s["blindNo"]] if 0 <= s["blindNo"] < len(BLIND_NAMES) else "",
         "blindReq": s["blindReq"],
+        "BlindReward": rogue_core.effective_blind_reward(s),
         "roundScore": s["roundScore"],
         "money": s["money"],
         # J2 Credit Card：允许买到 -n（0 = 不许负债；前端据此不禁用买入）

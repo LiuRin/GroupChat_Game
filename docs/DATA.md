@@ -44,6 +44,8 @@
 - 迁移保留存续牌数量与当前牌面，避免“改点后销毁，再复制同面牌”耗尽身份池；后续 JSON 往返、洗回与跨盲注重建不复活已销毁牌。旧版未记录的改牌原始来源不能精确还原
 - D2 牌堆构成改造（2026-11-17）：`base_cards(session)` 是基础牌唯一来源——normal 52 张 r:s；abandoned 40 张（去 J/Q/K）；checkered 52 张（26♠+26♥，同面两副本，cid=`bN`）；erratic 52 张（点数/花色由 `seed` 派生，cid=`bN`）。`deck_total`/`ensure_card_ids`/`_new_deck` 全部走它，销毁按 cid 逐张扣（同面副本不连坐）
 
+`antePlayed` 按 `cid` 记录同章已正常打出的物理牌，计分完成后才追加，新章开始时清空。旧局继续记录后续出牌，旧版本已经漏记的牌无法还原。正常达标或骨头保命过主线最终 Boss 都写 `cleared3`。
+
 ### 第二炒股委托兼容（2026-11-16）
 
 `stocks2.orders[oid]` 的 `filled_amount` 是累计成交额，`commission_paid` 是本委托已付佣金；分片只扣累计应付佣金与已付额之差，买单 `frozen` 保留未成交本金及剩余佣金。`ports[pid]` 保存可用 `cash`、卖出待日切 `frozen_cash`、持仓、费用与最近交割流水。
