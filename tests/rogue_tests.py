@@ -6275,7 +6275,7 @@ def t_stake_ui():
         return
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     rec("ui 开局页难度入口（pick + 弹层）",
-        'data-rgact="stakepick"' in src and "data-rgstake=" in src
+        "act:'stakepick'" in src and "data-rgstake=" in src
         and "rgPaintStakes(" in src)
     rec("ui 局内当前难度徽章（盲注面板 + 终局行）",
         "rgStakeBadge(" in src and src.count("rgStakeBadge(") >= 2)
@@ -7298,7 +7298,7 @@ def t_challenge_ui():
         return
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     rec("ui 开局页挑战入口（pick + 弹层）",
-        'data-rgact="challengepick"' in src and "data-rgch=" in src
+        "act:'challengepick'" in src and "data-rgch=" in src
         and "rgPaintChallenges(" in src)
     rec("ui 局内挑战徽章 + 达成章 + 终局行",
         "rgChallengeBadge(" in src and "rg2-chwon" in src
@@ -7310,7 +7310,7 @@ def t_challenge_ui():
     rec("ui 挑战自带牌组/难度时锁定入口",
         "rgDeckPickHtml(!!(chd&&chd.deck))" in src
         and "rgStakePickHtml(!!(chd&&chd.stake))" in src
-        and 'disabled title="挑战自带牌组' in src)
+        and "lockTip:'挑战自带牌组" in src)
     rec("ui 禁用牌型选牌即挡（rg2Blocked）",
         "ban_hand_types" in src and "rgBossBlocked(RG.st,rgSelIdxs())" in src)
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
@@ -9120,10 +9120,10 @@ def t_cc_ui():
         return
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     rec("ui 开局页 CC 入口（pick + 弹层 + 列表加载）",
-        'data-rgact="ccpick"' in src and "data-rgcc=" in src
+        "act:'ccpick'" in src and "data-rgcc=" in src
         and "rgPaintCC(" in src and "rgLoadCC(" in src)
     rec("ui 弹层两列 + 预算条 + 专精 chips",
-        "rg2-ccgrid" in src and "rg2-ccbudget" in src
+        "cc-grid" in src and "cc-budget" in src
         and "data-rgccsp=" in src and "rgCCProblem(" in src)
     rec("ui 局内合约徽章 + 终局行",
         "rgCCBadge(" in src and "合约 Lv." in src)
@@ -9139,8 +9139,8 @@ def t_cc_ui():
         "[data-rgcc],[data-rgccsp]" in src)
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
     rec("css CC 弹层样式",
-        ".rg2-ccgrid" in html and ".rg2-ccbudget" in html
-        and ".rg2-ccspchip" in html and ".rg2-ccwarn" in html)
+        ".cc-grid" in html and ".cc-budget" in html
+        and ".cc-spchip" in html and ".cc-warn" in html)
 
 
 # ==================== ITEM 道具系统（2026-11-18） ====================
@@ -9690,7 +9690,7 @@ def t_item_ui():
         return
     src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
     rec("ui 开局页道具入口（pick + 商城弹层 + 列表加载）",
-        'data-rgact="itempick"' in src and "rgPaintItems(" in src
+        "act:'itempick'" in src and "rgPaintItems(" in src
         and "rgLoadItems(" in src and "rgItemPickHtml(!!chd)" in src)
     rec("ui 商城弹层（购买/携带/取消携带/库存上限）",
         'data-rgact="itembuy"' in src and 'data-rgact="itemtake"' in src
