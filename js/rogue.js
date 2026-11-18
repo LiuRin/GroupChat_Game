@@ -1030,8 +1030,27 @@ function rgFitJrow(){
 function rgFitAvail(){
   var mm=(window.matchMedia&&window.matchMedia.bind(window))||null;
   var w=document.querySelector('#rgHost .rg2-wrap'); if(!w) return;
+  var portrait=mm&&mm('(max-width:759px) and (orientation:portrait)').matches;
+  /* 移动同一份计分节点，保留动画更新使用的 ID */
+  var core=w.querySelector('.rg2-rail-core'), calc=$('rgCount');
+  var calcHome=portrait?w.querySelector('.rg2-calc-slot'):core;
+  if(calcHome!==calc.parentNode){
+    var details=w.querySelector('.rg2-detail-slot');
+    var scoreHome=portrait?w.querySelector('.rg2-score-slot'):core;
+    var moreHome=portrait?details:w.querySelector('.rg2-rail');
+    var blindTools=w.querySelector('.rg2-blind-tools');
+    var sort=w.querySelector('[data-rgact="sort"]');
+    scoreHome.appendChild(w.querySelector('.rg2-scorebox'));
+    calcHome.appendChild(calc);
+    moreHome.appendChild($('rgRailMore'));
+    if(blindTools) (portrait?details:w.querySelector('.rg2-blind-tool-slot')).prepend(blindTools);
+    if(sort){
+      if(portrait) w.querySelector('.rg2-hand-tools').prepend(sort);
+      else w.querySelector('[data-rgact="discard"]').before(sort);
+    }
+  }
   rgFitJrow();                    /* 槽条溢出才横滚（paint / resize 都会经过这里） */
-  if(mm && mm('(max-width:759px) and (orientation:portrait)').matches){
+  if(portrait){
     var top=w.getBoundingClientRect().top+window.scrollY;   /* 文档坐标：不随页面滚动变 */
     var avail=Math.max(320, Math.round(window.innerHeight-top-8));
     w.style.setProperty('--rg2-avail', avail+'px');
@@ -1203,17 +1222,19 @@ function rgPaint(){
     +(!RG.useMode&&st.bossReroll&&st.bossReroll.can?('<div class="rg2-skiprow"><button type="button"'
       +' class="rg2-skipbtn" data-rgact="reroll_boss"'+lock+'>换个 Boss（$'+st.bossReroll.cost
       +' · 剩 '+st.bossReroll.left+' 次）</button></div>'):'')
-    +'<div class="rg2-req"><small>至少得分'+(gap>0?(' · 还差 '+gap):' · 已达标')+'</small><b>'+st.blindReq+'</b></div>'
+    +'<div class="rg2-targetline"><div class="rg2-score-slot"></div>'
+    +'<div class="rg2-req"><small>至少得分'+(gap>0?(' · 还差 '+gap):' · 已达标')+'</small><b>'+st.blindReq+'</b></div></div>'
     +reward
     +'<div class="rg2-progress rg-bar" id="rgBar"><i style="width:'+pct+'%"></i></div>'
     +'<div class="rg2-need"><span>剩 <b>'+st.hands+'</b> 手</span>'
     +'<span class="rg2-discards-left">可弃 <b>'+st.discards+'</b> 次</span>'
     +'<span class="rg2-needstate'+(gap>0?'':' ok')+'">'+(gap>0?'未达标':'已达标')+'</span></div>'
+    +'<div class="rg2-blind-tool-slot">'
     +(st.phase==='blind'&&!RG.useMode?('<div class="rg2-blind-tools">'
       +(st.canSkip?('<div class="rg2-skiprow"><button type="button" class="rg2-skipbtn"'
         +' data-rgact="skip"'+lock+'>跳过 · 换标签</button></div>'):'')
       +'<div class="rg2-quitrow"><button type="button" class="rg2-link danger"'
-      +' data-rgact="concede"'+lock+'>认输并结算</button></div></div>'):'')
+      +' data-rgact="concede"'+lock+'>认输并结算</button></div></div>'):'')+'</div>'
     +(st.noPlay&&!RG.useMode?('<div class="rg2-noplay" role="status">本关已无合法出牌'
       +'（手牌已空 / The Psychic 要求打满 5 张而手牌不足 / 挑战禁用牌型）；'
       +'可以点「认输并结算」。若身上还有改牌类消耗品，先试试它们。</div>'):'')
@@ -1253,12 +1274,13 @@ function rgPaint(){
     +(RG.useMode?('塔罗目标 '+RG.sel.length+' / '+RG.useMode.max):
       (RG.played&&RG.played.length?'结算中':(RG.sel.length?'已选 '+RG.sel.length+' / 5':'出牌区')))+'</span>'
     +'<div class="rg2-played rg-played" id="rgPlayed">'+played+'</div></div>'
+    +'<div class="rg2-calc-slot"></div>'
     +'<div class="rg2-bottom"><div class="rg2-hand" id="rgHand">'+cards+'</div>'
-    +'<div class="rg2-deck" data-rgact="deckmx" role="button" tabindex="0" aria-label="查看牌组">'
-    +'<div class="rg2-deckcard">✦</div><b>'+st.deckLeft+' / '+(Number(st.deckTotal)||52)+'</b><span>查看牌组</span></div></div>'
+    +'<div class="rg2-hand-tools"><div class="rg2-deck" data-rgact="deckmx" role="button" tabindex="0" aria-label="查看牌组">'
+    +'<div class="rg2-deckcard">✦</div><b>'+st.deckLeft+' / '+(Number(st.deckTotal)||52)+'</b><span>查看牌组</span></div></div></div>'
     +'<div class="rg2-actionwrap"><div class="rg2-actions">'+actions+'</div>'
     +'<div class="rg2-actionnote" id="rgActionNote" role="status"'+(actionNote?'':' hidden')+'>'+esc(actionNote||'')+'</div>'
-    +'</div></section></div></div>';
+    +'</div><div class="rg2-detail-slot"></div></section></div></div>';
   rgPaintModal();                               /* T5-A：弹层开着时随 RG.st 现值刷新 */
   rgFitHand();                                  /* P0-3：竖屏按实测容器宽缩牌（先缩牌，再量高度） */
   rgFitAvail();                                 /* P0-3：竖屏按实测可用高度锁牌桌 */
@@ -1889,7 +1911,7 @@ function rgPaintHome(){
   if(ty){
     var saved=null;
     try{ saved=localStorage.getItem('rg2TypesOpen'); }catch(e){}
-    if(saved!==null) ty.open=(saved==='1');
+    ty.open=saved===null?!window.matchMedia('(max-width:759px) and (orientation:portrait)').matches:saved==='1';
     ty.addEventListener('toggle',function(){
       try{ localStorage.setItem('rg2TypesOpen',ty.open?'1':'0'); }catch(e){}
     });

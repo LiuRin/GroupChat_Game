@@ -180,6 +180,8 @@
 
 肉鸽 `state.BlindReward` 是服务端结算同源的基础过关现金，不含利息、剩余手数等奖励。The Pillar 当前已削弱的明牌在 `state.hand[]` 带 `Debuffed:true`，面朝下仍只下发 `{fd:true}`。挑战启用 `no_skip` 时，`POST /api/rogue/skip` 返回 400，局面保持原样。
 
+肉鸽 `state.poolLeft` 统计普通商店候选中尚未上架且未持有的小丑。稀有度或单卡权重为 0 的牌不计入，禁止普通货架售出小丑的挑战返回 0。可上架的新牌耗尽后，下一次开店或重掷可从已见但未持有的可上架小丑中补货。
+
 肉鸽 state 只读计数补记（2026-11-17）：`state` 增 `cardsAdded`（本局 `extraCards` 张数，Hologram 的 `xgrowth.on=cards_added` 计数；前端小丑气泡「本局 · 牌组新增 N」只读展示，不参与算分，也不改变既有字段）。
 
 ### 行为要点（散在源码里的跨请求契约）
