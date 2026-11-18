@@ -100,6 +100,9 @@ BENEFIT_START_MONEY = 1.5      # 正向 money_start 每 $1（与压力同价，�
 BENEFIT_PACK_CHOOSE = 6.0      # pack_choose_plus 每 +1 张/包（整局灵活度，按包数折算）
 BENEFIT_SKIP_EACH = 1.8        # skip_money_each 每 $1 × 预期 1.5 次跳关 × 1.2
 BENEFIT_USE_EACH = 4.8         # use_money_each 每 $1 × 预期 4 次消耗品 × 1.2
+PRESSURE_PACK_CLEAR = 4.0      # pack_reroll=clear：重掷清空未售出包位（旧词条保留）
+PRESSURE_PACK_NONE = 8.0       # pack_reroll=none（空架）：本局商店无补充包，全流派失去包资源
+BENEFIT_PACK_REFRESH = 6.0     # pack_reroll=refresh：重掷刷新未售出包位（可反复刷包）
 
 # ---------- 结论阈值 ----------
 FREE_LOSS = 1.0                # 单条 debuff 流派损失 ≤ 此值 = 该流派「白送」
@@ -406,6 +409,13 @@ def pressure_benefit(combo, kdefs, sess):
     benefit += max(0, skip_each) * BENEFIT_SKIP_EACH
     use_each = RC.cc_sum(sess, "use_money_each", "money")     # CC3 消耗品回扣
     benefit += max(0, use_each) * BENEFIT_USE_EACH
+    pr_mode = RC.cc_pack_reroll_mode(sess)               # 空架 / 整架重排
+    if pr_mode == "clear":
+        pressure += PRESSURE_PACK_CLEAR
+    elif pr_mode == "none":
+        pressure += PRESSURE_PACK_NONE
+    elif pr_mode == "refresh":
+        benefit += BENEFIT_PACK_REFRESH
     boss_money = RC.cc_sum(sess, "boss_kill_money", "money")
     benefit += max(0, boss_money) * BENEFIT_CASH
     ante_money = sum(m for _, m in RC.cc_ante_money_specs(sess))
@@ -436,7 +446,7 @@ def pressure_benefit(combo, kdefs, sess):
             "type_reward_money": tr, "streak_money": streak,
             "start_money": money_gain, "all_blind_scale_pct": blind_pct,
             "pack_choose": choose, "skip_money_each": skip_each,
-            "use_money_each": use_each}
+            "use_money_each": use_each, "pack_reroll": pr_mode}
     return round(pressure, 2), round(benefit, 2), econ
 
 
@@ -482,7 +492,7 @@ def baseline(arc, jcfg):
             "first_skip_money": 0, "first_use_money": 0,
             "type_reward_money": 0, "streak_money": 0,
             "start_money": 0, "all_blind_scale_pct": 0, "pack_choose": 0,
-            "skip_money_each": 0, "use_money_each": 0}
+            "skip_money_each": 0, "use_money_each": 0, "pack_reroll": ""}
     return {"score": sc, "hand_type": htype, "resources": res, "economy": econ}
 
 

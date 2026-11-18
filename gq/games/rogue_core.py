@@ -1775,13 +1775,14 @@ def cc_flag(sess, effect):
 
 
 def cc_pack_reroll_mode(sess):
-    """CC pack_reroll：重掷时补充包位的行为。
-    refresh = 刷新未售出的包位（已售出的 key="" 保持空）；
-    clear   = 把未售出的包位直接下架（已售出的保持空）。
+    """CC pack_reroll：补充包位的行为。
+    refresh = 重掷时刷新未售出的包位（已售出的 key="" 保持空）；
+    clear   = 重掷时把未售出的包位直接下架（已售出的保持空）；
+    none    = 本局商店完全不上架补充包（开店即空，重掷也不补）。
     无该词条返回 ""（Balatro 原版：重掷不刷新包位）。"""
     for d in cc_defs_of_effect(sess, "pack_reroll"):
         mode = str((d.get("param") or {}).get("mode") or "")
-        if mode in ("refresh", "clear"):
+        if mode in ("refresh", "clear", "none"):
             return mode
     return ""
 
@@ -6603,6 +6604,8 @@ def _open_shop(sess, jcfg):
     # PC 补充包：pack_slots_of 位独立抽包（first_run 规则 + 加权），内容满额
     # 生成待购；旧字段 shopPackKind/shopPack 不再写（_sessions 负责旧会话迁移）。
     sess["shopPacks"] = _shop_packs(sess, jcfg)
+    if cc_pack_reroll_mode(sess) == "none":
+        sess["shopPacks"] = []           # 空架（CC3）：本局商店不上架补充包
     sess["pendingPack"] = []             # 上一店没选完的补充包作废（防御；next 已拦）
     sess["pendingPackKind"] = ""
     # Voucher 位：vouchNo 只在开店时 +1（付费重掷不换 Voucher，Balatro 同款）。
@@ -7164,6 +7167,8 @@ def shop_action(sess, jcfg, action, arg=None):
         except (TypeError, ValueError):
             raise ValueError("补充包位置不合法")
         slots = _shop_pack_slots(sess)
+        if not slots:
+            raise ValueError("本店没有补充包")   # 空架 / 本店包位全空
         if not (0 <= slot < len(slots)) or not slots[slot].get("items"):
             raise ValueError("补充包已售出")
         pid = str(slots[slot].get("key") or "")
@@ -7231,7 +7236,9 @@ def shop_action(sess, jcfg, action, arg=None):
         # clear=未售出的包位直接下架；已售出的 key="" 永远保持空。
         # 免费包（标签/信物给的 free 位）不参与刷新/清空，避免吞掉既有奖励。
         pr_mode = cc_pack_reroll_mode(sess)
-        if pr_mode:
+        if pr_mode == "none":
+            sess["shopPacks"] = []           # 空架：本店根本没有包位
+        elif pr_mode:
             slots = _shop_pack_slots(sess)
             for i, slot in enumerate(slots):
                 if not slot.get("key") or slot.get("free"):

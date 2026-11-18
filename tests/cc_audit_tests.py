@@ -58,8 +58,8 @@ def t_enum_stable():
     eq([_key(c) for c in COMBOS], [_key(c) for c in again],
        "enum: 两次调用逐位一致")
     # 锚定当前数据表（debuff 25 / buff 21）的合法组合数；改数据表需同步改这里
-    eq(len(COMBOS), 172211,
-       "enum: 合法组合数 = 172211（26+22 数据表口径，CC3 替换 5 条后）")
+    eq(len(COMBOS), 174500,
+       "enum: 合法组合数 = 174500（26+22 数据表口径，CC3 替换 5 条后）")
     eq(len(KDEFS), 48, "enum: 数据表 48 条（26 debuff + 22 buff）")
 
 
@@ -255,6 +255,15 @@ def t_pressure_cc2_weights():
     rec("cc2: economy 类两条 debuff 互斥",
         RC.cc_check({"debuffs": ["cc_reward_down", "cc_interest_down"],
                      "buffs": [], "specialty": "pair"}, KCFG) != "")
+    # 空架 / 整架重排（CC3 调价后）：clear 进压力、refresh 进增益
+    row5 = CA.evaluate_combo({"debuffs": ["cc_pack_clear"], "buffs": []},
+                             arc, KCFG, JCFG, base)
+    eq(row5["economy"]["pack_reroll"], "none", "空架 → 快照 none")
+    eq(row5["pressure"], 8.0, "空架压力分 = 8（本局无补充包）")
+    row6 = CA.evaluate_combo({"debuffs": [], "buffs": ["cc_pack_refresh"]},
+                             arc, KCFG, JCFG, base)
+    eq(row6["economy"]["pack_reroll"], "refresh", "整架重排 → 快照 refresh")
+    eq(row6["benefit"], 6.0, "整架重排增益分 = 6")
 
 
 # ---------- 审计结论函数（合成数据驱动） ----------

@@ -8040,7 +8040,7 @@ def t_cc_file():
            "cc_reward_down": 1, "cc_pack_up25": 1, "cc_cons_up40": 1,
            "cc_fd_start": 1, "cc_blind_tax": 2, "cc_stone5": 3,
            "cc_straight_tax": 2, "cc_full_house_tax": 2, "cc_trips_tax": 2,
-           "cc_hands_down2": 7, "cc_boss_up30": 6, "cc_pack_clear": 2}
+           "cc_hands_down2": 7, "cc_boss_up30": 6, "cc_pack_clear": 4}
     cost = {"cc_start_money": 3, "cc_interest_up": 2, "cc_love_all": 2,
             "cc_discard_up": 3, "cc_hand_up": 3, "cc_random_common": 5,
             "cc_consumable_slot": 3, "cc_joker_slot_up": 4, "cc_specialty": 4,
@@ -8048,7 +8048,7 @@ def t_cc_file():
             "cc_shop_down": 2, "cc_boss_money": 4, "cc_ante_money": 3,
             "cc_skip_money": 3, "cc_use_rebate": 2,
             "cc_type_reward": 3, "cc_streak_money": 3, "cc_uncommon_joker": 7,
-            "cc_start_steel": 4, "cc_pack_refresh": 2}
+            "cc_start_steel": 4, "cc_pack_refresh": 4}
     seen = set()
     for d in KCFG.get("debuffs") or []:
         cid = d.get("id")
@@ -8352,7 +8352,8 @@ def t_cc3_start_money():
 
 
 def t_cc_pack_reroll():
-    """CC pack_reroll：refresh 刷新未售出包位、已售出保持空；clear 下架未售出包位。"""
+    """CC pack_reroll：refresh 重掷刷新未售出包位、已售出保持空；
+    none（空架）本局商店完全不上架补充包，重掷也不补。"""
     if _need_cc() or _need_cons("CC pack_reroll"):
         return
     s = mk_cc({"debuffs": [], "buffs": ["cc_pack_refresh"], "specialty": ""},
@@ -8371,10 +8372,14 @@ def t_cc_pack_reroll():
                pcfg=PCFG)
     force_shop(s2, JCFG)
     s2["money"] = 100
-    _force_slot(s2, "spectral", 1, JCFG)
+    eq(s2["shopPacks"], [], "CC 空架：开店就没有包位")
     RC.shop_action(s2, JCFG, "reroll")
-    eq([p.get("key") for p in s2["shopPacks"]], ["", ""],
-       "CC clear：未售出的包位全部下架")
+    eq(s2["shopPacks"], [], "CC 空架：重掷后仍然没有包位")
+    try:
+        RC.shop_action(s2, JCFG, "buy_pack", 0)
+        rec("CC 空架：买包被拒绝", False, "本应 ValueError")
+    except ValueError as e:
+        rec("CC 空架：买包被拒绝", "本店没有补充包" in str(e), str(e))
 
 
 def t_cc_shop_price():
