@@ -6316,7 +6316,11 @@ def use_consumable(sess, jcfg, uid, cards=None):
         js[i]["ed"] = "negative"
         detail = {"slot": i, "joker": js[i]["id"], "ed": "negative"}
     elif eff == "copy_joker_wipe":
-        # S2 Ankh：复制随机 1 张小丑（去掉负片），销毁其余全部小丑。
+        # S2 Ankh：复制随机 1 张小丑（去掉负片），销毁其余小丑。
+        # 2026-11-18 用户实报修复：原实现把副本放在源卡槽位、**源卡被当成「其余」
+        # 一起销毁**，结算后只剩 1 张（玩家看到的「复制出来的那张也没了」）。
+        # 本行 desc 与 wiki 都是「销毁其余」→ 源卡 + 副本都留下，副本紧挨源卡右侧
+        # （槽序 = 触发顺序，跟着源卡走最可预期）。
         js = sess.get("jokers") or []
         if not js:
             raise ValueError("没有小丑可以复制")
@@ -6331,15 +6335,32 @@ def use_consumable(sess, jcfg, uid, cards=None):
             cp["stk"] = list(src["stk"])
         if src.get("pr"):
             cp["pr"] = int(src["pr"])
+        # 槽位校验（2026-11-18 补）：源卡现在会被保留，副本又不是负片 → 要再占
+        # 1 格。全场都是 Eternal（Non-Perishable 挑战）时一个都销毁不掉，牌满就
+        # 装不下副本；此时提前拒绝（不动任何状态），别让 jokers 超出槽位——
+        # 前端按 jokerCap 画格子，多出来的那张会「隐身但照样生效」。
+        kept = [j for idx, j in enumerate(js)
+                if idx == i or "eternal" in (j.get("stk") or [])]
+        if sess.get("jokerLocked"):
+            raise ValueError("小丑槽被锁住，安卡用不了")
+        base = (MAX_JOKERS + deck_param(sess, "joker_slots")
+                + voucher_sum(sess, "mod", "joker_slots")
+                + stake_sum(sess, "joker_slots")
+                + challenge_sum(sess, "joker_slots"))
+        nonneg = sum(1 for j in kept if j.get("ed") != "negative")
+        negn = len(kept) - nonneg            # 负片自身不占槽，但会给容量 +1
+        if nonneg + 1 > base + negn:
+            raise ValueError("小丑槽放不下副本（安卡要再占 1 格）")
         # Eternal 小丑不能被销毁（S1 贴纸语义；Non-Perishable 下全场都是
-        # Eternal，Ankh 只复制不清理）。副本按原槽位放回，其余永恒保持原序。
+        # Eternal，Ankh 只复制不清理）。源卡保留、副本紧随其后，其余永恒保持原序。
         out = []
         for idx, j in enumerate(js):
             if idx == i:
-                out.append(cp)
+                out.append(j)                     # 源卡保留（Ankh 是复制，不是替换）
+                out.append(cp)                    # 副本紧挨源卡
             elif "eternal" in (j.get("stk") or []):
                 out.append(j)
-        destroyed = len(js) - len(out)
+        destroyed = len(js) - (len(out) - 1)      # 副本不算「被销毁」
         sess["jokers"][:] = out
         sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
         detail = {"copied": src["id"], "destroyed": destroyed,

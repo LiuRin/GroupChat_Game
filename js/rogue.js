@@ -3166,6 +3166,9 @@ function rgShopFxPlay(action,arg){
 /* ---------- P7-3 消耗品使用 / 补充包 ---------- */
 function rgUseConsumable(uid,cards){
   if(RG.pending||RG.anim||!RG.st) return;
+  /* 用前快照：回包时这张已离槽，RG.st.consumables 里找不到了（提示文案要用
+     effect 区分「愚者复制消耗品」和「安卡/咒术复制/附魔小丑」）。 */
+  var used0=rgConsByUid(uid)||null;
   RG.pending=true; rgPaint();
   rgPost('use',{token:RG.token,uid:uid,cards:cards||null},function(err,d){
     RG.pending=false;
@@ -3177,11 +3180,30 @@ function rgUseConsumable(uid,cards){
     rgSave(); rgPaint();
     if(d.used){
       var det=d.detail||{};
-      var msg='已使用 '+d.used.name;
-      if(det.copied){
+      var eff=(used0&&used0.effect)||'';
+      var name=(d.used&&d.used.name)||(used0&&used0.name)||'消耗品';
+      var msg='已使用 '+name;
+      var js=(RG.st&&RG.st.jokers)||[];
+      if(eff==='copy_last'){
         var cc=null, arr=(RG.st&&RG.st.consumables)||[];
         for(var ci=0;ci<arr.length;ci++) if(arr[ci].id===det.copied){ cc=arr[ci]; break; }
-        msg='已复制 '+(cc?cc.name:det.copied)+' 到消耗品槽';
+        msg='已复制「'+(cc?cc.name:det.copied)+'」到消耗品槽';
+      }
+      else if(eff==='copy_joker_wipe'||eff==='joker_edition_wipe'){
+        /* 安卡/咒术的 detail 也带 copied/joker，但它复制的是**小丑**——旧文案
+           跟着愚者那条分支走，会显示「已复制 rg_baron 到消耗品槽」（2026-11-18
+           实测抓到：名字还是内部 id）。这里按 uid/id 到现存小丑里取中文名。 */
+        var nm='',cnt=0,ji;
+        for(ji=0;ji<js.length;ji++){
+          if(det.uid!=null&&String(js[ji].uid)===String(det.uid)) nm=js[ji].name;
+          if(js[ji].id===det.copied) cnt++;
+        }
+        for(ji=0;ji<js.length&&!nm;ji++) if(js[ji].id===det.joker) nm=js[ji].name;
+        if(!nm) nm=det.copied||det.joker||'';
+        var dit=Number(det.destroyed)||0;
+        msg=(eff==='copy_joker_wipe')
+          ?('已复制「'+nm+'」→ 现有 '+(cnt||1)+' 张，销毁 '+dit+' 张其他小丑')
+          :('「'+nm+'」变为多彩（×1.5），销毁 '+dit+' 张其他小丑');
       }
       else if(det.money!=null&&det.gain!=null) msg+=' · '+(det.gain>=0?'+$':'-$')+Math.abs(det.gain);
       else if(det.handType){
