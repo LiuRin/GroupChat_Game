@@ -9130,7 +9130,7 @@ def t_cc_ui():
     rec("ui new 提交带 cc 整包",
         "specialty:ccs.specialty" in src and "debuffs:(ccs.debuffs||[]).slice()" in src)
     rec("ui 选择存本地（gq-rogue-cc）", "gq-rogue-cc" in src)
-    rec("ui 挑战选中锁定 CC 入口", "挑战局禁用" in src
+    rec("ui 挑战选中锁定 CC 入口", "lockTip:'挑战局不能选危机合约" in src
         and "rgCCPickHtml(!!chd)" in src)
     rec("ui CC2 提现屏合约奖金行（击破赏金/里程碑/专型过关奖，非零才显示）",
         "合约 · 击破赏金" in src and "合约 · 里程碑" in src
@@ -9702,7 +9702,7 @@ def t_item_ui():
     rec("ui new 提交带 item（挑战选中不传）",
         "item:(RG.challengeSel?'':(RG.itemSel||''))" in src)
     rec("ui 携带选择存本地（gq-rogue-item）", "gq-rogue-item" in src)
-    rec("ui 挑战选中锁定道具入口", "挑战局禁用" in src
+    rec("ui 挑战选中锁定道具入口", "lockTip:'挑战局不能携带道具" in src
         and "挑战局不能携带道具" in src)
     rec("ui mock 商城离线可用", "MOCK_ITEMS" in src and "items/buy" in src)
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
