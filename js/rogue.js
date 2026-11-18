@@ -9,7 +9,7 @@ import { S } from './store.js';
 import { roomStatus } from './room.js';
 import { confirmAction } from './ui.js';
 import { gjson, apiPost } from './http.js';
-import { rgPreview, rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked, rgHandVoid, rgShopChrome } from './rogue_preview.js';
+import { rgPreview, rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked, rgHandVoid, rgBossEff, rgShopChrome } from './rogue_preview.js';
 
 /* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-PLAN §5）；联调只改这一行 ★★★ */
 const LIVE = true;
@@ -825,7 +825,10 @@ function rgJrowHtml(st){
      保留——盲猜着挪位本来就是这关的玩法）；② Verdant Leaf 的「卖 1 张小丑
      解除全削」需要在盲注阶段也能卖——当前 Boss 是 leaf 时盲注中也出「卖」钮。 */
   var shopChrome=rgShopChrome(st,RG.anim,RG.played,RG.cashing);
-  var blindSell=st.phase==='blind'&&st.boss&&st.boss.effect==='leaf'&&!RG.useMode;
+  /* Verdant Leaf 的「卖 1 张解除全削」：词条被静音键关掉后就不该再提示卖牌了
+     （2026-11-18：词条判定统一走 rgBossEff，同服务端 _boss_fx 的 muted 口径）。 */
+  var leafEff=rgBossEff(st);
+  var blindSell=st.phase==='blind'&&leafEff&&leafEff.effect==='leaf'&&!RG.useMode;
   var canSell=shopChrome||blindSell;
   var cap=Math.max(1,Number(st.jokerCap)||5);
   var jrow='';
@@ -3375,7 +3378,12 @@ function rgPackTake(){
 }
 
 function rgShopAct(action,arg,anchor){
-  if(RG.pending||!RG.st||RG.st.phase!=='shop') return;
+  if(RG.pending||!RG.st) return;
+  /* sell 在**盲注关内**也放行：Verdant Leaf 的「卖 1 张小丑解除全牌削弱」按钮就
+     画在关内小丑槽上，服务端 shop_action 的 sell 分支本来就允许 blind
+     （B8 口径）。旧守卫只认 phase==='shop'，于是按钮在、点了没反应
+     —— 2026-11-18 玩家实报「卖不了小丑牌，点卖没用」。 */
+  if(RG.st.phase!=='shop' && !(action==='sell'&&RG.st.phase==='blind')) return;
   var fx=RG_SHOPFX;
   fx.action=action; fx.arg=arg;
   fx.prevMoney=RG.st.money;
