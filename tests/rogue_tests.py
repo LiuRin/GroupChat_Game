@@ -7422,7 +7422,9 @@ def t_s2_ouija_ectoplasm():
 
 
 def t_s2_ankh_hex():
-    """Ankh 复制随机小丑并销毁其余（副本去负片）；Hex 随机小丑多彩并销毁其余。"""
+    """Ankh 复制随机小丑并销毁**其余**（副本去负片；2026-11-18 用户实报修复：
+    源卡不能被一起销毁，否则结算后只剩 1 张，看起来像「复制的那张也没了」）；
+    Hex 随机小丑多彩并销毁其余。"""
     if _need_cons("S2 复制/多彩"):
         return
     s = mk_s2([C(2, 0)], ids=("ankh",),
@@ -7430,17 +7432,19 @@ def t_s2_ankh_hex():
     r = RC.use_consumable(s, JCFG, 1)
     eq(r["detail"]["copied"], "rg_cavendish", "S2/ankh seed 12345 复制 cavendish")
     eq(r["detail"]["destroyed"], 2, "S2/ankh 销毁其余 2 张")
-    eq([j["id"] for j in s["jokers"]], ["rg_cavendish"],
-       "S2/ankh 只剩副本")
-    eq(s["jokers"][0]["uid"], 4, "S2/ankh 新 uid 续接")
+    eq([j["id"] for j in s["jokers"]], ["rg_cavendish", "rg_cavendish"],
+       "S2/ankh 源卡与副本都留下")
+    eq([j["uid"] for j in s["jokers"]], [2, 4],
+       "S2/ankh 副本紧挨源卡、uid 续接")
 
     s2 = mk_s2([C(2, 0)], ids=("ankh",),
                jokers=(dict({"id": "rg_joker"}, uid=1),
                        dict({"id": "rg_cavendish", "ed": "negative"}, uid=2)))
     RC.use_consumable(s2, JCFG, 1)
-    eq([j["id"] for j in s2["jokers"]], ["rg_cavendish"],
-       "S2/ankh 负片源复制后仍是同一张")
-    eq(s2["jokers"][0].get("ed"), None, "S2/ankh 副本去除负片")
+    eq([j["id"] for j in s2["jokers"]], ["rg_cavendish", "rg_cavendish"],
+       "S2/ankh 负片源也留下 + 副本")
+    eq(s2["jokers"][0].get("ed"), "negative", "S2/ankh 源卡保持负片")
+    eq(s2["jokers"][1].get("ed"), None, "S2/ankh 副本去除负片")
 
     s3 = mk_s2([C(2, 0)], ids=("ankh",))
     try:
@@ -7472,7 +7476,21 @@ def t_s2_ankh_hex():
     r6 = RC.use_consumable(s6, JCFG, 1)
     eq(r6["detail"]["destroyed"], 1, "S2/ankh 只销毁非永恒 1 张")
     eq(sorted(j["id"] for j in s6["jokers"]),
-       ["rg_cavendish", "rg_joker"], "S2/ankh 永恒小丑保留")
+       ["rg_cavendish", "rg_cavendish", "rg_joker"],
+       "S2/ankh 源卡+副本+永恒都保留")
+
+    # 2026-11-18：源卡保留后副本要再占 1 格 —— 全场永恒（Non-Perishable）
+    # 且牌满时一张都销毁不掉，必须拒绝（否则 jokers 会超出 jokerCap，
+    # 前端按 cap 画格子 → 多出来的那张隐身但照样生效）。
+    s8 = mk_s2([C(2, 0)], ids=("ankh",), jokers=tuple(
+        dict({"id": "rg_joker", "stk": ["eternal"]}, uid=n) for n in range(1, 6)))
+    try:
+        RC.use_consumable(s8, JCFG, 1)
+        rec("S2/ankh 全场永恒+牌满时拒绝", False, "未抛错")
+    except ValueError as e:
+        rec("S2/ankh 全场永恒+牌满时拒绝", "放不下" in str(e), str(e))
+    eq(len(s8["jokers"]), 5, "S2/ankh 拒绝后小丑不变")
+    eq(len(s8.get("consumables") or []), 1, "S2/ankh 拒绝后安卡还在槽里")
 
     s7 = mk_s2([C(2, 0)], ids=("hex",), jokers=(
         dict({"id": "rg_joker", "stk": ["eternal"]}, uid=1),

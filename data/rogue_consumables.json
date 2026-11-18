@@ -22,7 +22,7 @@
       "apply_edition": "param={editions,max}：给最多 max 张选中手牌随机加一个版本（editions 缺省 foil/holo/poly），仅盲注阶段、需选牌（Aura）",
       "rank_random": "param={hand_size?}：全部手牌转成同一随机点数（石头牌跳过）；hand_size 为永久手牌上限修正，仅盲注阶段（Ouija -1）",
       "joker_negative": "param={hand_size?}：随机 1 张小丑变负片（+1 小丑槽）；hand_size 为永久手牌上限修正（Ectoplasm -1）",
-      "copy_joker_wipe": "复制随机 1 张小丑（副本去除负片，保留版本/贴纸/成长现值），销毁其余全部小丑；不给卖价（Ankh）",
+      "copy_joker_wipe": "复制随机 1 张小丑（副本去除负片，保留版本/贴纸/成长现值），**源卡与副本都留下**，销毁其余全部小丑；不给卖价（Ankh）",
       "joker_edition_wipe": "param={ed}：随机 1 张小丑加指定版本（缺省 poly），销毁其余全部小丑（Hex）",
       "create_joker": "param={rarity,money_set?,must_have_room?}：造 1 张指定稀有度小丑；money_set 直接覆盖现金（Wraith rare + $0）；must_have_room 无空槽即拒绝（The Soul legendary）"
     },
@@ -447,7 +447,7 @@
     {
       "id": "ankh",
       "name": "安卡",
-      "desc": "复制随机 1 张小丑（副本去除负片），销毁其余全部小丑",
+      "desc": "复制随机 1 张小丑（副本去负片；源卡与副本都留下），销毁其余全部小丑",
       "kind": "spectral",
       "effect": "copy_joker_wipe",
       "param": {},
