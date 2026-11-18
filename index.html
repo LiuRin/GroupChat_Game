@@ -2601,7 +2601,8 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rg2-handtype b{color:var(--rg2-ink);font-size:14px}
 .rg2-handtype i{font-style:normal;color:var(--rg2-amber);font-family:var(--mono);margin-left:5px}
-.rg2-eq{display:flex;align-items:center;justify-content:center;gap:8px}
+.rg2-eq{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 8px}
+.rg2-bp{font:700 12px var(--mono);color:var(--rg2-dim);white-space:nowrap}
 .rg2-eq b{display:flex;align-items:center;justify-content:center;min-width:4ch;padding:0 6px;
   flex:1 1 0;height:42px;border-radius:9px;font-family:var(--mono);font-size:23px;font-weight:700;
   font-variant-numeric:tabular-nums;color:#fff}
@@ -2667,9 +2668,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-skipbtn{width:100%;min-height:38px;border-radius:9px;border:1px dashed rgba(190,222,205,.32);
   background:rgba(255,255,255,.03);color:var(--rg2-dim);font-size:12px;cursor:pointer;transition:.16s ease;
   touch-action:manipulation}
-.rg2-skipbtn:hover{border-color:var(--rg2-blue);color:var(--rg2-ink)}
-.rg2-skipbtn.confirm{border:1px solid var(--rg2-red);color:#F8A7A3;
-  background:rgba(240,115,111,.14);font-weight:700}
+@media(hover:hover){.rg2-skipbtn:hover{border-color:var(--rg2-blue);color:var(--rg2-ink)}}
 .rg2-tagactive{margin:0 0 8px;padding:7px 10px;border-radius:9px;
   border:1px solid rgba(98,214,168,.45);background:rgba(98,214,168,.1);
   color:#CFF3E3;font-size:12px;line-height:1.45}
@@ -4741,55 +4740,60 @@ body.ui-lock{overflow:hidden}
 #farmPanel .farm-result{color:var(--mint);line-height:1.6;margin:8px 0}
 #farmPanel .farm-warning{border-left:3px solid var(--amber);padding:8px 12px;background:var(--bg2);line-height:1.6}
 @media(max-width:600px){#farmPanel .farm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#farmPanel .farm-plot{padding:10px}}
-/* ══════════════════════════════════════════════════════════════════════════
-   竖屏手机：牌桌锁进视口，主操作永远首屏（2026-11-17 视觉审查 P0-3）
-   ──────────────────────────────────────────────────────────────────────────
-   起因（实测 390×844）：左轨 626px + 主区 400px = 整页 1547px，「出牌」按钮
-   bottom=1196px 落在视口外（844）——玩家得滚半屏才够得到出牌，违反 DESIGN §0.1
-   「主操作不能被挤出首屏」。横屏早就有对应方案（上面的 landscape 块：锁视口高 +
-   左轨自滚 + 主区占满），竖屏一直没做。
-
-   做法照抄横屏那套，只动 .rg2-wrap（盲注牌桌的容器）：
-   ① 牌桌锁高 = 视口 - 站点头部；② 两行 grid：左轨自己滚、主区占满；
-   ③ 左轨压紧（Boss 预告收窄、移位按钮缩小），保证首屏先看到「还差多少分」。
-   高度不写死数字：站点头部会随内容/字号变，js/rogue.js 的 rgFitAvail() 渲染后
-   量一次真实可用高度写进 --rg2-avail，这里只消费该变量（首次渲染前用
-   calc(100dvh - 163px) 兜底）。商店 / 终局 / 提现 / 弹层各走自己的容器
-   （.rg2-shop / .rg2-over / .rg2-modal），不在 .rg2-wrap 里 → 一行都不受影响，
-   页面照常纵向滚。
-   2026-11-17 复核补丁（短竖屏）：375×667 / 360×640 / 390×664 / 412×732 这类
-   「矮竖屏」主区固定内容约 404px，锁进视口高会把出牌/弃牌行动作行裁到 wrap 外
-   （overflow:hidden，页面滚动也看不到）。rgFitAvail() 现在按出牌按钮下缘量一次：
-   被裁就把 --rg2-avail 抬到「按钮刚好落在 wrap 内」（牌桌比视口高、页面可滚，
-   按钮仍在牌桌内不被裁）；没被裁（390×844 / 414×896 等）仍锁首屏。
-   ══════════════════════════════════════════════════════════════════════════ */
-
+/* 手机竖屏：先看当前盲注和出牌，预告及构筑详情按需展开 */
+.rg2-mobile-meta,.rg2-discards-left{display:none}
 @media (max-width:759px) and (orientation:portrait){
-  .rg2-wrap{height:var(--rg2-avail, calc(100dvh - 163px));min-height:320px;
-    grid-template-columns:minmax(0,1fr);
-    grid-template-rows:minmax(0,1fr) minmax(0,1.78fr);
-    gap:6px;overflow:hidden}
-  .rg2-rail{overflow-y:auto;overflow-x:hidden;min-height:0;
-    scrollbar-width:none;-webkit-overflow-scrolling:touch}
-  .rg2-rail::-webkit-scrollbar{display:none}
-  .rg2-rail>*{flex-shrink:0}
-  .rg2-main{min-height:0;grid-template-rows:auto minmax(24px,1fr) auto auto}
-  .rg2-stage{min-height:24px}
-  .rg2-jmove{margin-top:0}
-  .rg2-jm{height:14px}
-  .rg2-bossnext{padding:5px 8px;gap:0}
-  .rg2-bossnext .rg2-bossdesc{max-height:2.6em;overflow:hidden}
-  .rg2-bossfx{padding:5px 8px}
-  /* 手牌 8 张扇形排开要 ~288px，390 宽的容器只给 300px、360 宽只给 270px → 最后一张
-     被切掉。竖屏把牌堆收到手牌下面单独一行，手牌拿回整幅宽度；侧边距与卡间距再收一点，
-     剩下的缺口由 js/rogue.js 的 rgFitHand() 按实测把牌宽缩到刚好放得下（不写死数字）。 */
-  .rg2-bottom{flex-direction:column;align-items:stretch;gap:2px}
-  .rg2-deck{flex-direction:row;justify-content:flex-end;align-items:center;gap:8px;
-    min-height:40px;font-size:12px}
-  .rg2-deckcard{width:28px;height:36px;border-width:2px}
-  .rg2-deck b{font-size:12px}
-  .rg2-hand{padding-left:6px;padding-right:6px;padding-bottom:8px}
-  .rg2-hand .rg2-card{margin:0 1px}
+  .rg2-wrap{min-height:var(--rg2-avail,calc(100dvh - 168px));
+    grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(min-content,1fr);gap:8px}
+  .rg2-wrap .rg2-rail,.rg2-wrap .rg2-rail-core{gap:4px}
+  .rg2-wrap .rg2-rail-core{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+  .rg2-wrap .rg2-blind{grid-column:1 / -1;padding:8px}
+  .rg2-wrap .rg2-blind-badges,.rg2-wrap .rg2-blind-preview,.rg2-wrap .rg2-blind .rg2-reward,
+  .rg2-wrap .rg2-blind .rg2-kicker{display:none}
+  .rg2-wrap .rg2-blind-name{font-size:16px;margin:0 0 4px}
+  .rg2-wrap .rg2-bossfx{margin-bottom:4px}
+  .rg2-wrap .rg2-req{padding:4px 8px;margin-bottom:4px}
+  .rg2-wrap .rg2-need{margin-top:4px}
+  .rg2-discards-left{display:inline}
+  .rg2-blind-tools{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+  .rg2-blind-tools .rg2-skiprow{flex:1;margin-top:4px}
+  .rg2-blind-tools .rg2-quitrow{margin-top:4px}
+  .rg2-blind-tools button,.rg2-blind-tools .rg2-quitrow .rg2-link{min-height:44px}
+  .rg2-wrap .rg2-scorebox{padding:4px 8px}
+  .rg2-wrap .rg2-scorebox b{font-size:20px;overflow-wrap:anywhere}
+  .rg2-wrap .rg2-calc{padding:4px 8px}
+  .rg2-wrap .rg2-handtype{font-size:12px;min-height:0;margin-bottom:4px}
+  .rg2-wrap .rg2-eq b{height:28px}
+  .rg2-wrap .rg2-eqtotal{margin-top:4px;white-space:normal}
+  .rg2-wrap .rg2-fcbar{margin-top:4px}
+  .rg2-wrap .rg2-fcmeta{font-size:12px}
+  .rg2-wrap .rg2-rail-morehead{font-size:14px}
+  .rg2-mobile-meta{display:block}
+  .rg2-mobile-meta .rg2-bossnext{margin:4px 0 0}
+  .rg2-wrap .rg2-main{grid-template-rows:auto minmax(min-content,1fr) auto auto;gap:8px}
+  .rg2-wrap .rg2-jtop{gap:4px}
+  .rg2-wrap .rg2-jtop:not(:has([data-rgj])){display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+  .rg2-wrap .rg2-jrow:not(:has(.rg2-jmove)){padding-bottom:0}
+  .rg2-wrap .rg2-jrow:not(:has([data-rgj])){min-height:0}
+  .rg2-wrap .rg2-jrow:not(:has([data-rgj])) .rg2-jph{height:40px;min-height:0}
+  .rg2-wrap .rg2-crow,.rg2-wrap .rg2-cph,.rg2-wrap .rg2-cbtn{height:44px;min-height:44px}
+  .rg2-wrap .rg2-stage{min-height:36px;padding:4px;text-align:center}
+  .rg2-wrap .rg2-stageinfo,.rg2-wrap .rg2-usebar{display:none}
+  .rg2-wrap .rg2-played{min-height:0;min-width:0}
+  .rg2-wrap .rg2-preview{padding:4px 8px}
+  .rg2-wrap .rg2-bottom{flex-direction:column;align-items:stretch;gap:0}
+  .rg2-wrap .rg2-deck{flex-direction:row;justify-content:flex-end;align-items:center;gap:8px;
+    align-self:flex-end;min-height:44px;font-size:12px}
+  .rg2-wrap .rg2-deckcard{width:24px;height:28px;border-width:2px}
+  .rg2-wrap .rg2-hand{padding-left:6px;padding-right:6px;padding-bottom:8px}
+  .rg2-wrap .rg2-hand .rg2-card{margin:0 1px}
+  .rg2-wrap .rg2-actions .rg2-btn{min-height:44px;font-size:14px}
+  .rg2-wrap .rg2-actions .play{background:var(--amber);color:var(--bg);box-shadow:none;font-size:16px}
+  .rg2-wrap .rg2-actions .discard{background:var(--surface);border-color:var(--line2);box-shadow:none}
+  .rg2-wrap .rg2-actions:has([data-rgact="useconfirm"]){grid-template-columns:2fr 1fr}
+  .rg2-wrap .rg2-actions:has([data-rgact="useconfirm"]) button:not([data-rgact]){display:none}
+  .rg2-wrap button:focus-visible,.rg2-wrap [role="button"]:focus-visible{
+    outline:2px solid var(--amber);outline-offset:2px}
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
