@@ -1268,7 +1268,8 @@ def http_rogue_board(sv):
                                                "rogue_cc_risk_best": 9,
                                                "rogue_stake_clear": 7,
                                                "rogue_challenge_done_n": 12,
-                                               "rogue_max_hand_hl": {"score": 9000, "handType": "flush_five"}}},
+                                               "rogue_max_hand_hl": {"score": 9000, "handType": "flush_five",
+                                               "jokers": [{"id": "rg_jolly"}]}}},
         "p_rb_mid": {"name": "RbMid", "st": {"rogue_best_depth": 9,
                                              "rogue_max_hand": 500,
                                              "rogue_cc_risk_best": 5,
@@ -1287,6 +1288,9 @@ def http_rogue_board(sv):
                ("RbLow", 100, True)]
     rec("P2 HTTP 肉鸽最高伤害榜按分数降序、带构筑快照",
         st2 == 200 and rows2 == expect2, "rows=%r" % (rows2,))
+    j0 = (d2.get("rows") or [{}])[0].get("hl", {}).get("jokers") or [{}]
+    rec("旧构筑快照读取时补全小丑效果文案",
+        bool(j0[0].get("name")) and bool(j0[0].get("desc")), repr(j0[0])[:120])
     # 2026-11-19：三条子榜（危机合约 / 赌注 / 挑战）
     _, dc = sv.get("/api/leaderboard?board=rogue_cc")
     rcc = [(r["name"], r["risk"], r["depth"]) for r in dc.get("rows", [])]

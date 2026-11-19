@@ -2991,7 +2991,7 @@ function rgHlDetailOpen(kind,idx){
     var stks=(j.stk||[]).map(function(s){return RG_HL_STK[s]||s;});
     if(stks.length) rows.push(['贴纸',stks.join(' / ')]);
     if(j.g&&j.g.length) rows.push(['成长计数',j.g.join(' / ')]);
-    if(j.desc) rows.push(['效果',j.desc]);
+    rows.push(['效果',j.desc||'旧快照未记录，当前卡池也查不到这张小丑的文案']);
   }
   var body='<div class="rg2-hldtitle">'+esc(title)+'</div>'
     +'<div class="rg2-hldrows">'+rows.map(function(r){

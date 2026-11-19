@@ -39,6 +39,7 @@ from gq.games import mines as mn
 from gq.games import breakout as bk
 from gq.games import hongbao as hb
 from gq.games import duel as duel_mod
+from gq.games import rogue as rogue_game
 from gq import gacha, flags, playlog
 from gq.registry import GAMES, ROOM_GAMES
 
@@ -1028,7 +1029,8 @@ class Handler(BaseHTTPRequestHandler):
                     elif board == "rogue_hand" and st.get("rogue_max_hand") is not None:
                         # 肉鸽单次出牌最高伤害榜；hl=本人最佳一手的构筑快照
                         rows.append({"name": nm, "score": st["rogue_max_hand"],
-                                     "hl": st.get("rogue_max_hand_hl")})
+                                     "hl": rogue_game.enrich_hand_highlight(
+                                         st.get("rogue_max_hand_hl"))})
                     elif board == "rogue_cc" and st.get("rogue_cc_risk_best", 0) > 0:
                         # 肉鸽危机合约榜（2026-11-19 用户拍板）：最高风险等级
                         # （自然终局写入 st_max），同分按最深抵达排

@@ -1737,6 +1737,31 @@ def _item_snapshot(s):
             "desc": str(d.get("desc") or "")}
 
 
+def enrich_hand_highlight(hl):
+    """旧快照读取时补全（2026-11-19）：按当前小丑表补齐 name/desc/sticker。
+    只用于展示回包，不写回 state；新快照已自带这些字段时原样返回。"""
+    if not isinstance(hl, dict):
+        return hl
+    out = dict(hl)
+    js = []
+    for j in (hl.get("jokers") or []):
+        if not isinstance(j, dict):
+            js.append(j)
+            continue
+        jj = dict(j)
+        jid = str(jj.get("id") or "")
+        jd = _JCFG.get(jid) or {}
+        if not jj.get("name"):
+            jj["name"] = jd.get("name") or jid
+        if not jj.get("desc"):
+            jj["desc"] = str(jd.get("desc") or "")
+        if not jj.get("sticker"):
+            jj["sticker"] = str(jd.get("sticker") or "")
+        js.append(jj)
+    out["jokers"] = js
+    return out
+
+
 def _make_hand_highlight(s, res, pre):
     """一手「精彩操作」快照（单次出牌最高分用）：出牌前的小丑/等级/牌组
     + 赌注/挑战/合约/道具/纯净标记 + 本手实际打出的牌 + 服务端 breakdown。
@@ -2210,7 +2235,8 @@ def rogue_dex(h, payload=None):
         # P7-6：入口页门槛提示走本回包（owned/need/gate/poolN），不新增轻量接口
         me = {"bestDepth": best,
               "bestHand": int(st.get("rogue_max_hand") or 0),
-              "bestHandHl": st.get("rogue_max_hand_hl") or None,
+              "bestHandHl": enrich_hand_highlight(st.get("rogue_max_hand_hl"))
+                             or None,
               "owned": len(owned),
               "need": ROGUE_MIN_OWNED, "gate": _gate_enabled(),
               "poolN": len(_joker_pool_for(owned))}
