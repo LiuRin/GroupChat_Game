@@ -5092,7 +5092,7 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
    吸顶偏移：`.rg2-modal .rg-modal-head` 的上出血是负 margin（桌面 -18 / 竖屏 ≤759 -12 / 矮横屏 -10），
    列头必须粘在那条出血线以下，否则标签会被标题栏压住、卡片从缝里穿出来。 */
 .cc-h{
-  position:sticky;top:18px;z-index:3;height:auto;
+  position:sticky;top:0;z-index:3;height:auto;
   display:flex;align-items:center;gap:8px;
   margin:0 -8px;padding:4px 8px 8px;
   background:transparent;
@@ -5108,9 +5108,11 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
 @supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){
   .cc-h{background:#0F1C16;-webkit-backdrop-filter:none;backdrop-filter:none}
 }
-/* 吸顶偏移跟标题栏上出血同步（`.rg2-modal .rg-modal-head` 的两个断点） */
-@media (orientation:landscape) and (max-height:500px){.cc-h{top:10px}}
-@media (max-width:759px) and (orientation:portrait){.cc-h{top:12px}}
+/* 2026-11-19 用户实报：v4 起标题栏在滚动容器外（cc-body 独立滚动），列头
+   吸顶应贴住 cc-body 顶边；旧的 18/10/12px 出血偏移会在列头上方留一道缝，
+   滚上来的卡片从缝里露出来。统一 top:0。 */
+@media (orientation:landscape) and (max-height:500px){.cc-h{top:0}}
+@media (max-width:759px) and (orientation:portrait){.cc-h{top:0}}
 .cc-h::before{content:"";width:4px;height:19px;border-radius:2px;flex:0 0 4px;align-self:center}
 .cc-h.debuff::before{background:var(--rgp-risk)}
 .cc-h.buff::before{background:var(--rgp-gain)}
