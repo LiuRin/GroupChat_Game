@@ -132,6 +132,28 @@ def plays_hourly_pids(game_ids, ts_from, ts_to):
         return 0
 
 
+def plays_recent_pairs(game_ids, ts_from, ts_to):
+    """[ts_from, ts_to) 内去重 (game, pid) 对，与 plays_hourly_pids 同红线口径。
+
+    行情页「近1小时活跃」的**实时**展示用（2026-11-19）：一次查询覆盖全部游戏，
+    调用方按各股的 signal_ids 自行聚合去重（同一人玩两只股只各算一次，跨游戏
+    不合并——与 plays_hourly_pids 的 COUNT(DISTINCT pid) 口径一致）。
+    行数 = 一小时内真实玩家×游戏数，量级很小；仍走 idx_plays_game(game, ts)。
+    """
+    ids = [g for g in (game_ids or []) if g]
+    if not ids:
+        return []
+    try:
+        with _lock:
+            c = _get()
+            q = ("SELECT DISTINCT game, pid FROM plays WHERE ts >= ? AND ts < ?"
+                 " AND pid != '' AND result NOT LIKE 'void%' AND game IN ("
+                 + ",".join("?" * len(ids)) + ")")
+            return c.execute(q, [ts_from, ts_to] + ids).fetchall()
+    except Exception:
+        return []
+
+
 def plays_hourly_pid_rows(game_ids, ts_from, ts_to):
     """[ts_from, ts_to) 内 {pid: 该小时完成局数}（与 plays_hourly_pids 同红线口径：
     pid≠''、非 void）。游戏股强度通道用——调用方自行做 per-pid 饱和，

@@ -142,9 +142,10 @@ def _run_market(t0, hours, rows_for=None):
         SK.stocks_state(h)
         clock.t += hours * 3600 + 1
         if rows_for:
-            # 行插在最后 crossed 小时：view 下发的 act 是最后一次推进的口径
+            # 行插在「最后一个已走完的小时」（2026-11-19 起收盘只认完整小时）：
+            # clock 落在 t0b+hours，已收盘的最后一个小时是 t0b+hours-1
             for game, pids in rows_for.items():
-                k = t0 // 3600 + hours
+                k = t0 // 3600 + hours - 1
                 for i, p in enumerate(pids):
                     _log_at(game, p, k, minute=10 + i)
         h2 = ST.H("/api/stocks/state")
@@ -159,7 +160,7 @@ def test_init_and_determinism():
     v2 = {m["id"]: m for m in st2["market"]}
     ST.rec("初始化：池子全量、面值开盘、首轮推进后历史有内容",
            len(st1["market"]) == len(SK._live()) and v1["spy"]["hist"][0] == FACE
-           and len(v1["spy"]["hist"]) == 4,   # 3 小时推进 = 初始点 + 3 步
+           and len(v1["spy"]["hist"]) == 4,   # 3 小时推进 = 初始点 + 3 步（收盘落在已走完的小时）
            "n=%d/%d hist=%r" % (len(st1["market"]), len(SK._live()), v1["spy"]["hist"][:2]))
     same = all(v1[k]["price"] == v2[k]["price"] for k in v1)
     ST.rec("价格确定性：同 checkpoint 重放同序列（进程重启不改价）", same,
@@ -176,14 +177,53 @@ def test_heat_driven_and_random():
     pB, _s2, stB = _run_market(100000.0, 4, rows_for=rows)
     a = {m["id"]: m for m in stA["market"]}
     b = {m["id"]: m for m in stB["market"]}
-    ST.rec("热度驱动：多人异动改变 spy 价格路径（同种子对比无信号 run）",
-           a["spy"]["price"] != b["spy"]["price"], "a=%.3f b=%.3f" % (a["spy"]["price"], b["spy"]["price"]))
+    ST.rec("热度驱动：多人异动抬高 spy 长期人气 hema（同种子对比无信号 run）",
+           pB["stocks"]["market"]["spy"]["hema"] > pA["stocks"]["market"]["spy"]["hema"],
+           "hema %.4f→%.4f" % (pA["stocks"]["market"]["spy"]["hema"],
+                               pB["stocks"]["market"]["spy"]["hema"]))
     ST.rec("财报下发：活跃人数与基线进入行情视图",
-           b["spy"]["act"] == 8 and b["spy"]["base"] > 1.0,
-           "act=%r base=%r" % (b["spy"]["act"], b["spy"]["base"]))
+           b["spy"]["actClosed"] == 8 and b["spy"]["base"] > 1.0,
+           "actClosed=%r base=%r" % (b["spy"]["actClosed"], b["spy"]["base"]))
     ST.rec("随机股无信号：注入 lhzg 同名日志不改变其价格路径",
            a["lhzg"]["price"] == b["lhzg"]["price"],
            "lhzg %.3f/%.3f" % (a["lhzg"]["price"], b["lhzg"]["price"]))
+
+
+# ============ 2b. 近1小时活跃：小时内实时可见，收盘只认完整小时（2026-11-19 线上修） ============
+def test_live_act_and_closed_hour():
+    """线上 bug：财报「近1小时活跃」恒为 0。
+
+    根因：市场把「当前正在走的小时」当已收盘小时结算——推进发生在整点刚开始，
+    库里还没有这一小时的行 → S 恒 0；而且这一小时内再有人玩也不会重算
+    （bucket 已经到 now_b）。口径改为：act 实时（滚动 60 分钟）、收盘只认已走完的小时。
+    """
+    persisted, _saves = _use_memory_store(_mk_data())
+    t0 = (100000.0 // 3600) * 3600          # 对齐到整点，便于算「滚动 60 分钟」窗口
+    with _clock(t0 + 60) as clock:
+        h = ST.H("/api/stocks/state")
+        SK.stocks_state(h)                       # 建市：此刻无人玩
+        m0 = {m["id"]: m for m in ST.body(h)["state"]["market"]}
+        ST.rec("小时内无人：act=0", m0["spy"]["act"] == 0, "act=%r" % m0["spy"]["act"])
+        k = int(t0 // 3600)
+        for i in range(3):
+            _log_at("spy", "q%d" % i, k, minute=20 + i)      # 本小时 3 人玩卧底
+        clock.t = t0 + 40 * 60                   # 同一小时内再看行情
+        h2 = ST.H("/api/stocks/state")
+        SK.stocks_state(h2)
+        m2 = {m["id"]: m for m in ST.body(h2)["state"]["market"]}
+        ST.rec("小时内有人玩：act 实时可见（不用等收盘）", m2["spy"]["act"] == 3,
+               "act=%r" % m2["spy"]["act"])
+        ST.rec("小时没走完：不提前收盘（hist 长度不变）",
+               len(m2["spy"]["hist"]) == len(m0["spy"]["hist"]),
+               "hist=%d→%d" % (len(m0["spy"]["hist"]), len(m2["spy"]["hist"])))
+        clock.t = t0 + 3600 + 60                 # 下一小时：上一个小时已走完 → 收盘
+        h3 = ST.H("/api/stocks/state")
+        SK.stocks_state(h3)
+        m3 = {m["id"]: m for m in ST.body(h3)["state"]["market"]}
+        ST.rec("走完的小时进收盘：hist +1，收盘口径 actClosed=3",
+               len(m3["spy"]["hist"]) == len(m0["spy"]["hist"]) + 1
+               and m3["spy"]["actClosed"] == 3,
+               "hist=%d actClosed=%r" % (len(m3["spy"]["hist"]), m3["spy"]["actClosed"]))
 
 
 # ============ 3. 买卖账目 + 盈利过曲线 ============
@@ -424,7 +464,7 @@ def test_event_channel():
         _seed_market(persisted)
         bema_before = list(persisted["stocks"]["market"]["mj"]["bema"])
         rema_before = list(persisted["stocks"]["market"]["mj"]["rema"])
-        _log_at("mj_hand", "pl1", 100000 // 3600 + 1, minute=20, result="ron")
+        _log_at("mj_hand", "pl1", 100000 // 3600, minute=20, result="ron")
         with playlog._lock:
             cc = playlog._get()
             cc.execute("UPDATE plays SET extra=? WHERE pid='pl1'", ('{"han": 13, "ym": true}',))
@@ -460,8 +500,8 @@ def test_heal_old_entry():
                ST.status(h) == 200 and isinstance(m.get("rema"), list)
                and len(m["rema"]) == 24 and m.get("evt") == 0,
                "st=%s keys=%r" % (ST.status(h), sorted(m.keys())))
-        # 推进一小时：自愈后的条目全程可用
-        clock.t += 3601
+        # 推进到下一个整点之后：bucket 在 now_b，收盘要等这一小时走完（+2h）
+        clock.t += 7201
         h2 = ST.H("/api/stocks/state?pass=p1&sig=" + sign("p1"))
         SK.stocks_state(h2)
         m = persisted["stocks"]["market"]["spy"]   # save 是整体替换，必须重新取引用
@@ -486,7 +526,8 @@ def test_http_smoke():
 
 def main():
     for fn in (test_signal_dedup, test_sat_count, test_init_and_determinism,
-               test_heat_driven_and_random, test_buy_sell_accounting, test_sell_over_have,
+               test_heat_driven_and_random, test_live_act_and_closed_hour,
+               test_buy_sell_accounting, test_sell_over_have,
                test_short_cover, test_short_wipe, test_migration, test_delist_and_ipo,
                test_anon_403, test_event_channel, test_top_net_pct, test_flop_board, test_heal_old_entry,
                test_http_smoke):

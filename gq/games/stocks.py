@@ -46,7 +46,8 @@ from urllib.parse import parse_qs, urlparse
 
 from gq.auth import pass_id
 from gq.economy import record as economy_record
-from gq.playlog import log_play, plays_hourly_event, plays_hourly_pid_rows, plays_hourly_pids
+from gq.playlog import (log_play, plays_hourly_event, plays_hourly_pid_rows,
+                        plays_hourly_pids, plays_recent_pairs)
 from gq.points import (add_report, check_ach, curve_award, honor_of, nameplate_of,
                        pass_display, pass_record, st_inc, st_max)
 from gq.registry import GAMES, register
@@ -115,6 +116,11 @@ def _today():
 def _hour_str(k):
     """bucket k（epoch 小时）→ plays.ts 的文本口径（playlog 写入用本地时间）。"""
     return time.strftime("%Y-%m-%d %H:00:00", time.localtime(k * 3600))
+
+
+def _ts_str(secs):
+    """epoch 秒 → plays.ts 的文本口径（与 log_play 同格式，精确到秒、本地时间）。"""
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(secs))
 
 
 def _safe(fn):
@@ -286,9 +292,18 @@ def _step(data, mkt, sid, s, k):
 
 
 def stocks_tick(data):
-    """把市场推进到当前小时。返回 True = 有变化（调用方据此落盘）。"""
+    """把市场推进到**上一个已走完的小时**。返回 True = 有变化（调用方据此落盘）。
+
+    收盘口径（2026-11-19 修，线上 bug：财报「近1小时活跃」恒为 0）：
+      原来把「当前正在走的小时」当已收盘小时结算——推进发生在整点刚开始，
+      库里还没有这一小时的行，于是 S 恒为 0，价格收不到热度、act 永远是 0，
+      而且这一小时里再有人玩也不会重算（bucket 已到 now_b）。
+      现在只结算 k ≤ now_b-1 的完整小时：小时 H 的活跃在 H 走完后才进信号，
+      与文档「每小时收盘一次」一致；当前小时的实时人数由 stocks_view 现算。
+    """
     mkt, created = stocks_market(data)
     now_b = int(time.time() // BUCKET)
+    closed = now_b - 1        # 只结算**已走完**的小时（2026-11-19 修，见函数头注）
     changed = created
     live = {s["id"]: s for s in _live()}
     # 摘牌清算：从配置移除的股按最后收盘价结清所有持仓/空单（红队 P1-10）
@@ -311,21 +326,21 @@ def stocks_tick(data):
     for sid, s in live.items():
         m = mkt.get(sid)
         if m is None:
-            m = mkt[sid] = _new_entry(now_b)
+            m = mkt[sid] = _new_entry(closed)
             changed = True
             if had:   # 市场已在跑时的首发 = IPO 播报；首次建市不播（一次十几条太吵）
                 add_report(data, "新游戏上市：「%s」发行价 %.0f 积分（游玩热度即基本面）" % (s.get("name") or sid, E("face")))
-        b = m.get("bucket", now_b)
-        if b >= now_b:
+        b = m.get("bucket", closed)
+        if b >= closed:
             continue
-        if now_b - b > MAX_IDLE_BUCKETS:
-            m["bucket"] = now_b
+        if closed - b > MAX_IDLE_BUCKETS:
+            m["bucket"] = closed
             m["hist"] = [m["price"]]
             changed = True
             continue
-        for k in range(b + 1, now_b + 1):
+        for k in range(b + 1, closed + 1):
             _step(data, mkt, sid, s, k)
-        m["bucket"] = now_b
+        m["bucket"] = closed
         changed = True
     return changed
 
@@ -377,9 +392,31 @@ def _settle_short(data, port, rec, sh, n_c, price, fee):
     return pnl
 
 
+def _live_act():
+    """「近1小时活跃」实时口径：滚动 60 分钟内去重真实玩家数，按股聚合。
+
+    与收盘信号（_step 的 S）分工：S 只认**已走完**的小时（价格用），这里现算
+    「现在这一小时有多少人在玩」（财报展示用）。一次查询覆盖全部游戏，行数
+    是一小时内 玩家×游戏 的对数，量级很小；同一人玩多只股各自算一次（与
+    plays_hourly_pids 的按股 DISTINCT 口径一致）。
+    """
+    stocks = _live()
+    ids = [g for s in stocks for g in (s.get("signal_ids") or [s["id"]])]
+    now = int(time.time())
+    pairs = plays_recent_pairs(ids, _ts_str(now - BUCKET), _ts_str(now))
+    if not pairs:
+        return {}
+    out = {}
+    for s in stocks:
+        mine = set(s.get("signal_ids") or [s["id"]])
+        out[s["id"]] = len({pid for game, pid in pairs if game in mine})
+    return out
+
+
 def stocks_view(data, pid):
     """行情/组合/排行榜出站视图。调用方必须持 LOCK。"""
     mkt, _ = stocks_market(data)
+    act_live = _live_act()
     market = []
     for s in _live():
         m = mkt.get(s["id"])
@@ -388,7 +425,10 @@ def stocks_view(data, pid):
         market.append({"id": s["id"], "name": s.get("name") or s["id"],
                        "price": m["price"], "open": m.get("open", m["price"]),
                        "chg": round((m["price"] / m["open"] - 1) * 100, 2) if m.get("open") else 0.0,
-                       "hist": m.get("hist", []), "act": m.get("act", 0), "base": m.get("base", 1.0),
+                       "hist": m.get("hist", []),
+                       "act": act_live.get(s["id"], 0),
+                       "actClosed": m.get("act", 0),
+                       "base": m.get("base", 1.0),
                        "evt": m.get("evt", 0), "evtName": m.get("evtName", ""),
                        "random": s.get("kind") == "random", "solo": bool(s.get("solo"))})
     me = None
