@@ -375,7 +375,38 @@ def test_top_net_pct():
                "row=%r" % row2)
 
 
-# ============ 8b. 多信号批：饱和局数 + 役满事件（2026-11-14） ============
+# ============ 8b. 亏爆榜（2026-11-19 用户要求：赚/亏两榜按符号对称） ============
+def test_flop_board():
+    data = _mk_data()
+    for pid in ("p2", "p3"):
+        data["passes"][pid] = {"pts": 100000.0, "day": _today(), "st": {}, "ach": [],
+                               "owned": [], "name": pid.upper(), "cosmetics": {}}
+        data["users"]["u_" + pid] = {"pass": pid, "name": pid.upper()}
+    persisted, saves = _use_memory_store(data)
+    with _clock(100000.0):
+        _seed_market(persisted)
+        _trade("p1", "spy", 10, "buy")
+        _trade("p2", "mj", 10, "buy")
+        _trade("p3", "mj", 20, "buy")
+        mkt = persisted["stocks"]["market"]
+        mkt["spy"]["price"] = round(mkt["spy"]["price"] * 1.2, 2)   # p1 赚
+        mkt["mj"]["price"] = round(mkt["mj"]["price"] * 0.5, 2)     # p2/p3 亏，p3 更亏
+        view = SK.stocks_view(persisted, "p1")
+        flop, top = view.get("flop") or [], view["top"]
+        ST.rec("亏爆榜只收净亏且最亏在前",
+               [r["name"] for r in flop] == ["P3", "P2"]
+               and all(r["net"] < 0 for r in flop)
+               and flop[0]["net"] <= flop[1]["net"],
+               "flop=%r" % flop)
+        ST.rec("赚爆榜只收净盈利（亏钱的不挂赚榜）",
+               [r["name"] for r in top] == ["P1"] and all(r["net"] > 0 for r in top),
+               "top=%r" % top)
+        ST.rec("两榜互斥：赚榜的不进亏榜、亏榜的不进赚榜",
+               all(r["name"] != "P1" for r in flop)
+               and all(r["name"] != "P2" for r in top), "flop=%r top=%r" % (flop, top))
+
+
+# ============ 8c. 多信号批：饱和局数 + 役满事件（2026-11-14） ============
 def test_sat_count():
     ST.rec("饱和局数：单人第 1/2/3 局计 1/0.5/0.25，第 4 局起 0（挂机上限 1.75 人当量）",
            SK._sat_count({"a": 1}, [1.0, 0.5, 0.25]) == 1.0
@@ -457,7 +488,7 @@ def main():
     for fn in (test_signal_dedup, test_sat_count, test_init_and_determinism,
                test_heat_driven_and_random, test_buy_sell_accounting, test_sell_over_have,
                test_short_cover, test_short_wipe, test_migration, test_delist_and_ipo,
-               test_anon_403, test_event_channel, test_top_net_pct, test_heal_old_entry,
+               test_anon_403, test_event_channel, test_top_net_pct, test_flop_board, test_heal_old_entry,
                test_http_smoke):
         try:
             fn()

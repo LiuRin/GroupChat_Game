@@ -985,6 +985,20 @@ def t_reorder():
     eq(g["jokers"][1]["id"], "rg_ride_the_bus", "reorder growth 卡随实例移动")
     eq(g["jokers"][1]["g"], [7], "reorder growth 计数保留")
 
+    slots = [{"id": "rg_ride_the_bus", "ed": "negative", "g": [i]} for i in range(20)]
+    s = mk(H, jokers=slots)
+    order = [20, *range(2, 20), 1]
+    RC.reorder_jokers(s, order)
+    eq([j["uid"] for j in s["jokers"]], order, "reorder 批量移动 20 张同名负片")
+    eq([j["g"][0] for j in s["jokers"]], [uid - 1 for uid in order], "reorder 批量移动保留实例成长")
+    for invalid in (order[:-1], order[:-1] + [20], order[:-1] + [21], order[:-1] + [True]):
+        try:
+            RC.reorder_jokers(s, invalid)
+        except ValueError:
+            eq([j["uid"] for j in s["jokers"]], order, "reorder 无效批量顺序不修改牌局")
+        else:
+            rec("reorder 拒绝无效批量顺序", False, str(invalid))
+
 
 def t_shop():
     s1 = RC.new_session(99, "a", CFG)
@@ -3425,6 +3439,23 @@ def t_shop_chrome():
     prev = open(os.path.join(ROOT, "js", "rogue_preview.js"), encoding="utf-8").read()
     rec("ui rgShopChrome 已导出（G7 状态机可测）",
         "export function rgShopChrome" in prev)
+
+
+def t_sell_confirm():
+    """2026-11-19 用户拍板：卖小丑/消耗品要二次确认（跳关同款），防手机误触
+    造成永久损失。纯前端契约，用源码静态检查锁住（同 t_shop_chrome 纪律）。"""
+    src = open(os.path.join(ROOT, "js", "rogue.js"), encoding="utf-8").read()
+    rec("ui 卖小丑走 confirmAction 二次确认（含卖价与不可撤销说明）",
+        "if(action==='sell'&&!confirmed)" in src
+        and "卖掉「'+sold.name+'」？" in src
+        and "不能撤销" in src)
+    rec("ui 确认后才执行且只执行一次（Now 分支不再弹框）",
+        "return rgShopActNow(action,arg,anchor);" in src
+        and "function rgShopActNow(action,arg,anchor){" in src)
+    rec("ui 卖消耗品同样二次确认",
+        "卖掉「'+c.name+'」？" in src
+        and "function rgSellConsumableNow(uid){" in src
+        and "confirmAction({" in src)
 
 
 def t_hand_levels_compat():
@@ -9979,6 +10010,7 @@ def main():
     t_boss_decisions()
     t_owned_filter()
     t_shop_chrome()
+    t_sell_confirm()
     t_hand_levels_compat()
     t_consumable_compat()
     t_enhancements()

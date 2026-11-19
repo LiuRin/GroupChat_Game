@@ -890,6 +890,99 @@ function rgJrowHtml(st){
   return jrow;
 }
 
+function rgOrderButton(st){
+  if(st.jokers.length<2) return '';
+  return '<button type="button" class="btn rg2-order-open" data-rgact="jorder" aria-haspopup="dialog"'
+    +((RG.pending||RG.anim||RG.cashing||RG.useMode)?' disabled':'')+'>调整顺序</button>';
+}
+
+function rgOpenJokerOrder(trigger){
+  trigger.focus({preventScroll:true});
+  RG.bubble=null;
+  rgTipHide();
+  var original=RG.st.jokers.map(function(j){ return j.uid; });
+  var editor=document.createElement('div');
+  editor.className='rg2-order';
+  editor.innerHTML='<div class="rg2-order-status" role="status"></div>'
+    +'<div class="rg2-order-grid" role="group" aria-label="小丑牌触发顺序">'
+    +RG.st.jokers.map(function(j){
+      var name=j.fd?'面朝下的小丑':j.name;
+      var edition=!j.fd&&j.ed?RG_ED_TXT[j.ed]:'';
+      return '<button type="button" class="rg2-order-card" data-uid="'+j.uid+'" aria-pressed="false">'
+        +'<span class="rg2-order-meta"><span class="rg2-order-pos"></span>'
+        +(edition?'<span class="rg2-order-ed">'+esc(edition)+'</span>':'')+'</span>'
+        +(j.fd?'<span class="rg2-order-back" aria-hidden="true">?</span>'
+          :'<img src="'+rgSticker(j)+'" alt="" width="32" height="32" loading="lazy">')
+        +'<span class="rg2-order-name">'+esc(name)+'</span></button>';
+    }).join('')+'</div>';
+  var status=editor.firstElementChild, grid=editor.lastElementChild, selected=null;
+  var idleHint='先点要移动的牌，再点目标位置';
+  function updatePositions(){
+    Array.from(grid.children).forEach(function(card,i){
+      card.querySelector('.rg2-order-pos').textContent=i+1;
+    });
+  }
+  updatePositions();
+  status.textContent=idleHint;
+  grid.addEventListener('click',function(e){
+    var target=e.target.closest('.rg2-order-card');
+    if(!target) return;
+    if(!selected){
+      selected=target;
+      selected.setAttribute('aria-pressed','true');
+      status.textContent='已选第 '+target.querySelector('.rg2-order-pos').textContent+' 张，点目标位置';
+      return;
+    }
+    var destination=target.querySelector('.rg2-order-pos').textContent;
+    if(selected!==target){
+      var movingRight=Number(selected.querySelector('.rg2-order-pos').textContent)<Number(destination);
+      grid.insertBefore(selected,movingRight?target.nextElementSibling:target);
+      updatePositions();
+      selected.focus({preventScroll:true});
+      status.textContent='已移到第 '+destination+' 位，可继续调整';
+    } else {
+      status.textContent=idleHint;
+    }
+    selected.setAttribute('aria-pressed','false');
+    selected=null;
+  });
+  var saved=null, uncertain=false;
+  confirmAction({
+    title:'调整小丑牌顺序', body:'按编号从小到大触发。排好后一次保存',
+    content:editor, okText:'保存顺序', cancelText:'取消', busyText:'保存中…',
+    onConfirm:function(){
+      var order=Array.from(grid.children,function(card){ return Number(card.dataset.uid); });
+      if(!uncertain&&order.every(function(uid,i){ return uid===original[i]; })) return;
+      RG.pending=true;
+      return new Promise(function(resolve,reject){
+        rgPost('reorder',{token:RG.token,Order:order},function(err,d){
+          RG.pending=false;
+          if(err){
+            if(!d) uncertain=true;
+            reject(d?err:'保存结果待确认，点「保存顺序」重试');
+            return;
+          }
+          saved=d;
+          resolve(true);
+        });
+      });
+    }
+  }).then(function(){
+    if(!saved){
+      if(uncertain) rgMsg('排序结果待确认，重新进入牌局可同步顺序',true);
+      return;
+    }
+    RG.st=saved.state;
+    RG.shop=saved.shop;
+    if(S.view!=='rogue') return;
+    var scrollLeft=$('rgJrow').scrollLeft;
+    rgPaint();
+    $('rgJrow').scrollLeft=scrollLeft;
+    document.querySelector('[data-rgact="jorder"]').focus({preventScroll:true});
+    rgMsg('已保存小丑牌顺序');
+  });
+}
+
 /* P7-3 消耗品槽 ×2（小丑槽下方；图标 + 名，点开详情/使用）。
    effect/param 由 state 下发（机器读集），目标类塔罗/隐生走「选牌模式」，
    其余（星球/钱类/黑洞）点使用即结算；献祭/印记仅盲注阶段可用。 */
@@ -1264,7 +1357,10 @@ function rgPaint(){
     +'</aside>'
     /* ── 中央：小丑 → 舞台 → 扇形手牌 + 牌堆 → 操作 ── */
     +'<section class="rg2-main">'
-    +'<div class="rg2-jtop"><div class="rg2-jrow rg-jrow" id="rgJrow">'+jrow+'</div>'
+    +'<div class="rg2-jtop">'
+    +(st.jokers.length>1?'<div class="rg2-order-head"><span class="rg2-kicker">小丑 · '
+      +st.jokers.length+'</span>'+rgOrderButton(st)+'</div>':'')
+    +'<div class="rg2-jrow rg-jrow" id="rgJrow">'+jrow+'</div>'
     +rgConsRowHtml(st)
     +(RG.useMode?('<div class="rg2-usebar" role="status">'+esc(RG.useMode.name)
       +' · 选 1–'+RG.useMode.max+' 张手牌，点「确认使用」结算</div>'):'')
@@ -1524,8 +1620,9 @@ function rgPaintShop(){
     +'<button type="button" class="rg2-link rg2-typelink" data-rgact="dex">收藏图鉴 <span>查看 ›</span></button>'
     +'</aside>'
     +'<section class="rg2-shopgoods">'
-    +'<div class="rg2-panel rg2-owned"><div class="rg2-kicker">OWNED · '+st.jokers.length
-    +' / '+(Number(st.jokerCap)||5)+' <span class="rg2-ownedhint">点「卖」可以换钱</span></div>'
+    +'<div class="rg2-panel rg2-owned"><div class="rg2-order-head"><div class="rg2-kicker">OWNED · '
+    +st.jokers.length+' / '+(Number(st.jokerCap)||5)
+    +' <span class="rg2-ownedhint">点「卖」可以换钱</span></div>'+rgOrderButton(st)+'</div>'
     +'<div class="rg2-jrow rg-jrow" id="rgJrow">'+rgJrowHtml(st)+'</div>'
     +rgConsRowHtml(st)+'</div>'
     +'<div class="rg2-panel rg2-shelfbox">'
@@ -3227,17 +3324,30 @@ function rgSellConsumable(uid){
   if(RG.pending||RG.anim||!RG.st) return;
   var c=rgConsByUid(uid);
   if(!c) return;
+  /* 2026-11-19 用户拍板：卖消耗品同样二次确认（与小丑牌/跳关一致），防手机误触 */
+  var price=Number(c.sellV)||1;
+  confirmAction({
+    title:'卖掉「'+c.name+'」？',
+    body:'卖出后获得 $'+price+'。这是一次性消耗品，卖出后不能找回，不能撤销。',
+    okText:'卖掉并 +$'+price, cancelText:'先留着', danger:true,
+    onConfirm:function(){ return rgSellConsumableNow(uid); }
+  });
+}
+function rgSellConsumableNow(uid){
   RG.pending=true; rgPaint(); rgPaintModal();
-  rgPost('use',{token:RG.token,uid:uid,sell:true},function(err,d){
-    RG.pending=false;
-    if(err){ rgMsg(String(err.error||err),true); rgPaint(); rgPaintModal(); return; }
-    if(d.state&&d.state.token!==RG.token){ rgPaint(); rgPaintModal(); return; }
-    RG.st=d.state;
-    if(d.shop) RG.shop=d.shop;
-    RG.modal=null; RG.consUid=null;
-    rgSave(); rgPaint();
-    var det=d.detail||{};
-    rgMsg('已卖出 '+(d.sold?d.sold.name:'消耗品')+' · +$'+(det.gain||0));
+  return new Promise(function(resolve){
+    rgPost('use',{token:RG.token,uid:uid,sell:true},function(err,d){
+      RG.pending=false;
+      if(err){ rgMsg(String(err.error||err),true); rgPaint(); rgPaintModal(); resolve(true); return; }
+      if(d.state&&d.state.token!==RG.token){ rgPaint(); rgPaintModal(); resolve(true); return; }
+      RG.st=d.state;
+      if(d.shop) RG.shop=d.shop;
+      RG.modal=null; RG.consUid=null;
+      rgSave(); rgPaint();
+      var det=d.detail||{};
+      rgMsg('已卖出 '+(d.sold?d.sold.name:'消耗品')+' · +$'+(det.gain||0));
+      resolve(true);
+    });
   });
 }
 function rgStartUse(uid){
@@ -3382,8 +3492,26 @@ function rgPackTake(){
   });
 }
 
-function rgShopAct(action,arg,anchor){
+function rgShopAct(action,arg,anchor,confirmed){
   if(RG.pending||!RG.st) return;
+  /* 2026-11-19 用户拍板：卖小丑要二次确认（跳关同款），手机误触卖掉是永久损失。
+     确认弹窗只拦一次；确认后走 confirmed 分支直接执行，避免递归再弹。 */
+  if(action==='sell'&&!confirmed){
+    var sold=(RG.st.jokers||[]).filter(function(x){ return String(x.uid)===String(arg); })[0];
+    if(sold){
+      var price=Number(sold.sellV)||1;
+      confirmAction({
+        title:'卖掉「'+sold.name+'」？',
+        body:'卖出后获得 $'+price+'。这张小丑会永久离开本局，不能撤销。',
+        okText:'卖掉并 +$'+price, cancelText:'先留着', danger:true,
+        onConfirm:function(){ return rgShopActNow(action,arg,anchor); }
+      });
+      return;
+    }
+  }
+  return rgShopActNow(action,arg,anchor);
+}
+function rgShopActNow(action,arg,anchor){
   /* sell 在**盲注关内**也放行：Verdant Leaf 的「卖 1 张小丑解除全牌削弱」按钮就
      画在关内小丑槽上，服务端 shop_action 的 sell 分支本来就允许 blind
      （B8 口径）。旧守卫只认 phase==='shop'，于是按钮在、点了没反应
@@ -3409,9 +3537,10 @@ function rgShopAct(action,arg,anchor){
     document.querySelectorAll('#rgHost [data-rgact],#rgHost [data-rgup]'),
     function(b){ b.disabled=true; });
   var prev=RG.st;
+  return new Promise(function(resolve){
   rgPost('shop',{token:RG.token,action:action,arg:arg||null},function(err,d){
     RG.pending=false;
-    if(err){ rgMsg(String(err.error||err),true); rgPaint(); return; }
+    if(err){ rgMsg(String(err.error||err),true); rgPaint(); resolve(true); return; }
     RG.st=d.state;
     RG.shop=(action==='next')?null:(d.shop||RG.shop);           /* next = 离店（B.7.4）；sell 留在店 */
     if(action==='buy_pack'){
@@ -3433,6 +3562,8 @@ function rgShopAct(action,arg,anchor){
       var m=$('rgMoney');
       if(m&&!rgReduce()){ m.classList.remove('rg-pop'); void m.offsetWidth; m.classList.add('rg-pop'); }
     }
+    resolve(true);
+  });
   });
 }
 
@@ -3812,6 +3943,7 @@ document.addEventListener('click',function(e){
   var b=e.target.closest('[data-rgact]');
   if(!b||b.disabled||RG.pending||RG.anim) return;
   var act=b.getAttribute('data-rgact');
+  if(act==='jorder'){ rgOpenJokerOrder(b); return; }
   if(act==='cashgo'){ rgCashGo(); return; }     /* T4 提现屏：count-up 后进商店 */
   if(act==='usecons'){ rgStartUse(b.getAttribute('data-rgarg')); return; }
   if(act==='sellcons'){ rgSellConsumable(b.getAttribute('data-rgarg')); return; }
@@ -3857,7 +3989,7 @@ document.addEventListener('click',function(e){
 document.addEventListener('keydown',function(e){
   if(S.view!=='rogue'||RG.pending||RG.anim||e.defaultPrevented) return;
   if(e.target instanceof Element&&e.target.closest('input,textarea,select,.ui-modal')) return;
-  if(e.key==='Enter'&&e.target instanceof Element&&e.target.closest('[data-rgact="skip"]')) return;
+  if(e.key==='Enter'&&e.target instanceof Element&&e.target.closest('[data-rgact="skip"],[data-rgact="jorder"]')) return;
   if(e.key==='Escape'&&RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }
   if(e.key==='Escape'&&RG.useMode){ rgUseCancel(); return; }
   if(e.key==='Escape'&&RG.modal){ RG.modal=null; rgPaintModal(); return; }
