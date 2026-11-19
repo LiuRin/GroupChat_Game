@@ -60,7 +60,7 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
            /* v4 §9 多阶段 Boss：本关是否已出/弃过牌（前端展示口径，决定
               「放弃阶段」按钮显隐；权威判定在服务端 boss_phase_skip）。
               bossTouchDepth 换关自动复位。 */
-           bossTouched:false, bossTouchDepth:0,
+           bossTouched:false, bossTouchDepth:0, runConfOpen:false,
            /* 排行榜：depth=最深抵达 / hand=最高伤害 / cc=危机合约 / stake=赌注 /
               chal=挑战；分榜缓存避免首屏重拉 */
            lbTab:'depth',
@@ -1456,6 +1456,7 @@ function rgPaint(){
     +(railFold?'展开 ▾':'收起 ▴')+'</span></button>'
     +'<div class="rg2-rail-morebody" id="rgRailDetails">'
     +'<div class="rg2-mobile-meta">'+badges+bossPreview+reward+'</div>'
+    +rgRunConfHtml(st)
     +'<div class="rg2-rail-info">'+infoPanels+'</div>'
     +'<div class="rg2-counters">'
     +'<div class="rg2-counter key'+(st.hands===0?' zero':'')+'"><small>出牌</small><b>'+st.hands+'</b></div>'
@@ -1464,6 +1465,7 @@ function rgPaint(){
     +'<div class="rg2-counter"><small>回合</small><b>'+st.depth+'</b></div></div>'
     +'<div class="rg2-wallet"><small>钱包</small><b class="rg-money" id="rgMoney">$'+st.money+'</b></div>'
     +'<div class="rg2-railtools">'
+    +'<button type="button" class="rg2-link" data-rgact="runconf">本局规则</button>'
     +'<button type="button" class="rg2-link" data-rgact="types">牌型一览</button>'
     +'<button type="button" class="rg2-link" data-rgact="dex">收藏图鉴</button></div>'
     +'</div></div>'
@@ -2497,6 +2499,83 @@ function rgItemBadge(item){
     +'<i aria-hidden="true"></i><span>'
     +esc((item.icon?item.icon+' ':'')+'道具 · '+(item.name||item.id))+'</span></div>';
 }
+/* 本局规则（2026-11-19 用户要求）：局内展示已启动的牌组/赌注/挑战/合约/道具
+   具体词条。inline = 左轨详情里的紧凑版；full = 弹层完整版（带说明与合约条目）。 */
+function rgGoalText(g){
+  g=g||{};
+  var t=String(g.type||'');
+  if(t==='clear3') return '打穿主局（Ante 8 Boss）';
+  if(t==='depth') return '撑到第 '+Number(g.n||0)+' 层';
+  if(t==='hand_score') return '单次出牌达到 '+Number(g.n||0)+' 分';
+  return '';
+}
+function rgRunConfRows(st){
+  var rows=[];
+  if(st.deck&&st.deck.name) rows.push(['牌组',(st.deck.icon?st.deck.icon+' ':'')+st.deck.name,st.deck.desc||'']);
+  if(st.stake&&st.stake.name) rows.push(['赌注',st.stake.name,st.stake.desc||'']);
+  if(st.challenge&&st.challenge.name){
+    var goal=rgGoalText(st.challenge.goal);
+    rows.push(['挑战',(st.challenge.icon?st.challenge.icon+' ':'')+st.challenge.name,
+      (st.challenge.desc||'')+(goal?'（目标：'+goal+'）':'')]);
+  }
+  if(st.cc){
+    var bits=[];
+    (st.cc.debuffs||[]).forEach(function(d){ bits.push((d.icon?d.icon+' ':'')+(d.name||d.id)+' +'+(Number(d.points)||0)); });
+    (st.cc.buffs||[]).forEach(function(d){ bits.push((d.icon?d.icon+' ':'')+(d.name||d.id)+' -'+(Number(d.cost)||0)); });
+    var sp=st.cc.specialty?(TYPE_CN[st.cc.specialty]||st.cc.specialty):'';
+    rows.push(['危机合约','Lv.'+(Number(st.cc.risk)||0)+(sp?' · 专精'+sp:''),
+      bits.join(' · ')||'（无条目）']);
+  }
+  if(st.item&&st.item.id) rows.push(['道具',(st.item.icon?st.item.icon+' ':'')+st.item.name,st.item.desc||'']);
+  if(st.pure) rows.push(['纯净','纯净局','白赌注 + 无挑战 + 无合约 + 无道具']);
+  return rows;
+}
+function rgRunConfHtml(st){
+  var rows=rgRunConfRows(st);
+  /* 2026-11-19：左轨这块做成可折叠 <details>，收起时 summary 仍带关键配置摘要；
+     展开状态存 RG.runConfOpen，牌桌每次重绘不丢。 */
+  var brief=rows.map(function(r){
+    if(r[0]==='危机合约'&&st.cc) return '合约 Lv.'+(Number(st.cc.risk)||0);
+    return String(r[1]).replace(/^\S+\s+/,'');
+  }).join(' · ');
+  return '<details class="rg2-runconf" data-rgrunconf="1"'+(RG.runConfOpen?' open':'')+'>'
+    +'<summary><span>本局规则</span><em>'+esc(brief)+'</em></summary>'
+    +'<div class="rg2-runconf-body">'
+    +rows.map(function(r){
+        return '<div class="rg2-conf-row"><small>'+esc(r[0])+'</small>'
+          +'<b>'+esc(r[1])+'</b><em>'+esc(r[2])+'</em></div>';
+      }).join('')
+    +'</div></details>';
+}
+/* 弹层用：逐条列出危机合约 debuff/buff 的说明（inline 左轨只放名称+点数） */
+function rgRunConfCcDetail(st){
+  var cc=st&&st.cc;
+  if(!cc) return '';
+  var items=(cc.debuffs||[]).map(function(d){return {d:d,kind:'debuff'};})
+    .concat((cc.buffs||[]).map(function(d){return {d:d,kind:'buff'};}));
+  if(!items.length) return '';
+  return '<div class="rg2-runconf full"><h5>危机合约条目</h5>'
+    +items.map(function(x){
+        var d=x.d, tag=x.kind==='debuff'?('+'+Number(d.points||0)+' 点'):('-'+Number(d.cost||0)+' 点');
+        return '<div class="rg2-conf-row"><small>'+tag+'</small>'
+          +'<div><b>'+esc((d.icon?d.icon+' ':'')+(d.name||d.id))+'</b>'
+          +'<em>'+esc(d.desc||'')+'</em></div></div>';
+      }).join('')
+    +'</div>';
+}
+function rgPaintRunConf(){
+  var host=$('rgModalHost'); if(!host||!RG.st) return;
+  var rows=rgRunConfRows(RG.st);
+  var body='<div class="rg2-runconf full">'
+    +rows.map(function(r){
+        return '<div class="rg2-conf-row"><small>'+esc(r[0])+'</small>'
+          +'<div><b>'+esc(r[1])+'</b><em>'+esc(r[2])+'</em></div></div>';
+      }).join('')
+    +'</div>'
+    +rgRunConfCcDetail(RG.st)
+    +'<p class="hint">赌注为累积生效：当前档及以下全部赌注词条都会生效；危机合约为开局锁定，本局不可更改。</p>';
+  host.innerHTML=rgModalShell('本局规则',body);
+}
 function rgItemRarityTag(r){
   var map={common:['普通','#5BB0E6'],uncommon:['优良','#9B8CFA']};
   var it=map[String(r||'common')]||map.common;
@@ -3078,7 +3157,8 @@ function rgPaintModal(){
   if(RG.tagReveal){ rgPaintTagReveal(); return; }   /* P7-1 标签获取弹层优先 */
   if(RG.pack&&RG.pack.length){ rgPaintPack(); return; }  /* P7-3 补充包 3 选 1 优先 */
   if(!RG.modal){ host.innerHTML=''; return; }
-  if(RG.modal==='types') rgPaintTypes();
+  if(RG.modal==='runconf') rgPaintRunConf();
+  else if(RG.modal==='types') rgPaintTypes();
   else if(RG.modal==='deckmx') rgPaintDeck();
   else if(RG.modal==='dex') rgPaintDex();
   else if(RG.modal==='decks') rgPaintDecks();
@@ -4684,6 +4764,10 @@ document.addEventListener('mouseover',function(e){
   rgTipHide();
 });
 
+document.addEventListener('toggle',function(e){
+  var d=e.target;
+  if(d&&d.matches&&d.matches('[data-rgrunconf]')) RG.runConfOpen=!!d.open;
+},true);
 document.addEventListener('click',function(e){
   if(S.view!=='rogue'||!e.target||!e.target.closest) return;
   /* 弹层：backdrop 点击关闭（inner 卡不带 data-rgclose，事件不会冒泡到这里误关） */
@@ -4966,6 +5050,7 @@ document.addEventListener('click',function(e){
   else if(act==='concede') rgConcede();
   else if(act==='types'||act==='deckmx') rgOpenModal(act);   /* P6-2/P6-4 弹层 */
   else if(act==='dex') rgOpenDex();                          /* P6-3 收藏图鉴 */
+  else if(act==='runconf') rgOpenModal('runconf');            /* 本局规则（赌注/挑战/合约/道具） */
   else if(act==='closemodal'){ RG.pack=null; RG.packSel=[]; RG.ccTmp=null; RG.modal=null; rgPaintModal(); }
   else if(act==='sort'){
     RG.sort=RG.sort==='rank'?'suit':'rank';     /* 纯前端排序，不影响服务端（B.2） */

@@ -4632,6 +4632,43 @@ body.ui-lock{overflow:hidden}
    桌面与横屏维持原来的一屏全览，只把 summary 藏起来。 */
 .rg2-rail-core,.rg2-rail-morebody{display:flex;flex-direction:column;gap:9px;min-width:0}
 .rg2-rail-morehead{display:none}
+/* 本局规则（2026-11-19）：局内展示已启动的牌组/赌注/挑战/合约/道具词条 */
+.rg2-runconf{border:1px solid var(--rg2-line);border-radius:9px;padding:8px 10px;
+  background:rgba(255,255,255,.025);display:flex;flex-direction:column;gap:6px}
+.rg2-runconf h5{margin:0;font-family:var(--mono);font-size:10px;letter-spacing:.12em;
+  color:var(--rg2-amber);font-weight:600}
+/* 左轨以 <details> 折叠：summary 常驻一行摘要，展开后才是逐条词条 */
+details.rg2-runconf{display:block}
+details.rg2-runconf>summary{display:flex;align-items:baseline;gap:8px;min-width:0;
+  cursor:pointer;list-style:none;font-family:var(--mono);font-size:10.5px;
+  letter-spacing:.08em;color:var(--rg2-amber)}
+details.rg2-runconf>summary::-webkit-details-marker{display:none}
+details.rg2-runconf>summary::before{content:"▸";flex:0 0 auto;font-size:10px;opacity:.8}
+details.rg2-runconf[open]>summary::before{content:"▾"}
+details.rg2-runconf>summary>span{flex:0 0 auto;font-weight:600}
+details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;color:var(--rg2-dim);letter-spacing:0;
+  font-family:var(--sans);font-size:11px}
+.rg2-runconf-body{display:flex;flex-direction:column;gap:6px;margin-top:7px;min-width:0}
+.rg2-conf-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 8px;min-width:0}
+.rg2-conf-row>small{font-family:var(--mono);font-size:10.5px;color:var(--rg2-dim);
+  letter-spacing:.04em;padding-top:1px}
+.rg2-conf-row>b{font-size:12px;font-weight:600;color:var(--rg2-ink);line-height:1.4;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg2-conf-row>em{grid-column:2;font-style:normal;font-size:11px;line-height:1.5;
+  color:var(--rg2-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg2-runconf.full{gap:10px;padding:12px 14px;border-radius:11px;background:rgba(255,255,255,.03)}
+.rg2-runconf.full .rg2-conf-row{grid-template-columns:64px minmax(0,1fr);gap:2px 12px}
+.rg2-runconf.full .rg2-conf-row>small{font-size:11.5px}
+.rg2-runconf.full .rg2-conf-row>b{font-size:13.5px;white-space:normal}
+.rg2-runconf.full .rg2-conf-row>div{min-width:0}
+.rg2-runconf.full .rg2-conf-row em{display:block;margin-top:3px;white-space:normal;
+  font-size:12px;color:var(--rg2-dim);line-height:1.55}
+@media(max-width:759px) and (orientation:portrait){
+  .rg2-runconf{padding:7px 9px}
+  .rg2-conf-row>em{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;
+    -webkit-box-orient:vertical}
+}
 .rg2-counter.key b{font-size:1.18em;color:var(--rg2-ink)}
 .rg2-counter:not(.key){opacity:.72}
 /* 2026-11-17 视觉审查 P1-2：「未达标」原来是薄荷绿（成功色），语义反了。

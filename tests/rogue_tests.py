@@ -9270,6 +9270,9 @@ def t_cc_ui():
         and "data-rgccsp=" in src and "rgCCProblem(" in src)
     rec("ui 局内合约徽章 + 终局行",
         "rgCCBadge(" in src and "合约 Lv." in src)
+    rec("ui 局内本局规则（左轨 + 弹层）：牌组/赌注/挑战/合约/道具词条",
+        "function rgRunConfHtml(" in src and "rgRunConfRows(" in src
+        and 'data-rgact="runconf"' in src and "本局规则" in src)
     rec("ui new 提交带 cc 整包",
         "specialty:ccs.specialty" in src and "debuffs:(ccs.debuffs||[]).slice()" in src)
     rec("ui 选择存本地（gq-rogue-cc）", "gq-rogue-cc" in src)
