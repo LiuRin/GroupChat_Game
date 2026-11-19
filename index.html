@@ -5110,7 +5110,8 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
 }
 /* 2026-11-19 用户实报：v4 起标题栏在滚动容器外（cc-body 独立滚动），列头
    吸顶应贴住 cc-body 顶边；旧的 18/10/12px 出血偏移会在列头上方留一道缝，
-   滚上来的卡片从缝里露出来。统一 top:0。 */
+   滚上来的卡片从缝里露出来。统一 top:0（手机端的 12px 缝来自 cc-body 的
+   padding-top，已改由 .cc-tabs 的 margin 承担）。 */
 @media (orientation:landscape) and (max-height:500px){.cc-h{top:0}}
 @media (max-width:759px) and (orientation:portrait){.cc-h{top:0}}
 .cc-h::before{content:"";width:4px;height:19px;border-radius:2px;flex:0 0 4px;align-self:center}
@@ -5324,7 +5325,7 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
   .rg-modal-card.cc-card-shell{max-height:90dvh;padding:12px;background:var(--rgp-bg)}
   .cc-card-shell>.rg-modal-head{padding-bottom:8px;background:var(--rgp-bg);box-shadow:none;backdrop-filter:none}
   .cc-card-shell .rg-modal-x{min-width:44px;min-height:44px}
-  .cc-tabs{display:flex;margin-bottom:0;background:var(--rgp-card)}
+  .cc-tabs{display:flex;margin-bottom:12px;background:var(--rgp-card)}
   .cc-grid{grid-template-columns:1fr;gap:0}
   .cc-grid[data-tab="debuff"] .cc-col[data-kind="buff"]{display:none}
   .cc-grid[data-tab="buff"] .cc-col[data-kind="debuff"]{display:none}
@@ -5332,7 +5333,9 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
     margin-bottom:8px;padding:8px 12px}
   .cc-budget span{display:flex;justify-content:space-between;align-items:baseline}
   .cc-budget .cc-sep{display:none}
-  .cc-body{padding:12px 4px 4px 0;scrollbar-color:var(--rgp-border) transparent}
+  /* 顶部间距改由 .cc-tabs 的 margin-bottom 承担：cc-body 的 padding-top 会让
+     sticky 列头粘在 padding 下沿，上方留一条 12px 透明缝（手机实报） */
+  .cc-body{padding:0 4px 4px 0;scrollbar-color:var(--rgp-border) transparent}
   .cc-controls{padding-top:8px}
   .cc-intro{margin:0 0 8px;font-size:12px;line-height:1.5}
   .cc-card-shell .cc-h{display:flex;align-items:center;font-size:12px}
