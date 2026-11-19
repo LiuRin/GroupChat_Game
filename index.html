@@ -3060,7 +3060,30 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .rg2-hlsec{max-width:680px;margin:0 auto 14px}
 .rg2-hlsec h4{margin:0 0 7px;font-size:12px;color:var(--rg2-amber);font-weight:600}
 .rg2-hlcards{display:flex;gap:7px;flex-wrap:wrap}
-.rg2-hlcard{--rg2-cardw:50px;--rg2-cardh:72px;cursor:default}
+.rg2-hlcard{--rg2-cardw:50px;--rg2-cardh:72px;cursor:pointer}
+.rg2-hlcard:hover{border-color:var(--rg2-amber)}
+/* v4.1 榜单构筑：本局配置 chips（赌注/合约/挑战/道具/纯净）+ 卡牌详情浮层 */
+.rg2-hlctx{display:flex;flex-wrap:wrap;gap:6px;max-width:680px;margin:-4px auto 12px}
+.rg2-hlchip{display:inline-flex;align-items:center;min-height:22px;padding:1px 9px;
+  border-radius:10px;border:1px solid rgba(242,181,68,.4);color:var(--rg2-amber);
+  background:rgba(242,181,68,.08);font-family:var(--mono);font-size:11px}
+.rg2-hlhint{font-size:11px;color:var(--rg2-dim);font-weight:400;margin-left:4px}
+.rg2-lbsub{display:block;font-style:normal;font-size:11px;color:var(--rg2-dim);opacity:.8;
+  font-family:var(--mono);margin-top:1px}
+.rg2-hljoker{cursor:pointer}
+#rgHlDetail[hidden]{display:none}
+.rg2-hldback{position:fixed;inset:0;z-index:130;background:rgba(4,8,6,.55)}
+.rg2-hldpanel{position:fixed;z-index:131;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(360px,92vw);max-height:80vh;overflow:auto;padding:16px 18px 14px;
+  border-radius:14px;background:var(--rg2-panel,#102722);border:1px solid var(--rg2-line);
+  box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.rg2-hldtitle{font-size:15px;font-weight:600;color:var(--rg2-ink);margin:0 0 10px}
+.rg2-hldrows{display:flex;flex-direction:column;gap:7px}
+.rg2-hldrow{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:start}
+.rg2-hldrow small{font-size:11px;color:var(--rg2-dim);font-family:var(--mono)}
+.rg2-hldrow b{font-size:12.5px;font-weight:500;line-height:1.55;color:var(--rg2-ink);
+  word-break:break-word}
+.rg2-hldpanel .rg2-hlfoot{margin-top:14px;text-align:right;justify-content:flex-end}
 .rg2-hljokers{display:flex;flex-wrap:wrap;gap:8px}
 .rg2-hljoker{display:flex;flex-direction:column;align-items:center;gap:3px;width:78px;
   padding:6px 4px;border-radius:9px;border:1px solid var(--line2);

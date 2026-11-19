@@ -10467,6 +10467,20 @@ def t_rogue_hand_highlight():
     s["blindReq"] = 10 ** 9
     s["maxHand"] = 0
     s.pop("maxHandHl", None)
+    # 2026-11-19：快照要带上赌注/挑战/合约/道具（榜单展示用）
+    s["stakeId"] = "gold"
+    s["chDefs"] = {"chx": {"id": "chx", "name": "测试挑战", "icon": "C",
+                           "color": "#ffffff", "rules": {}, "goal": {"type": "clear3"}}}
+    s["challengeId"] = "chx"
+    s["ccDefs"] = {"ccx": {"id": "ccx", "name": "测试合约", "icon": "X",
+                           "kind": "debuff", "points": 2, "effect": "mod",
+                           "param": {}}}
+    s["ccDebuffs"] = ["ccx"]
+    s["ccBuffs"] = []
+    s["ccRisk"] = 2
+    s["itemDefs"] = {"itx": {"id": "itx", "name": "测试道具", "icon": "I",
+                             "rarity": "common", "desc": "测试用"}}
+    s["itemId"] = "itx"
     save_state(data)
     h2 = _FakeHandler()
     RG.rogue_play(h2, {"token": tok, "cards": [0, 1]})
@@ -10482,6 +10496,16 @@ def t_rogue_hand_highlight():
     eq((hl.get("level") or {}).get("num"), 1, "highlight 带牌型等级")
     rec("highlight 带 breakdown", bool(hl.get("breakdown")))
     rec("highlight 不泄露 seed", "seed" not in json.dumps(hl, ensure_ascii=False))
+    # v4.1：赌注 / 挑战 / 合约 / 道具快照
+    stk = hl.get("stake") or {}
+    eq((stk.get("id"), stk.get("num"), stk.get("short")), ("gold", 7, "金"),
+       "highlight 带赌注（金/num7）")
+    eq((hl.get("challenge") or {}).get("name"), "测试挑战", "highlight 带挑战")
+    cc = hl.get("cc") or {}
+    eq((cc.get("risk"), [d.get("name") for d in cc.get("debuffs") or []]),
+       (2, ["测试合约"]), "highlight 带合约风险与条目")
+    eq((hl.get("item") or {}).get("name"), "测试道具", "highlight 带携带道具")
+    rec("highlight 非纯净局标记", hl.get("pure") is False)
     h3 = _FakeHandler()
     RG.rogue_concede(h3, {"token": tok})
     rec("highlight 终局落档案", h3.code == 200 and

@@ -1702,9 +1702,45 @@ def rogue_new(h, payload):
     return
 
 
+def _cc_snapshot(s):
+    """CC 展示快照（精彩一手用）：risk + 专精 + 逐条 name/icon/点数。
+    没打合约 = None（旧记录零漂移）。"""
+    if not rogue_core.cc_selected(s):
+        return None
+    defs = s.get("ccDefs") or {}
+
+    def one(cid, kind):
+        d = defs.get(str(cid)) or {}
+        return {"id": str(cid),
+                "name": d.get("name") or str(cid),
+                "icon": str(d.get("icon") or ""),
+                "kind": kind,
+                "points": int(d.get("points") or 0) if kind == "debuff" else 0,
+                "cost": int(d.get("cost") or 0) if kind == "buff" else 0}
+
+    return {"risk": rogue_core.cc_risk(s),
+            "specialty": rogue_core.cc_specialty(s),
+            "debuffs": [one(x, "debuff") for x in (s.get("ccDebuffs") or [])],
+            "buffs": [one(x, "buff") for x in (s.get("ccBuffs") or [])]}
+
+
+def _item_snapshot(s):
+    """携带道具展示快照；没带 = None。"""
+    iid = str(s.get("itemId") or "")
+    d = (s.get("itemDefs") or {}).get(iid) or {}
+    if not iid or not d:
+        return None
+    return {"id": iid,
+            "name": d.get("name") or iid,
+            "icon": d.get("icon") or "",
+            "rarity": str(d.get("rarity") or ""),
+            "desc": str(d.get("desc") or "")}
+
+
 def _make_hand_highlight(s, res, pre):
     """一手「精彩操作」快照（单次出牌最高分用）：出牌前的小丑/等级/牌组
-    + 本手实际打出的牌 + 服务端 breakdown。只存展示所需字段，不存 seed。"""
+    + 赌注/挑战/合约/道具/纯净标记 + 本手实际打出的牌 + 服务端 breakdown。
+    只存展示所需字段，不存 seed。"""
     htype = str(res.get("handType") or "")
     lv = (pre.get("levels") or {}).get(htype) or {}
     base = rogue_core.HAND_TABLE.get(htype, (0, 0))
@@ -1715,8 +1751,10 @@ def _make_hand_highlight(s, res, pre):
         jd = _JCFG.get(jid) or {}
         jokers.append({"id": jid,
                        "name": jd.get("name") or jid,
+                       "desc": str(jd.get("desc") or ""),
                        "sticker": str(jd.get("sticker") or ""),
                        "ed": str(j.get("ed") or ""),
+                       "stk": [str(x) for x in (j.get("stk") or [])],
                        "g": [int(x) for x in (j.get("g") or [])]})
     deck = pre.get("deck") or {}
     br = list(res.get("breakdown") or [])
@@ -1736,6 +1774,13 @@ def _make_hand_highlight(s, res, pre):
             "ante": int(pre.get("ante") or 1),
             "blindNo": int(pre.get("blindNo") or 0),
             "depth": int(pre.get("depth") or 0),
+            # 本手时的局外/局内配置（2026-11-19 用户拍板：榜单要能看出赌注/
+            # 合约/挑战/道具，不能只看到牌组和小丑）
+            "stake": pre.get("stake") or None,
+            "challenge": pre.get("challenge") or None,
+            "cc": pre.get("cc") or None,
+            "item": pre.get("item") or None,
+            "pure": bool(pre.get("pure")),
             "breakdown": br,
             "ts": int(time.time())}
 
@@ -1750,13 +1795,24 @@ def rogue_play(h, payload):
             h._json({"error": "这一局已经过期，重新开一局吧"}, 404)
             return
         s["activity"] = time.time()
+        st_info = rogue_core.stake_info(s)
         pre = {"jokers": copy.deepcopy(s.get("jokers") or []),
                "levels": copy.deepcopy(s.get("handLevels") or {}),
                "nums": dict(s.get("handLevelNums") or {}),
                "deck": copy.deepcopy(rogue_core.deck_info(s)),
                "ante": int(s.get("ante") or 1),
                "blindNo": int(s.get("blindNo") or 0),
-               "depth": int(s.get("depth") or 0)}
+               "depth": int(s.get("depth") or 0),
+               "stake": {"id": str(st_info.get("id") or "white"),
+                         "num": int(st_info.get("num") or 0),
+                         "name": str(st_info.get("name") or "白色赌注"),
+                         "short": rogue_core.stake_short_name(
+                             int(st_info.get("num") or 0)),
+                         "color": str(st_info.get("color") or "#EDE7D8")},
+               "challenge": rogue_core.challenge_info(s),
+               "cc": _cc_snapshot(s),
+               "item": _item_snapshot(s),
+               "pure": rogue_core.is_pure_run(s)}
         try:
             res = rogue_core.play_hand(s, _JCFG, payload.get("cards"))
         except ValueError as e:

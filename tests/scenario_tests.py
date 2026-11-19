@@ -1259,12 +1259,21 @@ def http_rogue_board(sv):
     _edit_state(sv, lambda data: data["passes"].update({
         "p_rb_low": {"name": "RbLow", "st": {"rogue_best_depth": 4,
                                              "rogue_max_hand": 100,
+                                             "rogue_cc_risk_best": 3,
+                                             "rogue_stake_clear": 2,
+                                             "rogue_challenge_done_n": 4,
                                              "rogue_max_hand_hl": {"score": 100, "handType": "pair"}}},
         "p_rb_high": {"name": "RbHigh", "st": {"rogue_best_depth": 15,
                                                "rogue_max_hand": 9000,
+                                               "rogue_cc_risk_best": 9,
+                                               "rogue_stake_clear": 7,
+                                               "rogue_challenge_done_n": 12,
                                                "rogue_max_hand_hl": {"score": 9000, "handType": "flush_five"}}},
         "p_rb_mid": {"name": "RbMid", "st": {"rogue_best_depth": 9,
-                                             "rogue_max_hand": 500}},
+                                             "rogue_max_hand": 500,
+                                             "rogue_cc_risk_best": 5,
+                                             "rogue_stake_clear": 5,
+                                             "rogue_challenge_done_n": 7}},
         "p_rb_none": {"name": "RbNone", "st": {}},
     }))
     st, d = sv.get("/api/leaderboard?board=rogue")
@@ -1278,6 +1287,22 @@ def http_rogue_board(sv):
                ("RbLow", 100, True)]
     rec("P2 HTTP 肉鸽最高伤害榜按分数降序、带构筑快照",
         st2 == 200 and rows2 == expect2, "rows=%r" % (rows2,))
+    # 2026-11-19：三条子榜（危机合约 / 赌注 / 挑战）
+    _, dc = sv.get("/api/leaderboard?board=rogue_cc")
+    rcc = [(r["name"], r["risk"], r["depth"]) for r in dc.get("rows", [])]
+    rec("P2 HTTP 肉鸽危机合约榜按风险降序、同分按深度",
+        rcc == [("RbHigh", 9, 15), ("RbMid", 5, 9), ("RbLow", 3, 4)],
+        "rows=%r" % (rcc,))
+    _, ds = sv.get("/api/leaderboard?board=rogue_stake")
+    rsk = [(r["name"], r["stake"], r["depth"]) for r in ds.get("rows", [])]
+    rec("P2 HTTP 肉鸽赌注榜按赌注降序、同档按深度",
+        rsk == [("RbHigh", 7, 15), ("RbMid", 5, 9), ("RbLow", 2, 4)],
+        "rows=%r" % (rsk,))
+    _, dch = sv.get("/api/leaderboard?board=rogue_chal")
+    rch = [(r["name"], r["done"]) for r in dch.get("rows", [])]
+    rec("P2 HTTP 肉鸽挑战榜按完成数降序",
+        rch == [("RbHigh", 12), ("RbMid", 7), ("RbLow", 4)],
+        "rows=%r" % (rch,))
 
 
 def http_gacha_double_click(sv):

@@ -1029,6 +1029,21 @@ class Handler(BaseHTTPRequestHandler):
                         # 肉鸽单次出牌最高伤害榜；hl=本人最佳一手的构筑快照
                         rows.append({"name": nm, "score": st["rogue_max_hand"],
                                      "hl": st.get("rogue_max_hand_hl")})
+                    elif board == "rogue_cc" and st.get("rogue_cc_risk_best", 0) > 0:
+                        # 肉鸽危机合约榜（2026-11-19 用户拍板）：最高风险等级
+                        # （自然终局写入 st_max），同分按最深抵达排
+                        rows.append({"name": nm,
+                                     "risk": st["rogue_cc_risk_best"],
+                                     "depth": st.get("rogue_best_depth", 0)})
+                    elif board == "rogue_stake" and st.get("rogue_stake_clear", 0) > 0:
+                        # 肉鸽赌注榜：打穿主局时达到的最高赌注 num，同档按最深
+                        rows.append({"name": nm,
+                                     "stake": st["rogue_stake_clear"],
+                                     "depth": st.get("rogue_best_depth", 0)})
+                    elif board == "rogue_chal" and st.get("rogue_challenge_done_n", 0) > 0:
+                        # 肉鸽挑战榜：已完成的挑战个数（去重）
+                        rows.append({"name": nm,
+                                     "done": st["rogue_challenge_done_n"]})
                     elif board == "bkn" and st.get("bkn_best_" + mdiff) is not None:
                         # 弹球消砖块榜（breakout-dev）：分难度最高分 + 局数/胜率（口径同 mines I-18）
                         bk_, bw = st.get("bkn_n_" + mdiff, 0), st.get("bkn_w_" + mdiff, 0)
@@ -1063,6 +1078,14 @@ class Handler(BaseHTTPRequestHandler):
                     rows.sort(key=lambda x: -x["depth"])
                 elif board == "rogue_hand":
                     rows.sort(key=lambda x: -int(x.get("score") or 0))
+                elif board == "rogue_cc":
+                    rows.sort(key=lambda x: (-int(x.get("risk") or 0),
+                                             -int(x.get("depth") or 0)))
+                elif board == "rogue_stake":
+                    rows.sort(key=lambda x: (-int(x.get("stake") or 0),
+                                             -int(x.get("depth") or 0)))
+                elif board == "rogue_chal":
+                    rows.sort(key=lambda x: -int(x.get("done") or 0))
                 elif board == "bkn":
                     rows.sort(key=lambda x: -x["score"])   # 弹球消砖块（breakout-dev）：最高分降序
                 else:

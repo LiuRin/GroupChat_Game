@@ -61,8 +61,11 @@ var RG = { token:null, st:null, shop:null, sel:[], pending:false, anim:false,
               「放弃阶段」按钮显隐；权威判定在服务端 boss_phase_skip）。
               bossTouchDepth 换关自动复位。 */
            bossTouched:false, bossTouchDepth:0,
-           /* 排行榜：depth=最深抵达 / hand=单次最高伤害；缓存两榜避免首屏重拉 */
-           lbTab:'depth', lbCache:{depth:null,hand:null}, hlRow:null,
+           /* 排行榜：depth=最深抵达 / hand=最高伤害 / cc=危机合约 / stake=赌注 /
+              chal=挑战；分榜缓存避免首屏重拉 */
+           lbTab:'depth',
+           lbCache:{depth:null,hand:null,cc:null,stake:null,chal:null},
+           hlRow:null, hlDetail:null,
            /* P6-5 dex 首屏：boot 尚未拿到通行证时重试几次，避免个人战绩缺席 */
            dexTries:0, dexWait:false };
 /* 动效队列：gen 计数作废机制（mines MN_FX 同款）——重建/切视图/新回包作废在途动画 */
@@ -2700,7 +2703,10 @@ function rgPaintHome(){
     +'<div class="lb rg2-lb"><div class="lb-head"><b>肉鸽排行榜</b><span>前 8 名</span></div>'
     +'<div class="rg2-lbtabs" role="tablist" aria-label="肉鸽排行榜">'
     +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='depth'?' on':'')+'" data-rglbtab="depth" role="tab" aria-selected="'+(RG.lbTab==='depth')+'">最深抵达</button>'
-    +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='hand'?' on':'')+'" data-rglbtab="hand" role="tab" aria-selected="'+(RG.lbTab==='hand')+'">最高伤害</button></div>'
+    +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='hand'?' on':'')+'" data-rglbtab="hand" role="tab" aria-selected="'+(RG.lbTab==='hand')+'">最高伤害</button>'
+    +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='cc'?' on':'')+'" data-rglbtab="cc" role="tab" aria-selected="'+(RG.lbTab==='cc')+'">危机合约</button>'
+    +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='stake'?' on':'')+'" data-rglbtab="stake" role="tab" aria-selected="'+(RG.lbTab==='stake')+'">赌注</button>'
+    +'<button type="button" class="rg2-lbtab'+(RG.lbTab==='chal'?' on':'')+'" data-rglbtab="chal" role="tab" aria-selected="'+(RG.lbTab==='chal')+'">挑战</button></div>'
     +'<div id="rgLbRows"><div class="hint">榜单加载中…</div></div></div>'
     +'<button type="button" class="rg2-textbtn rg2-home-dex" data-rgact="dex">收藏图鉴</button>'
     +'<div class="rg2-homemeta" id="rgHomeMeta"></div>'
@@ -2780,6 +2786,24 @@ function rgSci(n){
   var m=n/Math.pow(10,e);
   return m.toFixed(2).replace(/\.0+$/,'').replace(/(\.\d)0$/,'$1')+'×10^'+e;
 }
+/* 精彩一手的「本局配置」摘要：赌注 / 合约 / 挑战 / 道具 / 纯净（2026-11-19） */
+function rgHlContext(hl){
+  if(!hl) return [];
+  var a=[];
+  var st=hl.stake||null;
+  if(st&&Number(st.num)>0) a.push(st.name||(st.short+'赌注'));
+  if(hl.cc&&Number(hl.cc.risk)>0) a.push('合约 Lv.'+Number(hl.cc.risk));
+  if(hl.challenge&&hl.challenge.name) a.push('挑战·'+hl.challenge.name);
+  if(hl.item&&hl.item.name) a.push((hl.item.icon?hl.item.icon+' ':'')+hl.item.name);
+  if(hl.pure) a.push('纯净');
+  return a;
+}
+/* 红/绿/黑…赌注短名（与 rogue_core.RW_STAKE_CN 同序） */
+var RG_STAKE_CN=['白','红','绿','黑','蓝','紫','橙','金'];
+function rgStakeCnByNum(n){
+  n=Number(n)||0;
+  return RG_STAKE_CN[n]||('第'+n+'档');
+}
 function rgLbRowsHtml(kind,rows){
   if(!rows||!rows.length) return '<div class="empty">还没有数据，等着被写上第一批。</div>';
   if(kind==='hand'){
@@ -2787,13 +2811,32 @@ function rgLbRowsHtml(kind,rows){
       var hl=x.hl||null;
       var typ=hl?(TYPE_CN[hl.handType]||hl.handType||''):'';
       var deck=hl&&hl.deck?(hl.deck.name||''):'';
-      var meta=hl?(typ+(deck?' · '+deck:'')):'旧记录 · 没有构筑快照';
+      var ext=rgHlContext(hl);
+      var meta=hl?([typ,deck].filter(Boolean).concat(ext).join(' · ')):'旧记录 · 没有构筑快照';
       return '<button type="button" class="lb-row rg2-hlrow"'
         +(hl?' data-rghl="'+i+'"':' disabled')+'>'
         +'<span class="lb-rank">'+(i<9?'0'+(i+1):(i+1))+'</span>'
         +'<span class="lb-name">'+esc(x.name||'群友')+'</span>'
         +'<span class="rg2-hlmeta">'+esc(meta)+'</span>'
         +'<span class="lb-ms" title="'+esc(String(x.score))+'">'+rgBig(x.score)+'<small>分</small></span></button>';
+    }).join('');
+  }
+  if(kind==='cc'||kind==='stake'||kind==='chal'){
+    var mx=0;
+    rows.forEach(function(x){
+      var v=kind==='cc'?Number(x.risk):(kind==='stake'?Number(x.stake):Number(x.done));
+      if(v>mx) mx=v;
+    });
+    mx=Math.max(1,mx);
+    return rows.map(function(x,i){
+      var v=kind==='cc'?Number(x.risk)||0:(kind==='stake'?Number(x.stake)||0:Number(x.done)||0);
+      var w=Math.max(8,Math.round(v*100/mx));
+      var main=kind==='cc'?('Lv.'+v):(kind==='stake'?(rgStakeCnByNum(v)+'赌注'):(v+' 个'));
+      var sub=kind==='chal'?'已完成挑战':('最深第 '+(Number(x.depth)||0)+' 层');
+      return '<div class="lb-row"><span class="lb-rank">'+(i<9?'0'+(i+1):(i+1))+'</span>'
+        +'<span class="lb-name">'+esc(x.name||'群友')+'<em class="rg2-lbsub">'+esc(sub)+'</em></span>'
+        +'<span class="lb-track"><span class="lb-bar" style="width:'+w+'%"></span></span>'
+        +'<span class="lb-ms">'+esc(main)+'</span></div>';
     }).join('');
   }
   var top=Math.max(1,Number(rows[0].depth)||1);
@@ -2820,7 +2863,8 @@ function rgLoadLb(){
   var kind=RG.lbTab||'depth', el=$('rgLbRows');
   if(RG.lbCache[kind]){ rgLbRender(); return; }
   if(el) el.innerHTML='<div class="hint">榜单加载中…</div>';
-  var board=kind==='hand'?'rogue_hand':'rogue';
+  var board=({hand:'rogue_hand',cc:'rogue_cc',stake:'rogue_stake',
+              chal:'rogue_chal'})[kind]||'rogue';
   fetch('/api/leaderboard?board='+board).then(function(r){ return gjson(r); })
     .then(function(d){
       RG.lbCache[kind]=d.rows||[];
@@ -2830,7 +2874,8 @@ function rgLoadLb(){
     });
 }
 function rgSetLbTab(kind){
-  RG.lbTab=(kind==='hand')?'hand':'depth';
+  var ok={depth:1,hand:1,cc:1,stake:1,chal:1};
+  RG.lbTab=ok[kind]?kind:'depth';
   var tabs=document.querySelectorAll('#rgHost [data-rglbtab]');
   for(var i=0;i<tabs.length;i++){
     var on=tabs[i].getAttribute('data-rglbtab')===RG.lbTab;
@@ -2872,16 +2917,23 @@ function rgPaintHl(){
   }
   var htype=TYPE_CN[hl.handType]||hl.handType||'';
   var deck=hl.deck||{}, lv=hl.level||{};
-  var cards=(hl.cards||[]).map(function(c){
-    return rgCardHtml(c,'rg2-hlcard','disabled tabindex="-1"');
+  /* 2026-11-19：卡牌/小丑可点开详情（牌面/增强/版本/蜡封/成长计数） */
+  var cards=(hl.cards||[]).map(function(c,i){
+    return rgCardHtml(c,'rg2-hlcard',' data-rghlcard="'+i+'" title="点开看牌面详情"');
   }).join('');
-  var jokers=(hl.jokers||[]).map(function(j){
+  var jokers=(hl.jokers||[]).map(function(j,i){
     var img=j.sticker?('<img src="'+rgSticker(j)+'" alt="" width="44" height="44">')
       :'<span class="rg2-hlnoimg" aria-hidden="true">'+esc((j.name||'?').charAt(0))+'</span>';
-    return '<div class="rg2-hljoker">'+img+'<b>'+esc(j.name||j.id)+'</b>'
+    return '<button type="button" class="rg2-hljoker" data-rghljoker="'+i+'" title="点开看小丑详情">'
+      +img+'<b>'+esc(j.name||j.id)+'</b>'
       +(j.ed?('<span class="rg2-jed rg2-jed-'+esc(j.ed)+'">'+esc(rgEDefName('editions',j.ed))+'</span>'):'')
-      +'</div>';
+      +'</button>';
   }).join('');
+  var ctxParts=rgHlContext(hl);
+  var ctxChips=ctxParts.length
+    ?('<div class="rg2-hlctx">'+ctxParts.map(function(s){
+       return '<span class="rg2-hlchip">'+esc(s)+'</span>';}).join('')+'</div>')
+    :'';
   /* v4：计分流水先聚合（连续相同三元组并成一条，如 held ×1.5 ×176）再截断，
      上百条的 Baron/Mime 流水不再整屏重复。 */
   var aggAll=rgAggBreakdown(hl.breakdown);
@@ -2899,13 +2951,59 @@ function rgPaintHl(){
     +'<div class="rg2-hlstat"><small>牌组</small><b>'+esc(deck.name||'普通牌组')+'</b></div>'
     +'<div class="rg2-hlstat"><small>进度</small><b>'+ctx+'</b></div>'
     +'</div>'
-    +'<div class="rg2-hlsec"><h4>打出这手</h4><div class="rg2-hlcards">'+(cards||'<span class="hint">无出牌快照</span>')+'</div></div>'
+    +ctxChips
+    +'<div class="rg2-hlsec"><h4>打出这手 <small class="rg2-hlhint">点牌看详情</small></h4><div class="rg2-hlcards">'+(cards||'<span class="hint">无出牌快照</span>')+'</div></div>'
     +'<div class="rg2-hlsec"><h4>构筑</h4><div class="rg2-hljokers">'+(jokers||'<span class="hint">没有小丑</span>')+'</div></div>'
     +'<div class="rg2-hlsec"><h4>牌型等级</h4><p class="rg2-hllv">L'+esc(String(lv.num||1))+' · '
     +esc(String(lv.chips||0))+' × '+esc(String(lv.mult||0))+'</p></div>'
     +'<div class="rg2-hlsec"><h4>计分流水</h4><div class="rg2-hlbreak">'+(br||'<span class="hint">没有保存流水</span>')+'</div>'+brMore+'</div>'
     +'<div class="rg2-hlfoot"><button type="button" class="btn primary" data-rgact="copyhl">复制打法</button></div>';
   host.innerHTML=rgModalShell('精彩一手 · '+esc(row.name||'群友'),body);
+}
+/* 卡牌/小丑详情浮层（2026-11-19 用户拍板：榜单构筑可点开看详情）。
+   纯展示，读 hl 快照，不请求服务端。 */
+var RG_HL_STK={eternal:'永恒（不能卖/不能毁）',perishable:'易逝（5 回合后失效）',
+               rental:'租借（每关结束付 $1）'};
+function rgHlDetailClose(){
+  var el=document.getElementById('rgHlDetail');
+  if(el){ el.hidden=true; el.innerHTML=''; }
+  RG.hlDetail=null;
+}
+function rgHlDetailOpen(kind,idx){
+  var hl=(RG.hlRow&&RG.hlRow.hl)||null;
+  if(!hl) return;
+  var title='',rows=[];
+  if(kind==='card'){
+    var c=(hl.cards||[])[Number(idx)];
+    if(!c) return;
+    var stone=c.enh==='stone';
+    title=(stone?'石头牌':(rgRankTxt(c.r)+rgSuitChar(c.s)))+' · 牌面详情';
+    rows.push(['基础筹码',String(stone?50:rgChipVal(c.r))+' 筹码']);
+    if(c.enh) rows.push(['增强',rgEDefName('enhancements',c.enh)]);
+    if(c.ed) rows.push(['版本',rgEDefName('editions',c.ed)]);
+    if(c.seal) rows.push(['蜡封',rgEDefName('seals',c.seal)]);
+    rows.push(['花色',stone?'无（石头牌）':(['黑桃','红桃','梅花','方块'][c.s]||'')]);
+  }else{
+    var j=(hl.jokers||[])[Number(idx)];
+    if(!j) return;
+    title=(j.name||j.id)+' · 小丑详情';
+    if(j.ed) rows.push(['版本',rgEDefName('editions',j.ed)]);
+    var stks=(j.stk||[]).map(function(s){return RG_HL_STK[s]||s;});
+    if(stks.length) rows.push(['贴纸',stks.join(' / ')]);
+    if(j.g&&j.g.length) rows.push(['成长计数',j.g.join(' / ')]);
+    if(j.desc) rows.push(['效果',j.desc]);
+  }
+  var body='<div class="rg2-hldtitle">'+esc(title)+'</div>'
+    +'<div class="rg2-hldrows">'+rows.map(function(r){
+        return '<div class="rg2-hldrow"><small>'+esc(r[0])+'</small><b>'+esc(r[1])+'</b></div>';
+      }).join('')+'</div>'
+    +'<div class="rg2-hlfoot"><button type="button" class="btn" data-rghldclose="1">关闭</button></div>';
+  var el=document.getElementById('rgHlDetail');
+  if(!el){ el=document.createElement('div'); el.id='rgHlDetail'; document.body.appendChild(el); }
+  el.innerHTML='<div class="rg2-hldback" data-rghldclose="1"></div>'
+    +'<div class="rg2-hldpanel" role="dialog" aria-modal="true" aria-label="详情">'+body+'</div>';
+  el.hidden=false;
+  RG.hlDetail={kind:kind,idx:Number(idx)};
 }
 function rgCopyHl(){
   var row=RG.hlRow||{}, hl=row.hl||{};
@@ -2976,6 +3074,7 @@ function rgOpenModal(kind){
 }
 function rgPaintModal(){
   var host=$('rgModalHost'); if(!host) return;
+  if(RG.modal!=='hl') rgHlDetailClose();   /* 离开精彩一手时收起卡牌详情浮层 */
   if(RG.tagReveal){ rgPaintTagReveal(); return; }   /* P7-1 标签获取弹层优先 */
   if(RG.pack&&RG.pack.length){ rgPaintPack(); return; }  /* P7-3 补充包 3 选 1 优先 */
   if(!RG.modal){ host.innerHTML=''; return; }
@@ -4593,7 +4692,7 @@ document.addEventListener('click',function(e){
     if(e.target.closest('.rg-modal-card')){
       /* 卡内点击：具体控件（关闭/牌型行/使用/补充包）交给下方 handler，
          空白处无操作——否则任何卡内点击都会先命中这里把弹层关掉 */
-      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdextab],[data-rgdeck],[data-rgch],[data-rgstake],[data-rgcc],[data-rgccsp]')) return;
+      if(!e.target.closest('[data-rgact],[data-rgtype],[data-rgpack],[data-rgdex],[data-rgdextab],[data-rgdeck],[data-rgch],[data-rgstake],[data-rgcc],[data-rgccsp],[data-rghlcard],[data-rghljoker]')) return;
     } else {
       if(RG.pack){ RG.pack=null; RG.packSel=[]; rgPaintModal(); return; }   /* 关掉也保留待选包 */
       RG.ccTmp=null;                           /* CC 弹层：未确认的选择即弃 */
@@ -4736,6 +4835,13 @@ document.addEventListener('click',function(e){
     if(hrow) rgHlOpen(hrow);
     return;
   }
+  /* 精彩一手：点牌/点小丑开详情浮层，点遮罩或关闭收起 */
+  var hlcl=e.target.closest('[data-rghldclose]');
+  if(hlcl){ rgHlDetailClose(); return; }
+  var hlj=e.target.closest('[data-rghljoker]');
+  if(hlj){ rgHlDetailOpen('joker',hlj.getAttribute('data-rghljoker')); return; }
+  var hlc=e.target.closest('[data-rghlcard]');
+  if(hlc){ rgHlDetailOpen('card',hlc.getAttribute('data-rghlcard')); return; }
   /* 牌组选择弹层：点卡即选（与补充包 3 选 1 同手感），关闭弹层回开局页 */
   var dk=e.target.closest('[data-rgdeck]');
   if(dk&&!RG.pending&&!RG.anim){
