@@ -371,9 +371,16 @@ def shop_phase(sess, jcfg, st):
 
 # ---------- 单局 ----------
 
-def run_one(seed, jcfg):
+def run_one(seed, jcfg, cc=None, kcfg=None):
+    """cc = 危机合约选择 {debuffs,buffs,specialty}（CC2，2026-11-18 加参）：
+    传入即开局定格（组合合法性由调用方 cc_check 把关）；缺省 None = 没打合约
+    零漂移。kcfg = data/rogue_cc.json 整包；同时挂消耗品池（开局补给/货架语义
+    完整）。CC 特有的提现行（ccBoss/ccAnte/ccTypeReward）已含在 lastGain.total，
+    income 口径自动涵盖，无需特殊处理。"""
     sess = RC.new_session(seed, "sim", jcfg,
-                          bcfg=None if _NOBOSS else _BCFG)
+                          bcfg=None if _NOBOSS else _BCFG,
+                          ccfg=_CCFG if (cc or _SIM_LOAD_CONS) else None,
+                          kcfg=kcfg, cc=cc)
     st = {
         "buys": Counter(),
         "hands": 0,
@@ -535,6 +542,9 @@ def aggregate(runs, elapsed, mult):
 _JCFG = load_jcfg()  # 模块级单次加载，aggregate/run_one 共用
 _BCFG = load_bcfg()  # P7-2 Boss 词条池（P7-0 起默认生效；--noboss 关）
 _NOBOSS = False
+_KCFG = None         # CC2：data/rogue_cc.json 整包（--cc 时加载）
+_CCFG = None         # CC2：消耗品池（--cc 时加载，start_consumable/货架需要）
+_SIM_LOAD_CONS = False
 
 
 def main():
@@ -548,19 +558,42 @@ def main():
     ap.add_argument("--seed0", type=int, default=20261114, help="起始 seed")
     ap.add_argument("--noboss", action="store_true",
                     help="不挂 P7-2 Boss 词条（对照「落地前」口径）")
+    ap.add_argument("--cc", default=None,
+                    help="危机合约组合（CC2）：'d1,d2+b1,b2'（与 cc_audit --combo "
+                         "同语法，'+' 前 debuff 后 buff；专精自动 pair）")
     args = ap.parse_args()
     if args.quick:
         args.runs = 1000
     if args.full:
         args.runs = 10000
-    global _NOBOSS
+    global _NOBOSS, _KCFG, _CCFG, _SIM_LOAD_CONS
     _NOBOSS = args.noboss
+    cc = None
+    if args.cc:
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import cc_audit as _CA
+        _KCFG = _CA.load_kcfg()
+        _CCFG = _CA.load_json(os.path.join(ROOT, "data",
+                                           "rogue_consumables.json"))
+        _SIM_LOAD_CONS = True
+        cc = _CA.parse_combo(args.cc)
+        cc["specialty"] = "pair"       # 模拟统一专精对子（组合不含专精则无谓）
+        err = RC.cc_check(cc, _KCFG)
+        if err:
+            raise SystemExit("合约组合非法：%s" % err)
+        print("CC 组合：%s（Lv.%d，花 %d 点）"
+              % (args.cc,
+                 sum(int((_CA.kdefs_of(_KCFG).get(d) or {}).get("points") or 0)
+                     for d in cc["debuffs"]),
+                 sum(int((_CA.kdefs_of(_KCFG).get(b) or {}).get("cost") or 0)
+                     for b in cc["buffs"])))
     mult = RC.BLIND_MULT
     if args.mult is not None:
         RC.BLIND_MULT = args.mult
         mult = args.mult
     t0 = time.time()
-    runs = [run_one(args.seed0 + i * 7919, _JCFG) for i in range(args.runs)]
+    runs = [run_one(args.seed0 + i * 7919, _JCFG, cc=cc, kcfg=_KCFG)
+            for i in range(args.runs)]
     aggregate(runs, time.time() - t0, mult)
 
 

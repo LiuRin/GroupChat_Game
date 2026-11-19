@@ -422,6 +422,16 @@ ACH_DEFS = [
      "「从第一缕篝火到今夜的牌桌，不过垓分之一瞬。」——单次出牌 ≥1 垓（10^20）"),
     ("rg_hand1e24", "可观测宇宙的序章",
      "「可观测宇宙中所有的恒星，加起来大约是这个数字。你单手托起了整片夜空——而夜空甚至没有察觉。」——单次出牌 ≥1 秭（10^24）"),
+    # 难度奖励层（RW，2026-11-18）：赌注/挑战/危机合约的高难成就——只按里程碑
+    # 给，不每个难度一枚；判定走 rogue 终局结算写入的 st 键（认输不算）
+    ("rg_stake_green", "加档起步", "打穿主局时赌注达到绿色（红色之上再来一档）"),
+    ("rg_stake_purple", "紫到发光", "打穿主局时赌注达到紫色"),
+    ("rg_stake_gold", "金光护体", "打穿主局时赌注达到金色（赌注顶配）"),
+    ("rg_challenge_5", "挑战常客", "累计完成 5 个不同挑战（目标达成且打完整局）"),
+    ("rg_challenge_10", "挑战专业户", "累计完成 10 个不同挑战"),
+    ("rg_challenge_20", "挑战全制霸", "累计完成 20 个不同挑战（现役挑战表清版）"),
+    ("rg_cc_risk3", "合约接单", "自然终局时危机合约风险等级 ≥3"),
+    ("rg_cc_risk5", "合约顶配", "自然终局时危机合约风险等级 ≥5"),
     # 弹球消砖块（2026-11-15 breakout-dev）：分数服务端重算，段位按分难度最高分
     ("bkn_first", "破壁首胜", "第一次通关弹球消砖块"),
     ("bkn_m", "砖厂监理", "弹球消砖块标准难度通关一次"),
@@ -654,6 +664,19 @@ def check_ach(data, pid, rec):
         "rg_hand1e14": st.get("rogue_max_hand", 0) >= 100_000_000_000_000,
         "rg_hand1e20": st.get("rogue_max_hand", 0) >= 100_000_000_000_000_000_000,
         "rg_hand1e24": st.get("rogue_max_hand", 0) >= 1_000_000_000_000_000_000_000_000,
+        # 难度奖励层（RW，2026-11-18）：赌注/挑战/合约里程碑。st 键由 rogue 终局
+        # 结算写入（rogue_stake_clear 只在打穿主局、rogue_cc_risk_best 只在自然
+        # 终局更新——「认输不算」口径埋在写入侧，判定侧只读数字）。注意 1e14/
+        # 1e20/1e24 三枚暂读 rogue_max_hand（不区分纯净局）；要排除非纯净局时
+        # 切到 rogue_max_hand_pure（rogue 结算已同步埋点）只改这三行。
+        "rg_stake_green": st.get("rogue_stake_clear", 0) >= 2,
+        "rg_stake_purple": st.get("rogue_stake_clear", 0) >= 5,
+        "rg_stake_gold": st.get("rogue_stake_clear", 0) >= 7,
+        "rg_challenge_5": st.get("rogue_challenge_done_n", 0) >= 5,
+        "rg_challenge_10": st.get("rogue_challenge_done_n", 0) >= 10,
+        "rg_challenge_20": st.get("rogue_challenge_done_n", 0) >= 20,
+        "rg_cc_risk3": st.get("rogue_cc_risk_best", 0) >= 3,
+        "rg_cc_risk5": st.get("rogue_cc_risk_best", 0) >= 5,
     }
     news = []
     for key, name, desc in ACH_DEFS:
