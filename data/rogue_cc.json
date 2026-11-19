@@ -1,15 +1,15 @@
 {
   "meta": {
-    "source": "危机合约（CC）2026-11-17 用户拍板设计（docs/ROGUE-PLAN.md §8.2.2），点数经济与限制见同节；第二批词条（CC2）2026-11-18 追加（§8.2.3「CC 词条第二批」），设计理由/审计结论/调价记录见该节",
+    "source": "危机合约（CC）2026-11-17 用户拍板设计（docs/ROGUE-PLAN.md §8.2.2），点数经济与限制见同节；第二批词条（CC2）2026-11-18 追加（§8.2.3「CC 词条第二批」），设计理由/审计结论/调价记录见该节；CC3（2026-11-18）一次性词条替换：启动资金/开包多选/跳关津贴/消耗品回扣/盲注加码",
     "discipline": "引擎零知识：rogue_core 只认 kind（debuff/buff）+ effect 词表与 param 键（见本文件 vocab）；id/name/desc/icon/axis/category/points/cost 是展示与校验字段。后续新增/调整 debuff 与 buff 只改本文件——引擎已实现的 effect 直接生效，新 effect 补引擎词表即亮",
-    "vocab": "已实现 effect：mod（param 键 hands/discards/hand_size/joker_slots/consumable_slots，加算，与牌组/赌注/挑战/Voucher 同一条加算链）｜money_start（param.n 开局现金加算）｜blind_reward（param {small/big/boss} 过关奖励绝对覆盖，晚于赌注与挑战生效）｜shop_price_pct（param.pct 商店购入价 ±%，负值=折扣，先加价后吃折扣）｜boss_scale（param.pct Boss 关目标分 ×(100+pct)/100，只作用于 blindNo==2）｜hand_type_mult（param {types?/mode?:not_specialty/pct} 命中牌型本手得分 ×pct/100，分数级乘区）｜reroll_free（param.n 本局免费重掷次数，不推高重掷价）｜interest_cap（param.n 每关利息上限加算，可负）｜hand_type_money（param.money 本局每种牌型首次打出 +$）｜start_joker（param {rarity,count} 开局从本局池随机注入小丑）｜start_hand_level（param.levels 专精牌型开局 +levels 级，牌型取 cc.specialty）——CC2 新增——｜reroll_price（param.n 商店重掷起价 ±$，与 Stake/挑战同一条链）｜pack_price_pct（param.pct 补充包购入价 ±%）｜consumable_price_pct（param.pct 货架消耗品购入价 ±%）｜start_fd（param.n 每关开始随机 n 张手牌面朝下，信息税不改计分）｜first_play_mult（param.pct 每关首次出牌得分 ×pct/100，分数级乘区）｜start_enh（param {enh,count} 开局整副牌随机 count 张贴增强）｜start_consumable（param {kind,count} 开局随机注入消耗品，kind=tarot/planet/spectral/any）｜pack_discount_once（param.pct 本局第一次买补充包打 (100-pct)% 折，免费包不消耗）｜boss_kill_money（param.money 每击败一个 Boss +$）｜ante_money（param {every,money} 每打通 every 关 +$）｜first_skip_money（param.money 本局首次跳关额外 +$）｜first_use_money（param.money 本局首次使用消耗品 +$）｜hand_type_reward（param {types,money} 用指定牌型过关本关奖励 +$）｜streak_type_money（param.money 连续两手同牌型 +$，跨关也算连续）｜pack_reroll（param.mode=refresh|clear：重掷时刷新/清空未售出补充包位，已售出包位保持空）",
+    "vocab": "已实现 effect：mod（param 键 hands/discards/hand_size/joker_slots/consumable_slots，加算，与牌组/赌注/挑战/Voucher 同一条加算链）｜money_start（param.n 开局现金加算）｜blind_reward（param {small/big/boss} 过关奖励绝对覆盖，晚于赌注与挑战生效）｜shop_price_pct（param.pct 商店购入价 ±%，负值=折扣，先加价后吃折扣）｜boss_scale（param.pct Boss 关目标分 ×(100+pct)/100，只作用于 blindNo==2）｜hand_type_mult（param {types?/mode?:not_specialty/pct} 命中牌型本手得分 ×pct/100，分数级乘区）｜reroll_free（param.n 本局免费重掷次数，不推高重掷价）｜interest_cap（param.n 每关利息上限加算，可负）｜hand_type_money（param.money 本局每种牌型首次打出 +$）｜start_joker（param {rarity,count} 开局从本局池随机注入小丑）｜start_hand_level（param.levels 专精牌型开局 +levels 级，牌型取 cc.specialty）——CC2 新增——｜reroll_price（param.n 商店重掷起价 ±$，与 Stake/挑战同一条链）｜pack_price_pct（param.pct 补充包购入价 ±%）｜consumable_price_pct（param.pct 货架消耗品购入价 ±%）｜start_fd（param.n 每关开始随机 n 张手牌面朝下，信息税不改计分）｜first_play_mult（param.pct 每关首次出牌得分 ×pct/100，分数级乘区）｜start_enh（param {enh,count} 开局整副牌随机 count 张贴增强）｜start_consumable（param {kind,count} 开局随机注入消耗品，kind=tarot/planet/spectral/any）｜pack_discount_once（param.pct 本局第一次买补充包打 (100-pct)% 折，免费包不消耗）｜boss_kill_money（param.money 每击败一个 Boss +$）｜ante_money（param {every,money} 每打通 every 关 +$）｜first_skip_money（param.money 本局首次跳关额外 +$）｜first_use_money（param.money 本局首次使用消耗品 +$）｜hand_type_reward（param {types,money} 用指定牌型过关本关奖励 +$）｜streak_type_money（param.money 连续两手同牌型 +$，跨关也算连续）｜pack_reroll（param.mode=refresh|clear|none：refresh 重掷刷新未售出包位、clear 重掷下架未售出包位、none 本局商店完全不上架补充包；已售出包位保持空）——CC3 替换批（2026-11-18）——｜all_blind_scale（param.pct 所有盲注目标分 ×(100+pct)/100）｜pack_choose_plus（param.n 所有补充包 choose 加算）｜skip_money_each（param.money 每次跳关 +$）｜use_money_each（param.money 每次成功使用消耗品 +$）；旧 first_play_mult / pack_discount_once / first_skip_money / first_use_money 仍保留引擎语义供旧会话快照使用",
     "limits": {
       "debuffs": 3,
       "buffs": 2
     },
     "economy": "debuff 给固定合约点（points），buff 花固定合约点（cost）；总点数不能透支（sum(points) ≥ sum(cost)）；剩余点数不返还、不换钱，只展示。风险等级 risk = sum(debuff.points) = 合约 Lv.X",
     "conflicts": "① 同 axis 的 debuff/buff 不能同选（反向互斥，防止左右手互倒套利）；② 同 category 全程最多 1 条；③ param.requires_buff 指定的 buff 必须同时选中（偏科税 → 专精）；④ 挑战局不能选危机合约；⑤ start_joker 需要有空的小丑槽",
-    "version": "CC2",
+    "version": "CC3",
     "date": "2026-11-18"
   },
   "debuffs": [
@@ -260,16 +260,16 @@
       }
     },
     {
-      "id": "cc_first_play_tax",
-      "name": "首手失手",
-      "desc": "每关首次出牌得分 ×0.9（本关只罚第一手；开场丢一手垃圾牌即可对冲）",
-      "icon": "🌓",
-      "axis": "firstplay",
-      "category": "tempo",
+      "id": "cc_blind_tax",
+      "name": "盲注加码",
+      "desc": "所有盲注目标分 +8%（小盲/大盲/Boss 全吃；与「Boss 加压」可叠乘）",
+      "icon": "🧱",
+      "axis": "target",
+      "category": "target",
       "points": 2,
-      "effect": "first_play_mult",
+      "effect": "all_blind_scale",
       "param": {
-        "pct": 90
+        "pct": 8
       }
     },
     {
@@ -364,29 +364,29 @@
     {
       "id": "cc_pack_clear",
       "name": "空架",
-      "desc": "商店重掷时，未售出的补充包位直接下架（已买走的包位本来就不补）",
+      "desc": "本局商店不再上架补充包（包位始终为空；重掷也不会补）",
       "icon": "▤",
       "axis": "pack_reroll",
       "category": "pack",
-      "points": 2,
+      "points": 4,
       "effect": "pack_reroll",
       "param": {
-        "mode": "clear"
+        "mode": "none"
       }
     }
   ],
   "buffs": [
     {
-      "id": "cc_free_reroll",
-      "name": "免费重掷",
-      "desc": "本局第一次商店重掷免费（不推高重掷价）",
-      "icon": "↻",
-      "axis": "shop",
-      "category": "shop",
-      "cost": 1,
-      "effect": "reroll_free",
+      "id": "cc_start_money",
+      "name": "启动资金",
+      "desc": "开局现金 +$6（直接进本局钱包，之后照常吃利息）",
+      "icon": "💰",
+      "axis": "money",
+      "category": "economy",
+      "cost": 3,
+      "effect": "money_start",
       "param": {
-        "n": 1
+        "n": 6
       }
     },
     {
@@ -509,16 +509,16 @@
       }
     },
     {
-      "id": "cc_pack_half",
-      "name": "首包半价",
-      "desc": "本局第一次买补充包半价（免费包不消耗这次机会；已用即恢复原价）",
-      "icon": "🏷",
-      "axis": "pack",
-      "category": "pack",
-      "cost": 1,
-      "effect": "pack_discount_once",
+      "id": "cc_pack_choose",
+      "name": "开包多选",
+      "desc": "本局所有补充包可多选 1 张（普通包 1→2、Mega 2→3；包内容张数不变）",
+      "icon": "📦",
+      "axis": "pack_choose",
+      "category": "pack_choose",
+      "cost": 3,
+      "effect": "pack_choose_plus",
       "param": {
-        "pct": 50
+        "n": 1
       }
     },
     {
@@ -575,29 +575,29 @@
       }
     },
     {
-      "id": "cc_first_skip_money",
-      "name": "首跳奖金",
-      "desc": "本局第一次跳关额外 +$5（跳关本身不给钱，这是唯一的跳关补贴）",
+      "id": "cc_skip_money",
+      "name": "跳关津贴",
+      "desc": "本局每次跳关额外 +$4（跳关本身不给过关奖励，这是持续补贴）",
       "icon": "⏭",
       "axis": "skip",
       "category": "skip",
-      "cost": 2,
-      "effect": "first_skip_money",
+      "cost": 3,
+      "effect": "skip_money_each",
       "param": {
-        "money": 5
+        "money": 4
       }
     },
     {
-      "id": "cc_first_use_money",
-      "name": "首用奖金",
-      "desc": "本局第一次使用消耗品 +$5（愚者复制也算「用过」）",
+      "id": "cc_use_rebate",
+      "name": "消耗品回扣",
+      "desc": "本局每次成功使用消耗品 +$2（愚者复制也算用；不区分塔罗/星球/幻灵）",
       "icon": "✨",
-      "axis": "consumable",
-      "category": "cons",
+      "axis": "consumable_use",
+      "category": "cons_use",
       "cost": 2,
-      "effect": "first_use_money",
+      "effect": "use_money_each",
       "param": {
-        "money": 5
+        "money": 2
       }
     },
     {
@@ -665,7 +665,7 @@
       "icon": "▥",
       "axis": "pack_reroll",
       "category": "pack",
-      "cost": 2,
+      "cost": 4,
       "effect": "pack_reroll",
       "param": {
         "mode": "refresh"

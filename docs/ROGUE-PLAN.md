@@ -608,7 +608,7 @@ POST /api/rogue/dex                 → {dex, all, me}           收藏图鉴（
 **数据（data/rogue_cc.json，20 条）**
 
 - debuffs 11 行（任务拍板表逐条）：小盲无奖励 +1（blind_reward small=0）/ 手头紧 +1（money_start -4，开局 $0）/ 少一次弃牌 +2 / 牌少两张 +2 / 商店加价 +2（购入价 +20%）/ Boss 加压 +3（Boss 目标分 +15%）/ 少一次出牌 +4 / 尺寸紧凑 +4（小丑槽 -1）/ 偏科税 +3（非专精牌型 ×0.9，`param.requires_buff=cc_specialty`）/ 对子税 +2（pair/two_pair ×0.85）/ 同花税 +2（flush/straight_flush ×0.85）。
-- buffs 9 行：免费重掷 1（本局第一次商店重掷免费，不推高价）/ 利息上限+2 花 2 / 博爱 2（每种牌型首次打出 +$3）/ 多一次弃牌 3 / 手牌+1 3 / 路人小丑 5（开局从本局池随机注入 1 张 Common；2026-11-18 审计后由 3 上调，避免低风险高净值）/ 多一格 3（消耗品槽 +1）/ 小丑槽+1 4 / 专精 4（选一种基础牌型开局 +1 级）。
+- buffs 9 行：免费重掷 1（本局第一次商店重掷免费，不推高价；**CC3 已替换为「启动资金」**，见 §8.2.3c）/ 利息上限+2 花 2 / 博爱 2（每种牌型首次打出 +$3）/ 多一次弃牌 3 / 手牌+1 3 / 路人小丑 5（开局从本局池随机注入 1 张 Common；2026-11-18 审计后由 3 上调，避免低风险高净值）/ 多一格 3（消耗品槽 +1）/ 小丑槽+1 4 / 专精 4（选一种基础牌型开局 +1 级）。
 - 每条字段 `id/name/desc/icon/axis/category/points|cost/effect/param`；`meta.limits` = {debuffs:3, buffs:2}。引擎对具体条目零知识，只认 kind 与 effect 词表（数据先行，补词表即亮）。
 
 **effect 词表（引擎「危机合约 CC」段全文）**：`mod`（hands/discards/hand_size/joker_slots/consumable_slots，加算链）｜`money_start`｜`blind_reward`（过关奖励绝对覆盖，晚于 Stake 阶梯与挑战 rules）｜`shop_price_pct`（与 Stake 加算后同乘一次，先加价后折扣）｜`boss_scale`（仅 blindNo==2）｜`hand_type_mult`（types / mode=not_specialty，score_play 分数级乘区，breakdown kind="cc"）｜`reroll_free`｜`interest_cap`（加算，晚于 Stake/挑战 min 覆盖）｜`hand_type_money`｜`start_joker`｜`start_hand_level`。
@@ -716,21 +716,45 @@ buff 12 条：
 - **CC2 新 buff 全部缺席 Top/高频**（首跳/首用/里程碑/首包/击破赏金/连击/专型奖/开局补给）：审计单手分口径看不见复发性收益与开局资源（已知盲区，见上），它们的真实价值由 deck_sim 完整局对照与玩家实测补位——模拟显示击破赏金/里程碑不构成「合约越凶赚越多」的口子。
 - **观察名单（不调价，等玩家实测）**：① 稀客小丑（cost 7）：注入随机流的 seed 方差大（4 seed 单手 delta +18%~+265%，flower_pot/seeing_double 这类条件乘区被固定场高估、constellation/throwback 这类成长卡被低估），与 CC1 路人小丑同款问题；若实测过强，先调 7→9。② 首跳奖金（cost 2）：跳关的机会成本（放弃过关奖励 + 节奏）bot 口径低估，人类玩家跳关更克制，实际可能偏贵。③ 里程碑/击破赏金：多 seed 均未进 Top，纯看玩家经济流实测。
 
-**2026-11-18 追加 `pack_reroll`**：新增一对同轴词条——buff「整架重排」（cost 2，重掷时刷新未售出的补充包位，已售出的包位保持空）与 debuff「空架」（points 2，重掷时把未售出的包位直接下架）。挂点 `shop_action("reroll")`：`refresh` 只替换 `shopPacks` 中 `key` 非空且非 `free` 的位，`clear` 清空同样条件；已售出位 `key=""` 永不补、免费包不参与。无该词条时保持 Balatro 原版「重掷不刷新包位」零漂移。测试：`t_cc_pack_reroll`（refresh 未售出/已售出保持空 + clear 全部下架）。
+**2026-11-18 追加 `pack_reroll`**：新增一对同轴词条——buff「整架重排」（cost 4，重掷时刷新未售出的补充包位，已售出的包位保持空）与 debuff「空架」（points 4，本局商店完全不上架补充包——重掷也不补；mode=none）。挂点 `shop_action("reroll")`：`refresh` 只替换 `shopPacks` 中 `key` 非空且非 `free` 的位，`clear` 清空同样条件、`none` 开店即无包位（重掷也不补）；已售出位 `key=""` 永不补、免费包不参与。无该词条时保持 Balatro 原版「重掷不刷新包位」零漂移。测试：`t_cc_pack_reroll`（refresh 未售出/已售出保持空 + none 开店/重掷都无包位、买包被拒）。
+
+### 8.2.3c CC 一次性词条替换批（CC3，2026-11-18，用户反馈「第一次 xxx 太弱，几乎没人选」）
+
+> 用户实测反馈：突发的「第一次」收益只有 $3–5，放在 1–2 点价位上被「多一次弃牌 / 利息上限+2」这类全期收益完全压制。本批把 5 条一次性词条换成**可复现/构筑向**版本；行数仍为 26 debuff + 22 buff（合法组合 184335 → 174500，启动资金 cost 2→3、空架重做+4 / 整架重排 4 后），旧词条 effect 语义保留在引擎里，旧会话 `ccDefs` 快照照常生效。
+
+| 旧（移除出数据表） | 旧值 | 新（id 换新） | 花费 | effect / param | 定位 |
+|---|---|---|---|---|---|
+| cc_first_play_tax 首手失手 | +2 | **cc_blind_tax 盲注加码** | +2（debuff） | all_blind_scale pct:8（所有盲注目标分 ×1.08，与 Boss 加压叠乘） | 全局目标税，不能再靠丢一手垃圾牌对冲 |
+| cc_free_reroll 免费重掷 | 1 | **cc_start_money 启动资金** | 3 | money_start n:6（开局 +$6，吃利息） | 全流派即战力，替代一次性省 $4–5 |
+| cc_pack_half 首包半价 | 1 | **cc_pack_choose 开包多选** | 3 | pack_choose_plus n:1（所有补充包 choose +1） | 构筑向：普通包 1→2、Mega 2→3 |
+| cc_first_skip_money 首跳奖金 | 2 | **cc_skip_money 跳关津贴** | 3 | skip_money_each money:4（每次跳关 +$4） | 把跳关从纯拿标签变成可滚经济路线 |
+| cc_first_use_money 首用奖金 | 2 | **cc_use_rebate 消耗品回扣** | 2 | use_money_each money:2（每次成功使用消耗品 +$2） | 消耗品流专属收益（一局 6–10 张 ≈ $12–20） |
+
+**引擎挂点**：`stake_blind_req`（all_blind_scale，排在 boss_scale 之后逐次乘算）；`shop_view` / `pendingPackChoose` / `open_pack`（pack_choose_plus：`choose = min(包张数, 基础 choose + CC 加算)`，展示与开包校验同源）；`skip_blind`（skip_money_each 每次直发，不参与利息）；`_cc_first_use_pay`（use_money_each 每次成功使用，与旧 first_use_money 并存）；`money_start` 复用开局现金链。
+
+**道具同批（用户同一条反馈）**：回收购物袋「本局第一次卖小丑 +$8」→「**每次卖小丑 +$4**」；免费重掷券「本局第一次重掷免费」→「**每个商店第一次重掷免费**」（`reroll_free_shop`，`_open_shop` 重置 `itemRerollFree=1`）。`itemSellPaid` 字段仅兼容保留，不再读写。
+
+**挑战局锁定（同批修复，2026-11-18）**：选中挑战后，入口卡不再展示之前存的「合约 Lv.X / 已携带道具」，统一显示「挑战局禁用」；`rgNew` 的 `cc` 字段在挑战局传 `null`（道具原本就不传）。此前 CC 选择会照旧提交，服务端 `cc_check` 直接 400「挑战局不能选危机合约」，挑战局根本开不了；现在挑战局正常开局、合约与道具都不生效，本地选择保留，取消挑战后原样恢复。
+
+**兼容/验收**：新 id 只影响新开局；旧会话 `ccDefs` 快照仍能命中旧 effect（first_play_mult/pack_discount_once/first_skip_money/first_use_money 的引擎语义与测试保留）；`python validate.py` / `rogue_tests` 3354 / `scenario_tests` 141 / `regress --check` 211（`/api/rogue/cc` 列表已重存基线）/ `cc_audit_tests` 104 全绿。平衡审计（174500 组合 × 9 流派）结论见下方。
+
+**CC3 审计（seed 20261118，174500 合法组合 × 9 流派）**：无统治级组合（≥60% 流派 Top2 = 0）；「消耗品回扣」进三条/四条流 Top1（净值 +27.6，增益 9.6），「启动资金」进经济流 Top2/3。「空架」重做为「本局商店不上架补充包」后，单条边际损失 8.0（正常，不再是白送），但仍作为高点数税源进 5/9 流派 Top3（+4 点换 8 压力）；「整架重排」cost 4 未进 Top——审计固定场测不到刷包收益，属已知盲区。低风险高收益只剩 Lv.3 的「定向税 + 启动资金」8 行；启动资金初版 cost 2 时 Lv.2 就能白拿（145 行 loose），上调 2→3 后 loose 全部落在 Lv.3。
+
+> **v4 完整策划（2026-11-18 拍板、未开工）见 [ROGUE-CC-V4.md](ROGUE-CC-V4.md)**：五档成就、挑战色标与全清条件、首通+高难重复津贴、首通状态 UI、设置卡身份色、原版无尽曲线、多阶段 Boss；本节的 CC2/CC3 定价是它的前序实现。
 
 ### 8.2.4 道具系统落地（IT1，2026-11-18 开工，§8.2.1 首批 5 条全量实现）
 
 > 实现范围 = 任务拍板表 5 条道具全量 + 账号库存 + 积分商城 + 开局携带 + 局后随机掉落；「开局携带指定小丑 / reroll 刷新卡包」两个 §8.2.1 待拍板想法本批不做（start_joker 词表已铺好管线，指定小丑只差 param.id 语义）。改动文件：`data/rogue_items.json`（新）、`rogue_core.py`（「道具 ITEM」段）、`rogue.py`（路由/校验/库存事务/掉落结算）、`js/rogue.js` + `index.html`（入口卡/商城弹层/徽章/终局掉落行）、`tests/rogue_tests.py`（ITEM 组 10 个测试）、`regress.py`（flows + API_PATHS 补 `/api/rogue/items` 与 `/api/rogue/items/buy`，基线重存 211 条）。
 
-**数据（data/rogue_items.json，5 条）**：回收购物袋 $100 可掉（sell_bonus，首卖 +$8）/ 备用计划 $80 可掉（mod discards +1）/ 免费重掷券 $100 可掉（reroll_free，首次重掷免费）/ 路人小丑 $150 可掉（start_joker，开局随机 Common ×1）/ 手牌夹 $180 仅商城（mod hand_size +1）。每条字段 `id/name/desc/icon/rarity/price/effect/param/droppable`；`meta.cap=9`（每种库存上限）、`meta.drop`（掉落口径）。rarity 字段本批只留档不参与权重（高风险模式提高稀有度权重留后续批次）。引擎对条目零知识，只认 effect 词表与 param 键。
+**数据（data/rogue_items.json，5 条）**：回收购物袋 $100 可掉（sell_bonus，**每次卖小丑 +$4**，2026-11-18 CC3 批由「首卖 +$8」改为每次）/ 备用计划 $80 可掉（mod discards +1）/ 免费重掷券 $100 可掉（**reroll_free_shop，每个商店首次重掷免费**，2026-11-18 CC3 批由「全局一次」改为每店重置）/ 路人小丑 $150 可掉（start_joker，开局随机 Common ×1）/ 手牌夹 $180 仅商城（mod hand_size +1）。每条字段 `id/name/desc/icon/rarity/price/effect/param/droppable`；`meta.cap=9`（每种库存上限）、`meta.drop`（掉落口径）。rarity 字段本批只留档不参与权重（高风险模式提高稀有度权重留后续批次）。引擎对条目零知识，只认 effect 词表与 param 键。
 
-**effect 词表（引擎「道具 ITEM」段全文）**：`mod`（discards/hand_size，加算，与牌组/赌注/挑战/CC 同一条加算链）｜`sell_bonus`（param.money，本局第一次卖小丑额外 +$，`itemSellPaid` 独立去重——jokersSold 会被 Campfire 在 Boss 关清零，不能当「第一次」判据）｜`reroll_free`（param.n，本局商店免费重掷 n 次、不推高价，与 CC 的 cc_free_reroll **各自独立计数、不共享运行时状态**）｜`start_joker`（param {rarity,count}，开局随机注入，走 `_give_random_joker` 与 CC/Riff-Raff 同一管线，槽满/池空即停）。求值统一入口：`item_flag(sess, effect)`（开关）/ `item_sum(sess, key)`（携带道具 param[key] 求和；开局最多带 1 个 = 单值，代码按多带形状写，后续放开槽位零改动）。
+**effect 词表（引擎「道具 ITEM」段全文）**：`mod`（discards/hand_size，加算，与牌组/赌注/挑战/CC 同一条加算链）｜`sell_bonus`（param.money，**本局每次卖小丑额外 +$**；2026-11-18 CC3 批由首卖去重改为每次，`itemSellPaid` 字段仅保留给旧快照）｜`reroll_free`（param.n，本局商店免费重掷 n 次、不推高价；旧词条保留给旧快照）｜`reroll_free_shop`（param.per_shop=1，**每个商店第一次重掷免费**，`_open_shop` 时把 `itemRerollFree` 重置为 1；与 CC 免费重掷各自独立计数）｜`start_joker`（param {rarity,count}，开局随机注入，走 `_give_random_joker` 与 CC/Riff-Raff 同一管线，槽满/池空即停）。求值统一入口：`item_flag(sess, effect)`（开关）/ `item_sum(sess, key)`（携带道具 param[key] 求和；开局最多带 1 个 = 单值，代码按多带形状写，后续放开槽位零改动）。
 
 **账号库存与事务**：`passes[pid]["rogue_items"] = {item_id: count}`，每种上限 9（`rogue.ITEM_CAP`，唯一权威口径）；不可交易、不可赠送。购买 `POST /api/rogue/items/buy`：扣积分（现有积分账本语义：pts 直接扣 + `economyLedger 'rogue_items' Recovered` 记账，不允许负积分）与库存 +1 在同一 `LOCK + save_state` 事务；积分不足 / 未知 id / 库存满一律 400。开局携带 `POST /api/rogue/new {item}`：单次最多 1 个；未知 id / 挑战局带道具 / 库存为 0 一律 400；**开局成功才扣库存**（校验 + 扣减 + 建会话同一 LOCK 块、一次 save_state，不存在会话开了库存没扣的中间态）。
 
 **掉落（服务端判定，seed 派生不读系统随机）**：终局结算 `_settle_over` 里 `item_drop_pick(sess, defs)`——打穿主局（cleared3，Ante 8 Boss 击破后的局）35%、普通打完一局（手牌耗尽自然终局）15%；**认输（concede 路径，`conceded=True`）与弃局（会话 TTL 过期不结算）不掉落**。掉落池 = `droppable:true` 条目按 id 序等权；库存满（≥9）不掉（防御，不补发）。掉落写账号库存（与结算同事务）+ 终局回包 `state.drop` / `play` 回包 `drop` + 战报带「掉落：xxx」+ `log_play` extra 增 `item/drop`。掉落与是否携带道具无关（没带也能掉）。
 
-**会话/state**：快照 `itemDefs/itemId`（+ 派生 `itemRerollFree/itemSellPaid`）；`state.item` = 携带道具展开（`{id,name,desc,icon,rarity}`，没带/旧会话 = None）、`state.drop` = 终局掉落展开（没掉 = None）。旧会话零迁移：无 itemId 字段 = 全部道具挂点原样、state.item/state.drop = None。**不直接改计分公式，不加伤害倍率**——5 个挂点全部落在弃牌数/手牌数/重掷价/卖钱/起始注入这类节奏资源位。
+**会话/state**：快照 `itemDefs/itemId`（+ 派生 `itemRerollFree`；`itemSellPaid` 旧字段仅兼容保留）；`state.item` = 携带道具展开（`{id,name,desc,icon,rarity}`，没带/旧会话 = None）、`state.drop` = 终局掉落展开（没掉 = None）。旧会话零迁移：无 itemId 字段 = 全部道具挂点原样、state.item/state.drop = None。**不直接改计分公式，不加伤害倍率**——5 个挂点全部落在弃牌数/手牌数/重掷价/卖钱/起始注入这类节奏资源位。
 
 **前端**：开局页第五张入口卡（`data-rgact="itempick"`，显示未携带/已携带 + 道具名，挑战选中时 disabled「挑战局禁用」）；道具商城弹层 = 顶部积分/携带状态条 + 道具卡列表（icon/名称/稀有度 tag/价格/效果/库存 N/9/可掉落标注）+ 每卡「购买」「携带 / 取消携带」；购买按钮带禁用原因（积分差多少/库存已满）与请求中 loading 禁用态（`itemBusy` 防连点重复扣分），成功 toast + 就地刷新；携带写 `localStorage gq-rogue-item`，回开局页入口卡更新；局内左栏「道具」徽章（title 带效果说明）；终局屏加「携带道具」与「掉落」两行。开局页道具数据随弹层懒加载（rgLoadItems），未开商城不发请求之外的额外开销。
 

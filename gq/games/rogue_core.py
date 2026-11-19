@@ -131,6 +131,15 @@ new_session(bcfg=…)——引擎对具体词条名零知识，只认 effect 词
   bossSeen          [id...]  本局已出词条（exhaustion 规则：同一词条不重复出现
                     直到池内其他词条都出过，池轮完清空重抽，Balatro 同款）
   boss              str     当前盲注挂的词条 id；小盲/大盲/无池 = ""
+  bossPhases        int     当前 Boss 的分段数（v4 多阶段词条 phases；≥2 = 多阶段
+                            进行中，0/缺键 = 普通 Boss，旧会话零漂移）
+  bossPhase         int     当前第几段（1 起；仅 bossPhases≥2 时存在）
+  bossPhaseLeft     int     当前段剩余目标分（= ceil(总目标/n)；每手伤害先扣它，
+                            溢出不结转；进新段才重置）
+  bossPhaseSkipped  bool    战前放弃分段（boss_phase_skip）：按普通 Boss 打，
+                            不拿迎战奖励
+  phaseClears       int     本局完整迎战打完全部段的 Boss 数（引擎只计数；
+                            迎战额外积分发放由编排层做）
   blindTypes        [type...]  本关已打过的牌型（The Eye / The Mouth 判定，
                     每关推进时清零）
   mostPlayed        str     关初定格的「最常打牌型」（The Ox 判定源；本关出牌
@@ -183,6 +192,15 @@ Boss effect 词表（引擎全部认得的具体语义就这些，同小丑 trig
            小丑段/held 段全跳，每手换一个）
   bell     Cerulean Bell（终局）：指认 1 张手牌强制选中——出牌必须含它，
            弃牌必带它（选满 5 张不含铃牌拒绝）；铃牌离手后重新随机指认
+  phases   多阶段 Boss（v4 无尽专属，2026-11-18；param.n 段 + param.min_ante=9，
+           只进普通池——终局位不抽）：总血量 = blindReq（Stake/挑战/CC 的
+           boss_scale / all_blind_scale 先乘总目标再拆段），ceil 均分 n 段；
+           每手伤害先扣当前段剩余（bossPhaseLeft），溢出浪费不结转；当前段
+           清空且还有剩余段 → 进下一段（本关不结束、不进店、不发过关奖励，
+           hands 正常扣）；最后一段清空才走过关流程。战前（未出牌）可用
+           boss_phase_skip 放弃分段按普通 Boss 打。段数夹在
+           2..max(2, effective_hands)——手数不够缩段，不允许不可打局面。
+           与 param.hands 限制词条互斥（数据侧不叠加）
   param.hp_mult  血量系数（默认 Boss=2× 已烘进曲线值；The Wall=4、
                  The Needle=1、终局 The Violet Vessel=6 整体替换后再乘
                  BLIND_MULT）
@@ -481,17 +499,22 @@ BASE_TYPE_KEYS = TYPE_KEYS[:9]
 # B8 主局结构（2026-11-17）：Ante 1~8 = Balatro 真实表逐章照抄（小盲=1× 基数、
 # 大盲=1.5×、Boss=2× 已烘进行值）；Ante 8 的 Boss 关打「终局 Boss」（数据
 # showdown=true 的 5 个）；无尽层 Ante 9 起、之后每 8 个 Ante（16/24/32…）
-# 再来一个终局 Boss。Ante 9+ 基数沿用本站既有 ×2.5/章 增长（锚点从 Ante 8 起；
-# 与原版 Ante 9+ 公式的偏离见 data/rogue_bosses.json meta.deviations——原版
-# 公式 Ante 10 即 56 万、Ante 12 即 3 亿，远超本站卡池的算分天花板，沿用 2.5
-# 才能保住无尽层可玩性与「不下班的人」等深度成就）。
+# 再来一个终局 Boss。
+# v4（2026-11-18 ROGUE-CC-V4 §8 拍板）：无尽层 Ante 9+ 弃用本站旧 ×2.5/章
+# 口径，改用原版 Balatro 无尽公式（balatrowiki Blinds 页；2.5× 旧口径废弃）：
+#   n = ante-8；f = 1.6 + (0.75·n)^(1+0.2·n)
+#   小盲基数 = 保留 2 位有效数字(50000 × f^n)，大盲 = round2sig(1.5×小盲)，
+#   Boss = round2sig(2×小盲)（默认 2×；boss_x 覆盖语义不变）。全部结果再乘
+#   BLIND_MULT，与主局同一标定。Ante 1~8 完全不动。
 _BASE_BLINDS = ((300, 450, 600), (800, 1200, 1600), (2000, 3000, 4000),
                 (5000, 7500, 10000), (11000, 16500, 22000),
                 (20000, 30000, 40000), (35000, 52500, 70000),
                 (50000, 75000, 100000))
 MAIN_ANTES = 8                # 主局章数（Ante 8 的 Boss = 终局 Boss）
 SHOWDOWN_EVERY = 8            # 无尽层每 8 个 Ante 一个终局 Boss
-_ENDLESS_RATIO = 2.5
+# 无尽曲线封顶（Ante 39 起 50000·f^n 超出 double 上限，wiki：overflow to
+# naneinf；原版就此止步。本站不造 NaN，封顶 10**300 继续可玩、数值可控）。
+_ENDLESS_REQ_CAP = 10 ** 300
 # P1-4 唯一精调旋钮：乘在 blind_req 全部结果上（三章与无尽层同乘）。
 # 当前 1.0 = 附录 A 真实值口径（tests/rogue_tests.py 黄金值按 1.0 写死）。
 # P1-4 标定结论（tools/deck_sim.py 1000 局×6 档扫描，迭代记录见附录 C）：
@@ -625,6 +648,21 @@ def base_cards(sess):
         cards = [{"r": r, "s": s, "cid": "%d:%d" % (r, s)}
                  for s in range(4) for r in range(2, 15)]
     crules = challenge_rules(sess)
+    # v4 deck_ranks：牌堆构成按点数改造（15 Minute City / Mad World）。remove
+    # = 整点数移除（每花色都删）；dup = 每花色补 1 张副本，副本用独立物理身份
+    # cid "d:r:s"（同面可分别销毁/改造，cardMods 按 cid 落账、跨关稳定）。
+    # 必须在 enh/seal 贴面前应用——副本与本体吃同一套挑战增强/蜡封。
+    dr = crules.get("deck_ranks")
+    if isinstance(dr, dict):
+        rm = {int(x) for x in (dr.get("remove") or [])
+              if str(x).lstrip("-").isdigit()}
+        dp = [int(x) for x in (dr.get("dup") or [])
+              if str(x).lstrip("-").isdigit()]
+        if rm:
+            cards = [c for c in cards if int(c["r"]) not in rm]
+        if dp:
+            cards = cards + [{"r": r, "s": s, "cid": "d:%d:%d" % (r, s)}
+                             for s in range(4) for r in dp]
     enh = str(crules.get("card_enh") or "")
     seal = str(crules.get("card_seal") or "")
     enh_face = str(crules.get("card_enh_face") or "")
@@ -1194,6 +1232,10 @@ def stake_blind_req(sess, ante, blind_no, boss_x=None):
     bpct = cc_sum(sess, "boss_scale", "pct")
     if bpct and blind_no == 2:
         req = req * (100 + bpct) // 100
+    # CC3「盲注加码」：所有盲注（小盲/大盲/Boss）目标分统一加码，与 Boss 加压可叠乘
+    apct = cc_sum(sess, "all_blind_scale", "pct")
+    if apct:
+        req = req * (100 + apct) // 100
     return req
 
 
@@ -1295,11 +1337,18 @@ def _joker_perished(sess, jk):
 # 数据 schema（meta.vocab 全文见数据文件；引擎词表在这里）：
 #   deck / stake    开局锁定牌组/赌注 id（new_session 内覆盖玩家选择；id 无效
 #                   回落 normal/white；空 = 用玩家的选择）
-#   start.jokers    [{id,ed?,stk?,pr?}]  起始小丑（id 须在 jcfg；贴纸固定生效
-#                   不走赌注掷骰；槽容量按 _can_add_joker 同一口径校验）
+#   start.jokers    [{id,ed?,stk?,pr?,pinned?}]  起始小丑（id 须在 jcfg；贴纸
+#                   固定生效不走赌注掷骰；槽容量按 _can_add_joker 同一口径校验。
+#                   v4 pinned:true = 永久钉死最左槽：注入恒插 jokers[0]、不可
+#                   移动/卖出/被任何销毁类效果选中——On a Knife's Edge 用）
 #   start.consumables  [cid..]  起始消耗品（按 effective_consumable_slots 夹紧）
-#   start.vouchers  [vid..]  起始信物（买了即持有语义；先于起始小丑注入，
-#                   mod 类修正随首关 effective_* 一起生效）
+#   start.vouchers  [vid..]  起始 Voucher id 列表（买了即持有语义；先于起始小丑
+#                   注入，mod 类修正随首关 effective_* 一起生效）
+#   rules.deck_ranks  {remove:[r..], dup:[r..]}  牌堆构成按点数改造（v4）：
+#                   remove = 整点数移除（每花色都删）；dup = 每花色补 1 张副本
+#                   （独立物理身份 cid "d:r:s"，可单独销毁/改造）。在 base_cards
+#                   生成段应用，deck_total/销毁/重洗全部自动一致——15 Minute
+#                   City（去 A/2/3、双人头）与 Mad World（只留 2–9）用
 #   rules 加算      hands / discards / hand_size / joker_slots / money_start /
 #                   reroll_base（与牌组/赌注/Voucher 同一条加算链，D1 门票纪律）
 #   rules.interest_cap  每关利息上限绝对覆盖（与 Voucher/Stake 取 min）
@@ -1331,6 +1380,14 @@ _CH_BAN_KEYS = ("ban_hand_types", "ban_jokers", "ban_vouchers",
                 "ban_bosses", "ban_tags", "ban_packs", "ban_consumables")
 _CH_STR_KEYS = ("card_enh", "card_seal", "card_enh_face")
 _CH_GOAL_TYPES = ("clear3", "depth", "hand_score")
+# v4 挑战五档（ROGUE-CC-V4 §3）：难度色标/重复津贴按此档位；词表外值丢弃
+_CH_TIERS = ("normal", "bronze", "silver", "gold", "rainbow")
+
+
+def _ch_tier_of(d):
+    """挑战数据的 tier 字段 → 词表内档位（坏值/缺失 = ""，读侧回落 normal）。"""
+    t = str((d or {}).get("tier") or "")
+    return t if t in _CH_TIERS else ""
 
 
 def challenge_defs(chcfg):
@@ -1387,6 +1444,26 @@ def challenge_defs(chcfg):
         fb = str(r.get("force_boss") or "")
         if fb:
             rules["force_boss"] = fb
+        # v4 deck_ranks：牌堆构成改造（remove 整点数 / dup 每花色一张副本）。
+        # 点数夹在 2..14（本站 A=14），列表去重保序；两边都空 = 不写（零漂移）。
+        dr = r.get("deck_ranks")
+        if isinstance(dr, dict):
+            drr = {}
+            for k in ("remove", "dup"):
+                v = dr.get(k)
+                if isinstance(v, (list, tuple)):
+                    xs = []
+                    for x in v:
+                        try:
+                            n = int(x)
+                        except (TypeError, ValueError):
+                            continue
+                        if 2 <= n <= 14 and n not in xs:
+                            xs.append(n)
+                    if xs:
+                        drr[k] = xs
+            if drr:
+                rules["deck_ranks"] = drr
         goal = {}
         g = d.get("goal") if isinstance(d.get("goal"), dict) else {}
         gt = str(g.get("type") or "")
@@ -1413,7 +1490,10 @@ def challenge_defs(chcfg):
                 js.append({"id": str(e["id"]),
                            "ed": str(e.get("ed") or ""),
                            "stk": [str(x) for x in (e.get("stk") or [])],
-                           "pr": pr})
+                           "pr": pr,
+                           # v4 pinned：钉死最左槽（On a Knife's Edge）；旧快照
+                           # 无该键 = False（零漂移）
+                           "pinned": bool(e.get("pinned"))})
         if js:
             start["jokers"] = js
         cons = [str(x) for x in (st.get("consumables") or []) if str(x)]
@@ -1437,6 +1517,10 @@ def challenge_defs(chcfg):
             # 见 data/rogue_challenges.json meta.reward）。旧会话快照没有该字段
             # = 0 = 没有首通积分可发（零漂移）。
             "reward_pts": max(0, _int_or(d.get("reward_pts"), 0)),
+            # v4 挑战五档（2026-11-18 ROGUE-CC-V4 §3；normal/bronze/silver/
+            # gold/rainbow，词表外值丢弃 = challenge_tier_of 回落 "normal"）。
+            # 旧会话快照无 tier 字段 = "normal"（零漂移）。
+            "tier": _ch_tier_of(d),
         }
     return out
 
@@ -1563,8 +1647,15 @@ def _ch_start_inject(sess, jcfg):
         pr = int(ent.get("pr") or 0)
         if "perishable" in stk and pr <= 0:
             pr = _sticker_rounds(sess, "perishable")   # 数据没写 pr = 赌注/缺省倒计时
-        sess["jokers"].append(_new_joker(jid, jd, sess.get("jokerSeq", 1),
-                                         str(ent.get("ed") or ""), stk, pr))
+        jk = _new_joker(jid, jd, sess.get("jokerSeq", 1),
+                        str(ent.get("ed") or ""), stk, pr)
+        if ent.get("pinned"):
+            # v4 pinned：钉死最左槽——恒插 jokers[0]（牌组/其他起始物先注入也
+            # 不挤掉它）；此后新小丑只能追加其后（买入/造卡全走 append）
+            jk["pinned"] = True
+            sess["jokers"].insert(0, jk)
+        else:
+            sess["jokers"].append(jk)
         sess["jokerSeq"] = int(sess.get("jokerSeq") or 1) + 1
     for cid in (start.get("consumables") or []):
         _give_consumable(sess, cid)
@@ -1644,6 +1735,14 @@ def _ch_start_inject(sess, jcfg):
 #                         额外 +$（_payout 读 lastHandType = 过关那一手）
 #   streak_type_money   param={money} 连续两手打出同牌型 +$（跨关也算连续；
 #                         ccLastType 由 play_hand 每手更新）
+#   ---- CC3（2026-11-18，替换一次性词条）----
+#   all_blind_scale     param={pct}  所有盲注目标分 ×(100+pct)/100（排 boss_scale
+#                         之后，Boss 关两者叠乘）
+#   pack_choose_plus    param={n}    所有补充包可选张数 +n（展示/开包校验同源，
+#                         不超过包内容张数）
+#   skip_money_each     param={money} 每次跳关 +$（直发，不参与利息）
+#   use_money_each      param={money} 每次成功使用消耗品 +$（愚者复制也算用过）
+#   money_start 的正值 = 开局现金 buff（CC3 启动资金；与旧 debuff 负值同一条链）
 #
 # 校验（服务端 400 的唯一口径在 cc_check；引擎 new_session 对坏选择静默兜底）：
 #   未知 id / debuff-buff kind 混用 / 超数量（meta.limits，缺省 3 debuff + 2 buff）/
@@ -1763,13 +1862,14 @@ def cc_flag(sess, effect):
 
 
 def cc_pack_reroll_mode(sess):
-    """CC pack_reroll：重掷时补充包位的行为。
-    refresh = 刷新未售出的包位（已售出的 key="" 保持空）；
-    clear   = 把未售出的包位直接下架（已售出的保持空）。
+    """CC pack_reroll：补充包位的行为。
+    refresh = 重掷时刷新未售出的包位（已售出的 key="" 保持空）；
+    clear   = 重掷时把未售出的包位直接下架（已售出的保持空）；
+    none    = 本局商店完全不上架补充包（开店即空，重掷也不补）。
     无该词条返回 ""（Balatro 原版：重掷不刷新包位）。"""
     for d in cc_defs_of_effect(sess, "pack_reroll"):
         mode = str((d.get("param") or {}).get("mode") or "")
-        if mode in ("refresh", "clear"):
+        if mode in ("refresh", "clear", "none"):
             return mode
     return ""
 
@@ -1932,9 +2032,15 @@ def cc_first_play_taxes(sess):
     return [best] if best else []
 
 
+def cc_pack_choose_bonus(sess):
+    """CC3「开包多选」：所有补充包可选张数加算（pack_choose_plus param.n 求和，
+    负数夹 0）。每个包独立生效，不消耗次数。"""
+    return max(0, cc_sum(sess, "pack_choose_plus", "n"))
+
+
 def cc_pack_half_pct(sess):
     """首包半价折扣 %（pack_discount_once 词表取最大；本局已消费过 = 0）。
-    0 = 不打折。"""
+    0 = 不打折。旧词条，保留给旧会话快照。"""
     if sess.get("ccPackHalfUsed"):
         return 0
     best = 0
@@ -2011,12 +2117,16 @@ def cc_one_shot_money_sum(sess, effect):
 
 
 def _cc_first_use_pay(sess):
-    """CC2 首用消耗品奖金（first_use_money）：本局第一次成功使用消耗品（含
-    愚者复制）额外 +$，ccUsePaid 去重。由 use_consumable 两条成功路径调用。"""
+    """消耗品使用奖金：旧词条 first_use_money（本局第一次，ccUsePaid 去重）
+    + CC3 新词条 use_money_each（每次成功使用都发）。由 use_consumable 两条
+    成功路径调用；愚者复制也算用过。"""
     pay = cc_one_shot_money_sum(sess, "first_use_money")
     if pay and not sess.get("ccUsePaid"):
         sess["money"] += pay
         sess["ccUsePaid"] = True
+    each = max(0, cc_sum(sess, "use_money_each", "money"))
+    if each:
+        sess["money"] += each
 
 
 def _cc_start_inject(sess, jcfg):
@@ -2279,12 +2389,18 @@ def item_start_spec(sess):
 
 
 def item_sell_bonus(sess):
-    """回收购物袋：本局第一次卖小丑额外 +$（sell_bonus 词表 param.money；
-    去重由调用方写 itemSellPaid 标记——jokersSold 会被 Campfire 在 Boss 关清零，
-    不能当「第一次」的判据）。"""
-    if not item_flag(sess, "sell_bonus") or sess.get("itemSellPaid"):
+    """回收购物袋：本局每次卖小丑都额外 +$（sell_bonus 词表 param.money）。
+    2026-11-18 CC3 批：由「仅第一次」改为每次（旧道具快照一并生效，旧会话
+    itemSellPaid 字段不再读取/写入，兼容保留）。"""
+    if not item_flag(sess, "sell_bonus"):
         return 0
     return max(0, _int_or((_item_carried(sess).get("param") or {}).get("money"), 0))
+
+
+def item_shop_reroll_free(sess):
+    """每店免单券（reroll_free_shop）：每个商店第一次重掷免费。开店时由
+    _open_shop 把 itemRerollFree 重置为 1；这里只做开关判断。"""
+    return item_flag(sess, "reroll_free_shop")
 
 
 def _item_start_inject(sess, jcfg):
@@ -2297,11 +2413,13 @@ def _item_start_inject(sess, jcfg):
             break                      # 槽满/池空即停，不硬塞
 
 
-def item_drop_pick(sess, defs):
+def item_drop_pick(sess, defs, force=False):
     """终局掉落判定（服务端在 _settle_over 里调用；确定性：seed 派生，同一局
     重算结果一致，不读系统随机）。defs = item_defs 快照或原始整包（内部归一）。
     返回掉落道具 id（"" = 不掉）。掉落率：cleared3（打穿主局）35%、其余 15%
     （RW：率不随难度变，只有稀有度权重变）。
+    force=True（v4 深度里程碑保底，2026-11-18）：不掷掉落率直接走稀有度抽取
+    （是否保底、已领去重由编排层查 rogue_rewards；池空仍返回 ""）。
     掉落池 = droppable 条目按 id 序；RW 难度奖励层（2026-11-18）加两级抽取：
     先按「uncommon 占比」掷稀有度档（占比 = base 25% + difficulty × 8%，
     封顶 65%——difficulty 0 时恰好等于旧等权池 3 common + 1 uncommon 的 25%，
@@ -2312,9 +2430,11 @@ def item_drop_pick(sess, defs):
     ids = sorted(i for i, d in table.items() if d.get("droppable"))
     if not ids or not sess.get("seed"):
         return ""
-    rate = ITEM_DROP_RATE_CLEAR_PCT if sess.get("cleared3") else ITEM_DROP_RATE_PCT
-    if rand(sess["seed"], "itemdrop", 0) % 100 >= rate:
-        return ""
+    if not force:
+        rate = ITEM_DROP_RATE_CLEAR_PCT if sess.get("cleared3") \
+            else ITEM_DROP_RATE_PCT
+        if rand(sess["seed"], "itemdrop", 0) % 100 >= rate:
+            return ""
     # RW：稀有度档抽取（无 uncommon 条目 / 无 common 条目时退化为整池等权）
     unc = [i for i in ids if str(table[i].get("rarity") or "") == "uncommon"]
     com = [i for i in ids if i not in unc]
@@ -2485,6 +2605,85 @@ def difficulty_reward_keys(sess, conceded=False):
         if pts > 0:
             out.append((cc_first_key(risk), pts))
     return out
+
+
+# ---------- v4 契约函数（2026-11-18 ROGUE-CC-V4 §5/§11；另一个批次的编排层
+# rogue.py _settle_over 按下面的签名调用：这里只定 key 与分值（纯派生 + 纯
+# 常量，引擎零 I/O），去重与入账在编排层同一 LOCK+save_state 事务里做） ----------
+#
+# 重复津贴（bounty）与首通（difficulty_reward_keys）并行：首通查
+# rogue_rewards 去重只发一次；bounty **每次达标局都发**（v4 §5.2「高难可刷
+# 但不可无脑刷」——只对高难档开放，认输/弃局不发），key 带 bounty: 前缀与
+# 首通分开对账。
+
+RW_BOUNTY_STAKE_TOP = 7            # 金赌注 num（重复津贴唯一的赌注档）
+RW_BOUNTY_STAKE7_PTS = 150         # 金赌注 +150/次
+RW_BOUNTY_CHALLENGE_PTS = {"silver": 80, "gold": 200, "rainbow": 400}
+RW_BOUNTY_CC_MIN_RISK = 6          # Lv6 起取消首通改津贴（首通 Lv5 封顶）
+RW_BOUNTY_CC_DEPTH_MIN = RW_CC_DEPTH_MIN   # 与首通同一条 depth 线（=4）
+RW_BOUNTY_CC_STEP = 20             # +20×风险/次
+
+DECK_MASTERY_PTS = 30              # 牌组精通：16 牌组各首次打穿主局 +30
+PURE_REWARD_PTS = 100              # 纯净局首次通关 +100
+RW_MILESTONE_DEPTHS = (8, 12, 16)  # 深度里程碑保底道具层（drop:8/12/16）
+
+
+def challenge_tier_of(sess):
+    """当前挑战的 v4 五档档位（normal/bronze/silver/gold/rainbow）：读 chDefs
+    快照里当前挑战的 tier 字段（data/rogue_challenges.json 由 v4 挑战批补上；
+    challenge_defs 归一化只放行词表内值）。没选挑战 / 快照无 tier / 坏值 =
+    "normal"（旧会话零漂移）。"""
+    d = challenge_info(sess)
+    t = str((d or {}).get("tier") or "") if d else ""
+    return t if t in _CH_TIERS else "normal"
+
+
+def difficulty_bounty_keys(sess, conceded=False):
+    """高难重复津贴 (key, pts) 列表（v4 §5.2）：**每次达标局都发，不做引擎
+    侧去重**（编排层直接发分，不走 rogue_rewards 查重）。认输恒空表。多个
+    来源可同时命中，全部返回：
+      cleared3 且金赌注(num==7)   -> ("bounty:stake:7", 150)
+      挑战目标达成（chWon 同口径）按档位 -> ("bounty:challenge:<id>", 80/200/400)
+      cc_risk>=6 且 depth>=4      -> ("bounty:cc:<risk>", 20×risk)
+    """
+    out = []
+    if conceded:
+        return out
+    if sess.get("cleared3") and stake_num(sess) == RW_BOUNTY_STAKE_TOP:
+        out.append(("bounty:stake:%d" % RW_BOUNTY_STAKE_TOP,
+                    RW_BOUNTY_STAKE7_PTS))
+    if str(sess.get("challengeId") or "") and challenge_goal_done(sess):
+        pts = RW_BOUNTY_CHALLENGE_PTS.get(challenge_tier_of(sess))
+        if pts:
+            out.append(("bounty:challenge:%s" % sess["challengeId"], pts))
+    risk = cc_risk(sess)
+    if risk >= RW_BOUNTY_CC_MIN_RISK \
+            and int(sess.get("depth") or 0) >= RW_BOUNTY_CC_DEPTH_MIN:
+        out.append(("bounty:cc:%d" % risk, RW_BOUNTY_CC_STEP * risk))
+    return out
+
+
+def deck_mastery_key(sess):
+    """牌组精通 key（v4 §11.1）：打穿主局（cleared3）的局按开局牌组发
+    "deck:<deckId>"（16 牌组各一次，去重由编排层查 rogue_rewards）；
+    未打穿 / 旧会话无 deckId = ""。"""
+    if not sess.get("cleared3"):
+        return ""
+    deck_id = str(sess.get("deckId") or "")
+    return "deck:%s" % deck_id if deck_id else ""
+
+
+def pure_reward_key(sess):
+    """纯净局奖励 key（v4 §11.2）：cleared3 且纯净局（白赌注+无挑战+无合约
+    +无道具，is_pure_run 同一口径）发 "pure"；其余 ""。"""
+    return "pure" if sess.get("cleared3") and is_pure_run(sess) else ""
+
+
+def milestone_drop_keys(sess):
+    """深度里程碑保底道具 key 列表（v4 §11.3）：depth ≥ 8/12/16 的层各一个
+    ("drop:<n>", n)；不管是否已领——去重由编排层查 rogue_rewards。"""
+    depth = int(sess.get("depth") or 0)
+    return [("drop:%d" % n, n) for n in RW_MILESTONE_DEPTHS if depth >= n]
 
 
 # PC 补充包完整化（2026-11-17）：包定义数据驱动（data/rogue_packs.json，15 包 =
@@ -2662,21 +2861,62 @@ def is_showdown_ante(ante):
     return ante >= MAIN_ANTES and ante % SHOWDOWN_EVERY == 0
 
 
+def _round2sig(x):
+    """wiki 口径的「保留 2 位有效数字」（返回 int）。实测 wiki 表 Ante 9–16
+    八档（110000/560000/7200000/3.0e8/4.7e10/2.9e13/7.7e16/8.6e20）只有
+    **向下取整**能逐位对齐（115403→110000 / 565865→560000 / 7.277e6→7200000），
+    四舍五入会得 120000/570000/7300000——故按下取整实现，与原版游戏一致。
+    引擎零 import：不用 math.log10，按十进制位数缩放。x 非（正有限 float）
+    时原样返回（封顶在 _endless_base 做）。"""
+    if not (x > 0) or x != x or x == float("inf") or x == float("-inf"):
+        return x
+    m = x
+    e = 0
+    while m >= 10.0:
+        m /= 10.0
+        e += 1
+    while m < 1.0:
+        m *= 10.0
+        e -= 1
+    return int(m * 10.0) * 10 ** (e - 1)
+
+
+def _endless_base(ante):
+    """原版无尽曲线的小盲基数（balatrowiki Blinds 页公式，2026-11-18 v4 起
+    启用）：50000 × f^n，n = ante-8，f = 1.6 + (0.75·n)^(1+0.2·n)，保留
+    2 位有效数字。Ante 39 起 50000·f^n 超出 double 上限（wiki：Ante 39 溢出
+    naneinf、原版就此到顶），float 计算包 OverflowError、inf/nan 一并封顶
+    _ENDLESS_REQ_CAP，本站继续可玩但不造 NaN。"""
+    n = ante - MAIN_ANTES
+    try:
+        f = 1.6 + (0.75 * n) ** (1 + 0.2 * n)
+        raw = 50000.0 * f ** n
+    except OverflowError:
+        raw = 0.0
+    if not (raw > 0) or raw != raw or raw == float("inf"):
+        return _ENDLESS_REQ_CAP
+    return _round2sig(raw)
+
+
 def blind_req(ante, blind_no, boss_x=None):
-    """本关目标分：主局 Ante 1~8 = Balatro 真实表；Ante 9+ 无尽层 = Ante 8
-    同位基数 ×2.5^(ante-8)（本站既有增长口径，见 _BASE_BLINDS 注）。
-    全部结果再乘 BLIND_MULT（P1-4 血量标定旋钮，1.0=真实值）。
+    """本关目标分：主局 Ante 1~8 = Balatro 真实表；Ante 9+ 无尽层 = 原版
+    无尽公式（见 _BASE_BLINDS 注 / _endless_base；v4 起 2.5× 旧口径废弃）：
+    小盲基数 round2sig(50000·f^n)，大盲 round2sig(1.5×基数)、Boss
+    round2sig(2×基数)。全部结果再乘 BLIND_MULT（P1-4 血量标定旋钮）。
     boss_x = Boss 词条血量系数（P7-2）：给定则以本章基础值（小盲=1×）整体
     替换 Boss 段系数——默认 Boss 是 2×（已烘进曲线值 600/1600/4000/10000…），
-    The Wall=4、The Needle=1、The Violet Vessel=6；None 走原曲线。"""
+    The Wall=4、The Needle=1、The Violet Vessel=6；None 走原曲线。boss_x
+    覆盖语义不变（基数×boss_x×BLIND_MULT，不再 round2sig——原口径如此）。"""
     if boss_x is None:
         if ante <= MAIN_ANTES:
             return int(_BASE_BLINDS[ante - 1][blind_no] * BLIND_MULT)
-        mult = _ENDLESS_RATIO ** (ante - MAIN_ANTES)
-        return int(_BASE_BLINDS[MAIN_ANTES - 1][blind_no] * mult * BLIND_MULT)
+        base = _endless_base(ante)
+        mult = (1.0, 1.5, 2.0)[blind_no] if 0 <= blind_no <= 2 else 1.0
+        if mult != 1.0:
+            base = _round2sig(base * mult)
+        return int(base * BLIND_MULT)
     base = (_BASE_BLINDS[ante - 1][0] if ante <= MAIN_ANTES
-            else _BASE_BLINDS[MAIN_ANTES - 1][0]
-            * _ENDLESS_RATIO ** (ante - MAIN_ANTES))
+            else _endless_base(ante))
     return int(base * boss_x * BLIND_MULT)
 
 
@@ -2975,6 +3215,92 @@ def _boss_fx(sess):
 def _boss_msg(fx, text):
     """词条拒绝文案：带词条名（服务端原样回给前端，玩家要看得懂）。"""
     return "%s：%s" % (fx.get("name") or "Boss 词条", text)
+
+
+# ---------- 多阶段 Boss（v4，2026-11-18 ROGUE-CC-V4 §9；无尽专属词条 phases） ----------
+#
+# 规则（§9.2 拍板）：总血量 = 当前 Boss 目标分（blindReq，原版无尽曲线 ×
+# Stake/挑战/CC 加压后的总值），不额外膨胀；ceil 均分 n 段；每手最多打掉
+# 当前一段、溢出伤害不结转；打完一段进下一段（Boss 词条效果不变）；CC 的
+# boss_scale / all_blind_scale 在拆分前乘总算（stake_blind_req 先算总目标，
+# _sync_boss_phases 在其后拆段）。战前二选一（§9.3）：迎战多阶段（打 n 段，
+# phaseClears 计数由引擎记，额外奖励发放由编排层做）或放弃分段按普通 Boss
+# 打（boss_phase_skip）。Boss 盲注本身不可跳过（skip_blind 口径不变）。
+
+def boss_phases(sess):
+    """当前 Boss 的分段数（v4 词条 phases）：词条缺失/坏参/被免疫（静音键、
+    Chicot 等）/非 Boss 关/非当前词条 = 0。段数夹在 2..max(2,
+    effective_hands(sess))——手数不够时缩段数，不允许不可打局面（The Needle
+    等 hands=1 词条与多阶段互斥不进池，但挑战/CC/小丑仍可能把手数压低，
+    这里兜底；jcfg 不可得，手数上限不含小丑 mod.hands 一项）。"""
+    if sess.get("bossMuted"):
+        return 0
+    d = _boss_bdef(sess, sess.get("boss") or "")
+    if d.get("effect") != "phases":
+        return 0
+    try:
+        n = int((d.get("param") or {}).get("n", 0))
+    except (TypeError, ValueError):
+        return 0
+    if n < 2:
+        return 0
+    return max(2, min(n, max(2, effective_hands(sess, None))))
+
+
+def _per_phase_req(sess):
+    """多阶段 Boss 的每段目标 = 总目标 ceil 均分（Stake/挑战/CC 加压已乘在
+    sess.blindReq 总值上，拆段在其后——加压只放大总目标，不改分段方式）。"""
+    req = max(0, int(sess.get("blindReq") or 0))
+    n = max(1, int(sess.get("bossPhases") or 1))
+    return (req + n - 1) // n
+
+
+def _sync_boss_phases(sess):
+    """多阶段 Boss 的会话字段同步（盲注开始 / 重骰换 Boss / 词条免疫失效后
+    调用，均在本关出牌前）：当前 Boss 带 phases 词条且未被免疫 → 初始化
+    bossPhases/bossPhase/bossPhaseLeft/bossPhaseSkipped；否则清掉全部段字段
+    （旧会话/普通 Boss/小盲大盲无这些键 = 零漂移）。返回 sess 便于链式调用。"""
+    n = boss_phases(sess)
+    if n >= 2:
+        sess["bossPhases"] = n
+        sess["bossPhase"] = 1
+        sess["bossPhaseLeft"] = _per_phase_req(sess)
+        sess["bossPhaseSkipped"] = False
+    else:
+        for k in ("bossPhases", "bossPhase", "bossPhaseLeft",
+                  "bossPhaseSkipped"):
+            sess.pop(k, None)
+    return sess
+
+
+def _count_phase_clear(sess):
+    """v4 多阶段 Boss 迎战计数：完整打完全部段且非放弃时 phaseClears +1
+    （Mr. Bones 保命过关也算打赢；放弃/被免疫清段后走普通判定的不算）。
+    旧会话/普通 Boss 无键零漂移。"""
+    if int(sess.get("bossPhases") or 0) >= 2 \
+            and not sess.get("bossPhaseSkipped"):
+        sess["phaseClears"] = int(sess.get("phaseClears") or 0) + 1
+
+
+def boss_phase_skip(sess, jcfg=None):
+    """v4 多阶段 Boss 战前二选一：放弃分段，本关按普通 Boss 打（roundScore
+    ≥ blindReq 判定；不拿迎战额外奖励）。门禁：phase=='blind'、当前 Boss
+    是多阶段且没放弃过、本关还没出/弃过牌；否则 raise ValueError（文案给
+    人看）。Boss 盲注整体仍不可跳过（skip_blind 口径不变）——这里只是把
+    分段规则退回普通血条，进度不白嫖。jcfg 保留同签名（当前不用）。"""
+    if sess.get("phase") != "blind":
+        raise ValueError("当前不在盲注阶段")
+    if int(sess.get("bossPhases") or 0) < 2:
+        raise ValueError("当前 Boss 不是多阶段词条，没有分段可放弃")
+    if sess.get("bossPhaseSkipped"):
+        raise ValueError("本关已经放弃过分段了")
+    if _blind_touched(sess):
+        raise ValueError("本关已经出过牌或弃过牌，不能再放弃分段")
+    sess["bossPhases"] = 0
+    sess["bossPhaseSkipped"] = True
+    sess.pop("bossPhase", None)
+    sess.pop("bossPhaseLeft", None)
+    return sess
 
 
 def _play_combos(n, cap=5):
@@ -4204,13 +4530,15 @@ def _odds_hit(sess, jcfg, num, den, seed, *parts):
 
 
 def _hands_mod(sess, jcfg):
-    """mod.hands 合计（Troubadour -1；可负；易逝失效的小丑不计——S1）。"""
+    """mod.hands 合计（Troubadour -1；可负；易逝失效的小丑不计——S1）。
+    jcfg=None（boss_phases 估手数上限用）按空表兜底 = 不含小丑 mod 一项。"""
     n = 0
     for j in (sess.get("jokers") or []):
         if _joker_perished(sess, j):
             continue
         try:
-            n += int((jcfg.get(j["id"], {}).get("mod") or {}).get("hands", 0))
+            n += int(((jcfg or {}).get(j["id"], {}).get("mod") or {})
+                     .get("hands", 0))
         except (TypeError, ValueError):
             pass
     return n
@@ -5707,7 +6035,9 @@ def current_target(sess, jdef):
 
 def reorder_joker(sess, frm, to):
     """P7-3.6：小丑槽排序（触发序 = 槽序左→右，乘区位置影响总分——Balatro 同款）。
-    在现有小丑列表内移动（空槽在尾部，不参与）；growth 计数器随实例移动。"""
+    在现有小丑列表内移动（空槽在尾部，不参与）；growth 计数器随实例移动。
+    v4 pinned（On a Knife's Edge）：钉死最左槽——pinned 本身不可移动，其他
+    小丑也不能插到它前面。"""
     js = sess.get("jokers") or []
     if not (isinstance(frm, int) and isinstance(to, int)):
         raise ValueError("位置必须是整数")
@@ -5715,8 +6045,20 @@ def reorder_joker(sess, frm, to):
         raise ValueError("小丑位置非法")
     if frm == to:
         return
+    pinned = [i for i, j in enumerate(js)
+              if isinstance(j, dict) and j.get("pinned")]
+    if frm in pinned:
+        raise ValueError("钉在最左槽的小丑不能移动")
     j = js.pop(frm)
     js.insert(to, j)
+    if pinned and any(
+            isinstance(j2, dict) and j2.get("pinned")
+            and any(not isinstance(x, dict) or not x.get("pinned")
+                    for x in js[:i])
+            for i, j2 in enumerate(js)):
+        js.pop(to)                       # 越过 pinned：回滚再拒绝
+        js.insert(frm, j)
+        raise ValueError("钉在最左槽的小丑前面不能插牌")
 
 
 def reorder_jokers(sess, order):
@@ -5878,7 +6220,43 @@ def play_hand(sess, jcfg, cards):
         if c["cid"] not in ante_played:
             ante_played.append(c["cid"])
 
-    cleared, over = _finish_blind(sess, jcfg)
+    ph_total = int(sess.get("bossPhases") or 0)
+    phase_fought = ph_total >= 2 and not sess.get("bossPhaseSkipped")
+    cleared = over = False
+    if phase_fought:
+        # v4 多阶段 Boss：本手伤害先扣当前段剩余（溢出浪费不结转；部分伤害
+        # 留在段剩余里，下一手继续打同一段）。roundScore 只作展示/统计不作
+        # 过关判据——溢出会让它提前越过 blindReq。当前段清空且还有剩余段 →
+        # 进下一段（bossPhaseLeft 重置为 ceil(总目标/n)；本关不结束、不进店、
+        # 不发过关奖励，hands 已正常扣）；最后一段清空才走过关流程。
+        left = int(sess.get("bossPhaseLeft") or 0) - score
+        sess["bossPhaseLeft"] = max(0, left)
+        if left <= 0:
+            ph = int(sess.get("bossPhase") or 1)
+            if ph < ph_total:
+                sess["bossPhase"] = ph + 1
+                sess["bossPhaseLeft"] = _per_phase_req(sess)
+            else:
+                cleared = True
+        if not cleared and sess["hands"] <= 0:
+            if _death_save(sess, jcfg):
+                cleared = True                   # J2 Mr. Bones：保命过关
+                _count_phase_clear(sess)
+            else:
+                sess["phase"] = "over"
+                sess["over"] = True
+                over = True
+    else:
+        cleared, over = _finish_blind(sess, jcfg)
+    if cleared and phase_fought:
+        # 成就「第一次掀桌」：主局末章 Boss（ante8 / blindNo2，B8 八章口径）
+        # 打穿即记；进商店后即使玩家不再继续，也算打穿主局（终局结算落 st）
+        if sess.get("ante") == MAIN_ANTES and sess.get("blindNo") == 2:
+            sess["cleared3"] = True
+        _count_phase_clear(sess)           # v4 多阶段迎战计数（放弃/免疫不算）
+        sess["phase"] = "shop"
+        _settle_blind(sess, jcfg)          # 领钱再开商店（用户拍板 2026-11-14）
+        _open_shop(sess, jcfg)
     if not cleared and not over:
         if eff == "hook":
             # The Hook：每打过一手，随机把手里 2 张弃进弃牌堆（不足 2 张弃光；
@@ -6591,6 +6969,8 @@ def _open_shop(sess, jcfg):
     # PC 补充包：pack_slots_of 位独立抽包（first_run 规则 + 加权），内容满额
     # 生成待购；旧字段 shopPackKind/shopPack 不再写（_sessions 负责旧会话迁移）。
     sess["shopPacks"] = _shop_packs(sess, jcfg)
+    if cc_pack_reroll_mode(sess) == "none":
+        sess["shopPacks"] = []           # 空架（CC3）：本局商店不上架补充包
     sess["pendingPack"] = []             # 上一店没选完的补充包作废（防御；next 已拦）
     sess["pendingPackKind"] = ""
     # Voucher 位：vouchNo 只在开店时 +1（付费重掷不换 Voucher，Balatro 同款）。
@@ -6604,6 +6984,9 @@ def _open_shop(sess, jcfg):
     if tid:
         sess["rerollCost"] = 0               # D6：首次重掷免费，之后每次 +$1
     sess["freeRerolls"] = _free_rerolls_of(sess, jcfg)
+    # 道具「每店免单券」：每开一家店补给 1 次免费重掷（reroll_free_shop）
+    if item_shop_reroll_free(sess):
+        sess["itemRerollFree"] = 1
 
 
 def _cons_entry(sess, cid):
@@ -6744,7 +7127,9 @@ def shop_view(sess, jcfg):
                       "cost": 0 if ps.get("free")
                       else _pack_price(sess, jcfg, d),
                       "size": len(ps.get("items") or []),
-                      "choose": max(1, int(d.get("choose") or 1))})
+                      "choose": min(len(ps.get("items") or []),
+                                    max(1, int(d.get("choose") or 1))
+                                    + cc_pack_choose_bonus(sess))})
         if ps.get("free"):
             packs[-1]["free"] = True
     pack = dict(packs[0]) if packs else None
@@ -6785,7 +7170,10 @@ def shop_view(sess, jcfg):
             "pendingPack": pending,
             "pendingPackKind": pkey,
             "pendingPackName": (pd.get("name") or "") if pd else "",
-            "pendingPackChoose": max(1, int(pd.get("choose") or 1)) if pd else 1,
+            "pendingPackChoose": (min(len(_pending_pack_items(sess)),
+                                      max(1, int(pd.get("choose") or 1))
+                                      + cc_pack_choose_bonus(sess)))
+                                 if pd else 1,
             "rerollCost": sess["rerollCost"],
             "rerollBase": reroll_base_cost(sess),
             "upgradeCost": upgrade, "gain": dict(gain), "free": free}
@@ -6897,7 +7285,9 @@ def _on_sell_joker(sess, jcfg, slot):
     """
     jdef = jcfg.get(slot.get("id")) or {}
     if jdef.get("boss_mute") and sess.get("bossMutedByJoker"):
-        # J2 Chicot 卖掉：其余 Chicot 继续压；没有则恢复 Boss 词条与目标分
+        # J2 Chicot 卖掉：其余 Chicot 继续压；没有则恢复 Boss 词条与目标分。
+        # v4 多阶段：本关还没出牌才按新词条重拆段；已出牌（段字段已被压制
+        # 清掉）不重建——本关剩余手数按普通 Boss 的 roundScore 判定收尾。
         still = any(d.get("boss_mute")
                     for _, d, jk in _eff_defs(sess, jcfg)
                     if not _joker_perished(sess, jk))
@@ -6906,6 +7296,8 @@ def _on_sell_joker(sess, jcfg, slot):
         if int(sess.get("blindNo") or 0) == 2:
             sess["blindReq"] = stake_blind_req(sess, sess["ante"],
                                                sess["blindNo"], None)
+            if not _blind_touched(sess):
+                _sync_boss_phases(sess)
     spec = jdef.get("on_sell")
     if not spec:
         return
@@ -6915,6 +7307,7 @@ def _on_sell_joker(sess, jcfg, slot):
             sess["bossMuted"] = True
             sess["blindReq"] = stake_blind_req(sess, sess["ante"],
                                                sess["blindNo"], None)
+            _sync_boss_phases(sess)   # v4 免疫多阶段词条：清段按普通 Boss 打
     elif kind == "double_tag":
         sess["doubleTag"] = True
     elif kind == "duplicate_joker":
@@ -7166,6 +7559,8 @@ def shop_action(sess, jcfg, action, arg=None):
         except (TypeError, ValueError):
             raise ValueError("补充包位置不合法")
         slots = _shop_pack_slots(sess)
+        if not slots:
+            raise ValueError("本店没有补充包")   # 空架 / 本店包位全空
         if not (0 <= slot < len(slots)) or not slots[slot].get("items"):
             raise ValueError("补充包已售出")
         pid = str(slots[slot].get("key") or "")
@@ -7233,7 +7628,9 @@ def shop_action(sess, jcfg, action, arg=None):
         # clear=未售出的包位直接下架；已售出的 key="" 永远保持空。
         # 免费包（标签/信物给的 free 位）不参与刷新/清空，避免吞掉既有奖励。
         pr_mode = cc_pack_reroll_mode(sess)
-        if pr_mode:
+        if pr_mode == "none":
+            sess["shopPacks"] = []           # 空架：本店根本没有包位
+        elif pr_mode:
             slots = _shop_pack_slots(sess)
             for i, slot in enumerate(slots):
                 if not slot.get("key") or slot.get("free"):
@@ -7254,15 +7651,14 @@ def shop_action(sess, jcfg, action, arg=None):
             raise ValueError("没有这张小丑")
         if challenge_flag(sess, "no_sell"):
             raise ValueError("挑战规则禁止卖出小丑")     # C1：no_sell
+        if slot.get("pinned"):
+            raise ValueError("钉在最左槽的小丑不能卖出")   # v4 On a Knife's Edge
         if "eternal" in (slot.get("stk") or []):
             raise ValueError("永恒贴纸的小丑不能卖出")   # S1 Black 档
         # Liquidation 全场折扣同步压低卖价（无折扣时 = 旧 sell_value 口径）
-        # 道具回收购物袋：本局第一次卖小丑额外 +$（itemSellPaid 去重；
-        # jokersSold 会被 Campfire 在 Boss 关清零，不能当「第一次」判据）
+        # 道具回收购物袋：本局每次卖小丑都额外 +$（sell_bonus）
         gain = sell_value_for(sess, jcfg.get(slot["id"], {}), slot)
         bonus = item_sell_bonus(sess)
-        if bonus:
-            sess["itemSellPaid"] = True
         sess["money"] += gain + bonus
         sess["jokers"].remove(slot)
         _on_sell_joker(sess, jcfg, slot)
@@ -7387,6 +7783,7 @@ def use_consumable(sess, jcfg, uid, cards=None):
         sess["bossMuted"] = True
         sess["blindReq"] = stake_blind_req(sess, sess["ante"], sess["blindNo"],
                                            None)
+        _sync_boss_phases(sess)   # v4 词条失效 = 按普通 Boss 打，清段字段
         detail = {"muted": True, "boss": sess.get("boss") or ""}
     elif eff == "random_enhanced":
         # S2 Familiar / Grim / Incantation：先销毁手牌随机 destroy 张，再加入
@@ -7474,11 +7871,12 @@ def use_consumable(sess, jcfg, uid, cards=None):
         # 本行 desc 与 wiki 都是「销毁其余」→ 源卡 + 副本都留下，副本紧挨源卡右侧
         # （槽序 = 触发顺序，跟着源卡走最可预期）。
         js = sess.get("jokers") or []
-        if not js:
+        pickable = [j for j in js
+                    if not (isinstance(j, dict) and j.get("pinned"))]
+        if not pickable:
             raise ValueError("没有小丑可以复制")
-        i = rand(sess["seed"], "spectral", sess["blindIndex"],
-                 use_no, 0) % len(js)
-        src = js[i]
+        src = pickable[rand(sess["seed"], "spectral", sess["blindIndex"],
+                            use_no, 0) % len(pickable)]
         cp = {"uid": sess.get("jokerSeq", 1), "id": src["id"],
               "g": list(src.get("g") or [])}
         if src.get("ed") and src["ed"] != "negative":
@@ -7491,8 +7889,9 @@ def use_consumable(sess, jcfg, uid, cards=None):
         # 1 格。全场都是 Eternal（Non-Perishable 挑战）时一个都销毁不掉，牌满就
         # 装不下副本；此时提前拒绝（不动任何状态），别让 jokers 超出槽位——
         # 前端按 jokerCap 画格子，多出来的那张会「隐身但照样生效」。
-        kept = [j for idx, j in enumerate(js)
-                if idx == i or "eternal" in (j.get("stk") or [])]
+        kept = [j for j in js
+                if j is src or (isinstance(j, dict) and j.get("pinned"))
+                or "eternal" in (j.get("stk") or [])]
         if sess.get("jokerLocked"):
             raise ValueError("小丑槽被锁住，安卡用不了")
         base = (MAX_JOKERS + deck_param(sess, "joker_slots")
@@ -7505,12 +7904,14 @@ def use_consumable(sess, jcfg, uid, cards=None):
             raise ValueError("小丑槽放不下副本（安卡要再占 1 格）")
         # Eternal 小丑不能被销毁（S1 贴纸语义；Non-Perishable 下全场都是
         # Eternal，Ankh 只复制不清理）。源卡保留、副本紧随其后，其余永恒保持原序。
+        # v4 pinned 同豁免：钉死最左槽的小丑不可被销毁，也不可被随机选中复制。
         out = []
-        for idx, j in enumerate(js):
-            if idx == i:
+        for j in js:
+            if j is src:
                 out.append(j)                     # 源卡保留（Ankh 是复制，不是替换）
                 out.append(cp)                    # 副本紧挨源卡
-            elif "eternal" in (j.get("stk") or []):
+            elif (isinstance(j, dict) and j.get("pinned")) \
+                    or "eternal" in (j.get("stk") or []):
                 out.append(j)
         destroyed = len(js) - (len(out) - 1)      # 副本不算「被销毁」
         sess["jokers"][:] = out
@@ -7520,18 +7921,22 @@ def use_consumable(sess, jcfg, uid, cards=None):
     elif eff == "joker_edition_wipe":
         # S2 Hex：随机 1 张小丑变多彩（×1.5），销毁其余全部小丑。
         js = sess.get("jokers") or []
-        if not js:
+        pickable = [j for j in js
+                    if not (isinstance(j, dict) and j.get("pinned"))]
+        if not pickable:
             raise ValueError("没有小丑可以附魔")
-        i = rand(sess["seed"], "spectral", sess["blindIndex"],
-                 use_no, 0) % len(js)
+        tgt = pickable[rand(sess["seed"], "spectral", sess["blindIndex"],
+                            use_no, 0) % len(pickable)]
         eid = str(param.get("ed") or "poly")
         if eid not in (_defs(sess).get("editions") or {}):
             eid = "poly"
-        js[i]["ed"] = eid
-        jid = js[i]["id"]
+        tgt["ed"] = eid
+        jid = tgt["id"]
         # 同 Ankh：Eternal 小丑不能被销毁，只留被附魔的那张 + 其余永恒。
-        keep = [j for idx, j in enumerate(js)
-                if idx == i or "eternal" in (j.get("stk") or [])]
+        # v4 pinned 同豁免（钉死最左槽不可被销毁、不可被随机选中附魔）。
+        keep = [j for j in js
+                if j is tgt or (isinstance(j, dict) and j.get("pinned"))
+                or "eternal" in (j.get("stk") or [])]
         destroyed = len(js) - len(keep)
         sess["jokers"][:] = keep
         detail = {"ed": eid, "joker": jid, "destroyed": destroyed}
@@ -7730,7 +8135,8 @@ def use_consumable(sess, jcfg, uid, cards=None):
 
 def open_pack(sess, idx=None, jcfg=None):
     """开已购补充包：从待选内容里选 1 张（Normal/Jumbo）或最多 2 张（Mega），
-    其余弃掉（不留存）。idx = 内容下标：
+    其余弃掉（不留存）；CC3「开包多选」在基础 choose 上再加（最多不超过包内容
+    张数）。idx = 内容下标：
       None / -1 / "skip"          → 跳过这包（packsSkipped+1，槽满也能跳）；
       int                         → 选 1 张（旧口径）；
       list/tuple                  → 多选（去重、0..len-1、张数 ≤ choose）。
@@ -7745,7 +8151,8 @@ def open_pack(sess, idx=None, jcfg=None):
         raise ValueError("没有待选的补充包")
     pid = str(sess.get("pendingPackKind") or "")
     pd = _pack_def_of(sess, pid)
-    choose = max(1, int(pd.get("choose") or 1)) if pd else 1
+    choose = (min(len(pending), max(1, int(pd.get("choose") or 1))
+                  + cc_pack_choose_bonus(sess))) if pd else 1
     if idx is None or idx == -1 or idx == "skip" or idx == "skip_pack" or (
             isinstance(idx, str) and idx.lower() in ("skip", "-1")):
         idxs = []
@@ -7940,9 +8347,11 @@ def _round_end(sess, jcfg):
     for slot, jk in enumerate(sess["jokers"]):
         d = jcfg.get(jk["id"], {}).get("destroy")
         if (d and "eternal" not in (jk.get("stk") or [])
+                and not jk.get("pinned")
                 and _odds_hit(sess, jcfg, 1, d["denom"], sess["seed"], "destroy",
                               sess["blindIndex"], slot)):
-            continue                           # 自毁（Oops 下概率翻倍；S1 永恒豁免）
+            continue                           # 自毁（Oops 下概率翻倍；S1 永恒豁免；
+                                               # v4 pinned 同豁免）
         keep.append(jk)
     sess["jokers"] = keep
     # S1 关底贴纸账：易逝倒计时 -1（归零后 _joker_perished 恒 True）；租借每张
@@ -8089,8 +8498,11 @@ def _blind_start_apply(sess, jcfg):
                 ti = next(i for i, x in enumerate(js) if x is jk_self) + 1
             except StopIteration:
                 ti = -1
-            if 0 <= ti < len(js):
-                victim = js[ti]
+            victim = js[ti] if 0 <= ti < len(js) else None
+            if victim is not None and isinstance(victim, dict) \
+                    and victim.get("pinned"):
+                victim = None                   # v4 pinned 不可被销毁
+            if victim is not None:
                 vd = jcfg.get(victim.get("id")) or {}
                 gain = sell_value_for(sess, vd, victim)
                 js.pop(ti)
@@ -8104,7 +8516,9 @@ def _blind_start_apply(sess, jcfg):
                                 pass
         if bs.get("destroy_random") and not_boss:
             js = sess.get("jokers") or []
-            others = [x for x in js if x is not jk_self]
+            # v4 pinned 不可被销毁类效果选中（Madness 等）
+            others = [x for x in js if x is not jk_self
+                      and not (isinstance(x, dict) and x.get("pinned"))]
             if others:
                 sess["makeSeq"] = int(sess.get("makeSeq") or 0) + 1
                 v = others[rand(sess["seed"], "blind_destroy",
@@ -8117,15 +8531,23 @@ def _blind_start_apply(sess, jcfg):
         if int(sess.get("blindNo") or 0) == 2:
             sess["blindReq"] = stake_blind_req(sess, sess["ante"],
                                                sess["blindNo"], None)
+            _sync_boss_phases(sess)   # v4 Chicot 压制多阶段词条：按普通 Boss 打
     fx = _boss_fx(sess)
     eff = fx.get("effect")
     if eff == "acorn":
         js = sess.get("jokers") or []
-        if len(js) > 1:
+        # v4 pinned 不参与洗牌：钉死最左槽的小丑保持原位，其余重排
+        rest = [x for x in js
+                if not (isinstance(x, dict) and x.get("pinned"))]
+        if len(rest) > 1:
             rng = _Rng(sess["seed"], "acorn", sess.get("blindIndex", 1))
-            for i in range(len(js) - 1, 0, -1):
+            for i in range(len(rest) - 1, 0, -1):
                 j = rng.draw() % (i + 1)
-                js[i], js[j] = js[j], js[i]
+                rest[i], rest[j] = rest[j], rest[i]
+            it = iter(rest)
+            for i, x in enumerate(js):
+                if not (isinstance(x, dict) and x.get("pinned")):
+                    js[i] = next(it)
         for jk in js:
             if isinstance(jk, dict):
                 jk["fd"] = True
@@ -8255,6 +8677,7 @@ def _advance_blind(sess, jcfg):
     px = _boss_fx(sess).get("param") or {}
     sess["blindReq"] = stake_blind_req(sess, sess["ante"], sess["blindNo"],
                                        px.get("hp_mult"))
+    _sync_boss_phases(sess)     # v4 多阶段 Boss：盲注开始按当前词条拆段/清段
     sess["roundScore"] = 0
     sess["discardsUsed"] = 0
     sess["maxDiscardFaces"] = 0
@@ -8321,11 +8744,15 @@ def skip_blind(sess, jcfg, bcfg=None):
         extra = _draw_tag(sess, 1)
         if extra:
             gained.append(gain_tag(sess, extra, 1, jcfg))
-    # CC2 首跳奖金：本局首次成功跳关额外 +$（ccSkipPaid 去重；跳关本身没有
-    # 结算流程，奖金在此直发，不参与任何利息）
+    # CC2 首跳奖金（旧词条，旧会话快照用；ccSkipPaid 去重；跳关本身没有结算
+    # 流程，奖金在此直发，不参与任何利息）
     fsm = cc_one_shot_money_sum(sess, "first_skip_money")
     if fsm and not sess.get("ccSkipPaid"):
         sess["money"] += fsm
         sess["ccSkipPaid"] = True
+    # CC3 跳关津贴：每次成功跳关都 +$（skip_money_each）
+    sm = max(0, cc_sum(sess, "skip_money_each", "money"))
+    if sm:
+        sess["money"] += sm
     _advance_blind(sess, jcfg)               # 只推进，不跑 _settle_blind
     return {"tags": gained, "skipped": skipped, "state": sess}

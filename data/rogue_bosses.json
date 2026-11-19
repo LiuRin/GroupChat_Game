@@ -1,15 +1,15 @@
 {
   "meta": {
     "source": "balatrowiki.org Boss_Blinds / Blinds 页（2026-11-17 B8 批拉取；P7-2 初版依据 docs/ROGUE-PLAN.md P7 段）",
-    "discipline": "引擎零知识：rogue_core 只认 effect 词表（eye/mouth/psychic/arm/flint/water/manacle/hp 参数/tooth/debuff_suit/debuff_face/hook/ox/facedown/pillar/serpent/acorn/leaf/crimson/bell），id/name/desc 是给人看的；数值逐字照抄 wiki，禁自创。后续新增或调整 Boss 只改本文件——引擎已实现的 effect 直接生效，新机制补引擎词表即亮",
+    "discipline": "引擎零知识：rogue_core 只认 effect 词表（eye/mouth/psychic/arm/flint/water/manacle/hp 参数/tooth/debuff_suit/debuff_face/hook/ox/facedown/pillar/serpent/acorn/leaf/crimson/bell/phases），id/name/desc 是给人看的；数值逐字照抄 wiki，禁自创（phases 是 v4 自创无尽专属词条，见 deviations ⑦）。后续新增或调整 Boss 只改本文件——引擎已实现的 effect 直接生效，新机制补引擎词表即亮",
     "structure": "B8 主局结构 = Ante 1~8（每章 3 关），Ante 8 的 Boss 关打终局 Boss；无尽层 Ante 9 起、之后每 8 个 Ante（16/24/32…）再出终局 Boss。普通词条与 showdown=true 的终局词条分池抽取（终局位只抽终局池、其余位只抽普通池）；exhaustion（不重复直到池轮完）按各自池独立记在 session.bossSeen。挑战 rules.force_boss 不分池：已在 bossDefs 且过 min_ante 的强制词条覆盖任何 Ante（含终局位）",
     "hp_note": "血量系数 param.hp_mult：默认 Boss=2×（已烘进 blind_req 曲线值）；The Wall=4×、The Needle=1×、终局 The Violet Vessel=6×，整体替换后再乘 BLIND_MULT(0.8)",
     "min_ante": "param.min_ante = 词条最早出现的 Ante（wiki 原表：Ox=6 / Serpent=5 / Plant=4 / Eye=Tooth=3 / House·Wall·Wheel·Arm·Fish·Water·Mouth·Needle·Flint·Mark=2；标 Any 的不设键）",
     "reward_note": "终局词条 param.reward=8（wiki：Showdown 奖励 $8、普通 Boss $5）；引擎 blind_reward_of 读 param 覆盖常量，Stake / 挑战的 blind_reward 覆盖仍在其后生效",
     "fd_note": "面朝下（facedown）家族共用一个 effect，param.fd 选规则：first=The House 本关首手全翻 / chance+denom=The Wheel 每张抽牌 1/7 / face=The Mark 人头牌 / after_play=The Fish 出牌后补牌。面朝下的牌只是看不见，照样能出、照常计分、不被削弱（wiki 口径）",
-    "deviations": "① Ante 9+ 基数沿用本站既有 ×2.5/章（锚点 Ante 8），不抄原版 Ante 9+ 公式——原版 Ante 12 即 3 亿、Ante 16 即 8.6e20，远超本站卡池的算分天花板（单手上限 ~百万级），沿用 2.5 才能保住无尽层可玩性与「不下班的人」等深度成就；② The Pillar 按物理牌 cid 记录本 Ante 此前打过的牌，同面副本各自判定；③ Crimson Heart 的禁用只作用于每一手的出牌/小丑/held 三段，关底 round_end 结算（黄金小丑类）不受禁用影响；④ The Ox 的「最常打牌型」在关初定格、并列取 TYPE_KEYS 固定序第一个（原版 Lua pairs 序不可复现，本站保证同局面可重放）；⑤ Amber Acorn 的面朝下小丑在关底（过关进店）即翻回；原版 wiki 未记载关内解除时机，不做额外发明；⑥ 挑战 force_boss 在终局位也让强制词条生效（不分池）——挑战是整套规则包，「每个 Ante 同词条」的承诺优先于终局结构",
-    "version": "B8（Ante 8 终局结构 + Balatro 全量 28 Boss）",
-    "date": "2026-11-17"
+    "deviations": "① 无尽层曲线（2026-11-18 v4 起改原版口径，本条改写）：Ante 9+ 弃用本站旧 ×2.5/章（2.5× 旧口径废弃），改用 balatrowiki Blinds 页原版公式——n = ante-8，f = 1.6 + (0.75·n)^(1+0.2·n)，小盲基数 = round2sig(50000·f^n)（保留 2 位有效数字，实测 wiki 表 Ante 9–16 八档只有向下取整逐位对齐：115403→110000 / 565865→560000，故按下取整实现），大盲 = round2sig(1.5×基数)、Boss = round2sig(2×基数)；全部结果再乘 BLIND_MULT(0.8) 与主局同一标定，主局 Ante 1–8 完全不动。与原版游戏的残余偏差：原版只对基数取整、大盲/Boss 直接 1.5×/2×（Ante 9 大盲原版 165000，本站 round2sig(165000)=160000）；Ante 39 起 50000·f^n 超出 double 上限（wiki：overflow to naneinf、原版到顶），本站封顶 10^300 继续可玩；② The Pillar 按**物理牌**记录本 Ante 此前打过的牌（2026-11-19 合并 main 侧修复：同面副本各自判定，打过一张只削那张，不再按共享 cid 连带）；③ Crimson Heart 的禁用只作用于每一手的出牌/小丑/held 三段，关底 round_end 结算（黄金小丑类）不受禁用影响；④ The Ox 的「最常打牌型」在关初定格、并列取 TYPE_KEYS 固定序第一个（原版 Lua pairs 序不可复现，本站保证同局面可重放）；⑤ Amber Acorn 的面朝下小丑在关底（过关进店）即翻回；原版 wiki 未记载关内解除时机，不做额外发明；⑥ 挑战 force_boss 在终局位也让强制词条生效（不分池）——挑战是整套规则包，「每个 Ante 同词条」的承诺优先于终局结构；⑦ the_hydra（phases 词条）是 v4 自创的无尽专属 Boss（原版没有多阶段 Boss）：总血量 = blindReq（Stake/挑战/CC 加压乘在总目标上再拆段），ceil 均分 n 段，每手最多打掉 1 段、溢出不结转；战前可放弃分段按普通 Boss 打；与 param.hands 限制词条互斥，段数夹在 2..effective_hands",
+    "version": "B8（Ante 8 终局结构 + Balatro 全量 28 Boss）+ v4（原版无尽曲线 + the_hydra 多阶段词条）",
+    "date": "2026-11-18"
   },
   "bosses": [
     {
@@ -212,6 +212,13 @@
       "effect": "bell",
       "param": { "reward": 8 },
       "showdown": true
+    },
+    {
+      "id": "the_hydra",
+      "name": "三头蛇",
+      "desc": "无尽专属词条：血条分 3 段——每手最多打掉 1 段，溢出的伤害直接浪费、不结转到下一段；打完一段进下一段，3 段全清才算过关。开打前可以选择放弃分段，按普通 Boss 一杆清空（放弃就拿不到迎战奖励）。总血量不变：合约与赌注的加压先乘总目标再均分成段",
+      "effect": "phases",
+      "param": { "n": 3, "min_ante": 9 }
     }
   ]
 }

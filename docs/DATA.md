@@ -95,7 +95,7 @@
 | `quiz_card` | 最近一次小测结果卡 id，**每次完成都覆盖**（重测以最近一次为准），`null` = 没测过 |
 | `ach` | 已解锁成就 id 列表 |
 | `rogue_items` | **肉鸽道具库存**（IT，2026-11-18）：`{item_id: count}`，每种上限 9（`rogue.ITEM_CAP`，`data/rogue_items.json` meta.cap 同口径）。积分购买（`POST /api/rogue/items/buy`，扣分+库存+1 同事务）、开局携带消耗（`POST /api/rogue/new {item}`，开局成功 -1）、终局随机掉落 +1（打穿主局 35% / 普通打完 15%，认输/弃局不掉）。不可交易、不可赠送；老记录无该字段 = 没买过，购买/掉落时 `setdefault` 补表 |
-| `rogue_rewards` | **肉鸽难度首通账本**（RW，2026-11-18）：`{key: 1}`，key 形如 `stake:7` / `challenge:blast_off` / `cc:5`（合约 Lv5+ 统一记 5）。终局结算 `_settle_over` 查 key → 发分（`pts` 直接加，**一次性不进收益曲线**，`economyLedger 'rogue_rewards' Issued` 同步记账）→ 记 key，三步同一 LOCK+save_state 事务；只在自然终局结算（认输/弃局不发不记），重复通关只展示不发。老记录无该字段 = 没领过任何首通；没有可发的首通时**不建空表**（零漂移） | |
+| `rogue_rewards` | **肉鸽难度首通账本**（RW，2026-11-18；v4 扩展 2026-11-19）：`{key: 1}`，key 形如 `stake:7` / `challenge:blast_off` / `cc:5`（合约 Lv5+ 统一记 5）/ `deck:<deckId>`（v4 牌组精通）/ `pure`（v4 纯净局）/ `drop:8/12/16`（v4 深度里程碑保底掉落，到达即记）。终局结算 `_settle_over` 查 key → 发分（`pts` 直接加，**一次性不进收益曲线**，`economyLedger 'rogue_rewards' Issued` 同步记账）→ 记 key，三步同一 LOCK+save_state 事务；只在自然终局结算（认输/弃局不发不记），重复通关只展示不发。老记录无该字段 = 没领过任何首通；没有可发的首通时**不建空表**（零漂移）。**v4 高难重复津贴不走本表**：金赌注 +150 / 银挑战 +80 / 金挑战 +200 / 彩虹挑战 +400 / 合约 Lv6+ +20×风险，由引擎 `difficulty_bounty_keys` 每次达标局派生、直接发、不去重，合计走新账本分类 `economyLedger 'rogue_bounty' Issued`；多阶段 Boss 迎战奖 `30×phaseClears` 同走 rogue_bounty | |
 | `cosmetics` | 装扮 / 佩戴槽字典（I-02 槽位模型，I-12 扩到三槽）：`{avatar, nameplate, badge}`——头像贴纸 id / 戴着的铭牌成就 id / 戴着的普通成就 id，缺项 = 没戴。老记录 `setdefault` 自愈补空表；佩戴值必须是**已解锁**成就，校验在 `points.set_appearance` |
 | `honor` | **荣誉标识**（2026-11-15 荣誉底座）：`{"c":"violet","pre":"star","post":"crown","t":"内测老兵"}`——名字颜色 / 前缀符号 / 后缀符号 / 称号，四项独立可缺。**只能后台写**（`ops.py honor`），用户侧 `/api/pass/appearance` 不开放；缺项或不合法一律不下发，全部为空时按"没荣誉"处理。校验与清洗在 `points.set_honor` / `points.honor_of`，白名单与清洗口径见下 |
 | `st` | **生涯累计**，见下 |
@@ -130,7 +130,12 @@
 | `rogue_max_hand` | 单次出牌最高分（每手更新会话 max，终局 `st_max`；普通成就「爆分选手」≥5000；铭牌银「百万亿俱乐部」≥100 万亿 / 金「垓秒之外」≥1 垓 / 彩虹「可观测宇宙的序章」≥1 秭） |
 | `rogue_stake_clear` | 打穿主局时的最高赌注 num（RW，2026-11-18；终局 `st_max`，**只在打穿主局 `cleared3` 且非认输时写**，白色记 0；成就「加档起步」≥2 /「紫到发光」≥5 /「金光护体」≥7） |
 | `rogue_challenge_done` / `rogue_challenge_done_n` | 已完成挑战 id 去重列表 / 数量（RW；终局写入，完成口径 = 目标达成 `chWon` 且自然终局非认输；成就「挑战常客」≥5 /「挑战专业户」≥10 /「挑战全制霸」≥20） |
-| `rogue_cc_risk_best` | 历史最高危机合约风险等级（RW；终局 `st_max`，**只在自然终局且合约局写**，认输不算；成就「合约接单」≥3 /「合约顶配」≥5） |
+| `rogue_cc_risk_best` | 历史最高危机合约风险等级（RW；终局 `st_max`，**只在自然终局且合约局写**，认输不算；成就 v4 五档「合约接单」≥3 铜 /「合约顶配」≥5 银 /「风险鉴赏家」≥9 金 /「为风险而生」≥13 彩虹） |
+| `rogue_chal_tier_n` | **v4（2026-11-19）**：按挑战难度档的去重完成数 `{"bronze":n,"silver":n,"gold":n}`（tier 读会话 chDefs 快照，缺失按 normal；自然终局 + 目标达成才计；成就「青铜/白银/黄金挑战赛」6/5/6 全清） |
+| `rogue_challenge_all` | **v4**：全部 21 个挑战通关时置 1（成就「彩虹大满贯」） |
+| `rogue_crown_stake_cc` | **v4**：金色赌注 + 合约 Lv5 同一局打穿主局时置 1（成就「戴冠上桌」彩虹） |
+| `rogue_deck_clear` / `rogue_deck_clear_n` | **v4**：打穿主局时的牌组 id 去重列表 / 数量（成就「全牌组制霸」16 套全收；牌组精通 +30/套按 `rogue_rewards` 的 `deck:<id>` key 防重复） |
+| `rogue_pure_clear` | **v4**：纯净局（白赌注+无挑战+无合约+无道具）打穿主局时置 1（成就「纯净主义者」银；首次 +100 走 `rogue_rewards` 的 `pure` key） |
 | `rogue_max_hand_pure` | 纯净局的最高一手（RW，2026-11-18 预埋）：终局 `st_max`，只认纯净局（白赌注 + 无挑战 + 无合约 + 无道具）。**当前 1e14/1e20/1e24 三枚成就仍读 `rogue_max_hand` 不区分纯净局**；后续要排除非纯净局时把 conds 切到本键（只改 points.py 三行），口径见 `docs/ROGUE-PLAN.md` §8.2.5 |
 
 **手速 `duel_best` 口径（2026-11-07）**：拍板口 10 的延迟补偿上线后，新纪录写入前端本地反应时 `rt`
@@ -280,7 +285,7 @@
 | 文件 | 内容 |
 |---|---|
 | `rogue_jokers.json` | **150 张小丑**（Common 61 / Uncommon 64 / Rare 20 / Legendary 5；id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…）。**J1（2026-11-17）**：`meta.rarityWeights` 抽取权重（默认 `{common:70,uncommon:25,rare:5,legendary:0}`；0=不可随机出，传奇只从 The Soul 指定生成），每张可选 `weight`（卡级权重，缺省 1）。**J2 落地（2026-11-17）**：追加 66 行（3/42/16/5），数值逐字照 balatrowiki（145 张普通/罕见/稀有 + 5 张传奇），贴纸用旧闲置 20 + 卡池4 46 张（留 `01`）；可选字段 `xmult/xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult/strip_enh/convert_played/card_growth/play_once/retrigger.expire_hands/discard_hook/blind_start/death_save/allow_dupes/free_planets/debt_limit/boss_mute/copy/shop_exit_negative/on_sell/round_end_make/round_end_money/boss_kill_money/jokers_sell_value/mod_decay/extra_interest/obelisk`；词表与 66 卡映射见 `docs/ROGUE-PLAN.md` J1/J2，旧数据缺字段零影响 |
-| `rogue_bosses.json` | 28 个 Boss 词条 = 23 普通 + 5 终局（B8，Balatro 全量；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
+| `rogue_bosses.json` | **29 个 Boss 词条 = 24 普通 + 5 终局**（B8，Balatro 全量；v4 新增 `the_hydra`「三头蛇」多阶段词条：effect=phases、param.n=3、min_ante=9 只进无尽普通池——总血量=blindReq 均分 n 段、每手最多打 1 段溢出不结转、战前可 `POST /api/rogue/bossphase` 放弃分段；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
 | `rogue_tags.json` | 24 个标签（T2：Balatro 全量；effect 词表 + `min_ante`/`weight` 抽取字段，见 `rogue_core.py`「标签」段） |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
 | `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 19（Balatro 18 + 本站静音键；S2 起幻灵行可带 `weight`（Spectral 包内容权重）与 `requires`（池依赖，The Soul 依赖传奇小丑）） |
@@ -288,8 +293,8 @@
 | `rogue_vouchers.json` | Voucher 信物 32 张（16 对基础+升级；effect 词表见 `rogue_core.py`「Voucher」段，休眠卡不上架） |
 | `rogue_stakes.json` | 赌注难度 8 档（White..Gold 累积式：选第 N 档 = num≤N 全部修饰符生效；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段；会话增量 `stakeDefs/stakeId/shopStickers`，slot 增量 `stk/pr`） |
 | `rogue_packs.json` | 补充包 15 包 = 5 类 × 3 尺寸（cost/size/choose/kind/weight/family/icon/first_run；字段词表见 `rogue_core.py`「Pack 补充包」段；会话增量 `pdefs/shopPacks`，shop 增量 `packs/pendingPackChoose`） |
-| `rogue_challenges.json` | 挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2：deck/stake/start/rules/goal 字段词表见 `rogue_core.py`「Challenge 挑战牌组」段；C2 新规则键 `no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_*/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`；**RW（2026-11-18）每行加 `reward_pts`**（首通积分 60/100/150 三档，分档理由见 meta.reward；会话快照透传，掉落稀有度难度按 60=1/100=2/150=3 折算）；会话增量 `chDefs/challengeId`，state 增量 `challenge/chWon`） |
-| `rogue_cc.json` | 危机合约 CC：debuffs 25 行 + buffs 21 行（CC1 11+9；**CC2（2026-11-18）+14+12**，词条表与设计理由见 `docs/ROGUE-PLAN.md` §8.2.3b；字段 `id/name/desc/icon/axis/category/points|cost/effect/param`，effect 词表 25 个全文见 `rogue_core.py`「危机合约 CC」段；`meta.limits` 数量上限 3/2；点数经济与冲突规则见文件 meta）。会话增量 `ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty/ccRerollFree/ccLovePaid` + **CC2 运行时字段** `ccFirstPlayed/ccPackHalfUsed/ccSkipPaid/ccUsePaid/ccLastType`（全走 .get 兜底，旧会话零漂移），state 增量 `cc`（`{risk,debuffs,buffs,specialty,left}`，没打合约 = None） |
+| `rogue_challenges.json` | 挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2：deck/stake/start/rules/goal 字段词表见 `rogue_core.py`「Challenge 挑战牌组」段；C2 新规则键 `no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_*/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`；**RW（2026-11-18）每行加 `reward_pts`**（首通积分 60/100/150 三档，分档理由见 meta.reward；会话快照透传，掉落稀有度难度按 60=1/100=2/150=3 折算）；**v4（2026-11-19）每行加 `tier`**（normal/bronze/silver/gold/rainbow 五档 = 3/6/5/6/1，色标与全清成就、重复津贴档位都按它；新规则键 `deck_ranks {remove,dup}` 牌堆按点数改造、`start.jokers[].pinned` 钉死最左槽；空壳挑战机制已补齐——刀尖上 pinned 匕首/巨石双永恒小丑/十五分钟城市+疯狂世界 deck_ranks/美杜莎大理石小丑）；会话增量 `chDefs/challengeId`，state 增量 `challenge/chWon`） |
+| `rogue_cc.json` | 危机合约 CC：**debuffs 26 行 + buffs 22 行**（CC1 11+9；CC2 +14+12；**CC3（2026-11-18）一次性词条替换**：盲注加码/启动资金/开包多选/跳关津贴/消耗品回扣，空架改「本局无补充包」+4、整架重排 cost4，见 `docs/ROGUE-PLAN.md` §8.2.3c；字段 `id/name/desc/icon/axis/category/points|cost/effect/param`，effect 词表全文见 `rogue_core.py`「危机合约 CC」段；`meta.limits` 数量上限 3/2；点数经济与冲突规则见文件 meta）。会话增量 `ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty/ccRerollFree/ccLovePaid` + **CC2 运行时字段** `ccFirstPlayed/ccPackHalfUsed/ccSkipPaid/ccUsePaid/ccLastType`（全走 .get 兜底，旧会话零漂移），state 增量 `cc`（`{risk,debuffs,buffs,specialty,left}`，没打合约 = None） |
 | `rogue_items.json` | 道具系统 IT：items 5 行（字段 `id/name/desc/icon/rarity/price/effect/param/droppable`；effect 词表全文 `mod/sell_bonus/reroll_free/start_joker` 见 `rogue_core.py`「道具 ITEM」段；`meta.cap=9` 每种库存上限、`meta.drop` 掉落口径：打穿主局 35% / 普通打完 15% / 认输弃局不掉、seed 派生不读系统随机；**RW（2026-11-18）起 rarity 参与 uncommon 占比两级抽取**（25% + difficulty×8% 封顶 65%，难度 0 = 旧等权口径零漂移））。账号库存 `passes.pid.rogue_items`，会话增量 `itemDefs/itemId/itemRerollFree/itemSellPaid`，state 增量 `item/drop`（没带/没掉 = None） |
 
 - 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 与数值出处见 `docs/ROGUE-PLAN.md` §5 / 附录 A。

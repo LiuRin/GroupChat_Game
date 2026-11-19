@@ -143,7 +143,7 @@
 | `data/economy.json` | 农场配置，启动时加载 | ✅ | 修改后重启，调整数值前复跑模拟与校验 |
 | `data/stocks.json` | 游戏股池子白名单 + 引擎参数（λ/α/β/κ/面值/佣金；引擎 `gq/games/stocks.py`） | ✅ | 重启；改数值前先跑 `tools/stock_sim.py` 复验 |
 | `data/rogue_jokers.json` | 肉鸽牌局小丑表（**150 张** = Common 61 / Uncommon 64 / Rare 20 / Legendary 5；schema 见 `docs/ROGUE-PLAN.md` §5；J1 稀有度权重 `meta.rarityWeights` + 卡级 `weight`，J2 66 行机制/贴纸落地见 J1/J2） | ✅ | 重启 |
-| `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表 28 个 = 23 普通 + 5 终局（B8，Balatro 全量；effect 词表与 `showdown/min_ante/reward` 见 `rogue_core.py`「Boss 词条」段，见 `docs/ROGUE-PLAN.md` B8；后续新增 Boss 只改本文件） | ✅ | 重启 |
+| `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表 **29 个 = 24 普通 + 5 终局**（B8，Balatro 全量；v4 新增 the_hydra 多阶段词条 phases；effect 词表与 `showdown/min_ante/reward` 见 `rogue_core.py`「Boss 词条」段，见 `docs/ROGUE-PLAN.md` B8；后续新增 Boss 只改本文件） | ✅ | 重启 |
 | `data/rogue_tags.json` | 肉鸽牌局标签池 24 种（T2，Balatro 全量；effect 词表与 `min_ante/weight` 见 `rogue_core.py`「标签」段，见 `docs/ROGUE-PLAN.md` T2；后续新增标签只改本文件） | ✅ | 重启 |
 | `data/rogue_enhancements.json` | 肉鸽牌局增强 8 / 版本 4 / 蜡封 4 定义（P7-4，effect 词表见 `rogue_core.py` 头注；已并入 main） | ✅ | 重启 |
 | `data/rogue_consumables.json` | 肉鸽牌局星球 9 / 塔罗 22 / 幻灵 19（Balatro 18 + 本站静音键；S2，effect 词表 + `weight/requires` 见 `rogue_core.py`「消耗品」段，见 `docs/ROGUE-PLAN.md` S2） | ✅ | 重启 |
@@ -151,8 +151,8 @@
 | `data/rogue_vouchers.json` | 肉鸽牌局 Voucher 信物 32 张（V1，Balatro 16 对全表；effect 词表见 `rogue_core.py`「Voucher」段，见 `docs/ROGUE-PLAN.md` V1） | ✅ | 重启 |
 | `data/rogue_stakes.json` | 肉鸽牌局赌注难度 8 档（S1，White..Gold 累积式全表；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段，见 `docs/ROGUE-PLAN.md` S1） | ✅ | 重启 |
 | `data/rogue_packs.json` | 肉鸽牌局补充包 15 包 = 5 类 × 3 尺寸（PC，Balatro 全表；cost/size/choose/weight/family 字段词表见 `rogue_core.py`「Pack 补充包」段，见 `docs/ROGUE-PLAN.md` PC） | ✅ | 重启 |
-| `data/rogue_challenges.json` | 肉鸽牌局挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2；deck/stake/start/rules/goal 字段词表 + C2 新规则键见 `rogue_core.py`「Challenge 挑战牌组」段，见 `docs/ROGUE-PLAN.md` C1/C2；**RW 每行 `reward_pts` 首通积分 60/100/150**，见 `docs/ROGUE-PLAN.md` §8.2.5；后续新增挑战只改本文件） | ✅ | 重启 |
-| `data/rogue_cc.json` | 肉鸽牌局危机合约：debuffs 25 行 + buffs 21 行（CC1 11+9 + CC2 14+12，词条表见 `docs/ROGUE-PLAN.md` §8.2.3b；effect 词表 25 个 + 点数经济见 `rogue_core.py`「危机合约 CC」段；后续新增/调整合约只改本文件，新 effect 先补词表） | ✅ | 重启 |
+| `data/rogue_challenges.json` | 肉鸽牌局挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2；deck/stake/start/rules/goal 字段词表 + C2 新规则键见 `rogue_core.py`「Challenge 挑战牌组」段，见 `docs/ROGUE-PLAN.md` C1/C2；**RW 每行 `reward_pts` 首通积分 60/100/150**，见 `docs/ROGUE-PLAN.md` §8.2.5；**v4 每行加 `tier` 五档色标 + 空壳机制补齐（deck_ranks/pinned）**；后续新增挑战只改本文件） | ✅ | 重启 |
+| `data/rogue_cc.json` | 肉鸽牌局危机合约：**debuffs 26 行 + buffs 22 行**（CC1 11+9 + CC2 14+12 + **CC3 一次性词条替换**，词条表见 `docs/ROGUE-PLAN.md` §8.2.3b/§8.2.3c；effect 词表 25 个 + 点数经济见 `rogue_core.py`「危机合约 CC」段；后续新增/调整合约只改本文件，新 effect 先补词表） | ✅ | 重启 |
 | `data/rogue_items.json` | 肉鸽牌局道具系统 5 条（IT；一次性消耗品：积分商城 + 局后掉落 + 开局携带；effect 词表 + 库存上限/掉落口径见 `rogue_core.py`「道具 ITEM」段，见 `docs/ROGUE-PLAN.md` §8.2.4；后续新增/调整道具只改本文件） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
@@ -181,6 +181,7 @@
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份/**维护开关与排干式发布**） | 管理流程变化时 |
 | `docs/GOMOKU-AI.md` | 五子棋 AI 引擎档案：rapfi 文件清单、piskvork 协议坑、退化行为 | 改引擎 / 调协议 / 部署引擎时 |
 | `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**P0–P11 已并入 main（e2813ff）** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
+| `docs/ROGUE-CC-V4.md` | **肉鸽 v4 完整策划（2026-11-18 拍板；2026-11-19 已实现推 rogue-cc）**：五档成就、挑战色标/全清条件、首通+高难重复津贴（直接发）、首通状态 UI、设置卡身份色、原版无尽曲线、多阶段 Boss、加注与非目标、实施顺序与验收 | 改 v4 范围内奖励/成就/无尽/多阶段 Boss 前必读；§15 出伤金/彩虹线等仍待拍板 |
 | `docs/FARM-PLAN.md` | **偷菜农场**设计与施工清单：6 块地、成本 80 / 名义售价 100，实际利润过收益曲线；包含接口、保护本金和模拟结果。代码已接入，尚未部署；模拟未通过推荐经济门槛 | 施工/改规格与部署评估时 |
 | [严格审查与优化建议-2026-11-16.md](严格审查与优化建议-2026-11-16.md) | 当前代码审查：21 项原始问题及首批 23 项修复；§2.4 记录复审的旧局迁移、旧委托撤单、终局续座、满员会话 4 项补修及回归证据 | 修复对应问题后更新验证状态 |
 | `docs/archive/` | 已完结的历史文档（UX 审计总表、前端拆分 PLAN 等），只读 | 查历史时 |
