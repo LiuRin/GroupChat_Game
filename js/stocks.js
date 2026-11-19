@@ -198,13 +198,16 @@ function skMarketTabs(st){
       +'<span class="mono">'+skChgTxt(m.chg)+'</span></span></button>';
   }).join('')+'</div>';
 }
-/* 财报行（公开财报，红队评审要求）：异动=活跃人数远超同时段基线 */
+/* 财报行（公开财报，红队评审要求）：异动=活跃人数远超同时段基线。
+   act = 实时滚动 60 分钟（展示口径）；actClosed = 上一次收盘计入价格信号的人数
+   （价格口径，收盘只认已走完的小时，2026-11-19）。老服务端不下发时自动省略。 */
 function skReport(m){
   if(m.random) return '<span class="hint">无基本面 · 纯随机波动（练习/对照盘）</span>';
   var hot=m.act>=Math.max(3,m.base*2);
   var evt=(m.evt&&m.evtName)?'<b class="up"> 役满异动：'+esc(m.evtName)+'</b>':'';
+  var closed=(typeof m.actClosed==='number')?' · 上次收盘 <b class="mono">'+m.actClosed+'</b> 人':'';
   return '<span class="hint">财报：近1小时活跃 <b class="mono">'+m.act+'</b> 人 · 14天基线 '
-    +'<span class="mono">'+(Math.round(m.base*10)/10)+'</span>'
+    +'<span class="mono">'+(Math.round(m.base*10)/10)+'</span>'+closed
     +(hot?'<b class="up"> 异动</b>':'')+evt+'</span>';
 }
 function skAcct(st){
