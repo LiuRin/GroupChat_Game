@@ -1,5 +1,5 @@
 /* rogue.js — 肉鸽牌局（扑克牌型 roguelike，Balatro 式垂直切片）
- * 规格来源：docs/ROGUE-PLAN.md §0/§5 + 附录 B（冻结口径：抽 8、每关 4 手出牌 + 3 次弃牌、每手 1–5 张）
+ * 规格来源：docs/ROGUE-SCHEMA.md（原 ROGUE-PLAN §0/§5；冻结口径：抽 8、每关 4 手出牌 + 3 次弃牌、每手 1–5 张）
  * 架构：服务端逐手权威结算，前端纯渲染 + 动画编排；回包先全量落内存，显示按 B.4 队列释放。
  * 断线恢复：localStorage `gq-rogue-live` 只存 token（B.1）；进视图 GET 一次性拉取，切走视图零请求
  *   （B.7.1：不做 soloAbandon，靠服务端 TTL 3h 接回；局内零轮询，每次 POST 回包即最新）。
@@ -11,7 +11,7 @@ import { confirmAction } from './ui.js';
 import { gjson, apiPost } from './http.js';
 import { rgPreview, rgPreviewBase, rgLevelNum, rgTypeOrder, rgBossBlocked, rgHandVoid, rgBossEff, rgShopChrome } from './rogue_preview.js';
 
-/* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-PLAN §5）；联调只改这一行 ★★★ */
+/* ★★★ P2 联调开关：改成 true 即走真接口 /api/rogue/*（形状见 ROGUE-SCHEMA.md）；联调只改这一行 ★★★ */
 const LIVE = true;
 
 /* ---------- 会话内存（权威回包快照；localStorage 只存 token） ---------- */

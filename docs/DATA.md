@@ -31,7 +31,7 @@
 | `maintenance` | dict `游戏名 -> {on, reason}` | 每游戏维护开关（`ops.py maint <game> on\|off`；on 时该游戏接口返回维护文案） | `ops.py` 设置时建 |
 | `scores_avg` | list | 反应测试平均榜（5 轮取平均，防单轮手气） | 提交平均成绩时建 |
 | `welcomeIP` | dict `IP -> 日期` | 迎新礼包每 IP 每日一次的防刷记账（I-23） | 首次发放迎新时建 |
-| `rogue.sessions` | dict `token -> 会话` | 肉鸽牌局会话（单人；TTL 3h、`MAX_SESSIONS` 淘汰最久；牌堆/等级/小丑/消耗品等紧凑局面，schema 见 `docs/ROGUE-PLAN.md` §5） | 开局时建 |
+| `rogue.sessions` | dict `token -> 会话` | 肉鸽牌局会话（单人；TTL 3h、`MAX_SESSIONS` 淘汰最久；牌堆/等级/小丑/消耗品等紧凑局面，schema 见 `docs/ROGUE-SCHEMA.md`） | 开局时建 |
 | `rogue.dex` | dict `pass_id -> [jokerId]` | 肉鸽收藏图鉴：买过的小丑 id（只增不减，图鉴按它点亮） | 首次买小丑时建 |
 | `farm` | dict | 异步农场的地块、每日偷取额度、个人记录、请求幂等记录、战报限流及按日经济汇总；本金冻结在地块中 | 旧账本兼容，使用时填充 |
 | `economyLedger` | dict | 全站积分按日和来源聚合：`Version`、`StartedAt`、`Coverage`、`Days`；各来源记录实际发分 `Issued`、回收 `Recovered`、退款 `Refunded` 和本金冻结/释放 `Frozen` / `Released` | 第一次有积分变动时创建，历史不回填，覆盖默认未核实 |
@@ -136,7 +136,7 @@
 | `rogue_crown_stake_cc` | **v4**：金色赌注 + 合约 Lv5 同一局打穿主局时置 1（成就「戴冠上桌」彩虹） |
 | `rogue_deck_clear` / `rogue_deck_clear_n` | **v4**：打穿主局时的牌组 id 去重列表 / 数量（成就「全牌组制霸」16 套全收；牌组精通 +30/套按 `rogue_rewards` 的 `deck:<id>` key 防重复） |
 | `rogue_pure_clear` | **v4**：纯净局（白赌注+无挑战+无合约+无道具）打穿主局时置 1（成就「纯净主义者」银；首次 +100 走 `rogue_rewards` 的 `pure` key） |
-| `rogue_max_hand_pure` | 纯净局的最高一手（RW，2026-11-18 预埋）：终局 `st_max`，只认纯净局（白赌注 + 无挑战 + 无合约 + 无道具）。**当前 1e14/1e20/1e24 三枚成就仍读 `rogue_max_hand` 不区分纯净局**；后续要排除非纯净局时把 conds 切到本键（只改 points.py 三行），口径见 `docs/ROGUE-PLAN.md` §8.2.5 |
+| `rogue_max_hand_pure` | 纯净局的最高一手（RW，2026-11-18 预埋）：终局 `st_max`，只认纯净局（白赌注 + 无挑战 + 无合约 + 无道具）。**当前 1e14/1e20/1e24 三枚成就仍读 `rogue_max_hand` 不区分纯净局**；后续要排除非纯净局时把 conds 切到本键（只改 points.py 三行） |
 
 **手速 `duel_best` 口径（2026-11-07）**：拍板口 10 的延迟补偿上线后，新纪录写入前端本地反应时 `rt`
 （不含网络往返），而补偿前的老纪录是「到包值」`arrival`（服务端收到点击的时刻 − 绿灯时刻，含上传延迟）。
@@ -191,7 +191,7 @@
 
 ### `economy.json`（农场配置）
 
-`farm` 块包含 `Mode`、`Plots`、`Crops`、`Steal` 和 `LogMax`；作物包含名称、图标、成本、售价、生长秒数和独占秒数；偷菜配置包含比例、每日次数和名义积分上限。服务启动时读取；配置不可用时农场写入关闭，注册玩家仍可只读查看冻结本金。配置由 `validate.py` 检查，具体字段及约束见 `docs/FARM-PLAN.md` 第 4 节。
+`farm` 块包含 `Mode`、`Plots`、`Crops`、`Steal` 和 `LogMax`；作物包含名称、图标、成本、售价、生长秒数和独占秒数；偷菜配置包含比例、每日次数和名义积分上限。服务启动时读取；配置不可用时农场写入关闭，注册玩家仍可只读查看冻结本金。配置由 `validate.py` 检查，具体字段及约束以校验规则为准。
 
 ### `questions.json`（18 题）
 
@@ -276,20 +276,20 @@
 
 | 文件 | 内容 |
 |---|---|
-| `rogue_jokers.json` | **150 张小丑**（Common 61 / Uncommon 64 / Rare 20 / Legendary 5；id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…）。**J1（2026-11-17）**：`meta.rarityWeights` 抽取权重（默认 `{common:70,uncommon:25,rare:5,legendary:0}`；0=不可随机出，传奇只从 The Soul 指定生成），每张可选 `weight`（卡级权重，缺省 1）。**J2 落地（2026-11-17）**：追加 66 行（3/42/16/5），数值逐字照 balatrowiki（145 张普通/罕见/稀有 + 5 张传奇），贴纸用旧闲置 20 + 卡池4 46 张（留 `01`）；可选字段 `xmult/xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult/strip_enh/convert_played/card_growth/play_once/retrigger.expire_hands/discard_hook/blind_start/death_save/allow_dupes/free_planets/debt_limit/boss_mute/copy/shop_exit_negative/on_sell/round_end_make/round_end_money/boss_kill_money/jokers_sell_value/mod_decay/extra_interest/obelisk`；词表与 66 卡映射见 `docs/ROGUE-PLAN.md` J1/J2，旧数据缺字段零影响 |
-| `rogue_bosses.json` | **29 个 Boss 词条 = 24 普通 + 5 终局**（B8，Balatro 全量；v4 新增 `the_hydra`「三头蛇」多阶段词条：effect=phases、param.n=3、min_ante=9 只进无尽普通池——总血量=blindReq 均分 n 段、每手最多打 1 段溢出不结转、战前可 `POST /api/rogue/bossphase` 放弃分段；`showdown/min_ante/reward` 见 `docs/ROGUE-PLAN.md` B8） |
+| `rogue_jokers.json` | **150 张小丑**（Common 61 / Uncommon 64 / Rare 20 / Legendary 5；id/sticker/cost/rarity + 效果词表 trigger/ops/growth/target/chance/mod/…）。**J1（2026-11-17）**：`meta.rarityWeights` 抽取权重（默认 `{common:70,uncommon:25,rare:5,legendary:0}`；0=不可随机出，传奇只从 The Soul 指定生成），每张可选 `weight`（卡级权重，缺省 1）。**J2 落地（2026-11-17）**：追加 66 行（3/42/16/5），数值逐字照 balatrowiki（145 张普通/罕见/稀有 + 5 张传奇），贴纸用旧闲置 20 + 卡池4 46 张（留 `01`）；可选字段 `xmult/xmult_if/xmult_empty/xmult_per_rarity/xmult_target/xmult_cycle/xmult_decay/per_blind_xmult/sell_sum_mult/strip_enh/convert_played/card_growth/play_once/retrigger.expire_hands/discard_hook/blind_start/death_save/allow_dupes/free_planets/debt_limit/boss_mute/copy/shop_exit_negative/on_sell/round_end_make/round_end_money/boss_kill_money/jokers_sell_value/mod_decay/extra_interest/obelisk`；词表见 `docs/ROGUE-SCHEMA.md`，旧数据缺字段零影响 |
+| `rogue_bosses.json` | **29 个 Boss 词条 = 24 普通 + 5 终局**（B8，Balatro 全量；v4 新增 `the_hydra`「三头蛇」多阶段词条：effect=phases、param.n=3、min_ante=9 只进无尽普通池——总血量=blindReq 均分 n 段、每手最多打 1 段溢出不结转、战前可 `POST /api/rogue/bossphase` 放弃分段；`showdown/min_ante/reward` 见 `rogue_core.py`「Boss 词条」段） |
 | `rogue_tags.json` | 24 个标签（T2：Balatro 全量；effect 词表 + `min_ante`/`weight` 抽取字段，见 `rogue_core.py`「标签」段） |
 | `rogue_enhancements.json` | 增强 8 / 版本 4 / 蜡封 4 |
 | `rogue_consumables.json` | 星球 9 / 塔罗 22 / 幻灵 19（Balatro 18 + 本站静音键；S2 起幻灵行可带 `weight`（Spectral 包内容权重）与 `requires`（池依赖，The Soul 依赖传奇小丑）） |
-| `rogue_decks.json` | 开局牌组 16 行 = normal + Balatro 15 套（D2；`param` 数值键 + `start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_*_money/plasma/shop_spectral/blind_scale` 可选字段，见 `docs/ROGUE-PLAN.md` D2b） |
+| `rogue_decks.json` | 开局牌组 16 行 = normal + Balatro 15 套（D2；`param` 数值键 + `start_vouchers/start_consumables/start_tags/boss_tag/build/no_interest/round_end_*_money/plasma/shop_spectral/blind_scale` 字段词表见 `rogue_core.py`「牌组」段） |
 | `rogue_vouchers.json` | Voucher 信物 32 张（16 对基础+升级；effect 词表见 `rogue_core.py`「Voucher」段，休眠卡不上架） |
 | `rogue_stakes.json` | 赌注难度 8 档（White..Gold 累积式：选第 N 档 = num≤N 全部修饰符生效；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段；会话增量 `stakeDefs/stakeId/shopStickers`，slot 增量 `stk/pr`） |
 | `rogue_packs.json` | 补充包 15 包 = 5 类 × 3 尺寸（cost/size/choose/kind/weight/family/icon/first_run；字段词表见 `rogue_core.py`「Pack 补充包」段；会话增量 `pdefs/shopPacks`，shop 增量 `packs/pendingPackChoose`） |
 | `rogue_challenges.json` | 挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2：deck/stake/start/rules/goal 字段词表见 `rogue_core.py`「Challenge 挑战牌组」段；C2 新规则键 `no_hand_money/no_shop_jokers/all_jokers_eternal/debuff_played/chips_cap_money/card_enh/card_seal/card_enh_face/hand_size_base/hand_size_money_*/discard_cost/price_step/face_down_chance/joker_lock_ante/ban_bosses/ban_tags/ban_packs/ban_consumables`；**RW（2026-11-18）每行加 `reward_pts`**（首通积分 60/100/150 三档，分档理由见 meta.reward；会话快照透传，掉落稀有度难度按 60=1/100=2/150=3 折算）；**v4（2026-11-19）每行加 `tier`**（normal/bronze/silver/gold/rainbow 五档 = 3/6/5/6/1，色标与全清成就、重复津贴档位都按它；新规则键 `deck_ranks {remove,dup}` 牌堆按点数改造、`start.jokers[].pinned` 钉死最左槽；空壳挑战机制已补齐——刀尖上 pinned 匕首/巨石双永恒小丑/十五分钟城市+疯狂世界 deck_ranks/美杜莎大理石小丑）；会话增量 `chDefs/challengeId`，state 增量 `challenge/chWon`） |
-| `rogue_cc.json` | 危机合约 CC：**debuffs 26 行 + buffs 22 行**（CC1 11+9；CC2 +14+12；**CC3（2026-11-18）一次性词条替换**：盲注加码/启动资金/开包多选/跳关津贴/消耗品回扣，空架改「本局无补充包」+4、整架重排 cost4，见 `docs/ROGUE-PLAN.md` §8.2.3c；字段 `id/name/desc/icon/axis/category/points|cost/effect/param`，effect 词表全文见 `rogue_core.py`「危机合约 CC」段；`meta.limits` 数量上限 3/2；点数经济与冲突规则见文件 meta）。会话增量 `ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty/ccRerollFree/ccLovePaid` + **CC2 运行时字段** `ccFirstPlayed/ccPackHalfUsed/ccSkipPaid/ccUsePaid/ccLastType`（全走 .get 兜底，旧会话零漂移），state 增量 `cc`（`{risk,debuffs,buffs,specialty,left}`，没打合约 = None） |
+| `rogue_cc.json` | 危机合约 CC：**debuffs 26 行 + buffs 22 行**（CC1 11+9；CC2 +14+12；**CC3（2026-11-18）一次性词条替换**：盲注加码/启动资金/开包多选/跳关津贴/消耗品回扣，空架改「本局无补充包」+4、整架重排 cost4；字段 `id/name/desc/icon/axis/category/points|cost/effect/param`，effect 词表全文见 `rogue_core.py`「危机合约 CC」段；`meta.limits` 数量上限 3/2；点数经济与冲突规则见文件 meta）。会话增量 `ccDefs/ccDebuffs/ccBuffs/ccRisk/ccSpecialty/ccRerollFree/ccLovePaid` + **CC2 运行时字段** `ccFirstPlayed/ccPackHalfUsed/ccSkipPaid/ccUsePaid/ccLastType`（全走 .get 兜底，旧会话零漂移），state 增量 `cc`（`{risk,debuffs,buffs,specialty,left}`，没打合约 = None） |
 | `rogue_items.json` | 道具系统 IT：items 5 行（字段 `id/name/desc/icon/rarity/price/effect/param/droppable`；effect 词表全文 `mod/sell_bonus/reroll_free/start_joker` 见 `rogue_core.py`「道具 ITEM」段；`meta.cap=9` 每种库存上限、`meta.drop` 掉落口径：打穿主局 35% / 普通打完 15% / 认输弃局不掉、seed 派生不读系统随机；**RW（2026-11-18）起 rarity 参与 uncommon 占比两级抽取**（25% + difficulty×8% 封顶 65%，难度 0 = 旧等权口径零漂移））。账号库存 `passes.pid.rogue_items`，会话增量 `itemDefs/itemId/itemRerollFree/itemSellPaid`，state 增量 `item/drop`（没带/没掉 = None） |
 
-- 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 与数值出处见 `docs/ROGUE-PLAN.md` §5 / 附录 A。
+- 引擎零知识：只认 effect 词表与 param，卡名/描述是给人看的；完整 schema 见 `docs/ROGUE-SCHEMA.md`。
 - 都是 **import 期读一次**，改完必须重启；改数值前先跑 `tools/deck_sim.py` / `tools/rogue_math.py` 复验。
 - 不在 `STATIC_DATA` 白名单，静态服务不下发。
 

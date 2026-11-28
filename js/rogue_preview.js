@@ -1,5 +1,5 @@
 /* rogue_preview.js — 选牌预览纯函数（P6-1，2026-11-14）
- * 规格来源：docs/ROGUE-PLAN.md §5（算分顺序冻结 + 语义 pin）+ 附录 B（A18 非权威预览）。
+ * 规格来源：docs/ROGUE-SCHEMA.md（原 ROGUE-PLAN §5，算分顺序冻结 + 语义 pin）。
  * 纪律：**零 import**（G7 前提：node 直接 import 本文件做对拍，浏览器端 rogue.js 也只
  * import 本文件的导出）；零 I/O、零 DOM、零网络——输入纯数据、输出纯数据。
  *

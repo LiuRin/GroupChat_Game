@@ -27,7 +27,6 @@
 | 找原始表情包原图 | `资料/群友表情包/`（开源版 `src` 已中性化，不再指向这里的文件名） |
 | 部署上线 | `docs/DEPLOY.md`（怎么传、怎么起、怎么冒烟） |
 | **服务器是什么配置 / 两台实例差在哪 / 端口和目录布局 / 换机清单** | [SERVER.md](SERVER.md)（机器档案：规格·目录·端口·依赖·容量·隐患） |
-| 看全站 UX 审计（10 份分游戏评审合并总表，149 条按根因去重） | `docs/archive/AUDIT-ux-20261107.md`（已归档；修复结论已吸收进 ISSUES §七，活口在 §四遗留并池） |
 
 ---
 
@@ -114,7 +113,7 @@
 | `tools/stock_demo.py` | **游戏股演示数据注入**（本地看效果用，正式盘别跑）：造 72h 假游玩日志（傍晚峰+异动场次）+ 回拨行情桶，下次轮询一次性重放出 K 线/异动/浮盈亏；pid 带 `demo-` 前缀且 score=NULL 不进榜单；`--apply` 跑前自动备份 `_backup/`，`--clean` 清演示记录 | 市场刚开张全是面值 10.00 时看效果；停服务后跑 |
 | `tools/pack.sh` | **本机打包**（Git Bash）：按 DEPLOY 第二节清单生成最小运行包，自动排除 docs/线上数据/日志/缓存/compat；包内清单自检（含违禁项即失败）；产物 + `.md5` 落 `_backup/deploy/`，`--encrypt` 可选 openssl 加密（临时口令只打印一次） | 每次部署前在本机跑，产出交给中转上传 |
 | `tools/deploy.sh` | **服务器侧部署**（bash）：staging 解包 + 目标 python 语法预检 → 备份 `state.json`/`plays.db`（sqlite backup API）+ 代码快照 → 解包安装 → 测试服还原并校验 `gq/auth.py` → 静态文件 md5 确认 → `systemctl restart` → 健康检查（401/303/api-state 200）→ 失败打印回滚指令。**默认只动测试服（8788）；`--prod` 才动正式服且需输入 `PROD` 二次确认** | 服务器上跑：先测试服彩排，再 `--prod`；首次使用前按 DEPLOY 第五/五·附二核对目录、单元、口令 |
-| `tools/cc_audit.py` | **危机合约（CC）组合平衡审计**（2026-11-18；**CC2 流式化**）：按 `cc_check` 同规则枚举合法组合（当前 150052，CC2 后）× 9 个代表流派固定场（固定 seed/手牌/小丑/牌型等级），评估单手分变化 + 资源/经济压力增益，输出每流派 Top3 / 高频组合 / 单条 debuff 边际损失（白送点数检测）/ 统治级组合 / 低风险高收益检查；`--combo 'd1,d2+b1,b2'` 单组合查询、`--json` 机器可读、`--out` 保留行落盘（流式口径：低风险全量 + 每流派 Top3）、`--seed` 稳健性对照。结论与建议调价见 ROGUE-PLAN §8.2.3 / §8.2.3b | 调整 `data/rogue_cc.json` 点数/效果前后对比；新增 debuff/buff 后重跑（CC2 口径全量约 7 分钟/seed） |
+| `tools/cc_audit.py` | **危机合约（CC）组合平衡审计**（2026-11-18；**CC2 流式化**）：按 `cc_check` 同规则枚举合法组合（当前 150052，CC2 后）× 9 个代表流派固定场（固定 seed/手牌/小丑/牌型等级），评估单手分变化 + 资源/经济压力增益，输出每流派 Top3 / 高频组合 / 单条 debuff 边际损失（白送点数检测）/ 统治级组合 / 低风险高收益检查；`--combo 'd1,d2+b1,b2'` 单组合查询、`--json` 机器可读、`--out` 保留行落盘（流式口径：低风险全量 + 每流派 Top3）、`--seed` 稳健性对照。结论与建议调价以 `--out` 落盘行自行比对（原 ROGUE-PLAN 规划章节已下架） | 调整 `data/rogue_cc.json` 点数/效果前后对比；新增 debuff/buff 后重跑（CC2 口径全量约 7 分钟/seed） |
 | `tools/shutdown_stats.py` | **关服统计管线**（2026-11-28）：读一份冻结快照（state.json + plays.db，只读）→ `stats.json`（全站七维统计 + 五绝/专项/趣味/集体/抽象五组奖项胜者+证据行）；幽灵座席 pid 只计总量不进个人奖；`--exclude-awards-pids` 默认剔站长席；纯标准库，本地与服务器均可跑 | 关服典礼（11-28）冻结快照后跑终榜；复盘报告数据源 |
 | `tools/shutdown_poster.py` | **关服典礼物料生成器**（2026-11-28）：读 `stats.json` → `deliverables/shutdown/` 下 9 张海报 HTML（复用小币扫雷暗色模板）+ 典礼流程单；语录墙 17 条内置；冻结后重跑即刷新全部数字；HTML→PNG 走本地 http.server + 浏览器截图（file:// 不可直接截） | 典礼当晚冻结后与 shutdown_stats.py 一起跑 |
 
@@ -143,18 +142,18 @@
 | `data/gacha.json` | 卡池/概率/价格/重复返分（引擎 `gq/gacha.py`；现 5 池 base/up1-4） | ✅ | 重启 |
 | `data/economy.json` | 农场配置，启动时加载 | ✅ | 修改后重启，调整数值前复跑模拟与校验 |
 | `data/stocks.json` | 游戏股池子白名单 + 引擎参数（λ/α/β/κ/面值/佣金；引擎 `gq/games/stocks.py`） | ✅ | 重启；改数值前先跑 `tools/stock_sim.py` 复验 |
-| `data/rogue_jokers.json` | 肉鸽牌局小丑表（**150 张** = Common 61 / Uncommon 64 / Rare 20 / Legendary 5；schema 见 `docs/ROGUE-PLAN.md` §5；J1 稀有度权重 `meta.rarityWeights` + 卡级 `weight`，J2 66 行机制/贴纸落地见 J1/J2） | ✅ | 重启 |
-| `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表 **29 个 = 24 普通 + 5 终局**（B8，Balatro 全量；v4 新增 the_hydra 多阶段词条 phases；effect 词表与 `showdown/min_ante/reward` 见 `rogue_core.py`「Boss 词条」段，见 `docs/ROGUE-PLAN.md` B8；后续新增 Boss 只改本文件） | ✅ | 重启 |
-| `data/rogue_tags.json` | 肉鸽牌局标签池 24 种（T2，Balatro 全量；effect 词表与 `min_ante/weight` 见 `rogue_core.py`「标签」段，见 `docs/ROGUE-PLAN.md` T2；后续新增标签只改本文件） | ✅ | 重启 |
+| `data/rogue_jokers.json` | 肉鸽牌局小丑表（**150 张** = Common 61 / Uncommon 64 / Rare 20 / Legendary 5；schema 见 `docs/ROGUE-SCHEMA.md`；J1 稀有度权重 `meta.rarityWeights` + 卡级 `weight`，J2 66 行机制/贴纸落地见 J1/J2） | ✅ | 重启 |
+| `data/rogue_bosses.json` | 肉鸽牌局 Boss 词条表 **29 个 = 24 普通 + 5 终局**（B8，Balatro 全量；v4 新增 the_hydra 多阶段词条 phases；effect 词表与 `showdown/min_ante/reward` 见 `rogue_core.py`「Boss 词条」段；后续新增 Boss 只改本文件） | ✅ | 重启 |
+| `data/rogue_tags.json` | 肉鸽牌局标签池 24 种（T2，Balatro 全量；effect 词表与 `min_ante/weight` 见 `rogue_core.py`「标签」段；后续新增标签只改本文件） | ✅ | 重启 |
 | `data/rogue_enhancements.json` | 肉鸽牌局增强 8 / 版本 4 / 蜡封 4 定义（P7-4，effect 词表见 `rogue_core.py` 头注；已并入 main） | ✅ | 重启 |
-| `data/rogue_consumables.json` | 肉鸽牌局星球 9 / 塔罗 22 / 幻灵 19（Balatro 18 + 本站静音键；S2，effect 词表 + `weight/requires` 见 `rogue_core.py`「消耗品」段，见 `docs/ROGUE-PLAN.md` S2） | ✅ | 重启 |
-| `data/rogue_decks.json` | 肉鸽牌局开局牌组 16 行 = normal + Balatro 15 套（D2，含绿/魔术/星云/幽灵/废弃/棋盘/黄道/立体/等离子/混沌；字段词表见 `rogue_core.py`「牌组」段，见 `docs/ROGUE-PLAN.md` D2b；后续新增牌组只改本文件） | ✅ | 重启 |
-| `data/rogue_vouchers.json` | 肉鸽牌局 Voucher 信物 32 张（V1，Balatro 16 对全表；effect 词表见 `rogue_core.py`「Voucher」段，见 `docs/ROGUE-PLAN.md` V1） | ✅ | 重启 |
-| `data/rogue_stakes.json` | 肉鸽牌局赌注难度 8 档（S1，White..Gold 累积式全表；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段，见 `docs/ROGUE-PLAN.md` S1） | ✅ | 重启 |
-| `data/rogue_packs.json` | 肉鸽牌局补充包 15 包 = 5 类 × 3 尺寸（PC，Balatro 全表；cost/size/choose/weight/family 字段词表见 `rogue_core.py`「Pack 补充包」段，见 `docs/ROGUE-PLAN.md` PC） | ✅ | 重启 |
-| `data/rogue_challenges.json` | 肉鸽牌局挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2；deck/stake/start/rules/goal 字段词表 + C2 新规则键见 `rogue_core.py`「Challenge 挑战牌组」段，见 `docs/ROGUE-PLAN.md` C1/C2；**RW 每行 `reward_pts` 首通积分 60/100/150**，见 `docs/ROGUE-PLAN.md` §8.2.5；**v4 每行加 `tier` 五档色标 + 空壳机制补齐（deck_ranks/pinned）**；后续新增挑战只改本文件） | ✅ | 重启 |
-| `data/rogue_cc.json` | 肉鸽牌局危机合约：**debuffs 26 行 + buffs 22 行**（CC1 11+9 + CC2 14+12 + **CC3 一次性词条替换**，词条表见 `docs/ROGUE-PLAN.md` §8.2.3b/§8.2.3c；effect 词表 25 个 + 点数经济见 `rogue_core.py`「危机合约 CC」段；后续新增/调整合约只改本文件，新 effect 先补词表） | ✅ | 重启 |
-| `data/rogue_items.json` | 肉鸽牌局道具系统 5 条（IT；一次性消耗品：积分商城 + 局后掉落 + 开局携带；effect 词表 + 库存上限/掉落口径见 `rogue_core.py`「道具 ITEM」段，见 `docs/ROGUE-PLAN.md` §8.2.4；后续新增/调整道具只改本文件） | ✅ | 重启 |
+| `data/rogue_consumables.json` | 肉鸽牌局星球 9 / 塔罗 22 / 幻灵 19（Balatro 18 + 本站静音键；S2，effect 词表 + `weight/requires` 见 `rogue_core.py`「消耗品」段| ✅ | 重启 |
+| `data/rogue_decks.json` | 肉鸽牌局开局牌组 16 行 = normal + Balatro 15 套（D2，含绿/魔术/星云/幽灵/废弃/棋盘/黄道/立体/等离子/混沌；字段词表见 `rogue_core.py`「牌组」段；后续新增牌组只改本文件） | ✅ | 重启 |
+| `data/rogue_vouchers.json` | 肉鸽牌局 Voucher 信物 32 张（V1，Balatro 16 对全表；effect 词表见 `rogue_core.py`「Voucher」段| ✅ | 重启 |
+| `data/rogue_stakes.json` | 肉鸽牌局赌注难度 8 档（S1，White..Gold 累积式全表；effect=stake_mods，param 词表见 `rogue_core.py`「Stake 赌注难度」段| ✅ | 重启 |
+| `data/rogue_packs.json` | 肉鸽牌局补充包 15 包 = 5 类 × 3 尺寸（PC，Balatro 全表；cost/size/choose/weight/family 字段词表见 `rogue_core.py`「Pack 补充包」段| ✅ | 重启 |
+| `data/rogue_challenges.json` | 肉鸽牌局挑战 21 行 = Balatro 20 + 本站 long_night（C1/C2；deck/stake/start/rules/goal 字段词表 + C2 新规则键见 `rogue_core.py`「Challenge 挑战牌组」段；**RW 每行 `reward_pts` 首通积分 60/100/150**；**v4 每行加 `tier` 五档色标 + 空壳机制补齐（deck_ranks/pinned）**；后续新增挑战只改本文件） | ✅ | 重启 |
+| `data/rogue_cc.json` | 肉鸽牌局危机合约：**debuffs 26 行 + buffs 22 行**（CC1 11+9 + CC2 14+12 + **CC3 一次性词条替换**，词条表；effect 词表 25 个 + 点数经济见 `rogue_core.py`「危机合约 CC」段；后续新增/调整合约只改本文件，新 effect 先补词表） | ✅ | 重启 |
+| `data/rogue_items.json` | 肉鸽牌局道具系统 5 条（IT；一次性消耗品：积分商城 + 局后掉落 + 开局携带；effect 词表 + 库存上限/掉落口径见 `rogue_core.py`「道具 ITEM」段；后续新增/调整道具只改本文件） | ✅ | 重启 |
 | `data/admins.json` | 管理员 pid 白名单（公告/汇报入口） | ✅ | 重启 |
 | `vendor/*.js` | echarts.min.js 图表库 + alpine-dawn/dawn-bg 主题 | ✅ | 不改 |
 | `vendor/mahjong/` | 麻将牌面 SVG（`js/mj.js` 引用） | ✅ | 不改 |
@@ -181,13 +180,8 @@
 | `docs/SERVER.md` | **机器档案**：实例规格与到期、两台实例对照（8787/8788）、`/opt` 目录布局、端口矩阵、依赖、容量增长、排障入口、换机 checklist | 换机 / 改端口目录 / 加依赖时 |
 | `docs/OPS.md` | 管理手册（发积分/重置密码/备份/**维护开关与排干式发布**） | 管理流程变化时 |
 | `docs/GOMOKU-AI.md` | 五子棋 AI 引擎档案：rapfi 文件清单、piskvork 协议坑、退化行为 | 改引擎 / 调协议 / 部署引擎时 |
-| `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**P0–P11 已并入 main（e2813ff）** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
-| `docs/ROGUE-CC-V4.md` | **肉鸽 v4 完整策划（2026-11-18 拍板；2026-11-19 已实现推 rogue-cc）**：五档成就、挑战色标/全清条件、首通+高难重复津贴（直接发）、首通状态 UI、设置卡身份色、原版无尽曲线、多阶段 Boss、加注与非目标、实施顺序与验收 | 改 v4 范围内奖励/成就/无尽/多阶段 Boss 前必读；§15 出伤金/彩虹线等仍待拍板 |
-| `docs/FARM-PLAN.md` | **偷菜农场**设计与施工清单：6 块地、成本 80 / 名义售价 100，实际利润过收益曲线；包含接口、保护本金和模拟结果。代码已接入，尚未部署；模拟未通过推荐经济门槛 | 施工/改规格与部署评估时 |
 | `docs/SHUTDOWN.md` | **关服活动总纲**（2026-11-28 立项，硬时钟 12-04 09:19 实例到期）：统计七维度、奖项 4 组约 24 项（口径+预演胜者）、终榜冻结机制、12-03 典礼夜流程、站内终章纪念页（含 I-26c 纪念册）、遗产包与倒计时排期；§9 八小口待拍板 | 关服相关任何活儿动手前；拍板后按 §3 排期施工 |
 | `docs/img/` | README 截图墙（5 张 webp，1280×800，本地隔离实例实拍） | 静态参考图 | 重拍可随时替换 |
-| [严格审查与优化建议-2026-11-16.md](严格审查与优化建议-2026-11-16.md) | 当前代码审查：21 项原始问题及首批 23 项修复；§2.4 记录复审的旧局迁移、旧委托撤单、终局续座、满员会话 4 项补修及回归证据 | 修复对应问题后更新验证状态 |
-| `docs/archive/` | 已完结的历史文档（UX 审计总表、前端拆分 PLAN 等），只读 | 查历史时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |
 | `docs/ISSUES.md` | **唯一权威进度与跟踪文件**（2026-11-06 由 ROADMAP+ISSUES 合并；**2026-11-07 大扫除**：1321→不足 200 行，做完的删正文只留归档索引）九节：一拍板清单 / 二开工中（三路 agent 派单）/ 三等验证 / 四已立项未排期 / 五经济批方向 / 六明确不做 / 七归档索引（编号→文件：行）/ 八可复用的坑 / 九改这里的规矩 | 做完一件事 / 报障 / 提需求 / 改状态时 |
 | `PROJECT-BRIEF.md` | 跨工具共享的项目结论层 | 得出结论级成果时（带日期） |
