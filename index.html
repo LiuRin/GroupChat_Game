@@ -433,7 +433,7 @@ textarea::placeholder,input::placeholder{color:var(--hint)}
 .ddz-last{min-height:56px;display:flex;align-items:center;flex-wrap:wrap;margin:4px 0 8px}
 .ddz-seatline{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
 .ddz-hint-inline{font-family:var(--mono);font-size:11px;color:var(--hint)}
-/* mj 璃魂麻将：FluffyStuff CC0 SVG 牌面 */
+/* mj 琼琼麻将：FluffyStuff CC0 SVG 牌面 */
 /* 牌面象牙质感（2026-11-16）：与横屏定稿皮肤同一套材质语言，竖屏不再像白纸片。
    横屏 `.mj-live #mjGame .mtile`（约 1949 行）specificity 更高，仍用它自己的强立体版，不受这里影响。 */
 .mtile{display:inline-block;vertical-align:bottom;margin:0 2px;
@@ -1834,7 +1834,7 @@ body.hdr-folded .hdr-unfold{display:flex;position:fixed;top:6px;right:6px;z-inde
 .ll-bar>i{display:block;height:100%;background:var(--mint);border-radius:3px;transition:width .6s linear}
 .ll-bar.turn>i{background:var(--sky)}
 .ll-bar.turn.mine>i{background:var(--amber)}
-/* stocks 游戏股：左侧竖排股票列表 + 右侧行情/交易（2026-11-14 改版），手机回落横排。
+/* stocks 积分股市：左侧竖排股票列表 + 右侧行情/交易（2026-11-14 改版），手机回落横排。
    列宽必须 minmax(0,1fr) + 子项 min-width:0：媒体查询下 17 个 tab 横排后 min-content≈1660px，
    裸 1fr 的列会被内容撑爆 → 整页横向溢出、手机只剩左边一条（2026-11-14 手机实测复现）。 */
 .sk-layout{display:grid;grid-template-columns:176px minmax(0,1fr);gap:14px;align-items:start}
@@ -5579,7 +5579,7 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
       </button>
 
       <button class="module" data-go="stocks2" style="--accent:var(--rose)">
-        <span class="module-no">STOCK2</span><span class="module-title">屁股</span>
+        <span class="module-no">STOCK2</span><span class="module-title">玩票股市</span>
         <span class="module-desc">多因子行情 · 撮合交易 · T+1 · 独立模拟点 · 龙虎榜</span><span class="module-arrow">→</span>
 
       <button class="module" data-go="breakout" style="--accent:var(--cyan)">
@@ -5612,7 +5612,7 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
         <span class="module-desc">3 人局，叫分抢地主，掉线有人代打</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="mj" style="--accent:var(--mint)">
-        <span class="module-no">MAHJONG</span><span class="module-title">璃魂麻将</span>
+        <span class="module-no">MAHJONG</span><span class="module-title">琼琼麻将</span>
         <span class="module-desc">4 人半庄，立直赤宝，掉线自动摸切</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="lianli" style="--accent:var(--sky)">
@@ -5620,7 +5620,7 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
         <span class="module-desc">2~4 人限时连线，眼疾手快拿高分</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="stocks" style="--accent:var(--violet)">
-        <span class="module-no">STOCKS</span><span class="module-title">璃股</span>
+        <span class="module-no">STOCKS</span><span class="module-title">积分股市</span>
         <span class="module-desc">股价跟着游玩热度走，积分直连</span><span class="module-arrow">→</span>
       </button>
       <button class="module" data-go="liar" style="--accent:var(--amber)">
@@ -5821,7 +5821,7 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
 
   <!-- STOCKS -->
   <section id="view-stocks" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">璃股</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">积分股市</span></div>
     <div class="panel" id="stocksPanel"></div>
   </section>
 
@@ -5831,9 +5831,9 @@ details.rg2-runconf>summary>em{font-style:normal;min-width:0;overflow:hidden;
     <div class="panel" id="roguePanel"></div>
   </section>
 
-  <!-- 模拟炒股2（独立完整版：数据根 data['stocks2'] 与游戏股隔离） -->
+  <!-- 模拟炒股2（独立完整版：数据根 data['stocks2'] 与积分股市隔离） -->
   <section id="view-stocks2" class="view" hidden>
-    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">炒股2</span></div>
+    <div class="view-head"><button class="back" data-go="home">← 返回首页</button><span class="view-label">玩票股市</span></div>
     <div class="panel" id="stocks2Panel"></div>
   </section>
 

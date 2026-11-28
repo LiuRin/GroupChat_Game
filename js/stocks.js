@@ -1,4 +1,4 @@
-/* stocks.js — 游戏股前端（2026-11-14 游戏股批：积分直连 + 热度驱动行情 + 做空）
+/* stocks.js — 积分股市前端（2026-11-14 积分股市批：积分直连 + 热度驱动行情 + 做空）
  * 依赖：core.js（$/esc）、store.js（S）、http.js（apiPost 的 403 needRegister 自动弹注册框）、room.js（roomStatus）
  * 约定：
  *  ① **积分直连**：买卖/做空保证金直接走站内积分（顶栏积分药丸同步减少），不再有
@@ -272,7 +272,7 @@ function skTop(st){
     +skRankBlock('亏爆榜 · 股市净盈亏（已实现+浮动）', st.flop||[], '暂时没人亏钱，全员股神。')
     +'</div>';
 }
-/* 金融学习卡：游戏股版——热度基本面/做空/爆仓/收益曲线 */
+/* 金融学习卡：积分股市版——热度基本面/做空/爆仓/收益曲线 */
 function skLearn(st){
   var cards=[
     ['你买的是「人气」','每只股=群里一个游戏，股价跟着真实游玩热度走：异常火爆会推高，撞上负面波动就是暴跌。财报行就是公开数据：近1小时活跃人数 vs 14天同时段基线。','异动有滞后（每小时收盘一次）：盯战报、预判牌局的人有优势，看到涨再追就是接盘。'],
@@ -282,7 +282,7 @@ function skLearn(st){
     ['短期是赌，长期看人气','异常热度给微弱的顺风+放大的波动；长期人气抬升「锚」，常驻热门的游戏慢牛。单次涨跌依然是抛硬币。','别用算术平均看收益：+50% 再 −50% 实际亏 25%。单次全是赌，优势靠重复博弈兑现。'],
     ['损失厌恶与处置效应','亏 100 的痛 ≈ 赚 100 的爽的 2 倍（卡尼曼）。于是人们砍掉冠军、死扛垃圾（处置效应）。','对策是规则代替感觉：买入前写好「什么情况卖」，少看盘。'],
   ];
-  return '<details class="sk-learn"><summary>📘 璃股怎么玩（热度基本面 / 做空 / 收益曲线）</summary>'
+  return '<details class="sk-learn"><summary>📘 积分股市怎么玩（热度基本面 / 做空 / 收益曲线）</summary>'
     +'<div class="sk-cards">'+cards.map(function(c){
       return '<div class="sk-card"><b>'+c[0]+'</b><p>'+c[1]+'</p><p class="sk-warn">⚠ '+c[2]+'</p></div>';
     }).join('')+'</div>'
@@ -301,7 +301,7 @@ function stocksRender(){
   var qty=Math.max(1,parseInt(SK.qty,10)||1);
   var est=Math.round(qty*m.price*100)/100;
   var fee=Math.max(st.feeMin,Math.round(est*st.feeRate*100)/100);
-  var html='<div class="section-title">璃股 · 群友交易所</div>'
+  var html='<div class="section-title">积分股市 · 群友交易所</div>'
     +'<div class="sk-sub hint" style="display:block">股价跟着游玩热度走 · 用站内积分直接交易 · 佣金 '+st.feeRate*100+'%（最低 '+st.feeMin+' 分）· 每小时收盘 · 涨跌停 ±'+(st.cap*100).toFixed(0)+'%/小时 · 盈利走全站收益曲线</div>'
     +'<div class="sk-layout">'
     +'<aside class="sk-side">'+skMarketTabs(st)+'</aside>'

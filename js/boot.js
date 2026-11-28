@@ -743,7 +743,7 @@ function statRowsHtml(st){
       ?('最深抵达第 '+st.rogue_best_depth+' 层'):'还没开过局',1),
     c('斗地主',(dzW+dzF)
       ?('地主胜 '+dzW+' · 农民胜 '+dzF+' · 春天 '+dzS):'还没上过牌桌',1),
-    c('璃魂麻将',mjN
+    c('琼琼麻将',mjN
       ?('头名 '+m[0]+' · 2 位 '+m[1]+' · 3 位 '+m[2]+' · 4 位 '+m[3]+'（共 '+mjN+' 场半庄）'):'还没打过半庄',1),
     c('骗子酒馆','存活到最后 '+(st.liar_w||0)+' / '+(st.liar_n||0)+' 局 · 识破谎言 '+(st.liar_caught||0)+' 次',1)
   ].join('');
@@ -775,7 +775,7 @@ function showPub(pid){
         +'<span class="rchip">顺序段位 · '+esc(d.tiers.seq)+'</span>'
         +'<span class="rchip">扫雷段位 · '+esc(d.tiers.mines)+'</span>'
         +'<span class="rchip">斗地主段位 · '+esc(d.tiers.ddz)+'</span>'
-        +'<span class="rchip">璃魂麻将段位 · '+esc(d.tiers.mj)+'</span>'
+        +'<span class="rchip">琼琼麻将段位 · '+esc(d.tiers.mj)+'</span>'
         +(d.rx_best?'<span class="rchip">反应最快 · '+d.rx_best+' ms</span>':'')
         +'</div>'
         +'<div class="d-list stats" style="margin:10px 0">'
@@ -1162,7 +1162,7 @@ var HB={info:null,grabbed:{},lastId:'',alerted:'',alertTimer:null};
 try{ HB.grabbed=JSON.parse(localStorage.getItem('gq-hb-grabbed')||'{}')||{}; }catch(e){}
 function hbSaveGrabbed(){ try{ localStorage.setItem('gq-hb-grabbed',JSON.stringify(HB.grabbed)); }catch(e){} }
 /* 房间状态文案改由服务端 alive/ended/wait 驱动，见 renderRooms */
-var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'璃魂麻将',liar:'骗子酒馆',hb:'官方红包'};
+var HB_GAME={gomoku:'五子棋',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',ddz:'斗地主',mj:'琼琼麻将',liar:'骗子酒馆',hb:'官方红包'};
 // 全局心跳（10 秒一拍，见文件末尾的 setInterval）：一次拿两样东西——
 // /api/state 顺手替服务端记「我在线」（红包按在线人数触发，所以必须带 pass/sig），
 //   还带 notices（公告/bug，交给 js/notice.js 按数据签名决定要不要重建）与 amIAdmin；
@@ -1389,7 +1389,7 @@ var RECENT_KEY='gq-recent';
 var VIEW_LABEL={quiz:'群内小测',reaction:'反应速度',gacha:'表情包抽卡',board:'留言板',
   gomoku:'线上五子棋',gomokuai:'五子棋 AI',spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',
   chimp:'数字翻牌记忆',num:'验证码记忆',seq:'顺序记忆',mines:'扫雷',hb:'官方红包',
-  ddz:'斗地主',mj:'璃魂麻将',lianli:'连连看',stocks:'游戏股',liar:'骗子酒馆',rogue:'肉鸽牌局',farm:'偷菜农场'};
+  ddz:'斗地主',mj:'琼琼麻将',lianli:'连连看',stocks:'积分股市',liar:'骗子酒馆',rogue:'肉鸽牌局',farm:'偷菜农场'};
 /* 可恢复房间的游戏白名单：**必须与 /api/rooms 的遍历列表一致**
    （app.py 只遍历 gomoku/spy/draw/duel/ddz/mj/liar）。lianli 虽有房间与房号接口，
    但大厅接口不枚举它 → roomAlive() 永远 false，列进来也只是死分支；要支持得改后端，
@@ -1773,8 +1773,8 @@ function renderMyCard(){
     var st=(avId&&S.STK[avId])?S.STK[avId]:(ids.length?S.STK[ids[0]]:null);
     var av=st?'<img src="'+esc(st.file)+'" alt="">':esc((d.name||'群').slice(0,1));
     var t=d.tiers||{};
-    // 用户要求首页小档案亮牌桌段位：斗地主/璃魂麻将排前，再补老牌位，最多 3 个
-    var chips=[['斗地主',t.ddz],['璃魂麻将',t.mj],['五子棋',t.gomoku],['反应',t.rx],['翻牌',t.chimp]]
+    // 用户要求首页小档案亮牌桌段位：斗地主/琼琼麻将排前，再补老牌位，最多 3 个
+    var chips=[['斗地主',t.ddz],['琼琼麻将',t.mj],['五子棋',t.gomoku],['反应',t.rx],['翻牌',t.chimp]]
       .filter(function(q){ return q[1]; }).slice(0,3)
       .map(function(q){ return '<span class="mychip">'+esc(q[0])+' · '+esc(q[1])+'</span>'; }).join('');
     // 铭牌（稀有役）解锁数：有就亮一枚金 chip，NP_ACH 定义见 achSectionHtml 上方
@@ -1796,7 +1796,7 @@ function renderMyCard(){
     // 关系型统计：三个大数字不动，新增的走一行小字（右侧栏窄，堆数字会挤坏排版）
     var GAME_CN={quiz:'群内小测',reaction:'反应速度',gacha:'抽卡',board:'留言板',gomoku:'五子棋',
       spy:'谁是卧底',draw:'你画我猜',duel:'手速对决',chimp:'数字翻牌',num:'验证码记忆',
-      seq:'顺序记忆',mines:'扫雷',ddz:'斗地主',mj:'璃魂麻将',liar:'骗子酒馆',hb:'官方红包'};
+      seq:'顺序记忆',mines:'扫雷',ddz:'斗地主',mj:'琼琼麻将',liar:'骗子酒馆',hb:'官方红包'};
     var so=d.social||{}, lk=d.luck||{};
     var l1='活跃 '+(so.activeDays||0)+' 天 · 留言 '+(so.msgCount||0)+' · 获赞 '+(so.likeGot||0);
     var l2=[];
@@ -1867,7 +1867,7 @@ function renderProfile(){
       +'<span class="rchip">顺序段位 · '+esc(d.tiers.seq)+'</span>'
       +'<span class="rchip">扫雷段位 · '+esc(d.tiers.mines)+'</span>'
       +'<span class="rchip">斗地主段位 · '+esc(d.tiers.ddz)+'</span>'
-      +'<span class="rchip">璃魂麻将段位 · '+esc(d.tiers.mj)+'</span>'
+      +'<span class="rchip">琼琼麻将段位 · '+esc(d.tiers.mj)+'</span>'
       +'<span class="rchip">'+esc(luckTxt)+'</span>'
       +'</div>'
       +'<div class="d-list stats">'

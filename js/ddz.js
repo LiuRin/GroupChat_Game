@@ -441,7 +441,7 @@ function renderDdz(){
   ddzFetch();
   ddzStartPoll();
 }
-/* ---------- mj 璃魂麻将（役种/点数在服务端走库，前端只管贴牌面和发行动） ---------- */
+/* ---------- mj 琼琼麻将（役种/点数在服务端走库，前端只管贴牌面和发行动） ---------- */
 /* ---------- profile / leaderboards / reports ---------- */
 
 /* ddzSave 也得出：boot.js 的大厅/邀请链接自动进房（roomAutoJoin）要落盘房号+token。

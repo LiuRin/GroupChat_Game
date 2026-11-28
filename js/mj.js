@@ -1,4 +1,4 @@
-/* mj.js — 璃魂麻将前端（前端拆分步 5 第一个拆出的游戏）
+/* mj.js — 琼琼麻将前端（前端拆分步 5 第一个拆出的游戏）
  * 从 boot.js 逐字迁出（2026-11-06）：会话/轮询/渲染/绑定/开房进房。
  * 依赖：core.js（$/esc）、store.js（S）、room.js（房壳全套） */
 /* 本文件最容易踩的坑：
@@ -246,7 +246,7 @@ function mjApply(st){
   MJ.view=st;
   // 顺位积分（服务端算好随 over 下发）：进入 over 弹一次，非 over 复位
   if(st.phase==='over'){
-    if(st.myGain!=null&&st.myGain!==0&&!MJ.gainToasted){ MJ.gainToasted=true; toastGrant(st.myGain,'璃魂麻将',st.myHardship); }
+    if(st.myGain!=null&&st.myGain!==0&&!MJ.gainToasted){ MJ.gainToasted=true; toastGrant(st.myGain,'琼琼麻将',st.myHardship); }
   } else if(MJ.gainToasted){ MJ.gainToasted=false; }
   MJ.skew=st.serverNow-Date.now();  // I-15b：本地时钟对齐，供 1s tick 实时算剩余秒数
   if(MJ_TOUCH) return;  // I-13：手势进行中只更新数据不重建 DOM，touchend 后下一拍跟上
@@ -788,10 +788,10 @@ function renderMj(){
   mjLoad(); mjPreloadTiles(); mjStopPoll(); MJ.key=''; MJ.sel=null;
   var q=roomUrlCode('mj');
   if(!MJ.room){
-    p.innerHTML=roomLobbyHtml({title:'璃魂麻将',pfx:'mj',
+    p.innerHTML=roomLobbyHtml({title:'琼琼麻将',pfx:'mj',
       sub:'4 人半庄（东1–南4），25000 点起：立直、赤宝、里宝、供托、本场全都有。役种和点数由经过对局验证的开源引擎算，牌山只在服务端。掉线的座位自动摸切、鸣牌自动过，回来即接管。终局顺位 +10/+6/+3/+1，每天前 6 场记分。',
       urlCode:q, backHtml:awayBanner('mj'),
-      lb:{rows:'mjRows',title:'璃魂头名榜',sub:'生涯半庄头名'}});
+      lb:{rows:'mjRows',title:'琼琼头名榜',sub:'生涯半庄头名'}});
     $('mjCreate').onclick=mjCreate; $('mjJoin').onclick=mjJoin;
     // 役种速查用 insertAdjacentHTML——innerHTML+= 会重新解析整个容器，
     // 把上面刚绑好的 onclick 全部冲掉（A-03 同坑）

@@ -21,12 +21,12 @@ var NP = ['mj_chinitsu','mj_kokushi','mj_kokushi13','mj_chuuren','mj_chinroto','
 /* 铭牌档位（2026-11-17）：铜/银/金/彩虹；服务端 ach[].tier 下发，缺省按金处理。 */
 var TIER_TXT = {bronze:'铜', silver:'银', gold:'金', rainbow:'彩虹'};
 function tierOf(a){ var t=(a&&a.tier)||'gold'; return TIER_TXT[t]?t:'gold'; }
-/* 铭牌炫耀文案按 id 识别游戏（原来写死「璃魂麻将稀有役」，肉鸽/五子棋铭牌会说错） */
+/* 铭牌炫耀文案按 id 识别游戏（原来写死「琼琼麻将稀有役」，肉鸽/五子棋铭牌会说错） */
 function plaqueGame(id){
   id = String(id || '');
   if (id.indexOf('rg_') === 0) return '肉鸽牌局';
   if (id.indexOf('gkai_') === 0) return '五子棋';
-  return '璃魂麻将';
+  return '琼琼麻将';
 }
 /* seen 的存储键前缀；数据形状变了就升 v2，否则旧数据会被当新格式误读 */
 var KEY = 'gq-ach-seen-v1';
