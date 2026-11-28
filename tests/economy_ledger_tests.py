@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from gq import gacha
 from gq.games import farm_core, gomokuai, stocks
 from gq.points import grant_repeat, transfer
 from gq.store import today
@@ -109,17 +110,20 @@ class EconomyHttpTests(unittest.TestCase):
             before = server.read_state()
             self.assertEqual(before['economyLedger']['Days'][today()]['welcome']['Issued'], 180)
             auth = {'pass': account['pass'], 'sig': account['sig'], 'n': 10}
+            # 十连单价从配置现读（关服福利 cost=0 时这里应当是 0）
+            cost10 = gacha.cost(gacha.pool(None)[1], 10)
             code, result = server.post('/api/gacha/draw', auth)
             self.assertEqual(code, 200)
             code, replay = server.post('/api/gacha/draw', auth)
             self.assertEqual(code, 200)
             self.assertTrue(replay['dedupe'])
             after = server.read_state()
-            row = after['economyLedger']['Days'][today()]['gacha']
+            # 免费卡池（cost=0）时 record() 会跳过 0 值，gacha 这一行可能整个不存在
+            row = after['economyLedger']['Days'][today()].get('gacha', {})
             refunds = sum(card['refund'] for card in result['cards'])
-            self.assertEqual(row['Recovered'], 180)
+            self.assertEqual(row.get('Recovered', 0), cost10)
             self.assertEqual(row.get('Refunded', 0), refunds)
-            self.assertEqual(result['pts'], 180 - row['Recovered'] + refunds)
+            self.assertEqual(result['pts'], 180 - cost10 + refunds)
         finally:
             server.close()
 

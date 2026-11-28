@@ -1319,6 +1319,8 @@ def http_gacha_double_click(sv):
     with open(sv.state, "w", encoding="utf-8") as f:
         json.dump(data, f)
     payload = {"pass": a["pass"], "sig": a["sig"], "n": 1}
+    # 单价从配置现读：关服福利把 cost 改成 0 后，这里不能写死 20
+    cost1 = app.gacha.cost(app.gacha.pool(None)[1], 1)
     st1, r1 = sv.post("/api/gacha/draw", payload)
     st2, r2 = sv.post("/api/gacha/draw", payload)
     ids1 = [c["id"] for c in r1.get("cards", [])]
@@ -1331,9 +1333,9 @@ def http_gacha_double_click(sv):
     rec("HTTP 抽卡双击只扣一次（1 秒内幂等回放，窗口后恢复）",
         st1 == 200 and st2 == 200 and st3 == 200
         and r2.get("dedupe") is True and ids1 == ids2
-        and 100 - after2 == 20 and n2 == 1 and n3 == 2 and not r3.get("dedupe"),
-        "st=%s/%s/%s dedupe=%r pts2=%d gacha_n=%s→%s ids=%r" %
-        (st1, st2, st3, r2.get("dedupe"), after2, n2, n3, ids1))
+        and 100 - after2 == cost1 and n2 == 1 and n3 == 2 and not r3.get("dedupe"),
+        "st=%s/%s/%s dedupe=%r pts2=%d cost=%d gacha_n=%s→%s ids=%r" %
+        (st1, st2, st3, r2.get("dedupe"), after2, cost1, n2, n3, ids1))
     with sqlite3.connect(os.path.join(sv.dir, "plays.db")) as con:
         logged = con.execute("SELECT COUNT(*) FROM plays WHERE pid=?", (pid,)).fetchone()[0]
     st_profile, profile = sv.post("/api/pass/profile", payload)
