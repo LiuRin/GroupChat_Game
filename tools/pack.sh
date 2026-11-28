@@ -3,7 +3,8 @@
 #
 # 按 docs/DEPLOY.md 第二节清单打包「最小能运行的文件」；文档 / 线上数据 / 本机
 # 副产品一律不进包。产物 + md5 落 _backup/deploy/（不进 git）。可选 openssl 加密，
-# 写法与 DEPLOY.md 第二节一致（包里含 gq/auth.py 口令，走中转站必须加密）。
+# 写法与 DEPLOY.md 第二节一致（密钥真值只存在于服务器本机的 gq/secrets_local.py，
+# 包里没有它——部署机首次部署或换机时要手工建该文件，见 gq/secrets_local.example.py）。
 #
 # 用法：
 #   bash tools/pack.sh                     # 明文包 gq-<时间戳>.tgz + .md5
@@ -46,6 +47,7 @@ EXCLUDE=(
     --exclude='docs' --exclude='*.md'
     --exclude='_backup' --exclude='.tmp' --exclude='.workbuddy' --exclude='.git'
     --exclude='state.json' --exclude='plays.db*' --exclude='access.log*' --exclude='data/flags.json'
+    --exclude='gq/secrets_local.py'   # 密钥真值只在部署机本机，绝不进包（自检还会再查一遍）
     --exclude='资料'
     --exclude='vendor/rapfi/compat' --exclude='vendor/rapfi/run-rapfi.sh'
 )
@@ -57,8 +59,8 @@ log "开始打包：$ROOT"
 tar czf "$PKG" -C "$ROOT" "${EXCLUDE[@]}" -- "${INCLUDE[@]}"
 
 # ---- 自检：包里绝不允许出现的东西（半包/带私货当场失败，别等服务器上发现）----
-if tar tzf "$PKG" | grep -E '(^|/)(state\.json|plays\.db[^/]*|access\.log[^/]*)$|(^|/)data/flags\.json$|(^|/)docs/|(^|/)__pycache__/|\.md$'; then
-    log "ERROR：包里出现了不该带的东西（线上数据 / 文档 / 缓存），见上面 grep 命中"
+if tar tzf "$PKG" | grep -E '(^|/)(state\.json|plays\.db[^/]*|access\.log[^/]*)$|(^|/)data/flags\.json$|(^|/)gq/secrets_local\.py$|(^|/)docs/|(^|/)__pycache__/|\.md$'; then
+    log "ERROR：包里出现了不该带的东西（线上数据 / 密钥 / 文档 / 缓存），见上面 grep 命中"
     exit 1
 fi
 

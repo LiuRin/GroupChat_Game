@@ -3,20 +3,47 @@
 
 含：SECRET / 通行证签名（uuid + HMAC）、进站口令 gate（含爆破限流）、
 账号密码哈希（PBKDF2）与登录失败锁定。
-红线：改 SECRET = 全群通行证失效（积分/图鉴/绑定全断）；ACCESS_CODE 部署前必须换。
+红线：改 SECRET = 全群通行证失效（积分/图鉴/绑定全断）。真值只配在
+env（GQ_SECRET / GQ_ACCESS_CODE）或 gq/secrets_local.py（gitignored）里，
+本文件与整个仓库里永远只有占位符。
 
-最易踩：口令与密钥都硬编码在源码里（不是环境变量），拿到仓库就能伪造通行证、读出进站
-口令；改 SECRET 会让所有 sig 与 gate cookie 一起失效，而改 ACCESS_CODE 不会。
+最易踩：拿不到真值时回退到占位符 CHANGE_ME——gate 照常自洽（测试全绿）但等
+于没有门，对外部署前必须配真值。改 SECRET 会让所有 sig 与 gate cookie 一起
+失效，而改 ACCESS_CODE 不会。
 """
 import hashlib
 import hmac
+import os
 import re
 import threading
 import time
 
+# ---------- secret resolution（开源脱敏三级回退） ----------
+# 顺序：env GQ_SECRET/GQ_ACCESS_CODE → gq/secrets_local.py（gitignored，模板见
+# gq/secrets_local.example.py，属性名与下面两个模块常量同名）→ 占位符 CHANGE_ME。
+# 解析必须发生在本模块顶层、任何派生值（GATE_SIG/sign）之前；SECRET 属性必须
+# 留在本模块——gq/games/farm.py、gq/games/rogue.py 直接 from gq.auth import SECRET。
+PLACEHOLDER = "CHANGE_ME"
+
+
+def _load_secret(env_name, attr_name):
+    val = os.environ.get(env_name)
+    if val:
+        return val
+    try:
+        from . import secrets_local  # gitignored：仓库里永远没有这个文件
+    except ImportError:
+        pass
+    else:
+        val = getattr(secrets_local, attr_name, None)
+        if val:
+            return val
+    return PLACEHOLDER
+
+
 # pass: uuid + server HMAC signature; points/gacha/ownership all key off it.
 # anonymous by default, optionally bound to an account (login) -- forging the pair requires this secret
-SECRET = "<SECRET>"
+SECRET = _load_secret("GQ_SECRET", "SECRET")
 
 # accounts: password gates the pass, pbkdf2-only, classic simplified rules
 # 迭代次数只写在这里、没有存进哈希串：改这个数 = 所有已存密码校验失败，要动只能配迁移
@@ -33,8 +60,9 @@ AUTH_FAILS = {}  # id_lower -> [fail count, locked-until ts]
 # 401 on EVERY path (page or api), correct ?k=CODE in the link -> signed 30-day
 # cookie. there is no "enter passcode" page on purpose: it would advertise that
 # a secret exists and invite guessing. brute-force throttling: see GATE_FAIL_*
-# below. change ACCESS_CODE (and restart) before deploying.
-ACCESS_CODE = "<ACCESS_CODE>"
+# below. configure the real value (GQ_ACCESS_CODE env or gq/secrets_local.py)
+# and restart before deploying; the committed default is only the placeholder.
+ACCESS_CODE = _load_secret("GQ_ACCESS_CODE", "ACCESS_CODE")
 # 由 SECRET 派生的**静态**签名（不含用户/时间）：30 天有效期只写在 Set-Cookie 的 Max-Age
 # 上，服务端并不校验过期；所以换 ACCESS_CODE 作废不了已发出的 cookie，要作废得换 SECRET
 # 或改 b"gate-v1" 这个版本串。

@@ -184,7 +184,10 @@ def prepare_tmp():
         shutil.rmtree(TMP)
     os.makedirs(TMP)
     for d in COPY_DIRS:
-        shutil.copytree(os.path.join(ROOT, d), os.path.join(TMP, d))
+        # gq/ 刻意不带走 secrets_local.py：隔离实例与 regress 的 access_code()
+        # 一起落占位符（或同一 env 值），真密钥绝不进 _tmp_regress/ 遗留目录
+        ignore = shutil.ignore_patterns("secrets_local.py") if d == "gq" else None
+        shutil.copytree(os.path.join(ROOT, d), os.path.join(TMP, d), ignore=ignore)
     for f in COPY_FILES:      # 文件在后拷：data/rogue_jokers.json 这类带目录的条目要父目录先就位
         shutil.copy2(os.path.join(ROOT, f), os.path.join(TMP, f))
     # 独立空状态：不复制 state.json / access.log，隔离实例自建
@@ -222,17 +225,18 @@ def start_server():
 
 
 def access_code():
-    # ACCESS_CODE 在 gq/auth.py（P0 重构后），兜底再翻 app.py 兼容旧结构
-    for rel in ("gq/auth.py", "app.py"):
-        path = os.path.join(ROOT, rel)
-        if not os.path.exists(path):
-            continue
-        with open(path, encoding="utf-8") as source:
-            src = source.read()
-        m = re.search(r'ACCESS_CODE\s*=\s*"([^"]+)"', src)
-        if m:
-            return m.group(1)
-    raise RuntimeError("gq/auth.py 和 app.py 里都找不到 ACCESS_CODE")
+    """取与隔离实例同源的口令：直接 import TMP 拷贝里的 gq.auth 拿解析结果。
+
+    密钥外置后 auth.py 里只有 _load_secret(...) 调用，正则扫源码字面量失效；
+    隔离实例不带 secrets_local.py（见 copy_tree 的 ignore），所以这里 import
+    TMP 拷贝得到的是占位符（或与本进程相同的 env 值），与实例实际生效值一致。
+    """
+    sys.path.insert(0, TMP)
+    try:
+        import gq.auth as auth_mod
+        return auth_mod.ACCESS_CODE
+    finally:
+        sys.path.pop(0)
 
 
 def run_suite():

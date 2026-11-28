@@ -7,13 +7,13 @@
 
 | 我想…… | 去哪 |
 |---|---|
-| 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=<ACCESS_CODE>（口令在 `gq/auth.py`，见 README 快速开始）；Windows 也可以直接双击 `start.cmd` |
+| 跑起来看看 | `python app.py` → http://127.0.0.1:8787/?k=<ACCESS_CODE>（真值配在 env / `gq/secrets_local.py`，仓库只有占位符，见 README 快速开始）；Windows 也可以直接双击 `start.cmd` |
 | 改一道题 / 换一张卡 | `data/questions.json` / `data/personalities.json` → 跑 `validate.py` → **重启服务** |
 | 加一张表情包 | `data/stickers.json` 加一条 + 放一张 webp 到 `stickers/` → **重启服务**（现 151 张） |
 | 开新卡池 / 调 UP 概率 | `data/gacha.json` 的 `pools` 加一节（`cards` 可按稀有度锁池，如 up1 的 SSR=头像组）→ **重启服务** |
 | 调卡池 / 抽卡概率 / 价格 / 重复返分 | `data/gacha.json`（**重启生效**），引擎 `gq/gacha.py`；加卡池 = 配置加一节，代码零改动 |
 | 换头像 / 外观装扮 | 数据模型 = pass 记录 `cosmetics` 槽位（`gq/points.py` `APPEARANCE_SLOTS`），接口 `/api/pass/appearance`，入口在图鉴页点已拥有的贴纸 |
-| 改进站口令 | `gq/auth.py` 的 `ACCESS_CODE`（**与 `start.cmd` 两处同步改**；SECRET / GATE_SIG 也都在 `gq/auth.py`） |
+| 改进站口令 | env `GQ_ACCESS_CODE` / 部署机 `gq/secrets_local.py`（仓库的 `gq/auth.py` 只有占位符与三级回退；SECRET / GATE_SIG 派生也都在 `gq/auth.py`） |
 | 加前端新静态文件（图/字体/新 json） | `app.py` 的 `STATIC_EXACT` / `STATIC_DIRS` / `STATIC_DATA` —— 不登记就是 404 |
 | 找某个接口实现 | `app.py` 里搜 `if path == "/api/xxx"`（系统端点显式分支）；**全部游戏路由**走注册表分发，在各自 `gq/games/*.py`——见 [SYSTEM.md](SYSTEM.md) |
 | 加一个新游戏 | `gq/games/` 落一个 py 文件 + 模块底部 `register()`（app.py 零编辑），多人牌桌直接领用 `gq.rooms.shared_room_shell`——协议见 [SYSTEM.md](SYSTEM.md) |
@@ -115,6 +115,8 @@
 | `tools/pack.sh` | **本机打包**（Git Bash）：按 DEPLOY 第二节清单生成最小运行包，自动排除 docs/线上数据/日志/缓存/compat；包内清单自检（含违禁项即失败）；产物 + `.md5` 落 `_backup/deploy/`，`--encrypt` 可选 openssl 加密（临时口令只打印一次） | 每次部署前在本机跑，产出交给中转上传 |
 | `tools/deploy.sh` | **服务器侧部署**（bash）：staging 解包 + 目标 python 语法预检 → 备份 `state.json`/`plays.db`（sqlite backup API）+ 代码快照 → 解包安装 → 测试服还原并校验 `gq/auth.py` → 静态文件 md5 确认 → `systemctl restart` → 健康检查（401/303/api-state 200）→ 失败打印回滚指令。**默认只动测试服（8788）；`--prod` 才动正式服且需输入 `PROD` 二次确认** | 服务器上跑：先测试服彩排，再 `--prod`；首次使用前按 DEPLOY 第五/五·附二核对目录、单元、口令 |
 | `tools/cc_audit.py` | **危机合约（CC）组合平衡审计**（2026-11-18；**CC2 流式化**）：按 `cc_check` 同规则枚举合法组合（当前 150052，CC2 后）× 9 个代表流派固定场（固定 seed/手牌/小丑/牌型等级），评估单手分变化 + 资源/经济压力增益，输出每流派 Top3 / 高频组合 / 单条 debuff 边际损失（白送点数检测）/ 统治级组合 / 低风险高收益检查；`--combo 'd1,d2+b1,b2'` 单组合查询、`--json` 机器可读、`--out` 保留行落盘（流式口径：低风险全量 + 每流派 Top3）、`--seed` 稳健性对照。结论与建议调价见 ROGUE-PLAN §8.2.3 / §8.2.3b | 调整 `data/rogue_cc.json` 点数/效果前后对比；新增 debuff/buff 后重跑（CC2 口径全量约 7 分钟/seed） |
+| `tools/shutdown_stats.py` | **关服统计管线**（2026-11-28）：读一份冻结快照（state.json + plays.db，只读）→ `stats.json`（全站七维统计 + 五绝/专项/趣味/集体/抽象五组奖项胜者+证据行）；幽灵座席 pid 只计总量不进个人奖；`--exclude-awards-pids` 默认剔站长席；纯标准库，本地与服务器均可跑 | 关服典礼（11-28）冻结快照后跑终榜；复盘报告数据源 |
+| `tools/shutdown_poster.py` | **关服典礼物料生成器**（2026-11-28）：读 `stats.json` → `deliverables/shutdown/` 下 9 张海报 HTML（复用小币扫雷暗色模板）+ 典礼流程单；语录墙 17 条内置；冻结后重跑即刷新全部数字；HTML→PNG 走本地 http.server + 浏览器截图（file:// 不可直接截） | 典礼当晚冻结后与 shutdown_stats.py 一起跑 |
 
 ### 顶层其他
 
@@ -183,6 +185,7 @@
 | `docs/ROGUE-PLAN.md` | **肉鸽牌局**（Balatro 式扑克 roguelike）立项规格 + 过夜施工 checklist：冻结规格、API 契约、jokers schema、Balatro 真实数值附录、停损规则。**P0–P11 已并入 main（e2813ff）** | 施工/改规格时（改规格必须复跑 `tools/deck_sim.py`） |
 | `docs/ROGUE-CC-V4.md` | **肉鸽 v4 完整策划（2026-11-18 拍板；2026-11-19 已实现推 rogue-cc）**：五档成就、挑战色标/全清条件、首通+高难重复津贴（直接发）、首通状态 UI、设置卡身份色、原版无尽曲线、多阶段 Boss、加注与非目标、实施顺序与验收 | 改 v4 范围内奖励/成就/无尽/多阶段 Boss 前必读；§15 出伤金/彩虹线等仍待拍板 |
 | `docs/FARM-PLAN.md` | **偷菜农场**设计与施工清单：6 块地、成本 80 / 名义售价 100，实际利润过收益曲线；包含接口、保护本金和模拟结果。代码已接入，尚未部署；模拟未通过推荐经济门槛 | 施工/改规格与部署评估时 |
+| `docs/SHUTDOWN.md` | **关服活动总纲**（2026-11-28 立项，硬时钟 12-04 09:19 实例到期）：统计七维度、奖项 4 组约 24 项（口径+预演胜者）、终榜冻结机制、12-03 典礼夜流程、站内终章纪念页（含 I-26c 纪念册）、遗产包与倒计时排期；§9 八小口待拍板 | 关服相关任何活儿动手前；拍板后按 §3 排期施工 |
 | [严格审查与优化建议-2026-11-16.md](严格审查与优化建议-2026-11-16.md) | 当前代码审查：21 项原始问题及首批 23 项修复；§2.4 记录复审的旧局迁移、旧委托撤单、终局续座、满员会话 4 项补修及回归证据 | 修复对应问题后更新验证状态 |
 | `docs/archive/` | 已完结的历史文档（UX 审计总表、前端拆分 PLAN 等），只读 | 查历史时 |
 | `ops.py` | 管理小工具：show / grant / resetpw / top（import app 复用读写函数） | 加管理命令时 |

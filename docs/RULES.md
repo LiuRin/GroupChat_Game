@@ -76,8 +76,8 @@ VENDOR_SUB_EXTS = (".svg", ".js")   # vendor/<子目录>/<文件> 只认这两�
 
 | 东西 | 位置 | 规矩 |
 |---|---|---|
-| `SECRET` | `gq/auth.py` | 通行的 HMAC 密钥 + 口令 cookie 的签名源。**改它 = 全群通行证失效**（积分、图鉴、账号绑定全断）。非改不可时，同一批提交里写迁移代码，并在 `docs/ISSUES.md` 留记录（原 ROADMAP，2026-11-06 并入） |
-| `ACCESS_CODE` | `gq/auth.py` | 进站口令（**与 `start.cmd` 两处同步改**）。**部署前必须换掉**，且不要和群里公开过的任何字符串相同 |
+| `SECRET` | env `GQ_SECRET` / `gq/secrets_local.py` | 通行证 HMAC 密钥 + 口令 cookie 的签名源。**改它 = 全群通行证失效**（积分、图鉴、账号绑定全断）。真值只配在部署机，仓库永远只有占位符；非改不可时，同一批提交里写迁移代码，并在 `docs/ISSUES.md` 留记录（原 ROADMAP，2026-11-06 并入） |
+| `ACCESS_CODE` | env `GQ_ACCESS_CODE` / `gq/secrets_local.py` | 进站口令真值，**部署前必须配置**，且不要和任何公开过的字符串相同；别把真值写回 `gq/auth.py`（那里只有三级回退：env → secrets_local → 占位符） |
 | `GATE_SIG` | `gq/auth.py` | 由 `SECRET` 派生，别手写死值 |
 | `state.json` | 根目录 | 含密码哈希 + 盐、座位 token、通行证。**不下发、不入库、不截图外传** |
 | 密码 | `/api/auth/register`、`/login` | PBKDF2-SHA256 6 万轮 + 每用户随机盐。别降轮数、别自己造哈希 |

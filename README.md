@@ -18,10 +18,10 @@ HOST=0.0.0.0 PORT=8787 python app.py   # 局域网 / 手机同网段访问（Git
 
 隔离实例同时设置 `GQ_STATE`（状态文件）和 `GQ_PLAYLOG`（游玩日志库），服务与 `ops.py` 查询使用相同的环境变量。未设置时分别使用项目根目录的 `state.json` 和 `plays.db`。`python tests/scenario_tests.py` 会为 HTTP 实例分配临时状态与日志路径，进程内场景的日志使用内存库。
 
-进站要口令：`gq/auth.py` 里的 `ACCESS_CODE`（当前值 `<ACCESS_CODE>`，与 `start.cmd` 保持同步——**改口令两处一起改**）。
+进站要口令：密钥真值只配在环境变量（`GQ_SECRET` / `GQ_ACCESS_CODE`）或 `gq/secrets_local.py`（gitignored，模板见 `gq/secrets_local.example.py`），仓库里只有占位符 `CHANGE_ME`。不配真值也能跑（所有端一起回退占位符，本地测试自洽），但 gate 等于没有门，**对外部署前必须配**。
 第一次进来用 `http://<ip>:8787/?k=<ACCESS_CODE>`，服务端种 30 天 cookie 后正常访问；分享链接会自动带上 `?k=`。
 
-> **部署前必须改 `ACCESS_CODE`。** 详见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+> **部署前必须配密钥真值。** 详见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 改完题库先跑自检，全绿再提交：
 

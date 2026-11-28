@@ -28,11 +28,11 @@
 | systemd 单元 | `group-quiz` | `group-quiz-test` |
 | 目录 | `/opt/group_quiz` | `/opt/group_quiz_test` |
 | 数据 | `state.json`（群友真实数据：账号/通行证/积分/图鉴/留言）+ `plays.db` | **空库起步**，与正式服互不相干 |
-| 口令 / SECRET | `ACCESS_CODE=<ACCESS_CODE>`（README 已公开） | 独立一套：`<TEST_ACCESS_CODE>` / `<TEST_SECRET>` |
+| 口令 / SECRET | 真值在部署机 `gq/secrets_local.py`（仓库只有占位符） | 独立一套（同文件各自配，互不相同防串号） |
 | 用途 | 真实群友 | 试新功能、验证部署流程 |
 | 推送策略 | 默认只推这台 | 用户点名才推（2026-11-11：「他们压根也不测」） |
 
-**铁律：测试服唯一不可覆盖的文件是 `gq/auth.py`。** 它有独立的 `SECRET` 与进站口令，覆盖会串号——测试服的 cookie 变成正式服能认的、两边口令互相混。推完必须复查 md5 仍是 `7fe0b0e`：
+**铁律：测试服唯一不可覆盖的文件是 `gq/secrets_local.py`。** 它有独立的 `SECRET` 与进站口令真值，丢了/覆盖了会串号或回退占位符门。包里刻意不含它（pack.sh 排除+自检），tar 覆盖不删除，推完确认它还在即可：
 
 ```bash
 md5sum /opt/group_quiz_test/gq/auth.py

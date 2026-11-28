@@ -35,8 +35,8 @@ def main():
     ap.add_argument("--monitor", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--window", type=int, default=30, help="在线判定窗口（分钟）")
-    ap.add_argument("--own-ip", default="<HOME_IP>",
-                    help="站长自家出口 IP：它的 401 绝大多数是页面掉了门禁 cookie 在空转，不算攻击")
+    ap.add_argument("--own-ip", default="",
+                    help="站长自家出口 IP（显式传参，不写进代码）：它的 401 绝大多数是页面掉了门禁 cookie 在空转，不算攻击；留空 = 不过滤")
     args = ap.parse_args()
 
     root = Path(args.root)

@@ -8,7 +8,7 @@
 #
 # 固定步骤：staging 解包 + 语法预检（目标目录的 python，失败不动正式目录）
 #   → 备份（state.json + plays.db 走 sqlite backup API + 部署前代码快照，不自动删旧备份）
-#   → 解包安装 → 测试服还原 gq/auth.py 并校验 md5（独立 SECRET/口令，覆盖会串号）
+#   → 解包安装 → 密钥真值就位断言（gq/secrets_local.py / unit Environment=，包里不含它）
 #   → 确认静态文件已就位 → systemctl restart → 健康检查（401 / 带 k 303 / 带 cookie /api/state 200）
 #   → 任何失败打印用本次备份回滚的完整指令。
 #
@@ -118,18 +118,14 @@ fi
     || log "警告：代码快照部分缺失（新机器首次部署可忽略）"
 log "已快照部署前代码 → $BK/code-before.tgz"
 
-# ---- 3) 测试服保留 gq/auth.py（独立 SECRET/口令，覆盖会串号） ----
-AUTH_BAK=""
-if [ "$PROD" = 1 ]; then
-    log "正式服：gq/auth.py 以仓库版为准（部署前必须已按 DEPLOY.md 第一节换口令），不还原"
-else
-    if [ -f "$DIR/gq/auth.py" ]; then
-        AUTH_BAK="$BK/auth.py.bak"
-        cp -a "$DIR/gq/auth.py" "$AUTH_BAK"
-        AUTH_MD5_BEFORE=$(md5sum "$DIR/gq/auth.py" | cut -d' ' -f1)
-        log "已备份测试服 gq/auth.py（md5=$AUTH_MD5_BEFORE）"
-    fi
+# ---- 3) 密钥真值保护（开源脱敏后仓库只有占位符，真值在部署机本机） ----
+# 包里刻意不含 gq/secrets_local.py（pack.sh 排除+自检），tar 覆盖不删除，
+# 正常部署它原地不动；这里只在解包前断言一次，防新机器/误删后部署成占位符门。
+UNIT_ENV="$(systemctl show "$UNIT" -p Environment 2>/dev/null || true)"
+if [ ! -f "$DIR/gq/secrets_local.py" ] && ! printf '%s' "$UNIT_ENV" | grep -q 'GQ_ACCESS_CODE'; then
+    die "$DIR/gq/secrets_local.py 不存在且 systemd 单元也没配 GQ_ACCESS_CODE——部署出来是占位符门；先按 gq/secrets_local.example.py 建好真值文件再部署"
 fi
+log "密钥真值就位检查通过（gq/secrets_local.py 或 unit Environment=）"
 
 # ---- 4) 解包安装（先备份后解包，顺序不能反） ----
 log "解包安装 → $DIR"
@@ -139,13 +135,7 @@ rm -f "$STAGE/data/flags.json"
 cp -a "$STAGE"/. "$DIR"/
 rm -rf "$STAGE"
 
-# ---- 5) 测试服还原 auth.py 并校验 md5 ----
-if [ -n "$AUTH_BAK" ]; then
-    cp -f "$AUTH_BAK" "$DIR/gq/auth.py"
-    AUTH_MD5_AFTER=$(md5sum "$DIR/gq/auth.py" | cut -d' ' -f1)
-    [ "$AUTH_MD5_AFTER" = "$AUTH_MD5_BEFORE" ] || die "auth.py 还原后 md5 不一致（$AUTH_MD5_BEFORE → $AUTH_MD5_AFTER），停止；包与备份都在 $BK"
-    log "测试服 gq/auth.py 已还原并校验（md5 一致）"
-fi
+# ---- 5)（已并入第 3 步）auth.py 现在仓库/部署机同文（只有占位符），无需备份还原 ----
 
 # ---- 6) 先确认静态文件已就位（ARCHITECTURE 第六节顺序坑：js 先于 index.html 生效） ----
 for f in index.html js/boot.js app.py gq/auth.py data stickers vendor; do
@@ -175,9 +165,16 @@ systemctl restart "$UNIT"
 # ---- 9) 健康检查（轮询）：401 伪装 / 带 k 303 / 带 cookie /api/state 200 ----
 PORT=$(systemctl show "$UNIT" -p Environment 2>/dev/null | tr ' ' '\n' | sed -n 's/^PORT=//p' | head -1 || true)
 PORT="${PORT:-$([ "$PROD" = 1 ] && echo 8787 || echo 8788)}"
-CODE=$("$PY" -c "import sys; sys.path.insert(0, '$DIR'); import gq.auth as a; print(a.ACCESS_CODE)")
+# 口令与实例同源解析：env -i 读 $DIR/gq/secrets_local.py → 兜底 unit Environment= 的
+# GQ_ACCESS_CODE → 还是占位符就中止（不猜、不打印真值）
+CODE=$(env -i "$PY" -c "import sys; sys.path.insert(0, '$DIR'); import gq.auth as a; print(a.ACCESS_CODE)")
+if [ "${CODE:-CHANGE_ME}" = "CHANGE_ME" ]; then
+    CODE=$(printf '%s' "$UNIT_ENV" | tr ' ' '\n' | sed -n 's/^GQ_ACCESS_CODE=//p' | head -1 || true)
+fi
+[ -n "${CODE:-}" ] && [ "$CODE" != "CHANGE_ME" ] \
+    || die "拿不到口令真值（gq/secrets_local.py 与 unit Environment= 都没有），健康检查无法做进站 303"
 JAR="$(mktemp)"
-log "健康检查目标 127.0.0.1:$PORT（口令从 $DIR/gq/auth.py 现场读取）"
+log "健康检查目标 127.0.0.1:$PORT（口令与实例同源解析，值不打印）"
 
 HEALTH_OK=0
 for i in $(seq 1 15); do

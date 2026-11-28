@@ -13,16 +13,16 @@
 
 明文 HTTP 的已知边界（详见第八节）：传输无加密、无 DDoS 防护，4Mbps 被打满等于临时下线。
 
-## 一、上线前必改的两件事
+## 一、上线前必配的两件事
 
 | # | 做什么 | 在哪 | 不改的后果 |
 |---|---|---|---|
-| 1 | **换 `ACCESS_CODE`**——给 16 位以上随机串（如 `<EXAMPLE_ACCESS_CODE>` 量级），别和群里公开过的任何字符串相同 | `gq/auth.py`（app.py 从它 import；**与 `start.cmd` 两处同步**） | 口令在群里传开，路过的陌生人直接进站。**和 HTTP/HTTPS 无关，照样必须换**。gate 自带防爆破：同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，且错误响应与"没带口令"逐字节一致，枚举者看不出这是个口（2026-11-05 增，隔离实例实测） |
+| 1 | **配置密钥真值**——`ACCESS_CODE` 给 16 位以上随机串，别和任何公开过的字符串相同；`SECRET` 随机串配一次后不动（改它 = 全部通行证失效，积分/图鉴/绑定全断） | 部署机建 `gq/secrets_local.py`（模板 `gq/secrets_local.example.py`，已 gitignore），或 systemd 单元 `Environment=GQ_SECRET=… GQ_ACCESS_CODE=…`。**仓库里永远只有占位符，别把真值写回 `gq/auth.py`** | 回退到占位符 CHANGE_ME：gate 自洽但等于没有门，陌生人直接进站。**和 HTTP/HTTPS 无关，照样必须配真值**。gate 自带防爆破：同 IP 10 分钟内错 30 次后 `?k=` 被整体无视，且错误响应与"没带口令"逐字节一致，枚举者看不出这是个口（2026-11-05 增，隔离实例实测） |
 | 2 | 确认静态白名单没被放开 | `app.py` 的 `static_allowed`（`STATIC_EXACT/DIRS/DATA` 三组） | `state.json` / `app.py` 可被直读 = P0 泄露 |
 
 **`state.json` 不上传。** `load_state` 在文件缺失时自建空状态（`app.py:286-287`），全新开服最干净——本地测试账号、测试房间零残留。早期文档里"清 rooms 保留 passes/users"是针对带数据上线的场景，全新开服不需要。
 
-改完 `ACCESS_CODE` 跑自检：
+配好真值后跑自检：
 
 ```bash
 python -m py_compile app.py validate.py && python validate.py
@@ -34,7 +34,7 @@ python -m py_compile app.py validate.py && python validate.py
 
 ```bash
 # 本机 Git Bash，项目根执行
-tar czf gq.tgz --exclude='data/flags.json' app.py ops.py index.html validate.py regress.py regress_baseline.json \
+tar czf gq.tgz --exclude='data/flags.json' --exclude='gq/secrets_local.py' app.py ops.py index.html validate.py regress.py regress_baseline.json \
   gq/ mahjong/ js/ data/ stickers/ vendor/ tests/ tools/
 ```
 
@@ -42,7 +42,7 @@ tar czf gq.tgz --exclude='data/flags.json' app.py ops.py index.html validate.py 
 |---|---|
 | `app.py` `ops.py` `index.html` `validate.py` `regress.py` `regress_baseline.json` | `docs/`、`README.md`、`PROJECT-BRIEF.md`、`AGENTS.md`（服务器上没人读，`PROJECT-BRIEF.md` 还含口令历史） |
 | `gq/`（服务端模块包）、`mahjong/`（麻将算役库）、`js/`（前端模块） | `资料/`（125MB 原始素材） |
-| `data/` `stickers/` `vendor/` | `state.json` `plays.db`（线上数据，绝不覆盖服务器） |
+| `data/` `stickers/` `vendor/` | `state.json` `plays.db`（线上数据，绝不覆盖服务器）；`gq/secrets_local.py`（密钥真值只在部署机本机，丢了这个文件服务会回退占位符门） |
 | `tests/`（几十 KB）：服务器侧唯一的验证手段，DEPLOY 五·补的 rapfi 冒烟就靠它 | `_backup/` `.workbuddy/` `.git/` `__pycache__/` `*.log` |
 | `tools/`：重建 rapfi 兼容层用 | |
 
@@ -51,7 +51,7 @@ tar czf gq.tgz --exclude='data/flags.json' app.py ops.py index.html validate.py 
 本机与服务器之间**没有稳定的 scp 通道**（TAT 网关会拦长命令与含 URL 的组合；scp 要交互式密码）。实际做法是三段：
 
 ```bash
-# 1) 本机：加密压缩（包里含 gq/auth.py 口令，别让中转站看到明文）
+# 1) 本机：加密压缩（包里已无口令——gq/secrets_local.py 被排除；加密防的是中转站窥探代码与数据结构）
 tar czf gq.tgz <上面那份清单>
 openssl enc -aes-256-cbc -pbkdf2 -in gq.tgz -out gq.tgz.enc -pass pass:<临时口令>
 
@@ -77,7 +77,7 @@ cd /opt/group_quiz && /opt/miniconda3/bin/python -m py_compile app.py && /opt/mi
 HOST=0.0.0.0 PORT=8787 /opt/miniconda3/bin/python app.py
 ```
 
-浏览器开 `http://<SERVER_IP>:8787/?k=<新口令>` 确认能进（此时需先完成第四节防火墙放行）。
+浏览器开 `http://<SERVER_IP>:8787/?k=<你的口令>` 确认能进（此时需先完成第四节防火墙放行）。
 
 `data/flags.json` 是服务器运行时维护开关，不随部署包覆盖；手工解包也必须排除它。回滚先停服并备份当前账本，核对农场冻结本金并退款，再对照旧包移除新增模块；不能直接把部署前账本覆盖当前账本。
 
@@ -196,18 +196,16 @@ GQ_RAPFI_BIN=/opt/group_quiz/vendor/rapfi/run-rapfi.sh \
 2026-11-09 起同一台机器上跑第二套，用于试新功能与验证部署流程，**数据与正式服完全隔离**（空库起步）。两套的对照表见 [SERVER.md](SERVER.md) 第二节，这里只列部署时**必须做对的三件事**：
 
 1. **目录 / 端口 / 单元名全换**：`/opt/group_quiz_test`、`PORT=8788`、`group-quiz-test.service`。
-2. **`gq/auth.py` 不能被覆盖**。它有独立 `SECRET` 与进站口令，覆盖会串号（测试服发的 cookie 正式服能认、两边口令互认）。解包时先备份再还原：
+2. **`gq/secrets_local.py` 不能丢**。开源脱敏后仓库/包里只有占位符，各实例的真值在部署机本机的 `gq/secrets_local.py`。tar 覆盖不删除、包里也不含它，正常部署原地保留；只有手工删目录重解包才会丢——丢了按 `gq/secrets_local.example.py` 重配：
 
    ```bash
-   cp -a /opt/group_quiz_test/gq/auth.py /tmp/auth.test.bak
+   ls /opt/group_quiz_test/gq/secrets_local.py   # 在就行
    tar xzf /opt/gq.tgz --exclude='data/flags.json' -C /opt/group_quiz_test
-   cp -f /tmp/auth.test.bak /opt/group_quiz_test/gq/auth.py
-   md5sum /opt/group_quiz_test/gq/auth.py      # 必须仍是 7fe0b0e
    ```
 
 3. **单元里的 `GQ_RAPFI_BIN` 指向 test 目录**（`/opt/group_quiz_test/vendor/rapfi/run-rapfi.sh`）。直接照抄正式服那行不会报错，但两套指着同一份二进制——将来删正式服目录，测试服的 AI 会跟着瘫。
 
-验证与冒烟同第六节，端口换成 8788、口令用 `<TEST_SECRET>`。**看到 0 分 0 账号是正常的**（空库），不是部署失败。
+验证与冒烟同第六节，端口换成 8788、口令用测试服 `gq/secrets_local.py` 里那套（与正式服不同值，避免串号）。**看到 0 分 0 账号是正常的**（空库），不是部署失败。
 
 ## 六、冒烟（上线后按顺序点）
 

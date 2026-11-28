@@ -97,7 +97,7 @@ check("A10 过节流后读到新配置", d["maintenance"]["mj"]["reason"] == "�
 
 # ---------- B. 真实子进程：隔离实例 + 运行中 ops.py maint ----------
 
-CODE = "<ACCESS_CODE>"   # 隔离实例的 gq/auth.py 未动，口令同源
+from gq.auth import ACCESS_CODE as CODE   # 口令同源：测试进程与子进程走同一套三级回退
 PORT1 = 8896
 
 

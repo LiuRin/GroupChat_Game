@@ -113,7 +113,7 @@
   "p": "/api/gate/code",
   "status": 200,
   "body": {
-   "code": "ID"
+   "code": "CHANGE_ME"
   }
  },
  {
