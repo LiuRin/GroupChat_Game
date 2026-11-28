@@ -100,7 +100,7 @@ SECTORS = {
 }
 # 股票池 16 只：群梗命名，名称联想自抽卡池表情包（sid 稳定——账户按 sid 挂账）
 STOCK_DEFS = [
-    {'sid': 'ALHS', 'name': '阿璃黑丝',   'sector': 'fashion', 'base': 15.0, 'vol': 2.0, 'blue': False, 'cap': 3.0},
+    {'sid': 'ALHS', 'name': '阿璃时装',   'sector': 'fashion', 'base': 15.0, 'vol': 2.0, 'blue': False, 'cap': 3.0},
     {'sid': 'LLZN', 'name': '琉璃智造',   'sector': 'heavy',   'base': 42.0, 'vol': 0.8, 'blue': True,  'cap': 12.0},
     {'sid': 'FYSH', 'name': '肥鱼海鲜',   'sector': 'consume', 'base': 8.8,  'vol': 1.2, 'blue': False, 'cap': 4.0},
     {'sid': 'HGCM', 'name': '红果传媒',   'sector': 'media',   'base': 21.0, 'vol': 1.3, 'blue': False, 'cap': 5.0},
