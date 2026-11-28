@@ -20,7 +20,7 @@
 | ![群味小测](docs/img/quiz.webp) | ![表情包抽卡](docs/img/gacha.webp) |
 | **群味小测**：18 道题测出一张「群友特征卡」，不点真名、可认领可隐藏 | **表情包抽卡**：群友梗图做卡池，五池 UP、SSR 天井、图鉴跨设备同步 |
 | ![肉鸽牌局](docs/img/rogue.webp) | ![扫雷](docs/img/mines.webp) |
-| **肉鸽牌局**：150 张小丑 + 危机合约 + 商店构筑的类 Balatro 肉鸽 | **扫雷**：经典三档，雷图和计时都在服务端，拼全群最快通关 |
+| **肉鸽牌局**：《Balatro》机制复刻（粉丝致敬作，见下方声明）——150 张小丑 + 危机合约 + 商店构筑 | **扫雷**：经典三档，雷图和计时都在服务端，拼全群最快通关 |
 
 还有：线上五子棋（rapfi AI 人机四档）/ 斗地主 / 麻将（自研算役）/ 骗子酒馆 / 谁是卧底 / 你画我猜 / 手速对决 / 连连看 / 记忆三件套 / 反应测试 / 模拟炒股 / 偷菜农场 / 官方红包 / 留言板——首页 19 张卡按「日常 / 单人刷榜 / 联机房间」分组。
 
@@ -128,6 +128,13 @@ GroupChat_Game/
 | mahjong SVG 牌面 | 麻将牌面贴图 | MIT | vendored，见 `vendor/mahjong/` |
 | echarts | 图表渲染 | Apache-2.0 | vendored，见 `vendor/LICENSE-ascii.rest.txt` |
 | alpine-dawn | 首页背景主题 | MIT | vendored，见 `vendor/alpine-dawn.js` 头注释 |
+
+## 机制致敬与声明
+
+- **肉鸽牌局**是对《Balatro》（开发者 LocalThunk，发行商 Playstack）玩法的**机制复刻**：盲注-出牌倍率、小丑牌构筑、商店、天井等核心玩法与之相同。但本项目为**从零实现的原创代码**，美术自制，卡牌与 Boss 文案为社群原创梗，不含原作的任何代码、素材或文本；与原作者及发行商**无任何隶属或认可关系**。依据著作权「思想/表达二分」原则，游戏规则与玩法本身不受版权保护，本项目也刻意规避了受保护的表达层。若权利方对本复刻有任何异议，欢迎提 issue 沟通。
+  > EN: The roguelike mode is an unofficial, fan-made **mechanics reimplementation** of *Balatro* (by LocalThunk, published by Playstack). All code, art and card text are original; no assets or text from the original game are included. Not affiliated with or endorsed by the original authors or publisher.
+- 其余玩法的机制渊源：危机合约词条框架参考《明日方舟》同名机制；记忆三件套参考 Human Benchmark 的同类测试；斗地主、麻将、谁是卧底、你画我猜、连连看为传统/聚会玩法。均为原创代码实现，与之无代码或素材层面的关联。
+- `stickers/` 表情包与题库文案来自社群成员的创作与玩梗，开源仅作学习演示用途；其中 11 张涉及第三方版权的图已替换为纯白占位。
 
 本项目自身以 [MIT](LICENSE) 授权。`stickers/` 里的表情包来自群友创作，仅供学习演示——其中 11 张涉及第三方版权的图已替换为纯白占位，请勿用于商业用途；`data/questions.json` 等题库文案为该社群的原生梗，二次部署建议换成你自己的题目。
 
