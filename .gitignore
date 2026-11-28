@@ -45,6 +45,17 @@ tmp/
 _backup/
 .tmp/
 
+# ── 密钥本地覆盖（开源脱敏：真值只活在本机/服务器，永不进库）──
+# 三级回退：env GQ_SECRET/GQ_ACCESS_CODE → 本文件 → 占位符 CHANGE_ME。
+# gq/auth.py 里只有占位符；本机/部署机各建一份 gq/secrets_local.py（模板见
+# gq/secrets_local.example.py）。隔离实例（regress COPY_DIRS）刻意不拷它。
+gq/secrets_local.py
+
+# ── 关服典礼产物（群友昵称/头像/成绩，永不进库）──────────────
+# deliverables/ = 62+ 张纪念 PNG、典礼 HTML、流程单、服务器数据表。
+deliverables/
+.trae-html-share-packages/
+
 # ── rapfi 兼容运行时（部署侧生成，不入库）──────────────────
 # tools/build_rapfi_compat.sh 在 Linux 上重建这两样：jammy 的 glibc2.35 /
 # libstdc++12 / libgcc_s12 + ld-linux（约 5.5MB）和调用它的包装脚本。
