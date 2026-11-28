@@ -1,10 +1,10 @@
 # GroupChat_Game · 群友互动站
 
-给 QQ 群**「群友互动站」(<GROUP_ID>)** 做的网页：群味小测 + 抽卡图鉴 + 桌游（五子棋 / 斗地主 / 麻将 / 骗子酒馆）+ 对战小游戏（手速对决 / 谁是卧底 / 你画我猜 / 连连看）+ 单人小游戏（人机五子棋 / 扫雷 / 记忆三件套 / 反应测试 / 肉鸽牌局 / 模拟炒股）+ 官方红包 + 积分与可选账号（登录后跨设备同步）。
+给一个上班族 QQ 群做的互动网页：群味小测 + 抽卡图鉴 + 桌游（五子棋 / 斗地主 / 麻将 / 骗子酒馆）+ 对战小游戏（手速对决 / 谁是卧底 / 你画我猜 / 连连看）+ 单人小游戏（人机五子棋 / 扫雷 / 记忆三件套 / 反应测试 / 肉鸽牌局 / 模拟炒股）+ 官方红包 + 积分与可选账号（登录后跨设备同步）。
 
-- **技术栈**：纯 Python 标准库（`ThreadingHTTPServer` + `state.json` + 全局 `LOCK`），游戏逻辑模块化在 `gq/` 包（游戏路由 `gq/games/*.py` 自注册，见 `gq/registry.py`）；前端 `index.html` 只剩壳，逻辑在 `js/` 原生 ES 模块（**零构建**）。Python 侧**零第三方依赖**；`vendor/` 里是第三方前端/引擎资产（alpine-dawn 主题、echarts、麻将 SVG 牌面、rapfi 五子棋 AI 引擎）。
-- **本机路径**：`<项目本地路径>`（2026-11-05 从 旧 AI 工作区 工作区迁入）
-- **状态**：已上线（腾讯云 Lighthouse，`<SERVER_IP>:8787`，systemd `group-quiz` 守护；架构与部署见 [docs/DEPLOY.md](docs/DEPLOY.md) 与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
+- **技术栈**：纯 Python 标准库（`ThreadingHTTPServer` + `state.json` + 全局 `LOCK`），游戏逻辑模块化在 `gq/` 包（游戏路由 `gq/games/*.py` 自注册，见 `gq/registry.py`）；前端 `index.html` 只剩壳，逻辑在 `js/` 原生 ES 模块（**零构建**）。Python 侧**零第三方依赖**；`vendor/` 里是第三方前端/引擎资产（alpine-dawn 主题、echarts、麻将 SVG 牌面、rapfi 五子棋 AI 引擎），清单与许可证见文末「第三方组件」。
+- **历史**：2026-11-05 上线，服务一个约百人的真实 QQ 群 30 天，2026-12-04 服务器到期后封盘；本仓库为关服后的开源存档，题库/贴纸/画像文案已做脱敏或虚构化处理。
+- **状态**：已关服存档。架构与部署文档见 [docs/DEPLOY.md](docs/DEPLOY.md) 与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（部署细节已模板化，复用需自行填真实值）。
 
 ## 快速开始
 
@@ -35,7 +35,8 @@ python validate.py
 GroupChat_Game/
 ├─ app.py                服务端入口：系统级路由 / 口令 gate / 静态白名单；游戏路由已迁 gq/，只剩注册表兜底分发
 ├─ AGENTS.md             跨工具开工规则（什么文件写到哪、写完连哪些账）
-├─ PROJECT-BRIEF.md      结论层：跨工具共享的项目结论（内含口令历史，不上服务器）
+├─ LICENSE               MIT
+├─ PROJECT-BRIEF.md      结论层：跨工具共享的项目结论（敏感值已脱敏为占位符）
 ├─ index.html            前端壳：head + CSS + 视图容器 + module 引用
 ├─ start.cmd             Windows 一键启动（打印带口令的本机地址）
 ├─ validate.py           题库自检：结构 / 分轴 / 自洽性 / 两两区分度 / 可达性
@@ -58,9 +59,9 @@ GroupChat_Game/
 ├─ mahjong/              vendored 日麻算役 Python 库（mj 的役种/符翻/点数；历史位形，新库一律进 vendor/）
 ├─ data/                 题库与词库（进 git；改了要重启，卧底/画猜词库可热替换）
 │   ├─ questions.json        小测 18 题
-│   ├─ personalities.json    8 张「群友特征卡」
-│   ├─ trivia.json           群史认证彩蛋 26 题
-│   ├─ stickers.json         表情包元数据 151 张（含 src 原始文件名，服务端下发前剥除）
+│   ├─ personalities.json    8 张「群友特征卡」（开源版为虚构示例文案）
+│   ├─ stickers.json         表情包元数据 151 张（src 已中性化为 <id>.<fmt>；其中 11 张
+│   │                         涉第三方版权的图以纯白占位，见各条 scene 说明）
 │   ├─ gacha.json            卡池配置（多池 / UP 池，加池 = 改配置零代码）
 │   ├─ spy_words.json        谁是卧底词对 129 组（每次开局重读 = 可热替换）
 │   ├─ draw_words.json       你画我猜词库 200 个（同上）
@@ -94,3 +95,19 @@ GroupChat_Game/
 | 服务器现在是什么配置（规格/目录/端口/两套实例差在哪/换机清单） | [docs/SERVER.md](docs/SERVER.md) |
 | 做到哪了、下一步做什么 | [docs/ISSUES.md](docs/ISSUES.md)（原 ROADMAP 已并入，第一部分=批次进度、第二部分=问题跟踪） |
 | 跨工具共享的项目结论（其他 AI 开工先读） | [PROJECT-BRIEF.md](PROJECT-BRIEF.md) |
+
+## 第三方组件
+
+| 组件 | 用途 | 许可证 | 说明 |
+|---|---|---|---|
+| [rapfi](https://github.com/dhbloo/rapfi) | 五子棋 AI 引擎（预编译二进制，独立子进程调用） | **GPL-3.0** | 不链接进本项目代码，以独立进程方式被调用；见 `vendor/rapfi/README.md` |
+| mahjong（Python 库） | 日麻算役（mj 游戏） | MIT | vendored，见 `mahjong/LICENSE.txt` / `mahjong/VENDORED.md` |
+| mahjong SVG 牌面 | 麻将牌面贴图 | MIT | vendored，见 `vendor/mahjong/` |
+| echarts | 图表渲染 | Apache-2.0 | vendored，见 `vendor/LICENSE-ascii.rest.txt` |
+| alpine-dawn | 首页背景主题 | MIT | vendored，见 `vendor/alpine-dawn.js` 头注释 |
+
+本项目自身以 [MIT](LICENSE) 授权；`stickers/` 里的表情包来自群友创作，仅供学习演示——**其中 11 张涉及第三方版权的图已替换为纯白占位**，请勿将原版用于商业用途。
+
+## License
+
+[MIT](LICENSE)

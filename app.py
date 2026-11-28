@@ -177,7 +177,7 @@ MIME = {
 # banks must never be downloadable, so anything not listed here is a plain 404
 STATIC_EXACT = {"index.html"}
 STATIC_DIRS = {"vendor", "stickers", "js"}
-STATIC_DATA = {"questions.json", "personalities.json", "trivia.json"}
+STATIC_DATA = {"questions.json", "personalities.json"}
 # vendor/ 子目录只放行前端资源（牌面 .svg、第三方库 .js）。2026-11-13 收口：
 # 原规则对 vendor/<子目录>/<任意文件> 全放行，导致 vendor/rapfi/ 下的引擎二进制、
 # 10MB 权重、config.toml、compat/ 的 libc 全可被公网反复下载（白耗流量包）。

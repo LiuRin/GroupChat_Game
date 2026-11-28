@@ -22,10 +22,10 @@ export const S = {
   CURVE:null,
 
   /* 全站数据（服务端下发） */
-  /* QS/TYPES/FEED/HIDDEN/STICKERS/TRIVIA 由 boot.js 的首屏批量 GET 填，
+  /* QS/TYPES/FEED/HIDDEN/STICKERS 由 boot.js 的首屏批量 GET 填，
    * MESSAGES 由留言板接口刷新，ROOMS 由 /api/rooms 定时刷新。
    * 空数组只表示「还没加载」，渲染层别当「确实没有数据」的终态。 */
-  QS:[], TYPES:[], HIDDEN:[], FEED:[], MESSAGES:[], SCORES:[], STICKERS:[], TRIVIA:[], ROOMS:[],
+  QS:[], TYPES:[], HIDDEN:[], FEED:[], MESSAGES:[], SCORES:[], STICKERS:[], ROOMS:[],
 
   /* 视图路由 */
   /* 当前视图 id，必须落在下面的 VIEWS 白名单里（对应 `#view-<id>`）。

@@ -25,7 +25,7 @@
 | GET | `/`、`/index.html` | 主页面 |
 | GET | `/js/*`、`/stickers/*` | 静态白名单整目录放行（`STATIC_DIRS`） |
 | GET | `/vendor/*` | 子目录只放行 `.svg` / `.js`（2026-11-13 收口：rapfi 引擎二进制、权重、config 不对外） |
-| GET | `/data/{questions,personalities,trivia}.json` | 静态白名单放行 |
+| GET | `/data/{questions,personalities}.json` | 静态白名单放行 |
 
 其余静态路径一律 404（`state.json`、`app.py`、词库都在这条线上被封）。
 

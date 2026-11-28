@@ -58,7 +58,7 @@
 ```python
 STATIC_EXACT = {"index.html"}
 STATIC_DIRS  = {"vendor", "stickers", "js"}
-STATIC_DATA  = {"questions.json", "personalities.json", "trivia.json"}
+STATIC_DATA  = {"questions.json", "personalities.json"}
 VENDOR_SUB_EXTS = (".svg", ".js")   # vendor/<子目录>/<文件> 只认这两个后缀
 ```
 

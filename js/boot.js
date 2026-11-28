@@ -402,11 +402,8 @@ function quizHomeStart(){
 function quizRestored(a){
   $('quizMain').innerHTML='<div class="rc-label" style="margin-bottom:16px">你的群友特征卡（上次测的，跨设备跟通行证走）</div>'
     +renderCard(a,'main')
-    +'<div class="result-actions"><button class="btn" id="quizRedo">重新测一次 · 新一周的奖励还能领</button>'
-    +'<button class="btn" id="triviaGo">彩蛋：群史认证 · '+S.TRIVIA.length+' 题 →</button></div>'
-    +'<div id="triviaMount"></div>';
+    +'<div class="result-actions"><button class="btn" id="quizRedo">重新测一次 · 新一周的奖励还能领</button></div>';
   $('quizRedo').onclick=quizRestart;
-  $('triviaGo').onclick=renderTrivia;
   wireCardActions('main', a.id);   // 恢复页同样接上「去角色认领 / 收起」两颗按钮
 }
 // 每答一题就落一次进度到 gq-quiz-progress（{idx,answers,scores,last}），刷新/误关可续；
@@ -489,9 +486,7 @@ function renderResult(skipDone){
   $('quizMain').innerHTML='<div class="rc-label" style="margin-bottom:16px">测出来了 / 你的群友特征卡</div>'
     +renderCard(a,'main')
     +'<div class="result-actions"><button class="btn primary" id="again">好像不太像我 · 重测</button>'
-    +'<button class="btn" id="copyResult">复制结果文案</button>'
-    +'<button class="btn" id="triviaGo">彩蛋：群史认证 · '+S.TRIVIA.length+' 题 →</button></div>'
-    +'<div id="triviaMount"></div>'
+    +'<button class="btn" id="copyResult">复制结果文案</button></div>'
     +'<div class="q-foot">卡只描述特征，不点真名。「收起」只作用于这一张，不需要说明理由。</div>';
   $('again').onclick=quizRestart;   // F-03：quizHome 在已答题时直接 return，绑它等于死按钮
   // 交卷：POST /api/quiz/done {pass,sig,answers} → {ok,gain,pts}。
@@ -516,64 +511,7 @@ function renderResult(skipDone){
       navigator.clipboard.writeText(txt).then(function(){ btn.textContent='已复制 ✓'; },function(){ btn.textContent='复制失败，截图吧'; });
     } else btn.textContent='复制失败，截图吧';
   };
-  $('triviaGo').onclick=renderTrivia;
   S.LANES.forEach(function(lane){ wireCardActions(lane, S.results[lane]); });
-}
-
-/* ---------- trivia 群史认证 ---------- */
-// trScore/trDone 已无人读写（历史残留）；群史认证的计分其实在 renderTrivia 的局部 answered 里。
-var trScore=0, trDone=false;
-function renderTrivia(){
-  var mount=$('triviaMount');
-  if(!S.TRIVIA.length){ mount.innerHTML='<div class="hint">群史题加载失败，刷新试试。</div>'; return; }
-  var html='<div class="panel" style="margin-top:16px"><div class="section-title">群史认证 · '+S.TRIVIA.length+' 题</div>'
-    +'<p class="section-sub">都有正确答案，出处是群里真发生过的场面。答完亮出处，答错也当听个乐。</p>';
-  S.TRIVIA.forEach(function(t,ti){
-    html+='<div class="tr-block" data-t="'+ti+'"><div class="q-text" style="font-size:15px">'+pad(ti+1,2)+'. '+esc(t.q)+'</div>';
-    t.options.forEach(function(o,oi){
-      html+='<button class="opt tr-opt" data-ti="'+ti+'" data-oi="'+oi+'"><span class="opt-key">'+'ABCD'[oi]+'</span><span>'+esc(o)+'</span><span class="opt-arrow"></span></button>';
-    });
-    html+='<div class="tr-note" hidden></div></div>';
-  });
-  html+='<div class="tr-verdict" id="trVerdict"></div><div class="result-actions">'
-    +'<button class="btn ghost" id="trReset">再考一次</button>'
-    +'<button class="btn" id="trBack">回到结果 →</button></div></div>';
-  mount.innerHTML=html;
-  var answered={};
-  mount.querySelectorAll('.tr-opt').forEach(function(b){
-    b.onclick=function(){
-      var ti=parseInt(b.getAttribute('data-ti'),10), oi=parseInt(b.getAttribute('data-oi'),10);
-      if(answered[ti]!==undefined) return;
-      answered[ti]=oi;
-      var t=S.TRIVIA[ti], block=mount.querySelector('[data-t="'+ti+'"]');
-      block.querySelectorAll('.tr-opt').forEach(function(bb,j){
-        if(j===t.answer) bb.classList.add('tr-good');
-        else if(j===oi) bb.classList.add('tr-bad');
-        bb.disabled=true;
-      });
-      var note=block.querySelector('.tr-note');
-      note.hidden=false;
-      note.innerHTML='<b>'+(oi===t.answer?'答对了 ✓':'答错了，正确答案是 '+'ABCD'[t.answer])+'</b> · '+esc(t.note);
-      var total=Object.keys(answered).length, right=0;
-      Object.keys(answered).forEach(function(k){ if(answered[k]===S.TRIVIA[k].answer) right+=1; });
-      var v=$('trVerdict');
-      if(total===S.TRIVIA.length){
-        v.innerHTML='<div class="rc-label" style="margin-bottom:8px">认证结果</div>'
-          +'<div class="tr-title">'+trTitle(right)+'（答对 '+right+' / '+S.TRIVIA.length+'）</div>'
-          +'<div class="q-foot">结果只是好玩，答错说明你潜水有功。</div>';
-      }
-    };
-  });
-  $('trReset').onclick=renderTrivia;
-  $('trBack').onclick=function(){ mount.innerHTML=''; };
-}
-function trTitle(n){
-  var r = S.TRIVIA.length ? n / S.TRIVIA.length : 0;
-  if(r <= 0) return '刚进群的样子';
-  if(r < 0.4) return '潜水员，登记在册';
-  if(r < 0.7) return '老群友，实锤';
-  if(r < 0.9) return '群史课代表';
-  return '考古学家本人';
 }
 
 /* ---------- board ---------- */
@@ -2083,11 +2021,11 @@ function loadHomeData(){
         return d;
       });
     });
-  }).concat([fetch('data/trivia.json').then(gjson).catch(function(){ return []; })])).then(function(res){
+  })).then(function(res){
     var stk={}, scores={};
     res[3].forEach(function(s){ stk[s.id]=s; });
     res[1].forEach(function(t){ scores[t.id]=0; });
-    S.QS=res[0]; S.TYPES=res[1]; S.FEED=res[2].feed||[]; S.HIDDEN=res[2].hidden||[]; S.STICKERS=res[3]; S.TRIVIA=res[4]||[];
+    S.QS=res[0]; S.TYPES=res[1]; S.FEED=res[2].feed||[]; S.HIDDEN=res[2].hidden||[]; S.STICKERS=res[3];
     /* 事实数字统一从数据源生成（DESIGN §11：禁止首页/封面/页头各写死一份）。
        首页 hero 与封面 quiz 的题数/贴纸数都吃这一份；封面通过 gq-data 事件取同一份值。 */
     var qcEl=$('qCount'), stkEl=$('stkCount');

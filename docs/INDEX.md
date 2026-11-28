@@ -24,7 +24,7 @@
 | 看谁在扫端口 / 爆破 | `python3 ops.py scan`（读根目录 `access.log`，运行中随时看），见 [OPS.md](OPS.md) |
 | 查某个字段什么含义 | `docs/DATA.md` |
 | 查聊天记录原文 / 统计素材 | `资料/聊天记录导出-2026-11-05/`（`fts_group.jsonl` 全文搜索） |
-| 找原始表情包原图 | `资料/群友表情包/`（文件名 = `stickers.json` 的 `src`） |
+| 找原始表情包原图 | `资料/群友表情包/`（开源版 `src` 已中性化，不再指向这里的文件名） |
 | 部署上线 | `docs/DEPLOY.md`（怎么传、怎么起、怎么冒烟） |
 | **服务器是什么配置 / 两台实例差在哪 / 端口和目录布局 / 换机清单** | [SERVER.md](SERVER.md)（机器档案：规格·目录·端口·依赖·容量·隐患） |
 | 看全站 UX 审计（10 份分游戏评审合并总表，149 条按根因去重） | `docs/archive/AUDIT-ux-20261107.md`（已归档；修复结论已吸收进 ISSUES §七，活口在 §四遗留并池） |
@@ -136,8 +136,7 @@
 | `state.json` | 积分/图鉴/账号/房间（运行时） | ❌ | 部署前清 rooms |
 | `data/questions.json` | 小测 18 题 | ✅ | `validate.py` + 重启 |
 | `data/personalities.json` | 8 张群友特征卡 | ✅ | `validate.py` + 重启 |
-| `data/trivia.json` | 群史认证彩蛋 26 题 | ✅ | 重启（前端 fetch，浏览器缓存需强刷） |
-| `data/stickers.json` | 151 张表情包元数据（含 `src`；卡池4 106-152 于 2026-11-17 入库） | ✅ | 重启 |
+| `data/stickers.json` | 151 张表情包元数据（开源版 `src` 已中性化；11 张涉第三方版权的图换纯白占位） | ✅ | 重启 |
 | `data/spy_words.json` | 卧底词对 129 组 | ✅ | 无需重启（每次开局重读） |
 | `data/draw_words.json` | 画猜词库 200 个 | ✅ | 无需重启 |
 | `stickers/*.webp` | 网页用的 151 张图（含卡池4 106-152） | ✅ | 重启（大小写敏感，路径写死） |
